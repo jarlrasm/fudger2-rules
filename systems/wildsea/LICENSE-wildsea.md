@@ -1,0 +1,9 @@
+# Wild Words Engine content
+
+This work is Told by Wild Words (found at http://www.wildwords-srd.com/), The Wild Words Engine is a product of Felix Isaacs, Quillhound Studios, and Mythworks, and licensed for use under the Creative Commons Attribution 4.0 unported license (http://creativecommons.org/licenses/by/4.0/).
+
+`wildwords-srd.pdf` is "Wild Words Wilderness SRD 006C Full-2.pdf" from https://wildwords-srd.com/ (downloaded 2026-11-27, SHA-256 683b0a2b581f03fa0bedfdd12206046bc763ecef5902f78d9c0bfda2f491f1c8), with every image removed (`gs -dFILTERIMAGE`), which takes out the Told by Wild Words logos. The text, including its copyright notice and licence page, is unchanged.
+
+`wildsea.json` holds the damage types, the sample resource tags, and the pinwolf hazard with its resources from the SRD's Wildsea example (pages 31, 35 and 36), transcribed by `tools/wildsea_import.py`. Sheet labels for edges, skills, languages, damage types, aspects, mires, drives, milestones, resources and the journey rolls, and the short descriptions of edges, skills and languages, follow pages 32 to 37 of the SRD. The SRD says a ship has six ratings, a design, rooms, weapons and undercrew but does not name them; the ship sheet uses only the bare names of those parts of the game (Armour, Seals, Speed, Saws, Stealth, Tilt; Size, Frame, Hull, Bite, Engine; officers, gangs and packs), with descriptions in our own words and no text from the books. The rest of the sheet text, the guide and the hints are our own words.
+
+The SRD's licence page says not to use material from The Wildsea that is not in the SRD, such as its prompts and art. Nothing from the Wildsea books outside the SRD is included. The Wildsea, Quillhound Studios and Mythworks logos are not used. This is not an official Wildsea product and is not endorsed by Felix Isaacs, Quillhound Studios or Mythworks.
