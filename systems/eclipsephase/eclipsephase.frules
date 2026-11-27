@@ -1,0 +1,812 @@
+#include "/systems/common.frules"
+#include "/systems/eclipsephase/models.frules"
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+modifierLevels = ["-60", "-50", "-40", "Very Hard -30", "Hard -20", "Slightly Hard -10", "Average +0", "Slightly Easy +10", "Easy +20", "Very Easy +30", "+40", "+50", "+60"]
+
+favorLevels = ["Major favor -30", "Moderate favor +0", "Minor favor +10", "Trivial favor +30"]
+
+favorModifier (answered, level) = if answered then item (max (0, min (3, level)), [-30, 0, 10, 30]) else 0
+
+pad (n) = if n < 10 then "0" + toString (n) else toString (n)
+
+signed (n) = if n > 0 then "+" + toString (n) else toString (n)
+
+d100Of (throws) = mod (first (first (throws).rolls), 10) * 10 + mod (first (item (1, throws).rolls), 10)
+
+flipOf (roll) = mod (roll, 10) * 10 + roll / 10
+
+epCrit (roll) = mod (roll, 11) == 0
+
+epSuccess (target, roll) = roll == 0 or (roll != 99 and roll <= target)
+
+epLevel (target, roll) =
+    if epCrit (roll) then (if epSuccess (target, roll) then "Critical success" else "Critical failure")
+    else if epSuccess (target, roll) then (if roll >= 66 then "Two superior successes" else if roll >= 33 then "Superior success" else "Success")
+    else if roll <= 33 then "Two superior failures"
+    else if roll <= 66 then "Superior failure"
+    else "Failure"
+
+epRank (target, roll) =
+    if epCrit (roll) then (if epSuccess (target, roll) then 7 else 0)
+    else if epSuccess (target, roll) then (if roll >= 66 then 6 else if roll >= 33 then 5 else 4)
+    else if roll <= 33 then 1
+    else if roll <= 66 then 2
+    else 3
+
+superiors (target, roll) = if epCrit (roll) or not (epSuccess (target, roll)) then 0 else if roll >= 66 then 2 else if roll >= 33 then 1 else 0
+
+modText (shift) = if shift == 0 then "" else " (" + signed (shift) + ")"
+
+epText (target, roll, shift) = pad (roll) + " vs " + toString (target) + modText (shift) + ": " + epLevel (target, roll)
+
+flipHelps (target, roll) = not (epCrit (roll)) and epRank (target, flipOf (roll)) > epRank (target, roll)
+
+flipLabel (poolName, roll) = "Spend " + poolName + ": flip-flop to " + pad (flipOf (roll))
+
+epResult (target, roll, shift, spend, poolName) =
+{
+    Text = epText (target, roll, shift)
+    Value = roll
+    Outcome = epLevel (target, roll)
+    Push = if count (spend) > 0 and flipHelps (target, roll) then epFlipped (target, flipOf (roll), shift) else 0
+    PushLabel = flipLabel (poolName, roll)
+    PushSets = spend
+}
+
+epFlipped (target, roll, shift) = ([dice { number = 0  sides = 10  label = "Flip-flop" }], ((baseline, throws)->epResult (target, roll, shift, [], "")))
+
+epTest (penalty, spend, poolName) = ([dice { number = 1  sides = 10  label = "Tens"  faces = ["10", "20", "30", "40", "50", "60", "70", "80", "90", "00"] }, dice { number = 1  sides = 10  label = "Units"  color = "blue"  faces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] }],
+    ((baseline, throws)->epResult (baseline + asked * 10 - penalty, d100Of (throws), asked * 10 - penalty, spend, poolName)))
+
+epFixed (shift) = ([dice { number = 1  sides = 10  label = "Tens"  faces = ["10", "20", "30", "40", "50", "60", "70", "80", "90", "00"] }, dice { number = 1  sides = 10  label = "Units"  color = "blue"  faces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] }],
+    ((baseline, throws)->epResult (baseline + shift, d100Of (throws), shift, [], "")))
+
+repTest (penalty, spend) = ([dice { number = 1  sides = 10  label = "Tens"  faces = ["10", "20", "30", "40", "50", "60", "70", "80", "90", "00"] }, dice { number = 1  sides = 10  label = "Units"  color = "blue"  faces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] }],
+    ((baseline, throws)->epResult (baseline + favorModifier (answered, asked) - penalty, d100Of (throws), favorModifier (answered, asked) - penalty, spend, "Moxie")))
+
+poolLeft (char, poolName) =
+    switch poolName
+        case "Insight" then char.Pools.Insight
+        case "Moxie" then char.Pools.Moxie
+        case "Vigor" then char.Pools.Vigor
+        else 0
+
+spendFrom (char, poolName) = if poolLeft (char, poolName) > 0 then poolName else "Flex"
+
+poolSpend (char, poolName) =
+    if poolLeft (char, poolName) > 0 then [{ Field = "characterTable.Pools." + poolName  Value = poolLeft (char, poolName) - 1 }]
+    else if char.Pools.Flex > 0 then [{ Field = "characterTable.Pools.Flex"  Value = char.Pools.Flex - 1 }]
+    else []
+
+penaltyOf (char) = 10 * (max (0, char.Health.Wounds - char.Health.'Ignored Wounds') + max (0, char.Health.Traumas - char.Health.'Ignored Traumas'))
+
+epCheck (char, poolName) = ask ("Modifier", modifierLevels, -6, epTest (penaltyOf (char), poolSpend (char, poolName), spendFrom (char, poolName)))
+
+repCheck (char) = ask ("Favor", favorLevels, 0, repTest (penaltyOf (char), poolSpend (char, "Moxie")))
+
+aptValue (char, apt) =
+    switch apt
+        case "COG" then char.Aptitudes.COG.Score
+        case "INT" then char.Aptitudes.INT.Score
+        case "REF" then char.Aptitudes.REF.Score
+        case "SAV" then char.Aptitudes.SAV.Score
+        case "SOM" then char.Aptitudes.SOM.Score
+        case "WIL" then char.Aptitudes.WIL.Score
+        else 0
+
+aptPool (apt) =
+    switch apt
+        case "COG" then "Insight"
+        case "INT" then "Insight"
+        case "REF" then "Vigor"
+        case "SOM" then "Vigor"
+        else "Moxie"
+
+aptNames = ["COG", "INT", "REF", "SAV", "SOM", "WIL"]
+
+skillNames = ["Athletics", "Deceive", "Fray", "Free Fall", "Guns", "Infiltrate", "Infosec", "Interface", "Kinesics", "Melee", "Perceive", "Persuade", "Program", "Provoke", "Psi", "Research", "Survival"]
+
+skillApt (name) =
+    switch name
+        case "Athletics" then "SOM"
+        case "Free Fall" then "SOM"
+        case "Melee" then "SOM"
+        case "Deceive" then "SAV"
+        case "Kinesics" then "SAV"
+        case "Persuade" then "SAV"
+        case "Provoke" then "SAV"
+        case "Fray" then "REF"
+        case "Guns" then "REF"
+        case "Infiltrate" then "REF"
+        case "Infosec" then "COG"
+        case "Interface" then "COG"
+        case "Program" then "COG"
+        case "Psi" then "WIL"
+        else "INT"
+
+noPoints = { Points = 0 }
+
+skillTotal (char, name) = aptValue (char, skillApt (name)) + valueOr (valueOr (char.Skills, name, noPoints), "Points", 0)
+
+diceOf (text, dieSides) = bonusWithValue ([[text]], "([0-9]+)d" + toString (dieSides) + "(?![0-9])")
+
+unarmedDice (text) = if contains (toLower (text), "unarmed") then 1 else 0
+
+flatOf (text) = bonusWithValue ([[text]], "\+ *([0-9]+)(?![0-9]|d)")
+
+damageText (total, crit) = toString (total) + " damage" + (if crit then " (doubled by the critical)" else "") + ", before armor"
+
+damageRoll (n10, n6, flat, crit) = ([dice { number = n10  sides = 10  label = if n10 > 0 then "DV d10" else "" }, dice { number = n6  sides = 6  label = if n6 > 0 then "DV d6" else ""  color = "orange" }],
+    ((baseline, throws)->{
+        Text = damageText ((sum (first (throws).rolls) + sum (item (1, throws).rolls) + flat) * (if crit then 2 else 1), crit)
+        Value = (sum (first (throws).rolls) + sum (item (1, throws).rolls) + flat) * (if crit then 2 else 1)
+    }))
+
+dvRoll (dvText) = damageRoll (diceOf (dvText, 10), diceOf (dvText, 6) + unarmedDice (dvText), flatOf (dvText), false)
+
+hitNote (target, roll) =
+    if epCrit (roll) and epSuccess (target, roll) then "; hits a defender who fails, damage doubled"
+    else if epSuccess (target, roll) then "; hits a defender who fails or rolls lower" + (if superiors (target, roll) > 0 then ", +" + toString (superiors (target, roll)) + "d6 DV" else "")
+    else ""
+
+attackResult (target, roll, shift, dvText, spend, poolName) =
+{
+    Text = epText (target, roll, shift) + hitNote (target, roll)
+    Value = roll
+    Outcome = epLevel (target, roll)
+    Push =
+        if epSuccess (target, roll) then damageRoll (diceOf (dvText, 10), diceOf (dvText, 6) + unarmedDice (dvText) + superiors (target, roll), flatOf (dvText), epCrit (roll))
+        else if count (spend) > 0 and flipHelps (target, roll) then attackFlipped (target, flipOf (roll), shift, dvText)
+        else 0
+    PushLabel = if epSuccess (target, roll) then "Roll damage" else flipLabel (poolName, roll)
+    PushSets = if epSuccess (target, roll) then [] else spend
+}
+
+attackFlipped (target, roll, shift, dvText) = ([dice { number = 0  sides = 10  label = "Flip-flop" }], ((baseline, throws)->attackResult (target, roll, shift, dvText, [], "")))
+
+attackTest (penalty, dvText, spend, poolName) = ([dice { number = 1  sides = 10  label = "Tens"  faces = ["10", "20", "30", "40", "50", "60", "70", "80", "90", "00"] }, dice { number = 1  sides = 10  label = "Units"  color = "blue"  faces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] }],
+    ((baseline, throws)->attackResult (baseline + asked * 10 - penalty, d100Of (throws), asked * 10 - penalty, dvText, spend, poolName)))
+
+attackFixed (shift, dvText) = ([dice { number = 1  sides = 10  label = "Tens"  faces = ["10", "20", "30", "40", "50", "60", "70", "80", "90", "00"] }, dice { number = 1  sides = 10  label = "Units"  color = "blue"  faces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] }],
+    ((baseline, throws)->attackResult (baseline + shift, d100Of (throws), shift, dvText, [], "")))
+
+epAttack (char, dvText) = ask ("Modifier", modifierLevels, -6, attackTest (penaltyOf (char), dvText, poolSpend (char, "Vigor"), spendFrom (char, "Vigor")))
+
+morphIndex (model) = max (0, intValueFromEnumString (morphNames, model))
+
+morphStat (model, values) = item (morphIndex (model), values)
+
+botStat (model, values) = item (max (0, intValueFromEnumString (botNames, model)), values)
+
+vehicleStat (model, values) = item (max (0, intValueFromEnumString (vehicleNames, model)), values)
+
+noStats = { Stats = { DV = "" } }
+
+itemStat (item, rulesetName, field) = valueOr (valueOr (valueOr (item.data, rulesetName, noStats), "Stats", noStats.Stats), field, "")
+
+armorSum (char, field) = sum (map ((a)->firstNumber (toString (itemStat (a, "epArmor", field))), char.Armor))
+
+isMelee (weapon) = itemStat (weapon, "epWeapon", "Kind") == "Melee"
+
+weaponAttack (name, target, dvText, kind, rangeMetres) = custom
+{
+    Name = name
+    Target = integer { value = target  valuedice = epAttack (characterTable, dvText)  action = kind  reach = 2  range = rangeMetres  editable = none }
+    DV = integer { value = flatOf (dvText)  valuedice = dvRoll (dvText)  render = dvText  editable = none }
+}
+
+attackFor (char, weapon) =
+    if isMelee (weapon) then weaponAttack (weapon.Name, skillTotal (char, "Melee"), itemStat (weapon, "epWeapon", "DV"), "melee", 2)
+    else weaponAttack (weapon.Name, skillTotal (char, "Guns"), itemStat (weapon, "epWeapon", "DV"), "ranged", 0)
+
+physicalState (damage, durability, death) =
+    if death > 0 and damage >= death then "Dead"
+    else if durability > 0 and damage >= durability then "Incapacitated"
+    else ""
+
+mentalState (stress, lucidity, insanity) =
+    if insanity > 0 and stress >= insanity then "Permanently insane"
+    else if lucidity > 0 and stress >= lucidity then "Breakdown"
+    else ""
+
+woundsFrom (damage, threshold) = if threshold > 0 then damage / threshold else 0
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Pools, Health, Combat, Attacks] }
+    Ego = table
+    {
+        description = "Your ego is your mind: skills, aptitudes, memories and identity. It moves with you from morph to morph."
+        tableLayout = layout { columns = 4  size = wide }
+        Background = string { keys = ["Colonist", "Enclaver", "Freelancer", "Hyperelite", "Indenture", "Infolife", "Isolate", "Lost", "Underclass", "Uplift"] }
+        Career = string { keys = ["Academic", "Covert Operative", "Enforcer", "Explorer", "Face", "Genehacker", "Hacker", "Investigator", "Medic", "Mindhacker", "Scavenger", "Scientist", "Soldier", "Techie"] }
+        Interest = string { keys = ["Animal Handler", "Artist/Icon", "Async", "Commander", "Fighter", "Forensics Specialist", "Jack-of-All-Trades", "Jammer", "Networker", "Paramedic", "Pilot", "Rogue", "Slacker", "Spacer", "Student", "Survivalist"] }
+        Faction = string { keys = ["Anarchist", "Argonaut", "Barsoomian", "Brinker", "Criminal", "Extropian", "Hypercorp", "Jovian", "Lunar/Orbital", "Mercurial", "Reclaimer", "Scum", "Socialite", "Titanian", "Venusian", "Regional"] }
+        Genders = string {}
+        Age = string {}
+        Languages = string {}
+        'Ego Flex' = integer { description = "Permanent Flex points of the ego: 1 to start, at most 3." default = 1  minvalue = 0  maxvalue = 3 }
+        Motivations = string { description = "Three goals, each marked + (for) or - (against), such as +Firewall or -Hypercorps." multiline = true }
+    }
+
+    Morph = table
+    {
+        description = "The body your ego is sleeved in. Pick a model to fill in its numbers; change them for custom morphs and ware."
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { default = "Splicer"  keys = morphNames }
+        Type = string { default = morphStat (Model, morphTypes)  keys = ["Biomorph", "Pod", "Uplift", "Synthmorph", "Infomorph", "Flexbot"] }
+        Insight = integer { description = "Insight pool from the morph." default = morphStat (Model, morphInsight)  minvalue = 0 }
+        Moxie = integer { description = "Moxie pool from the morph." default = morphStat (Model, morphMoxie)  minvalue = 0 }
+        Vigor = integer { description = "Vigor pool from the morph." default = morphStat (Model, morphVigor)  minvalue = 0 }
+        Flex = integer { description = "Flex from the morph, added to the ego's own." default = morphStat (Model, morphFlex)  minvalue = 0 }
+        'Wound Threshold' = integer { description = "Damage from one hit that causes a wound; each multiple is another." default = morphStat (Model, morphWT)  minvalue = 0 }
+        Durability = integer { description = "Total damage that incapacitates the morph." default = morphStat (Model, morphDurability)  minvalue = 0 }
+        'Death Rating' = integer { description = "Total damage that kills or destroys it: Durability x 1.5 for biomorphs, x 2 for synthmorphs." default = morphStat (Model, morphDR)  minvalue = 0 }
+        'Energy Armor' = integer { description = "Armor of the morph's frame or ware against beams, plasma and fire." default = morphStat (Model, morphEnergy)  minvalue = 0 }
+        'Kinetic Armor' = integer { description = "Armor of the morph's frame or ware against bullets, blades and impacts." default = morphStat (Model, morphKinetic)  minvalue = 0 }
+        Movement = string { description = "Base / full move in metres per action turn." default = morphStat (Model, morphMovement) }
+        Ware = string { default = morphStat (Model, morphWare)  multiline = true }
+        'Morph Traits' = string { default = morphStat (Model, morphTraits)  multiline = true }
+    }
+
+    Aptitudes = keyvalues
+    {
+        description = "Six aptitudes, usually 5 to 30. A check is the aptitude times 3, for tests no skill covers."
+        singular = "Aptitude"
+        keys = ["COG", "INT", "REF", "SAV", "SOM", "WIL"]
+        descriptions = { COG = "Cognition: intelligence, logic and memory. Insight pool."  INT = "Intuition: gut instinct, awareness and cunning. Insight pool."  REF = "Reflexes: coordination, balance and reaction speed. Vigor pool."  SAV = "Savvy: social awareness, empathy and charm. Moxie pool."  SOM = "Somatics: how well you push your morph: strength, stamina, motion. Vigor pool."  WIL = "Willpower: self-control and strength of mind. Moxie pool." }
+        valueType = custom
+        {
+            Score = integer { default = 15  minvalue = 0  maxvalue = 40 }
+            Check = integer { value = Score * 3  valuedice = epCheck (characterTable, aptPool (Key))  editable = none }
+        }
+    }
+
+    'Derived Stats' = table
+    {
+        tableLayout = layout { columns = 2 }
+        Initiative = modifier { description = "(INT + REF) / 5, rounded. Roll 1d6 and add it; highest goes first." value = (Aptitudes.INT.Score + Aptitudes.REF.Score + 2) / 5  valuedice = 1d6  editable = none }
+        Lucidity = integer { description = "WIL x 2. Stress up to this and you break down." value = Aptitudes.WIL.Score * 2  editable = none }
+        'Trauma Threshold' = integer { description = "Lucidity / 5. Each time one stress hit reaches it, take a trauma." value = (Aptitudes.WIL.Score * 2 + 2) / 5  editable = none }
+        'Insanity Rating' = integer { description = "Lucidity x 2. Stress up to this drives you permanently insane." value = Aptitudes.WIL.Score * 4  editable = none }
+    }
+
+    Pools = table
+    {
+        description = "Spend a point from a linked pool, or Flex, before a test for +20 or after it to flip-flop the dice, upgrade a success or turn a critical failure into a failure. The roll window offers the flip-flop when it helps."
+        tableLayout = layout { columns = 2 }
+        Insight = integer { description = "COG and INT tests; act first or take an extra mental action." default = Morph.Insight  minvalue = 0  editable = live }
+        Moxie = integer { description = "SAV and WIL tests, rep tests; ignore a trauma, refresh favors." default = Morph.Moxie  minvalue = 0  editable = live }
+        Vigor = integer { description = "REF and SOM tests; act first, take an extra physical action, ignore a wound." default = Morph.Vigor  minvalue = 0  editable = live }
+        Flex = integer { description = "Any test, or narrative control: add an NPC, item, detail or relationship." default = Morph.Flex + Ego.'Ego Flex'  minvalue = 0  editable = live }
+        'Max Insight' = integer { value = Morph.Insight  editable = none }
+        'Max Moxie' = integer { value = Morph.Moxie  editable = none }
+        'Max Vigor' = integer { value = Morph.Vigor  editable = none }
+        'Max Flex' = integer { value = Morph.Flex + Ego.'Ego Flex'  editable = none }
+        'Long recharge' = button
+        {
+            description = "A 4-hour recharge, once a day, fills every pool. A short 10-minute recharge (twice a day) restores 1d6 points you share out by hand."
+            editable = live
+            onClick = updates
+            {
+                (root.Pools.Insight) = 'Max Insight'
+                (root.Pools.Moxie) = 'Max Moxie'
+                (root.Pools.Vigor) = 'Max Vigor'
+                (root.Pools.Flex) = 'Max Flex'
+            }
+        }
+        'New week' = button
+        {
+            description = "Minor and Moderate rep favors come back each week."
+            editable = live
+            onClick = updates
+            {
+                (root.Reputation.'Circle A'.Minor) = 0
+                (root.Reputation.'Circle A'.Moderate) = 0
+                (root.Reputation.CivicNet.Minor) = 0
+                (root.Reputation.CivicNet.Moderate) = 0
+                (root.Reputation.EcoWave.Minor) = 0
+                (root.Reputation.EcoWave.Moderate) = 0
+                (root.Reputation.Fame.Minor) = 0
+                (root.Reputation.Fame.Moderate) = 0
+                (root.Reputation.Guanxi.Minor) = 0
+                (root.Reputation.Guanxi.Moderate) = 0
+                (root.Reputation.'The Eye'.Minor) = 0
+                (root.Reputation.'The Eye'.Moderate) = 0
+                (root.Reputation.RNA.Minor) = 0
+                (root.Reputation.RNA.Moderate) = 0
+                (root.Reputation.ExploreNet.Minor) = 0
+                (root.Reputation.ExploreNet.Moderate) = 0
+            }
+        }
+    }
+
+    Health = table
+    {
+        description = "Physical damage against the morph, mental stress against the ego. Each wound and each trauma is -10 to every test; the sheet applies it."
+        tableLayout = layout { columns = 3  size = wide }
+        Damage = integer { description = "Damage taken after armor. At Durability you are incapacitated, at Death Rating dead." default = 0  minvalue = 0  editable = live }
+        Wounds = integer { description = "One per Wound Threshold of damage in a single hit." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Ignored Wounds' = integer { description = "Wounds whose penalty is ignored by Vigor, medichines or drugs." default = 0  minvalue = 0  editable = live }
+        Stress = integer { description = "Mental stress taken. At Lucidity you break down, at Insanity Rating you are lost." default = 0  minvalue = 0  editable = live }
+        Traumas = integer { description = "One per Trauma Threshold of stress in a single hit." default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4" }
+        'Ignored Traumas' = integer { description = "Traumas whose penalty is ignored by Moxie or drugs." default = 0  minvalue = 0  editable = live }
+        Body = string { value = physicalState (Damage, Morph.Durability, Morph.'Death Rating')  visible = none  indicator = "#555555" }
+        Mind = string { value = mentalState (Stress, 'Derived Stats'.Lucidity, 'Derived Stats'.'Insanity Rating')  visible = none  indicator = "#8e5cc4" }
+        Penalty = modifier { description = "Taken off every test for wounds and traumas not ignored." value = 0 - penaltyOf (characterTable)  editable = none }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Each skill is its linked aptitude plus points. A specialization adds +10 when it applies."
+        singular = "Skill"
+        keys = skillNames
+        descriptions = { Athletics = "SOM. Running, climbing, swimming, throwing in gravity."  Deceive = "SAV. Lying, bluffing, acting."  Fray = "REF. Dodging danger; your defense. Half against ranged attacks."  'Free Fall' = "SOM. Moving in microgravity."  Guns = "REF. Shooting beam, kinetic, seeker and spray weapons."  Infiltrate = "REF. Sneaking and hiding."  Infosec = "COG. Hacking and protecting systems."  Interface = "COG. Using devices, sensors and electronic warfare."  Kinesics = "SAV. Reading body language and judging intent."  Melee = "SOM. Fighting hand to hand or with blades and clubs."  Perceive = "INT. Noticing things with your senses."  Persuade = "SAV. Convincing, bargaining, diplomacy."  Program = "COG. Writing software and nanofab blueprints."  Provoke = "SAV. Intimidating, taunting, inspiring."  Psi = "WIL. Using psi sleights; asyncs only."  Research = "INT. Finding things on the mesh."  Survival = "INT. Navigation, tracking and living rough." }
+        valueType = custom
+        {
+            Points = integer { description = "Skill points bought on top of the linked aptitude." default = 0  minvalue = 0 }
+            Total = integer { description = "The aptitude plus points. Roll d100 (00-99) at or under it." value = aptValue (characterTable, skillApt (Key)) + Points  valuedice = epCheck (characterTable, aptPool (skillApt (Key)))  editable = none }
+        }
+    }
+
+    'Field Skills' = list
+    {
+        description = "Exotic Skill, Hardware, Know, Medicine and Pilot need a field, such as Hardware: Electronics or Know: Psychology."
+        singular = "Field skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { autocomplete = ["Exotic Skill: ", "Hardware: Electronics", "Hardware: Robotics", "Hardware: Armorer", "Hardware: Demolitions", "Know: ", "Medicine: Paramedic", "Medicine: Psychosurgery", "Medicine: Biotech", "Pilot: Air", "Pilot: Ground", "Pilot: Space", "Pilot: Nautical"] }
+            Aptitude = string { default = "COG"  keys = aptNames }
+            Points = integer { default = 0  minvalue = 0 }
+            Total = integer { value = aptValue (characterTable, Aptitude) + Points  valuedice = epCheck (characterTable, aptPool (Aptitude))  editable = none }
+        }
+    }
+
+    Reputation = keyvalues
+    {
+        description = "Rep in seven networks. Roll it for favors; a failure uses no favor unless it is a critical. Moxie pays to refresh favors."
+        singular = "Network"
+        keys = ["Circle A", "CivicNet", "EcoWave", "Fame", "Guanxi", "The Eye", "RNA", "ExploreNet"]
+        descriptions = { 'Circle A' = "@-rep: anarchists, Titanians, scum and Extropians."  CivicNet = "c-rep: hypercorps and the Planetary Consortium."  EcoWave = "e-rep: nano-ecologists, preservationists and reclaimers."  Fame = "f-rep: media, socialites and celebrities."  Guanxi = "g-rep: triads, cartels and gangs."  'The Eye' = "i-rep: Firewall's own secret network."  RNA = "r-rep: scientists, argonauts and researchers."  ExploreNet = "x-rep: gatecrashers and exoplanet colonists." }
+        valueType = custom
+        {
+            Score = integer { description = "Rep score, used as a target number." default = 0  minvalue = 0  maxvalue = 99  valuedice = repCheck (characterTable) }
+            Minor = integer { description = "Minor favors used this week (3 a week)." default = 0  minvalue = 0  maxvalue = 3  editable = live }
+            Moderate = integer { description = "Moderate favors used this week (1 a week)." default = 0  minvalue = 0  maxvalue = 1  editable = live }
+            Major = integer { description = "Major favors used this campaign (1)." default = 0  minvalue = 0  maxvalue = 1  editable = live }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Ranged Defense' = integer { description = "Fray / 2: defend against ranged and area attacks." value = skillTotal (characterTable, "Fray") / 2  valuedice = epCheck (characterTable, "Vigor")  editable = none }
+        'Energy Armor' = integer { description = "Morph armor plus worn armor against beam, plasma and fire." value = Morph.'Energy Armor' + armorSum (characterTable, "Energy")  editable = none }
+        'Kinetic Armor' = integer { description = "Morph armor plus worn armor against kinetic hits." value = Morph.'Kinetic Armor' + armorSum (characterTable, "Kinetic")  editable = none }
+        'Wounds per Hit' = string { description = "Damage after armor that causes 1, 2 and 3 wounds." value = toString (Morph.'Wound Threshold') + " / " + toString (Morph.'Wound Threshold' * 2) + " / " + toString (Morph.'Wound Threshold' * 3)  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "Melee rolls Melee, ranged rolls Guns. The defender rolls Fray (half against ranged); a hit needs a success that beats a successful defender's roll."
+        tableLayout = layout { size = wide }
+        source = concat ([weaponAttack ("Unarmed", skillTotal (characterTable, "Melee"), "1d6", "melee", 2)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Ware = list
+    {
+        source = secondary.Ware
+        singular = "Ware"
+        editable = character
+    }
+
+    Traits = list
+    {
+        description = "Ego traits stay with you; morph traits belong to the body."
+        source = secondary.Traits
+        singular = "Trait"
+        editable = character
+    }
+
+    Sleights = list
+    {
+        description = "Psi sleights for asyncs. Psi-chi are always on; psi-gamma use the Psi skill, resisted by WIL Check."
+        source = secondary.Sleights
+        singular = "Sleight"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        'Rez Points' = integer { description = "Experience, spent to raise skills, aptitudes and traits." default = 0  minvalue = 0 }
+        'Last Backup' = string { description = "When and where your ego was last backed up." }
+        Muse = string { description = "Your helper AI: name and personality. Muses have Infosec, Interface and Research 30." }
+    }
+}
+
+npcPenalty (stats) = 10 * stats.Wounds
+
+npcSpend (stats) = if stats.'Threat Pool' > 0 then [{ Field = "creatureTable.Stats.Threat Pool"  Value = stats.'Threat Pool' - 1 }] else []
+
+npcCheck (stats) = ask ("Modifier", modifierLevels, -6, epTest (npcPenalty (stats), npcSpend (stats), "Threat"))
+
+npcAttack (stats, dvText) = ask ("Modifier", modifierLevels, -6, attackTest (npcPenalty (stats), dvText, npcSpend (stats), "Threat"))
+
+isRanged (kind) = kind == "Ranged"
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attacks] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        COG = integer { default = 10 }
+        INT = integer { default = 10 }
+        REF = integer { default = 10 }
+        SAV = integer { default = 10 }
+        SOM = integer { default = 10 }
+        WIL = integer { default = 10 }
+        Initiative = modifier { default = 4  valuedice = 1d6 }
+        'Threat Pool' = integer { description = "Points the GM spends as Insight, Moxie, Vigor or Flex." default = 0  minvalue = 0  editable = live }
+        'Energy Armor' = integer { default = 0 }
+        'Kinetic Armor' = integer { default = 0 }
+        'Wound Threshold' = integer { default = 7 }
+        Durability = integer { default = 35 }
+        'Death Rating' = integer { default = 53 }
+        Lucidity = integer { default = 40 }
+        'Trauma Threshold' = integer { default = 8 }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Wounds = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Stress = integer { default = 0  minvalue = 0  editable = live }
+        Traumas = integer { default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4" }
+        Movement = string { default = "Walker 4/20" }
+        State = string { value = physicalState (Damage, Durability, 'Death Rating')  visible = none  indicator = "#555555" }
+    }
+    Skills = list
+    {
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Target = integer { default = 40  valuedice = npcCheck (creatureTable.Stats) }
+            Notes = string {}
+        }
+    }
+    Attacks = list
+    {
+        description = "Attack skill and Damage Value. The roll window rolls damage after a hit."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Skill = integer { default = 40  valuedice = npcAttack (creatureTable.Stats, DV)  action = if isRanged (Kind) then "ranged" else "melee"  reach = 2 }
+            DV = string { default = "1d10" }
+            Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
+            Damage = integer { value = flatOf (DV)  valuedice = dvRoll (DV)  render = DV  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Ware = string { multiline = true }
+        Traits = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+shellWeapon = custom
+{
+    Name = string {}
+    Skill = integer { description = "The operator's Guns or Interface, or the bot AI's skill." default = 40  valuedice = attackFixed (0, DV)  action = "ranged" }
+    DV = string { default = "2d10" }
+    Damage = integer { value = flatOf (DV)  valuedice = dvRoll (DV)  render = DV  editable = none }
+}
+
+botTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/eclipsephase/bot-entity.svg"  important = [Bot, Weapons] }
+    Bot = table
+    {
+        description = "A robotic shell, run by its AI, remote-controlled or jammed. Pick a model to fill in the numbers."
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { default = "Gnat"  keys = botNames }
+        Kind = string { default = botStat (Model, botKinds) }
+        Size = string { default = botStat (Model, botSizes)  keys = ["VS", "S", "M", "L", "VL"] }
+        Initiative = modifier { description = "The bot AI's Initiative, or the operator's." default = 4  valuedice = 1d6 }
+        Vigor = integer { default = botStat (Model, botVigor)  minvalue = 0  editable = live }
+        Flex = integer { default = botStat (Model, botFlex)  minvalue = 0  editable = live }
+        'Energy Armor' = integer { default = botStat (Model, botEnergy) }
+        'Kinetic Armor' = integer { default = botStat (Model, botKinetic) }
+        'Wound Threshold' = integer { default = botStat (Model, botWT) }
+        Durability = integer { default = botStat (Model, botDurability) }
+        'Death Rating' = integer { default = botStat (Model, botDR) }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Wounds = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Movement = string { default = botStat (Model, botMovement) }
+        Operator = string {}
+        State = string { value = physicalState (Damage, Durability, 'Death Rating')  visible = none  indicator = "#555555" }
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = shellWeapon
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Ware = string { default = botStat (Model, botWare)  multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/eclipsephase/vehicle-entity.svg"  important = [Vehicle, Weapons] }
+    Vehicle = table
+    {
+        description = "Vehicles, exosuits and spacecraft. The pilot rolls Pilot; jammers sleeve into it. Pick a model to fill in the numbers."
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { default = "Ground Car"  keys = vehicleNames }
+        Kind = string { default = vehicleStat (Model, vehicleKinds) }
+        Size = string { default = vehicleStat (Model, vehicleSizes) }
+        Passengers = integer { default = vehicleStat (Model, vehiclePassengers) }
+        Vigor = integer { default = vehicleStat (Model, vehicleVigor)  minvalue = 0  editable = live }
+        Flex = integer { default = vehicleStat (Model, vehicleFlex)  minvalue = 0  editable = live }
+        'Energy Armor' = integer { default = vehicleStat (Model, vehicleEnergy) }
+        'Kinetic Armor' = integer { default = vehicleStat (Model, vehicleKinetic) }
+        'Wound Threshold' = integer { default = vehicleStat (Model, vehicleWT) }
+        Durability = integer { default = vehicleStat (Model, vehicleDurability) }
+        'Death Rating' = integer { default = vehicleStat (Model, vehicleDR) }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Wounds = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Movement = string { default = vehicleStat (Model, vehicleMovement) }
+        Pilot = integer { description = "The pilot's Pilot skill for maneuvers." default = 40  valuedice = epFixed (0) }
+        State = string { value = physicalState (Damage, Durability, 'Death Rating')  visible = none  indicator = "#555555" }
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = shellWeapon
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Ware = string { default = vehicleStat (Model, vehicleWare)  multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+epMorph = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/eclipsephase/morph.svg"
+        sortedBy = sort { prefix = "MP" sort = Stats.MP }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Type = string { keys = ["Biomorph", "Pod", "Uplift", "Synthmorph", "Infomorph", "Flexbot"] }
+        MP = integer { description = "Morph Points cost at character creation." default = 1 }
+        Availability = integer { default = 50 }
+        Durability = integer { default = 30 }
+        'Wound Threshold' = integer { default = 6 }
+        'Death Rating' = integer { default = 45 }
+        Insight = integer { default = 0 }
+        Moxie = integer { default = 0 }
+        Vigor = integer { default = 0 }
+        Flex = integer { default = 0 }
+        Armor = string { description = "Energy / kinetic armor of its frame." }
+        Movement = string {}
+        Ware = string { multiline = true }
+        Traits = string {}
+        Notes = string {}
+    }
+}
+
+epTrait = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/unspecified.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }, filter { name = "Applies to" prefix = "" filter = Stats.Applies }]
+    }
+    Stats = table
+    {
+        Type = string { keys = ["Positive", "Negative"] }
+        Applies = string { keys = ["Ego", "Morph", "Ego or Morph"] }
+        Cost = string { description = "CP cost per level." }
+        Summary = string {}
+    }
+}
+
+epSleight = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Level" prefix = "Psi-" filter = Stats.Level }, filter { name = "Action" prefix = "" filter = Stats.Action }]
+    }
+    Stats = table
+    {
+        Level = string { keys = ["Chi", "Gamma", "Epsilon"] }
+        Action = string {}
+        Duration = string {}
+        Summary = string {}
+    }
+}
+
+epWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Melee", "Ranged"] }
+        Category = string {}
+        DV = string { description = "Damage Value, such as 2d10+2." }
+        'Fire Modes' = string { description = "SS single shot, SA semi-auto, BF burst fire, FA full auto." }
+        Range = integer { description = "Range rating in metres: -10 beyond 10 m, and -10 more per multiple past it." default = 0 }
+        Ammo = string {}
+        Complexity = string {}
+        Notes = string {}
+    }
+}
+
+epArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string {}
+        Energy = string {}
+        Kinetic = string {}
+        Stackable = string { description = "Only one non-stackable armor counts at a time." keys = ["Yes", "No"] }
+        Complexity = string {}
+        Notes = string {}
+    }
+}
+
+epWare = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/eclipsephase/ware.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string {}
+        Kinds = string { description = "B bioware, C cyberware, H hardware, M meshware, N nanoware." }
+        Complexity = string {}
+        Summary = string {}
+    }
+}
+
+epGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string {}
+        Complexity = string { description = "Min, Mod, Maj or Rare, /R if restricted, and its GP cost." }
+        Summary = string {}
+    }
+}
+
+transhumanNameSetting = nameSetting
+{
+    name = "Transhuman system"
+    characters = [generator { library = "Galaxy people" variant = "Human" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Galaxy people" variant = "Callsign" }, generator { library = "Neon streets" variant = "Exec" }]
+    creatures = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Neon streets" variant = "Gang" }]
+    Location = [generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "Moon" }, generator { library = "Galaxy places" variant = "City" }, generator { library = "Neon streets" variant = "Corporation" }, generator { library = "Neon streets" variant = "Club" }]
+    Bots = generator { library = "Galaxy people" variant = "Droid" }
+    Vehicles = [generator { library = "Galaxy ships" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Freighter" }, generator { library = "Galaxy ships" variant = "Fighter" }]
+}
+
+EclipsePhase = system
+{
+    hints = [
+        hint
+        {
+            title = "Ego and morph"
+            topic = "Getting started"
+            text = ["Build the ego: background, career, interest and faction give skills; pick an aptitude template (six aptitudes, 5 to 30). Then pick a morph in the Morph block, which fills in its pools, Durability, armor and ware.", "Resleeving is just picking another morph: the ego's skills stay, the pools and health change."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll d100 (00-99) at or under skill + modifier. The roll asks for the modifier, from -60 to +60, and takes -10 per wound and trauma off by itself.", "Doubles are criticals; 00 is always a critical success, 99 a critical failure. A success of 33+ is superior, 66+ two superiors; a failure of 66 or less is a superior failure, 33 or less two.", "When flipping the dice (83 to 38) would help, the roll window offers to spend a pool point on it."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Attacks are opposed: the attacker rolls Melee or Guns, the defender Fray (half against ranged). A success that beats a successful defender hits; then roll damage from the roll window.", "Each superior success adds +1d6 DV, a critical doubles it. Armor (energy or kinetic) comes off; every Wound Threshold of damage in one hit is a wound. Damage at Durability incapacitates, at Death Rating kills."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative: 1d6 + (INT + REF) / 5. Highest acts first. Spend Vigor (or Insight for mental actions) to go first or take an extra action."]
+        },
+        hint
+        {
+            title = "Pools and rep"
+            topic = "Play"
+            text = ["Long recharge (4 hours, once a day) fills the pools; a short one gives 1d6 points to share out. Rep tests ask the favor size; New week clears Minor and Moderate favors."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Bots = botTable
+    Vehicles = vehicleTable
+    Morphs = epMorph
+    Traits = epTrait
+    Sleights = epSleight
+    Weapons = epWeapon
+    Armor = epArmor
+    Ware = epWare
+    Gear = epGear
+    secondaryTypes = ["Weapons", "Armor", "Ware", "Traits", "Sleights", "Gear"]
+    otherLibararyTypes = ["Morphs"]
+    extraEntityTypes = [entityTypeDescription ("Bots", "bot", true, "/systems/eclipsephase/bot-entity.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/eclipsephase/vehicle-entity.svg", [])]
+    description = "Eclipse Phase Second Edition: transhuman horror and conspiracy with d100 tests, criticals on doubles, superior results, pools, egos and morphs"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d100, 1d10, 1d6]
+    cssFiles = ["/systems/eclipsephase/eclipsephase.css"]
+    libraries = ["/systems/eclipsephase/eclipsephase.json", "/systems/names/scifi.json", "/systems/names/cyberpunk.json", "/systems/tables/scifi.json"]
+    nameSettings = [transhumanNameSetting]
+}
