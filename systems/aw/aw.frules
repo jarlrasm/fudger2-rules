@@ -1,0 +1,451 @@
+#include "/systems/common.frules"
+
+awOutcome (total) =
+    if total > 9 then "Strong hit"
+    else if total > 6 then "Weak hit"
+    else "Miss"
+
+awText (total) =
+    if total > 11 then "12+: you do it, and with an advanced move something more"
+    else if total > 9 then "10+: you do it"
+    else if total > 6 then "7-9: you do it, but at a cost, a worse outcome or a hard choice"
+    else "6-: miss, the MC makes as hard a move as they like"
+
+awResult (total, highlighted) =
+{
+    Text = toString (total) + ", " + awText (total) + (if highlighted then "; highlighted stat, mark experience" else "")
+    Value = total
+    Outcome = awOutcome (total)
+}
+
+awRoll (extra, highlighted) = ([2d6], ((baseline, throws)->awResult (baseline + extra + sum (first (throws).rolls), highlighted)))
+
+awBonus (char) = char.Status.Forward + char.Status.Ongoing
+
+awDice (char, highlighted) = ask ("Help +1 or interference -2", 0, (n)->awRoll (awBonus (char) + n, highlighted))
+
+awPowerRoll (extra, highlighted) = ([2d6], ((baseline, throws)->awResult (baseline + extra + asked + sum (first (throws).rolls), highlighted)))
+
+awRoadDice (char, highlighted) = ask ("Help +1 or interference -2", 0, (n)->ask ("Your power minus theirs", awPowerRoll (awBonus (char) + n, highlighted)))
+
+sufferText (total) =
+    if total > 9 then "10+: the MC picks one: you are out of action, it is worse than it looked (+1 harm), or two from the 7-9 list"
+    else if total > 6 then "7-9: the MC picks one: you lose your footing, lose your grip, lose track of someone or something, or miss something important"
+    else "6-: the MC may still pick one from the 7-9 list, and if so you take 1 harm less"
+
+sufferResult (total) =
+{
+    Text = toString (total) + ", " + sufferText (total)
+    Value = total
+    Outcome = if total > 9 then "Failure" else if total > 6 then "Partial" else "Success"
+}
+
+sufferHarm = ask ("Harm suffered after armor", ([2d6], ((baseline, throws)->sufferResult (asked + sum (first (throws).rolls)))))
+
+harmState (harm, stabilized) =
+    if harm > 5 then "12:00"
+    else if harm > 3 and not (stabilized) then "Bleeding out"
+    else if harm > 2 then "Badly hurt"
+    else ""
+
+npcHarmState (harm) =
+    if harm > 3 then "Dead"
+    else if harm > 2 then "Dying"
+    else if harm > 1 then "Badly hurt"
+    else ""
+
+gangHarmState (harm) =
+    if harm > 4 then "Wiped out"
+    else if harm > 3 then "Routed"
+    else if harm > 1 then "Breaking"
+    else ""
+
+vehicleHarmState (harm) =
+    if harm > 4 then "Wrecked"
+    else if harm > 2 then "Crippled"
+    else ""
+
+weaponStat (weapon, field, fallback) = valueOr (weapon.data.weaponStats.Stats, field, fallback)
+
+gearArmor (gear) = valueOr (gear.data.gearStats.Stats, "Armor", 0)
+
+rangeOf (range) =
+    if contains (range, "far") then 100
+    else if contains (range, "close") then 20
+    else 0
+
+reachOf (range) = if contains (range, "intimate") then 1 else 2
+
+weaponAttack (name, rating, highlighted, harm, kind, reachMetres, rangeMetres, tags) = custom
+{
+    Name = name
+    Roll = modifier { value = rating  valuedice = awDice (characterTable, highlighted)  action = kind  reach = reachMetres  range = rangeMetres }
+    Harm = harm
+    Tags = tags
+}
+
+attackFor (char, weapon) =
+    weaponAttack (
+        weapon.Name,
+        char.Stats.Hard.Value,
+        char.Stats.Hard.Highlighted,
+        weaponStat (weapon, "Harm", 0),
+        if rangeOf (toLower (weaponStat (weapon, "Range", ""))) > 0 then "ranged" else "melee",
+        reachOf (toLower (weaponStat (weapon, "Range", ""))),
+        rangeOf (toLower (weaponStat (weapon, "Range", ""))),
+        weaponStat (weapon, "Tags", ""))
+
+bestArmor (char) = max (0, max (map ((g)->gearArmor (g), char.Gear)))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Stats, Harm, Status, Attacks] }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Playbook = string { description = "The character's playbook: their archetype, starting moves and gear." keys = ["The Angel", "The Battlebabe", "The Brainer", "The Chopper", "The Driver", "The Gunlugger", "The Hardholder", "The Hocus", "The Maestro D", "The Savvyhead", "The Skinner", "The Quarantine", "The Faceless", "The Hoarder", "The Waterbearer", "Other"] }
+        Look = string { description = "How the character looks: man, woman, ambiguous, clothes, face, eyes, body." }
+        Experience = slots { description = "Mark one when you roll a highlighted stat, and when Hx goes past +3. Five marks give an improvement." number = 5  editable = live  allowedchange = increaseAndClear }
+    }
+
+    Stats = keyvalues
+    {
+        description = "Stats, added to 2d6 for moves: 10+ you do it, 7-9 at a cost, 6- the MC moves. Highlighted stats mark experience when rolled."
+        tableLayout = layout { size = wide }
+        keys = ["Cool", "Hard", "Hot", "Sharp", "Weird"]
+        valueType = custom
+        {
+            Value = modifier { default = 0  minvalue = -3  maxvalue = 3  valuedice = awDice (characterTable, Highlighted) }
+            Highlighted = bool { description = "Highlighted this session by the MC or another player. Rolling it marks experience." default = false  editable = live }
+        }
+        descriptions =
+        {
+            Cool = "Cool: keeping your head and acting under fire."
+            Hard = "Hard: violence, threats and taking things by force."
+            Hot = "Hot: charm, sex appeal and getting people to do what you want."
+            Sharp = "Sharp: noticing, reading people and situations, thinking fast."
+            Weird = "Weird: the psychic maelstrom and everything strange."
+        }
+    }
+
+    Harm = table
+    {
+        description = "The harm countdown. 3:00 and 6:00 heal with time, past 9:00 it gets worse unless stabilized, 12:00 is death."
+        tableLayout = layout { columns = 2 }
+        Countdown = slots { description = "Mark one segment per harm suffered." number = 6  editable = live  labels = ["3:00", "6:00", "9:00", "10:00", "11:00", "12:00"]  indicator = "#d64545"  indicatorLabel = "Harm" }
+        Stabilized = bool { description = "Someone has stabilized the injury, so it no longer gets worse." default = false  editable = live }
+        Armor = integer { description = "The best armor among your gear. Subtract it from harm taken." value = bestArmor (characterTable)  editable = none }
+        State = string { value = harmState (Countdown.realvalue, Stabilized)  visible = none  indicator = "#d64545" }
+        'Suffer harm' = modifier { description = "When you suffer harm, roll plus the harm suffered after armor. High is bad." value = 0  valuedice = sufferHarm  editable = none }
+        'Heal with time' = button { description = "Time passes: harm at 6:00 or below heals completely. Worse harm needs care."  editable = live  onClick = updates { (root.Harm.Countdown.realvalue) = if Countdown.realvalue > 2 then Countdown.realvalue else 0 } }
+        'Life untenable' = string { description = "When life becomes untenable: come back with -1 Hard, come back with +1 Weird (max +3), change to a new playbook, or die." keys = ["", "Came back with -1 Hard", "Came back with +1 Weird", "Changed playbook", "Died"] }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 1 }
+        Forward = modifier { description = "Bonus or penalty for your next roll only. Clear it after the roll." default = 0  editable = live  indicator = "#3a7bd5"  indicatorLabel = "Forward" }
+        Ongoing = modifier { description = "Bonus or penalty on every roll while it lasts." default = 0  editable = live }
+        Barter = integer { description = "Barter: the jingle, oddments and favours you trade and live on." default = 0  minvalue = 0  editable = live }
+        Hold = integer { description = "Hold from moves such as read a sitch, spent one for one." default = 0  minvalue = 0  editable = live }
+    }
+
+    Hx = list
+    {
+        description = "History with each other character, from -3 to +3. Roll it to help or interfere. When it would go past +3, reset it to +1 and mark experience."
+        singular = "Character"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Hx = modifier { default = 0  minvalue = -3  maxvalue = 3  editable = live  valuedice = awDice (characterTable, false) }
+        }
+    }
+
+    'Basic Moves' = table
+    {
+        description = "The moves every character has, with the stat they roll."
+        tableLayout = layout { columns = 2 }
+        'Do something under fire' = modifier { description = "Act under fire, or dig in to endure it. Roll +Cool." value = Stats.Cool.Value  valuedice = awDice (characterTable, Stats.Cool.Highlighted)  editable = none }
+        'Go aggro' = modifier { description = "Threaten someone into giving way. Roll +Hard." value = Stats.Hard.Value  valuedice = awDice (characterTable, Stats.Hard.Highlighted)  editable = none  action = melee  reach = 20 }
+        'Seize by force' = modifier { description = "Fight to take or hold something. Roll +Hard and exchange harm." value = Stats.Hard.Value  valuedice = awDice (characterTable, Stats.Hard.Highlighted)  editable = none  action = melee  reach = 2 }
+        'Seduce or manipulate' = modifier { description = "Get someone to do what you want with leverage or promises. Roll +Hot." value = Stats.Hot.Value  valuedice = awDice (characterTable, Stats.Hot.Highlighted)  editable = none }
+        'Read a sitch' = modifier { description = "Size up a charged situation and ask the MC questions. Roll +Sharp." value = Stats.Sharp.Value  valuedice = awDice (characterTable, Stats.Sharp.Highlighted)  editable = none }
+        'Read a person' = modifier { description = "Read someone in a charged interaction and ask questions. Roll +Sharp." value = Stats.Sharp.Value  valuedice = awDice (characterTable, Stats.Sharp.Highlighted)  editable = none }
+        'Open your brain' = modifier { description = "Open your brain to the world's psychic maelstrom. Roll +Weird." value = Stats.Weird.Value  valuedice = awDice (characterTable, Stats.Weird.Highlighted)  editable = none }
+    }
+
+    'Battle Moves' = table
+    {
+        description = "Moves for when the action tips over into battle."
+        tableLayout = layout { columns = 2 }
+        'Lay down fire' = modifier { description = "Pin the enemy down with fire. Roll +Hard." value = Stats.Hard.Value  valuedice = awDice (characterTable, Stats.Hard.Highlighted)  editable = none  action = ranged  range = 100 }
+        'Stand overwatch' = modifier { description = "Cover an ally from a position. Roll +Cool." value = Stats.Cool.Value  valuedice = awDice (characterTable, Stats.Cool.Highlighted)  editable = none }
+        'Keep an eye out' = modifier { description = "Watch for what the enemy does next. Roll +Sharp." value = Stats.Sharp.Value  valuedice = awDice (characterTable, Stats.Sharp.Highlighted)  editable = none }
+        'Bait a trap' = modifier { description = "Set a trap and lure the enemy in. Roll +Sharp." value = Stats.Sharp.Value  valuedice = awDice (characterTable, Stats.Sharp.Highlighted)  editable = none }
+        'Turn the tables' = modifier { description = "Turn the enemy's move against them. Roll +Sharp." value = Stats.Sharp.Value  valuedice = awDice (characterTable, Stats.Sharp.Highlighted)  editable = none }
+    }
+
+    'Road War' = table
+    {
+        description = "Vehicle moves, rolled +Cool. Give your vehicle's power minus the other's when it counts."
+        tableLayout = layout { columns = 2 }
+        'Outdistance or overtake' = modifier { description = "Race another vehicle. Roll +Cool, plus your power minus theirs." value = Stats.Cool.Value  valuedice = awRoadDice (characterTable, Stats.Cool.Highlighted)  editable = none }
+        'Deal with bad terrain' = modifier { description = "Drive through rough ground. Roll +Cool, plus your vehicle's power or handling." value = Stats.Cool.Value  valuedice = awRoadDice (characterTable, Stats.Cool.Highlighted)  editable = none }
+        'Shoulder another vehicle' = modifier { description = "Ram or force another vehicle. Roll +Cool, plus your power minus theirs." value = Stats.Cool.Value  valuedice = awRoadDice (characterTable, Stats.Cool.Highlighted)  editable = none  action = melee  reach = 3 }
+        'Board a moving vehicle' = modifier { description = "Leap from one moving vehicle to another. Roll +Cool." value = Stats.Cool.Value  valuedice = awDice (characterTable, Stats.Cool.Highlighted)  editable = none }
+    }
+
+    'Playbook Moves' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Moves
+        singular = "Move"
+        editable = character
+    }
+
+    'Other Moves' = list
+    {
+        description = "Moves written in by hand, from improvements or other playbooks."
+        tableLayout = layout { size = wide }
+        singular = "Move"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Your weapons, rolled +Hard to go aggro or seize by force. Harm is what they inflict."
+        tableLayout = layout { size = wide }
+        source = map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Holdings = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Playbook extras' = string { description = "The playbook's special things: a gang, a holding, a workspace, followers, a car, an angel kit." multiline = true }
+        Special = string { description = "The playbook's special move, when it triggers and what it does." multiline = true }
+        Improvements = string { description = "Improvements taken so far." multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Threat, Attacks] }
+    Threat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { description = "The kind of threat, which sets its impulse and moves." keys = ["Warlord", "Grotesque", "Brute", "Affliction", "Landscape", "Terrain", "Vehicle", "NPC"] }
+        Kind = string { description = "The threat's kind within its type, such as Slaver, Cannibal or Mob." }
+        Impulse = string { description = "What the threat wants, which guides how the MC plays it." }
+        Harm = integer { description = "Harm taken. 2 is badly hurt, 3 dying without help, 4 dead." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Armor = integer { description = "Armor subtracted from harm taken." default = 0 }
+        State = string { value = npcHarmState (Harm)  visible = none  indicator = "#d64545" }
+        Countdown = clock { description = "The threat's countdown: what happens if no one stops it." segments = 6  editable = live }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Harm = integer { default = 2  action = melee  reach = 2 }
+            Tags = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Moves = string { description = "The threat's moves, which the MC makes when it is their turn to say." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+gangTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/aw/gang-entity.svg"  important = [Gang, Attacks] }
+    Gang = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Size = string { description = "Each size step bigger than the enemy deals +1 harm and takes -1 harm." default = "Small"  keys = ["Small", "Medium", "Large"] }
+        Leader = string { description = "Who leads the gang. A strong leader holds them together under harm." }
+        Harm = integer { description = "Harm taken. At 2 or more a gang with a weak leader breaks; at 4 even a strong one routs." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Armor = integer { description = "Armor subtracted from harm taken." default = 0 }
+        State = string { value = gangHarmState (Harm)  visible = none  indicator = "#d64545" }
+        Tags = string { description = "Tags such as savage, disciplined, rowdy or well-armed." }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Harm = integer { default = 2  action = melee  reach = 2 }
+            Tags = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/aw/vehicle-entity.svg"  important = [Vehicle] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Frame = string { description = "The vehicle's frame, which sets its base power and massive." keys = ["Bike", "Car", "Large", "Other"] }
+        Power = modifier { description = "Power: speed and muscle, compared with the other vehicle in road war moves." default = 1  minvalue = 0  maxvalue = 3 }
+        Looks = string { description = "What the vehicle looks like: sleek, vintage, battered, garish." }
+        Strengths = string { description = "What the vehicle is good at: fast, rugged, quick, roomy." }
+        Weakness = string { description = "What is wrong with it: loud, guzzler, slow, unreliable." }
+        Armor = integer { description = "Armor subtracted from harm the vehicle and those inside take." default = 0 }
+        Massive = integer { description = "Massive: the harm the vehicle deals when it rams, and its toughness." default = 2 }
+        Harm = integer { description = "Harm taken. 3 or more and it is crippled, 5 wrecked." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        State = string { value = vehicleHarmState (Harm)  visible = none  indicator = "#d64545" }
+        Ram = integer { description = "Ram something: deals the vehicle's massive as harm." value = Massive  editable = none  action = melee  reach = 3 }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "Harm" sort = Stats.Harm }
+        filters = [filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        Harm = integer { default = 2 }
+        Range = string { keys = ["intimate", "hand", "close", "far", "close/far"] }
+        Tags = string {}
+    }
+}
+
+gearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Armor", "Gear", "Oddity", "Drug", "Tool"] }
+        Armor = integer { default = 0 }
+        Tags = string {}
+    }
+}
+
+moveStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Playbook }
+        filters = [filter { name = "Playbook" prefix = "" filter = Stats.Playbook }, filter { name = "Stat" prefix = "" filter = Stats.Stat }]
+    }
+    Stats = table
+    {
+        Playbook = string {}
+        Stat = string { keys = ["", "Cool", "Hard", "Hot", "Sharp", "Weird", "Hx"] }
+    }
+}
+
+ApocalypseWorld = system
+{
+    hints = [
+        hint
+        {
+            title = "Playbooks"
+            topic = "Getting started"
+            text = ["Each player picks a playbook, assigns its stats, picks moves, gear and a look, then goes around the table giving Hx. The MC highlights one stat on each sheet and the player to their left another."]
+        },
+        hint
+        {
+            title = "Moves"
+            topic = "Play"
+            text = ["When what a character does triggers a move, roll 2d6 + the stat: 10+ they do it, 7-9 they do it at a cost or with a hard choice, 6- the MC makes as hard a move as they like. Rolling a highlighted stat marks experience."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative. The MC moves the spotlight and makes a move whenever the players look to them or miss a roll."]
+        },
+        hint
+        {
+            title = "Harm"
+            topic = "Combat"
+            text = ["Weapons inflict harm minus armor; then roll suffer harm, plus the harm suffered. The countdown runs 3:00, 6:00, 9:00, 10:00, 11:00, 12:00. Past 9:00 it gets worse unless stabilized; at 12:00 life becomes untenable."]
+        },
+        hint
+        {
+            title = "Threats, gangs and vehicles"
+            topic = "Getting started"
+            text = ["Make threats as creatures with a type, kind, impulse and countdown. Gangs and Vehicles have sheets of their own: a gang's size changes the harm it gives and takes, a vehicle's power counts in road war moves."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    entityTypeNames = [entityTypeName ("Creature", "Threat", "Threats")]
+    Gangs = gangTable
+    Vehicles = vehicleTable
+    Weapons = weaponStats
+    Gear = gearStats
+    Moves = moveStats
+    secondaryTypes = ["Weapons", "Gear", "Moves"]
+    extraEntityTypes = [entityTypeDescription ("Gangs", "gang", true, "/systems/aw/gang-entity.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/aw/vehicle-entity.svg", [])]
+    description = "Apocalypse World 2nd edition: the original Powered by the Apocalypse game of survival, hard choices and harm countdowns in a ruined world"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [2d6]
+    cssFiles = ["/systems/aw/aw.css"]
+    libraries = ["/systems/names/wasteland.json"]
+    nameSettings = [apocalypseNameSetting]
+}
+
+apocalypseNameSetting = nameSetting
+{
+    name = "Apocalypse"
+    characters = [generator { library = "Wasteland" variant = "Survivor" }, generator { library = "Wasteland" variant = "Mutant" }]
+    creatures = [generator { library = "Wasteland" variant = "Survivor" }, generator { library = "Wasteland" variant = "Mutant" }]
+    Location = [generator { library = "Wasteland" variant = "Settlement" }, generator { library = "Wasteland" variant = "Ruin" }]
+    Gangs = generator { library = "Wasteland" variant = "Raiders" }
+    Weapons = generator { library = "Wasteland" variant = "Scrap weapon" }
+}
