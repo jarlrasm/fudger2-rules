@@ -13,14 +13,14 @@ Every roll on the sheet asks for a modifier and the TN; leave the TN empty when 
 **Going bust:** if half or more of the dice rolled show 1, the roll goes bust: something goes wrong, whatever the total. A huckster's bust is backlash from the manitou.
 
 ## Fate chips
-Players draw three chips from the pot at the start of a session. After a roll, a chip adds one more die of the same type (the roll window offers it, spending white chips first, then red, then blue). Chips can also buy off wounds just taken: white one level, red two, blue three. When a red chip is spent, the Marshal draws a chip too. At the end of the session, Cash In turns chips into bounty points (white 1, red 2, blue 3). Hand out chips for good play and brave choices.
+Players draw three chips from the pot at the start of a session. After a roll, a white chip adds one more die of the same type to the roll; a red or blue chip instead rolls one bonus die and adds it to the best die, once per roll, and no white chip can follow it. The roll window offers them, white chips first, then red, then blue. Chips can also buy off wounds just taken: white one level, red two, blue three. When a red chip is spent, the Marshal draws a chip too. At the end of the session, Cash In turns chips into bounty points (white 1, red 2, blue 3). Hand out chips for good play and brave choices.
 
 ## Initiative
 Each round every combatant rolls Quickness (Action Cards on the sheet) against Fair (5) and draws one action card, plus one for a success and each raise; a bust draws just one. Cards act from Ace down, suits break ties (spades, hearts, diamonds, clubs). A red joker is a bonus; a black joker is bad news. A hero may keep one card up his sleeve for later rounds. The app's Deal initiative button deals one card from the 54-card deck to each combatant; deal extra cards by hand when a roll earns them.
 
 ## Combat and damage
 - Shootin', Throwin' and Bow roll against Fair (5), -1 for each range increment past the first. Fightin' rolls against Fair (5) adjusted for the defender's skill.
-- Damage dice are added together and ace too. STR in a weapon's damage adds the Strength dice. The Damage roll in Attacks rolls them and a d20 hit location (legs, guts, gizzards, arms, noggin), and asks for the target's Size.
+- Damage dice are added together and ace too. STR in a weapon's damage adds a Strength roll: the Strength dice rolled as a trait, keeping the best die (aces count). The Damage roll in Attacks rolls them and a d20 hit location (legs, guts, gizzards, arms, noggin), and asks for the target's Size.
 - Each full Size in damage (6 for a man) is one wound level in that location: Light, Heavy, Serious, Critical, Maimed. Mark it under Wounds. The worst level anywhere is the penalty to every roll. A maimed head or guts kills; a maimed limb is useless.
 - Wounds also cost Wind, as do running, cold and some hexes. Wind is Vigor plus Spirit die types; at 0 the hero drops. A wounded hero may have to make a Vigor check or be Stunned. Catch Your Breath restores Wind after the fight.
 

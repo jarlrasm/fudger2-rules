@@ -26,7 +26,7 @@ The usual Conditions: **Exhausted** (clears after a long rest), **Frightened** (
 - **Short rest** (a Turn): d6+1 HP back, clears Frightened.
 - **Long rest** (a Watch, with a meal): all HP back, clears Exhausted, Frightened and Hungry. If HP was already full, d6 back to one attribute.
 - **Full rest** (a week in safety, about 20p): HP and attributes restored, most Conditions cleared.
-The sheet's buttons do the clearing.
+The sheet's buttons do the clearing, in the inventory and Grit slots only: take Conditions under **Over the limit** off by hand.
 
 ## Magic
 Spells are spirits held in carved tablets, carried in a slot. Pick a **power** up to the usage dots left and roll that many d6: **[DICE]** is the power and **[SUM]** the total. Each 4-6 marks a usage dot; when all are marked the spell is depleted until its recharge is done. Each **6** is a **miscast**: d6 WIL damage per six, then a WIL save or the **Drained** Condition. The Cast button in a spell's slot rolls all of this.
