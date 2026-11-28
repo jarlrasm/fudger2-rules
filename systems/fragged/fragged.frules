@@ -1,0 +1,841 @@
+#include "/systems/common.frules"
+
+attributeNames = ["Strength", "Reflexes", "Movement", "Focus", "Intelligence", "Perception"]
+
+systemNames = ["Hull", "Engines", "Crew", "Power", "CPU", "Sensors"]
+
+raceNames = ["Corporation", "Kaltoran", "Legion", "Nephilim", "Twi-Far", "Zhou"]
+
+combatSkillNames = ["Small Arms", "Heavy Arms", "Tactical", "Exotic"]
+
+qualityNames = ["Common", "Uncommon", "Rare"]
+
+coverNames = ["None", "Light", "Heavy", "Entrenched"]
+
+sixes (rolls) = count (filter ((x)->x == 6, rolls))
+
+lowestDie (rolls) = first (sort (rolls))
+
+keptTwo (rolls) = [item (0, reverse (sort (rolls))), item (1, reverse (sort (rolls)))]
+
+trainedBonus (trained) = if trained then 1 else -2
+
+strongText (n) =
+    if n <= 0 then ""
+    else if n == 1 then ", 1 Strong Hit"
+    else ", " + toString (n) + " Strong Hits"
+
+verdictText (total, target) =
+    if total > target then ": Success by " + toString (total - target)
+    else if total == target then ": Success"
+    else ": Failure by " + toString (target - total)
+
+checkOutcome (total, target, answered, strong) =
+    if answered and total >= target then "Success"
+    else if answered then "Failure"
+    else if strong > 0 then "Strong Hit"
+    else ""
+
+canEffort (rolls, used, effort) = effort and sixes (rolls) - used > 0 and lowestDie (rolls) < 6
+
+checkPushLabel (rolls, used, effort, fate) =
+    if canEffort (rolls, used, effort) then "Effort, re-roll the lowest die"
+    else "Fate re-roll, " + toString (fate) + " left"
+
+checkPushSets (rolls, used, effort, fate, field) =
+    if canEffort (rolls, used, effort) then []
+    else if fate > 0 and field != "" then [{ Field = field  Value = fate - 1 }]
+    else []
+
+feCheck (rolls, mod, target, answered, used, effort, fate, field, note) =
+{
+    Text = toString (sum (rolls) + mod) + (if answered then " vs " + toString (target) + verdictText (sum (rolls) + mod, target) else "") + strongText (sixes (rolls) - used) + note
+    Value = sum (rolls) + mod
+    Outcome = checkOutcome (sum (rolls) + mod, target, answered, sixes (rolls) - used)
+    Push = if canEffort (rolls, used, effort) then effortPush (rolls, mod, used, effort, fate, field)
+        else if fate > 0 then fatePush (mod, effort, fate, field)
+        else 0
+    PushLabel = checkPushLabel (rolls, used, effort, fate)
+    PushSets = checkPushSets (rolls, used, effort, fate, field)
+}
+
+effortPush (rolls, mod, used, effort, fate, field) = ([dice { number = 1  sides = 6  label = "Effort" }],
+    ((baseline, throws)->feCheck (concat (keptTwo (rolls), first (throws).rolls), mod, asked, answered, used + 1, effort, fate, field, ", after Effort")))
+
+fatePush (mod, effort, fate, field) = ([dice { number = 3  sides = 6  label = "Fate re-roll" }],
+    ((baseline, throws)->feCheck (first (throws).rolls, mod, asked, answered, 0, effort, fate - 1, field, ", Fate re-roll")))
+
+feSkillDice (mod, effort, fate, field) = ([dice { number = 3  sides = 6 }],
+    ((baseline, throws)->feCheck (first (throws).rolls, mod, asked, answered, 0, effort, fate, field, "")))
+
+feSkill (mod, effort, fate, field) = ([dice { number = 3  sides = 6 }],
+    ((baseline, throws)->feCheck (first (throws).rolls, mod, 0, false, 0, effort, fate, field, "")))
+
+feSkillAsk (mod, effort, fate, field) = ask ("Description bonus or penalty", 0, (n)->ask ("Difficulty", feSkillDice (mod + n, effort, fate, field)))
+
+fateField = "characterTable.Fate.Rerolls"
+
+nameOf (names, die) = if die >= 1 and die <= count (names) then item (die - 1, names) else ""
+
+critNames (n, rolls, names) =
+    nameOf (names, item (0, rolls))
+    + (if n >= 2 then ", " + nameOf (names, item (1, rolls)) else "")
+    + (if n >= 3 then ", " + nameOf (names, item (2, rolls)) else "")
+
+critCount (strong, rof) = min (strong, max (1, rof), 3)
+
+hitText (dmg, crit, strong, rof, critRolls, names, pool) =
+    if strong > 0 then toString (dmg) + " " + pool + " damage less Armour; " + toString (critCount (strong, rof)) + (if critCount (strong, rof) == 1 then " Critical Hit, " else " Critical Hits, ") + toString (crit) + " less Armour to " + critNames (critCount (strong, rof), critRolls, names)
+    else toString (dmg) + " " + pool + " damage less Armour, or at 0 " + pool + " a Critical Hit, " + toString (crit) + " less Armour to " + critNames (1, critRolls, names)
+
+attackOutcome (total, target, answered, strong) =
+    if answered and total >= target and strong > 0 then "Critical Hit"
+    else if answered and total >= target then "Hit"
+    else if answered then "Miss"
+    else if strong > 0 then "Strong Hit"
+    else ""
+
+attackVerdict (total, target, answered, dmg, crit, strong, rof, critRolls, names, pool, defence) =
+    if answered and total >= target then " vs " + defence + " " + toString (target) + ": Hit, " + hitText (dmg, crit, strong, rof, critRolls, names, pool)
+    else if answered then " vs " + defence + " " + toString (target) + ": Miss" + strongText (strong)
+    else strongText (strong) + "; if it hits, " + hitText (dmg, crit, strong, rof, critRolls, names, pool)
+
+feAttackResult (rolls, critRolls, mod, dmg, crit, rof, target, answered, fate, field, names, pool, defence, note) =
+{
+    Text = toString (sum (rolls) + mod) + attackVerdict (sum (rolls) + mod, target, answered, dmg, crit, sixes (rolls), rof, critRolls, names, pool, defence) + note
+    Value = sum (rolls) + mod
+    Outcome = attackOutcome (sum (rolls) + mod, target, answered, sixes (rolls))
+    Push = if fate > 0 then attackFatePush (mod, dmg, crit, rof, fate, field, names, pool, defence) else 0
+    PushLabel = "Fate re-roll, " + toString (fate) + " left"
+    PushSets = if fate > 0 and field != "" then [{ Field = field  Value = fate - 1 }] else []
+}
+
+critDice (rof) = max (1, min (3, rof))
+
+attackFatePush (mod, dmg, crit, rof, fate, field, names, pool, defence) = ([dice { number = 3  sides = 6  label = "Fate re-roll" }, dice { number = critDice (rof)  sides = 6  color = "red"  label = "Critical location" }],
+    ((baseline, throws)->feAttackResult (first (throws).rolls, item (1, throws).rolls, mod, dmg, crit, rof, asked, answered, fate - 1, field, names, pool, defence, ", Fate re-roll")))
+
+feAttackDice (mod, dmg, crit, rof, fate, field, names, pool, defence) = ([dice { number = 3  sides = 6 }, dice { number = critDice (rof)  sides = 6  color = "red"  label = "Critical location" }],
+    ((baseline, throws)->feAttackResult (first (throws).rolls, item (1, throws).rolls, mod, dmg, crit, rof, asked, answered, fate, field, names, pool, defence, "")))
+
+feAttackRoll (mod, dmg, crit, rof, target) = ([dice { number = 3  sides = 6 }, dice { number = critDice (rof)  sides = 6  color = "red"  label = "Critical location" }],
+    ((baseline, throws)->feAttackResult (first (throws).rolls, item (1, throws).rolls, mod, dmg, crit, rof, target, target > 0, 0, "", attributeNames, "Endurance", "Defence", "")))
+
+feAttack (mod, dmg, crit, rof, fate, field) = ask ("Bonus or penalty, range is -2 per increment past the first", 0, (n)->ask ("Target's Defence", feAttackDice (mod + n, dmg, crit, rof, fate, field, attributeNames, "Endurance", "Defence")))
+
+feShipAttack (mod, dmg, crit, rof) = ask ("Gunner's Gunnery bonus, range and other modifiers", 0, (n)->ask ("Target's Defence", feAttackDice (mod + n, dmg, crit, rof, 0, "", systemNames, "Shield", "Defence")))
+
+critLocation (names) = ([1d6], ((baseline, throws)->critLocationResult (first (first (throws).rolls), names)))
+
+critLocationResult (die, names) =
+{
+    Text = toString (die) + ": " + nameOf (names, die)
+    Value = die
+}
+
+initResult (order, tie, tieName) =
+{
+    Text = "Combat Order " + toString (order) + " " + tieName + " " + toString (tie)
+    Value = order * 10 + tie
+}
+
+feInitiative (order, tie, tieName) = ([1d1], ((baseline, throws)->initResult (order, tie, tieName)))
+
+initKey (text) = toInt (item (2, split (" ", text))) * 10 + toInt (item (4, split (" ", text)))
+
+coverBonus (cover) =
+    switch cover
+        case "Light" then 2
+        case "Heavy" then 4
+        case "Entrenched" then 6
+        else 0
+
+noStats = { Stats = { Hit = 0 } }
+
+statOf (thing, rulesetName, field, fallback) = valueOr (valueOr (valueOr (thing.data, rulesetName, noStats), "Stats", noStats.Stats), field, fallback)
+
+outfitSum (things, field) = sum (map ((o)->statOf (o, "outfitStats", field, 0), things))
+
+costSum (things, rulesetName) = sum (map ((o)->statOf (o, rulesetName, "Resource Cost", 1), things))
+
+perkSum (things) = sum (map ((p)->statOf (p, "perkStats", "Influence", 1), things))
+
+combatTotal (char, name) =
+    switch name
+        case "Small Arms" then trainedBonus (char.'Combat Skills'.'Small Arms'.Trained) + char.'Combat Skills'.'Small Arms'.Bonus
+        case "Heavy Arms" then trainedBonus (char.'Combat Skills'.'Heavy Arms'.Trained) + char.'Combat Skills'.'Heavy Arms'.Bonus
+        case "Tactical" then trainedBonus (char.'Combat Skills'.Tactical.Trained) + char.'Combat Skills'.Tactical.Bonus
+        case "Exotic" then trainedBonus (char.'Combat Skills'.Exotic.Trained) + char.'Combat Skills'.Exotic.Bonus
+        else -2
+
+kindFor (increment) = if increment > 0 then "ranged" else "melee"
+
+rangeText (increment) = if increment > 0 then toString (increment) + " squares" else "Melee"
+
+attackRow (name, skillName, mod, dmg, crit, rof, increment, fate) = custom
+{
+    Name = name
+    Skill = skillName
+    Attack = modifier { value = mod  valuedice = feAttack (mod, dmg, crit, rof, fate, fateField)  action = kindFor (increment)  reach = 2  range = increment * 10  editable = none }
+    Damage = dmg
+    Crit = crit
+    RoF = rof
+    Range = rangeText (increment)
+}
+
+weaponRow (char, w) = attackRow (
+    w.Name,
+    statOf (w, "weaponStats", "Skill", "Small Arms"),
+    statOf (w, "weaponStats", "Hit", 0) + combatTotal (char, statOf (w, "weaponStats", "Skill", "Small Arms")),
+    statOf (w, "weaponStats", "Damage", 0),
+    statOf (w, "weaponStats", "Crit", 0),
+    statOf (w, "weaponStats", "RoF", 1),
+    statOf (w, "weaponStats", "Range", 0),
+    char.Fate.Rerolls)
+
+downState (currents, deadAt, deadWord) = if min (currents) <= deadAt then deadWord else ""
+
+damagedState (damages) = if max (damages) > 0 then "Attribute damage" else ""
+
+enduranceState (current) = if current <= 0 then "No Endurance" else ""
+
+raceVariant (race) = if race == "Corporation" or race == "Kaltoran" or race == "Zhou" or race == "" then "Human" else "Alien"
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Combat, Attributes, Fate, Attacks] }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "One of the genetically engineered races: Corporation, Kaltoran, Legion, Nephilim, and from the expansions Twi-Far and Zhou." keys = raceNames  default = "Corporation" }
+        Level = integer { description = "Character Level, 1 to 10. Each Level raises Resources and Influence and brings Traits." default = 1  minvalue = 1  maxvalue = 10 }
+        Background = string { description = "Where the character comes from and what they did before the game." }
+        Faction = string { description = "Who the character answers to, if anyone." }
+        Height = string {}
+        Age = string {}
+        Concept = string { description = "One line on who the character is." }
+        Experience = integer { description = "Experience earned toward the next Level." default = 0  minvalue = 0  editable = live }
+    }
+
+    Attributes = table
+    {
+        description = "Six Attributes, 0 to 5 (2 is average, 5 amazing). Critical Hits damage them directly: a character dies when one reaches -5. Damage is healed with Medicine."
+        Strength = custom
+        {
+            description = "Physical power and health: Endurance, heavier Weapons and Outfits, and Defence against Impair."
+            Max = integer { default = 2  minvalue = 0  maxvalue = 6 }
+            Damage = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+            Current = integer { value = Max - Damage  editable = none }
+        }
+        Reflexes = custom
+        {
+            description = "Speed of response and agility: adds to Defence and to melee."
+            Max = integer { default = 2  minvalue = 0  maxvalue = 6 }
+            Damage = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+            Current = integer { value = Max - Damage  editable = none }
+        }
+        Movement = custom
+        {
+            description = "Speed and footing: how far you move between Cover. It adds nothing to combat rolls."
+            Max = integer { default = 2  minvalue = 0  maxvalue = 6 }
+            Damage = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+            Current = integer { value = Max - Damage  editable = none }
+        }
+        Focus = custom
+        {
+            description = "Mental strength: long-range combat, Recovery of Endurance, and Defence against psionics."
+            Max = integer { default = 2  minvalue = 0  maxvalue = 6 }
+            Damage = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+            Current = integer { value = Max - Damage  editable = none }
+        }
+        Intelligence = custom
+        {
+            description = "Clarity and speed of thought: your Combat Order, who acts first, and analysing foes."
+            Max = integer { default = 2  minvalue = 0  maxvalue = 6 }
+            Damage = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+            Current = integer { value = Max - Damage  editable = none }
+        }
+        Perception = custom
+        {
+            description = "Use of the senses: accuracy of ranged attacks and Defence against stealth."
+            Max = integer { default = 2  minvalue = 0  maxvalue = 6 }
+            Damage = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+            Current = integer { value = Max - Damage  editable = none }
+        }
+        State = string { value = downState ([Strength.Current, Reflexes.Current, Movement.Current, Focus.Current, Intelligence.Current, Perception.Current], -5, "Dead")  visible = none  indicator = "#555555" }
+        Damaged = string { value = damagedState ([Strength.Damage, Reflexes.Damage, Movement.Damage, Focus.Damage, Intelligence.Damage, Perception.Damage])  visible = none  indicator = "#d64545" }
+        'Critical location' = integer { description = "Roll a d6 for the Attribute a Critical Hit strikes: 1 Strength, 2 Reflexes, 3 Movement, 4 Focus, 5 Intelligence, 6 Perception." value = 0  valuedice = critLocation (attributeNames)  editable = none }
+    }
+
+    Fate = table
+    {
+        description = "Luck, destiny and spiritual protection. Every session you get a re-roll of all dice for each Fate. Lose a Fate for good to escape certain Death."
+        tableLayout = layout { columns = 2 }
+        Fate = integer { description = "Fate points, 2 to start; Traits can change it." default = 2  minvalue = 0  maxvalue = 6 }
+        Rerolls = integer { description = "Re-rolls left this session. A roll's push button spends one to re-roll all its dice; you may re-roll a re-roll." default = Fate  minvalue = 0  editable = live }
+        'New session' = button
+        {
+            description = "Unspent re-rolls are lost: refill them to your Fate."
+            editable = live
+            onClick = updates
+            {
+                (root.Fate.Rerolls) = Fate
+            }
+        }
+        'Avoid Death' = button
+        {
+            description = "Reduce Fate by 1 for good and miraculously survive."
+            editable = live
+            onClick = updates
+            {
+                (root.Fate.Fate) = max (0, Fate - 1)
+            }
+        }
+    }
+
+    Resources = table
+    {
+        description = "Resources pay for the Weapons, Outfits and gear you keep; Influence for Perks. Check at the end of each session that what you hold fits."
+        tableLayout = layout { columns = 2 }
+        'Resource Bonus' = integer { description = "Extra Resources from Traits." default = 0 }
+        'Resource Points' = integer { description = "Level + 2 + bonus." value = Character.Level + 2 + 'Resource Bonus'  editable = none }
+        'Resources in use' = integer { description = "The Resource Cost of every attached Weapon, Outfit and gear item." value = costSum (secondary.Weapons, "weaponStats") + costSum (secondary.Outfits, "outfitStats") + costSum (secondary.Gear, "gearStats")  editable = none }
+        'Influence Bonus' = integer { description = "Extra Influence from Traits." default = 0 }
+        Influence = integer { description = "Level + 2 + bonus, spent on Perks." value = Character.Level + 2 + 'Influence Bonus'  editable = none }
+        'Influence in use' = integer { description = "The Influence of every attached Perk." value = perkSum (secondary.Perks)  editable = none }
+        'Spare Time Points' = integer { description = "Earned between adventures and spent on Trade, Research, upgrades and Spare Time Rolls." default = 0  minvalue = 0  editable = live }
+        'Trade Goods' = string { description = "Trade boxes held." editable = live }
+        Research = string { description = "Research projects and their progress." editable = live }
+    }
+
+    'Everyday Skills' = table
+    {
+        description = "Natural body, social ability and cultural knowledge. Trained gives +1, untrained -2. Roll 3d6 + Skill + Description bonus (up to +2 or -2) against the Difficulty: Easy 8, Moderate 12, Difficult 16, Very Difficult 18."
+        tableLayout = layout { columns = 2 }
+        Wealth = custom { description = "Money, barter and business."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Conversation = custom { description = "Subtle talk with NPCs."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Leadership = custom { description = "Guiding NPCs by force of personality."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Culture = custom { description = "Customs, laws, history and archaeology."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Physical = custom { description = "Hardship, strength, movement and reflexes."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Resolve = custom { description = "Commitment and confidence."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Awareness = custom { description = "Noticing, hiding, finding things and piecing clues together."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Survival = custom { description = "Getting by in slums, wilds and starved ships."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+    }
+
+    'Professional Skills' = table
+    {
+        description = "Technical and scientific knowledge. Many rolls need a Toolkit, Toolbox or Workshop. Six Primary Skills are trained at the start."
+        tableLayout = layout { columns = 2 }
+        Mechanics = custom { description = "Machines, materials and structures."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Electronics = custom { description = "Electrical devices, hardware, communications and energy weapons."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Programming = custom { description = "Software, digital security and drones."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        'Bio Tech' = custom { description = "Biological technology, genetics and chemistry."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Medicine = custom { description = "Healing, drugs and surgery. Medicine heals Attribute damage."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Psychology = custom { description = "Minds, motives, psionics and synaptronics."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Astronomy = custom { description = "Stars, phenomena and Ley Lines."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Planetoids = custom { description = "Planets, atmospheres, life, mining and asteroids."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+    }
+
+    'Combat Skills' = table
+    {
+        description = "Personal Combat Skills, added with a Weapon's Hit to its Attack Rolls. Trained +1, untrained -2."
+        tableLayout = layout { columns = 2 }
+        'Small Arms' = custom { description = "Pistols, rifles and light weapons."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, false, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        'Heavy Arms' = custom { description = "Big guns and heavy melee weapons."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, false, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Tactical = custom { description = "Grenades, launchers, support and tactical gear."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, false, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Exotic = custom { description = "Psionics, Bio Tech and other unusual weapons."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, false, characterTable.Fate.Rerolls, fateField)  editable = none } }
+    }
+
+    'Vehicle Skills' = table
+    {
+        description = "Crew roles on a spacecraft or vehicle; rolled for Vehicle System Rolls."
+        tableLayout = layout { columns = 2 }
+        Command = custom { description = "Leading the crew and the ship's tactics."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Engineering = custom { description = "Power, shields and repairs under fire."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Gunnery = custom { description = "The ship's weapons."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+        Operations = custom { description = "Piloting, sensors and electronic warfare."  Trained = bool { default = false }  Bonus = integer { default = 0 }  Total = modifier { value = trainedBonus (Trained) + Bonus  valuedice = feSkillAsk (trainedBonus (Trained) + Bonus, true, characterTable.Fate.Rerolls, fateField)  editable = none } }
+    }
+
+    Combat = table
+    {
+        description = "Two Actions a Turn, in Combat Order. A hit takes Endurance; at 0 Endurance every hit is a Critical Hit to a random Attribute."
+        tableLayout = layout { columns = 3  size = wide }
+        'Max Endurance' = integer { description = "10 + 5 per Strength + Outfit and bonus." value = 10 + 5 * Attributes.Strength.Max + outfitSum (secondary.Outfits, "Endurance") + 'Endurance Bonus'  editable = none }
+        Endurance = integer { description = "Stamina and minor wounds. At 0 every hit becomes a Critical Hit." default = 'Max Endurance'  minvalue = 0  editable = live }
+        'Endurance Bonus' = integer { default = 0 }
+        Recovery = integer { description = "Endurance regained with the Recover button: Focus + bonus." value = max (0, Attributes.Focus.Current + 'Recovery Bonus')  editable = none }
+        'Recovery Bonus' = integer { default = 0 }
+        Recover = button
+        {
+            description = "Regain Endurance equal to Recovery."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.Endurance) = min ('Max Endurance', Endurance + Recovery)
+            }
+        }
+        Cover = string { description = "Cover adds to Defence: Light +2, Heavy +4, Entrenched +6." keys = coverNames  default = "None"  editable = live }
+        Defence = integer { description = "What an Attack Roll must equal or beat: 10 + Reflexes + Outfit + Cover + bonus." value = 10 + Attributes.Reflexes.Current + outfitSum (secondary.Outfits, "Defence") + coverBonus (Cover) + 'Defence Bonus'  editable = none }
+        'Defence Bonus' = integer { default = 0 }
+        'vs Impair' = integer { description = "Defence against Impair effects: Defence without Cover + Strength." value = 10 + Attributes.Reflexes.Current + outfitSum (secondary.Outfits, "Defence") + 'Defence Bonus' + Attributes.Strength.Current  editable = none }
+        'vs Psionic' = integer { description = "Defence against psionics: Defence without Cover + Focus." value = 10 + Attributes.Reflexes.Current + outfitSum (secondary.Outfits, "Defence") + 'Defence Bonus' + Attributes.Focus.Current  editable = none }
+        'vs Stealth' = integer { description = "What a sneaking foe must beat: 10 + Perception." value = 10 + Attributes.Perception.Current  editable = none }
+        Armour = integer { description = "Taken from each hit's Endurance damage and from Critical damage: Outfit + bonus." value = outfitSum (secondary.Outfits, "Armour") + 'Armour Bonus'  editable = none }
+        'Armour Bonus' = integer { default = 0 }
+        Initiative = integer { description = "Combat Order: highest Intelligence acts first, Reflexes breaks ties." value = Attributes.Intelligence.Current  valuedice = feInitiative (Attributes.Intelligence.Current, Attributes.Reflexes.Current, "Reflexes")  editable = none }
+        Ammunition = string { description = "Clips and ammunition left." editable = live }
+        Out = string { value = enduranceState (Endurance)  visible = none  indicator = "#d4b106" }
+    }
+
+    Attacks = list
+    {
+        description = "3d6 + Hit + Combat Skill, -2 per range increment past the first, against the target's Defence. Each 6 is a Strong Hit: spend it on a Critical Hit (up to the Rate of Fire) or a Weapon's option."
+        tableLayout = layout { size = wide }
+        source = map ((w)->weaponRow (characterTable, w), secondary.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = attackRow
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Outfits = list
+    {
+        description = "Worn armour and suits. Attach only the Outfit you wear: its Armour, Defence and Endurance count."
+        source = secondary.Outfits
+        singular = "Outfit"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Traits = list
+    {
+        description = "Racial, Skill and Level Traits that shape what the character can do."
+        source = secondary.Traits
+        singular = "Trait"
+        editable = character
+    }
+
+    Perks = list
+    {
+        description = "Perks and Complications bought with Influence: contacts, standing, debts and bounties."
+        source = secondary.Perks
+        singular = "Perk"
+        editable = character
+    }
+
+    'Strong Hit Options' = list
+    {
+        description = "Effort, Critical Hit and Critical Boost are open to everyone; Traits and Weapons add more."
+        source = secondary.'Strong Hits'
+        singular = "Strong Hit Option"
+        editable = character
+    }
+
+    Languages = list
+    {
+        singular = "Language"
+        editable = character
+        valueType = string
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Description = string { multiline = true }
+        Notes = string { multiline = true  editable = live }
+    }
+}
+
+npcAttackRow = custom
+{
+    Name = string {}
+    Hit = integer { description = "Attack bonus: Hit + Combat Skill." default = 0 }
+    Damage = integer { description = "Endurance damage." default = 0  minvalue = 0 }
+    Crit = integer { description = "Critical damage." default = 0  minvalue = 0 }
+    RoF = integer { description = "Rate of Fire: the most Critical Hits in one Attack." default = 1  minvalue = 1 }
+    Range = integer { description = "Range increment in squares, 0 for melee." default = 0  minvalue = 0 }
+    Attack = modifier { value = Hit  valuedice = feAttack (Hit, Damage, Crit, RoF, 0, "")  action = kindFor (Range)  reach = 2  range = Range * 10  editable = none }
+}
+
+npcTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [NPC, Attributes, 'NPC Attacks'] }
+    NPC = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { description = "Henchmen, Drones and Companions follow a character; others are the GM's own." keys = ["NPC", "Henchman", "Drone", "Companion", "Creature"]  default = "NPC" }
+        Race = string { keys = concat (raceNames, ["Other"])  default = "Other" }
+        'Combat Order' = integer { description = "Usually its Intelligence." default = 2 }
+        Movement = integer { default = 2  minvalue = 0 }
+        'Max Endurance' = integer { default = 10  minvalue = 0 }
+        Endurance = integer { description = "At 0 every hit becomes a Critical Hit." default = 'Max Endurance'  minvalue = 0  editable = live }
+        Defence = integer { description = "What an Attack Roll must equal or beat, before Cover." default = 12 }
+        'vs Impair' = integer { default = 14 }
+        Armour = integer { default = 0  minvalue = 0 }
+        'Skill Bonus' = modifier { description = "Its bonus on most Skill Rolls." default = 0  valuedice = feSkillAsk (0, true, 0, "") }
+        Initiative = integer { value = 'Combat Order'  valuedice = feInitiative ('Combat Order', Attributes.Reflexes, "Reflexes")  editable = none }
+        Out = string { value = enduranceState (Endurance)  visible = none  indicator = "#d4b106" }
+    }
+    Attributes = table
+    {
+        description = "Current Attributes. Critical Hits lower them; an NPC dies when any reaches 0."
+        tableLayout = layout { columns = 6  size = wide }
+        Strength = integer { default = 2  minvalue = -5  editable = live }
+        Reflexes = integer { default = 2  minvalue = -5  editable = live }
+        Movement = integer { default = 2  minvalue = -5  editable = live }
+        Focus = integer { default = 2  minvalue = -5  editable = live }
+        Intelligence = integer { default = 2  minvalue = -5  editable = live }
+        Perception = integer { default = 2  minvalue = -5  editable = live }
+        State = string { value = downState ([Strength, Reflexes, Movement, Focus, Intelligence, Perception], 0, "Dead")  visible = none  indicator = "#555555" }
+    }
+    'NPC Attacks' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = npcAttackRow
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Traits = string { multiline = true }
+        Tactics = string { multiline = true }
+    }
+}
+
+shipAttackRow (name, mod, dmg, crit, rof, increment, mount) = custom
+{
+    Name = name
+    Attack = modifier { value = mod  valuedice = feShipAttack (mod, dmg, crit, rof)  action = "ranged"  range = increment * 10  editable = none }
+    'Shield Damage' = dmg
+    Crit = crit
+    RoF = rof
+    Range = rangeText (increment)
+    Mount = mount
+}
+
+shipWeaponRow (w) = shipAttackRow (
+    w.Name,
+    statOf (w, "shipWeaponStats", "Hit", 0),
+    statOf (w, "shipWeaponStats", "Shield Damage", 0),
+    statOf (w, "shipWeaponStats", "Crit", 0),
+    statOf (w, "shipWeaponStats", "RoF", 1),
+    statOf (w, "shipWeaponStats", "Range", 0),
+    statOf (w, "shipWeaponStats", "Mount", "Turret"))
+
+shipSystemAsk (current) = ask ("Crew member's Vehicle Skill and other bonuses", 0, (n)->ask ("Difficulty", feSkillDice (current + n, true, 0, "")))
+
+shieldState (shield) = if shield <= 0 then "Shields down" else ""
+
+shipTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/fragged/spaceship-entity.svg"  important = [Spacecraft, 'Ship Combat', Systems, 'Weapon Attacks'] }
+    Spacecraft = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Build = string { description = "Hull type and maker, such as a Corporation trader or a Nephilim bio-ship." }
+        Size = integer { description = "Bigger ships are easier to hit but harder to board." default = 3  minvalue = 1  maxvalue = 10 }
+        Owner = string {}
+        'Crew Roles' = string { description = "Who sits at Command, Engineering, Gunnery and Operations." }
+    }
+    Systems = table
+    {
+        description = "Six Systems, like a character's Attributes. Critical Hits damage them; a system roll is 3d6 + the System + the crew member's Vehicle Skill."
+        Hull = custom { description = "Structure and toughness."  Max = integer { default = 2  minvalue = 0  maxvalue = 8 }  Damage = integer { default = 0  minvalue = 0  maxvalue = 15  editable = live }  Current = integer { value = Max - Damage  valuedice = shipSystemAsk (Max - Damage)  editable = none } }
+        Engines = custom { description = "Thrust and agility: adds to Defence."  Max = integer { default = 2  minvalue = 0  maxvalue = 8 }  Damage = integer { default = 0  minvalue = 0  maxvalue = 15  editable = live }  Current = integer { value = Max - Damage  valuedice = shipSystemAsk (Max - Damage)  editable = none } }
+        Crew = custom { description = "Crew quarters and hands aboard: Defence against boarding."  Max = integer { default = 2  minvalue = 0  maxvalue = 8 }  Damage = integer { default = 0  minvalue = 0  maxvalue = 15  editable = live }  Current = integer { value = Max - Damage  valuedice = shipSystemAsk (Max - Damage)  editable = none } }
+        Power = custom { description = "Reactor output for shields and weapons."  Max = integer { default = 2  minvalue = 0  maxvalue = 8 }  Damage = integer { default = 0  minvalue = 0  maxvalue = 15  editable = live }  Current = integer { value = Max - Damage  valuedice = shipSystemAsk (Max - Damage)  editable = none } }
+        CPU = custom { description = "Computing, targeting and electronic warfare."  Max = integer { default = 2  minvalue = 0  maxvalue = 8 }  Damage = integer { default = 0  minvalue = 0  maxvalue = 15  editable = live }  Current = integer { value = Max - Damage  valuedice = shipSystemAsk (Max - Damage)  editable = none } }
+        Sensors = custom { description = "Detection, lock-on and scanning."  Max = integer { default = 2  minvalue = 0  maxvalue = 8 }  Damage = integer { default = 0  minvalue = 0  maxvalue = 15  editable = live }  Current = integer { value = Max - Damage  valuedice = shipSystemAsk (Max - Damage)  editable = none } }
+        State = string { value = downState ([Hull.Current, Engines.Current, Crew.Current, Power.Current, CPU.Current, Sensors.Current], -5, "Destroyed")  visible = none  indicator = "#555555" }
+        'Critical location' = integer { description = "Roll a d6 for the System a Critical Hit strikes: 1 Hull, 2 Engines, 3 Crew, 4 Power, 5 CPU, 6 Sensors." value = 0  valuedice = critLocation (systemNames)  editable = none }
+    }
+    'Ship Combat' = table
+    {
+        description = "Weapons strip Shields first; at 0 Shields every hit is a Critical Hit to a random System."
+        tableLayout = layout { columns = 3 }
+        Velocity = integer { description = "Current speed. Faster ships act first." default = 2  minvalue = 0  editable = live }
+        'Max Shield' = integer { default = 10  minvalue = 0 }
+        Shield = integer { description = "Taken by Shield Damage. At 0 every hit is a Critical Hit." default = 'Max Shield'  minvalue = 0  editable = live }
+        Regen = integer { description = "Shield regained with the Regenerate button." default = 2  minvalue = 0 }
+        Regenerate = button
+        {
+            editable = live
+            onClick = updates
+            {
+                (root.'Ship Combat'.Shield) = min ('Max Shield', Shield + Regen)
+            }
+        }
+        Defence = integer { description = "12 - Size + Engines + bonus." value = 12 - Spacecraft.Size + Systems.Engines.Current + 'Defence Bonus'  editable = none }
+        'Defence Bonus' = integer { default = 0 }
+        'vs Ordnance' = integer { description = "Defence against missiles and torpedoes." value = 12 - Spacecraft.Size + Systems.Engines.Current + 'Defence Bonus' + 'Ordnance Bonus'  editable = none }
+        'Ordnance Bonus' = integer { default = 0 }
+        'vs Boarding' = integer { description = "10 + Size + Crew." value = 10 + Spacecraft.Size + Systems.Crew.Current  editable = none }
+        Armour = integer { description = "Taken from Critical damage." default = 0  minvalue = 0 }
+        Initiative = integer { description = "Combat Order: highest Velocity first, Size breaks ties." value = Velocity  valuedice = feInitiative (Velocity, Spacecraft.Size, "Size")  editable = none }
+        Down = string { value = shieldState (Shield)  visible = none  indicator = "#3a7bd5" }
+    }
+    'Weapon Attacks' = list
+    {
+        description = "3d6 + Hit + the gunner's Gunnery against the target's Defence."
+        tableLayout = layout { size = wide }
+        source = map ((w)->shipWeaponRow (w), secondary.'Ship Weapons')
+        singular = "Weapon"
+        editable = none
+        valueType = shipAttackRow
+    }
+    'Ship Weapons' = list
+    {
+        source = secondary.'Ship Weapons'
+        singular = "Ship Weapon"
+        editable = character
+    }
+    Cargo = table
+    {
+        tableLayout = layout { columns = 3 }
+        Cargo = integer { description = "Cargo space for trade boxes." default = 2  minvalue = 0 }
+        'Secret Cargo' = integer { default = 0  minvalue = 0 }
+        'Weapon Slots' = integer { default = 2  minvalue = 0 }
+        Resupply = integer { description = "Supplies and munitions left." default = 3  minvalue = 0  editable = live }
+        'Trade Goods' = string { editable = live }
+        Repair = button
+        {
+            description = "Docked at a repair yard: clear all System damage and restore Shields."
+            editable = live
+            onClick = updates
+            {
+                (root.Systems.Hull.Damage) = 0
+                (root.Systems.Engines.Damage) = 0
+                (root.Systems.Crew.Damage) = 0
+                (root.Systems.Power.Damage) = 0
+                (root.Systems.CPU.Damage) = 0
+                (root.Systems.Sensors.Damage) = 0
+                (root.'Ship Combat'.Shield) = 'Ship Combat'.'Max Shield'
+            }
+        }
+    }
+    Features = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Traits = string { description = "Spacecraft Traits and Perks." multiline = true }
+        Notes = string { multiline = true  editable = live }
+    }
+}
+
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.'Resource Cost' }
+        filters = [
+            filter { name = "Skill" prefix = "" filter = Stats.Skill },
+            filter { name = "Quality" prefix = "" filter = Stats.Quality }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The Combat Skill it is rolled with." keys = combatSkillNames  default = "Small Arms" }
+        Hit = integer { description = "Added to the Attack Roll." default = 0 }
+        Damage = integer { description = "Endurance damage on a hit, less the target's Armour." default = 0  minvalue = 0 }
+        Crit = integer { description = "Critical damage to a random Attribute, less Armour." default = 0  minvalue = 0 }
+        Range = integer { description = "Range increment in squares; 0 for melee." default = 0  minvalue = 0 }
+        RoF = integer { description = "Rate of Fire: the most Critical Hits one Attack can cause." default = 1  minvalue = 1 }
+        Clips = string { description = "Clips and ammunition." }
+        'Resource Cost' = integer { default = 1  minvalue = 0 }
+        Quality = string { keys = qualityNames  default = "Common" }
+        Weight = integer { default = 1  minvalue = 0 }
+        Keywords = string { description = "Weapon keywords such as Blunt, Burn, Energy, Pen, Slow, Splash or Stealth." }
+        'Strong Hit' = string { description = "The Weapon's own Strong Hit option." }
+    }
+}
+
+outfitStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.'Resource Cost' }
+        filters = [filter { name = "Quality" prefix = "" filter = Stats.Quality }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Armour = integer { default = 0  minvalue = 0 }
+        Defence = integer { default = 0 }
+        Endurance = integer { default = 0 }
+        'Equipment Slots' = integer { default = 0 }
+        'Resource Cost' = integer { default = 1  minvalue = 0 }
+        Quality = string { keys = qualityNames  default = "Common" }
+        Weight = integer { default = 1  minvalue = 0 }
+        Keywords = string {}
+    }
+}
+
+gearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.'Resource Cost' }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Utility", "Toolkit", "Toolbox", "Implant", "Drone", "Consumable", "Other"]  default = "Utility" }
+        'Resource Cost' = integer { default = 1  minvalue = 0 }
+        Quality = string { keys = qualityNames  default = "Common" }
+        Keywords = string {}
+    }
+}
+
+traitStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Type = string { keys = ["Racial", "Character", "Skill", "Psionic", "Spacecraft"]  default = "Character" }
+        Requirements = string {}
+    }
+}
+
+perkStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Influence" sort = Stats.Influence }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { keys = ["Perk", "Complication"]  default = "Perk" }
+        Influence = integer { description = "Influence it takes up; a Complication gives Influence back." default = 1 }
+    }
+}
+
+strongHitStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Use" prefix = "" filter = Stats.Use }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Use = string { keys = ["Primary Skill", "Attack", "Vehicle", "Any"]  default = "Attack" }
+        Requirements = string { description = "Weapon, Skill or Success needed to use it." }
+    }
+}
+
+shipWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/fragged/spaceship-entity.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.'Resource Cost' }
+        filters = [filter { name = "Mount" prefix = "" filter = Stats.Mount }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Hit = integer { default = 0 }
+        'Shield Damage' = integer { default = 0  minvalue = 0 }
+        Crit = integer { default = 0  minvalue = 0 }
+        Range = integer { description = "Range increment in squares." default = 4  minvalue = 0 }
+        RoF = integer { default = 1  minvalue = 1 }
+        Mount = string { keys = ["Turret", "Fixed", "Broadside", "Ordnance"]  default = "Turret" }
+        'Resource Cost' = integer { default = 1  minvalue = 0 }
+        Keywords = string {}
+    }
+}
+
+FraggedEmpire = system
+{
+    hints = [
+        hint
+        {
+            title = "Your character"
+            topic = "Getting started"
+            text = ["Pick a Race, set the six Attributes (2 is average, 5 amazing) and tick six trained Primary Skills. Attach Weapons, an Outfit, gear, Traits and Perks from the library: Resources pay for the gear, Influence for the Perks."]
+        },
+        hint
+        {
+            title = "3d6 and Strong Hits"
+            topic = "Play"
+            text = ["Roll 3d6 + Skill (trained +1, untrained -2) + a Description bonus of up to 2 against the Difficulty: 8 easy, 12 moderate, 16 difficult, 18 very difficult. Every 6 is a Strong Hit. On a Primary or Vehicle Skill the push button spends one on Effort to re-roll the lowest die; otherwise it spends a Fate re-roll on all the dice."]
+        },
+        hint
+        {
+            title = "Attacks and Critical Hits"
+            topic = "Combat"
+            text = ["An Attack is 3d6 + the Weapon's Hit + Combat Skill, -2 per range increment past the first, against the target's Defence. A hit takes Endurance damage less Armour. Spend Strong Hits on Critical Hits, up to the Rate of Fire: Critical damage less Armour to a random Attribute. At 0 Endurance every hit is a Critical Hit. A character dies when an Attribute reaches -5, an NPC at 0."]
+        },
+        hint
+        {
+            title = "Combat Order"
+            topic = "Initiative"
+            text = ["Nobody rolls: the highest Intelligence acts first and Reflexes breaks ties. Every Turn you take two Actions. Spacecraft go by Velocity."]
+        },
+        hint
+        {
+            title = "Spacecraft"
+            topic = "Combat"
+            text = ["Ships have six Systems in place of Attributes, Shields in place of Endurance and Defence 12 - Size + Engines. Crew members add their Vehicle Skill to System rolls and the gunner their Gunnery to weapon attacks."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = npcTable
+    Spaceships = shipTable
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "spaceship", true, "/systems/fragged/spaceship-entity.svg", ["Ship Weapons"])]
+    entityTypeNames = [entityTypeName ("Creature", "NPC", "NPCs")]
+    Weapons = weaponStats
+    Outfits = outfitStats
+    Gear = gearStats
+    Traits = traitStats
+    Perks = perkStats
+    'Strong Hits' = strongHitStats
+    'Ship Weapons' = shipWeaponStats
+    secondaryTypes = ["Weapons", "Outfits", "Gear", "Traits", "Perks", "Strong Hits", "Ship Weapons"]
+    description = "Fragged Empire: post-apocalyptic space opera, 3d6 + Skill against a Difficulty, Strong Hits on every 6, Endurance and Critical Hits to Attributes, and spacecraft"
+    initiativeCompare (item1, item2) = compare (initKey (item1), initKey (item2))
+    quickdice = [3d6, 1d6, 2d6]
+    cssFiles = ["/systems/fragged/fragged.css"]
+    libraries = ["/systems/names/scifi.json"]
+    nameSettings = [
+        nameSetting
+        {
+            name = "Fragged Empire"
+            characters = [generator { library = "Galaxy people" variant = raceVariant (Character.Race) }, generator { library = "Galaxy people" variant = "Callsign" }]
+            creatures = [generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Gang" }]
+            Spaceships = [generator { library = "Galaxy ships" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Warship" }, generator { library = "Galaxy ships" variant = "Freighter" }]
+            Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "Nebula" }]
+            Weapons = generator { library = "Galaxy ships" variant = "Weapon" }
+        }
+    ]
+}
