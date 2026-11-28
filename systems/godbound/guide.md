@@ -3,10 +3,10 @@
 The player characters are Godbound: mortals who have bound Words of Creation (Fire, Sword, Death, Sky...) and become demigods in a broken world whose heavens have fallen. Play big. Most things a Godbound does inside a Word need no roll; roll when the outcome is in doubt or someone resists.
 
 ## Attribute checks
-Roll **d20** and reach **21 minus the attribute score** (the sheet's Check). A fact from the character's past that fits the task gives a bonus, which the roll asks for first. Mortals roll the same way.
+Roll **d20** and reach **21 minus the attribute score** (the sheet's Check). A fact from the character's past that fits the task gives a bonus, which the roll asks for first. A natural 20 always succeeds and a natural 1 always fails. Mortals roll the same way.
 
 ## Saving throws
-**Hardiness** (STR/CON), **Evasion** (DEX/INT) and **Spirit** (WIS/CHA): roll d20 at or over the target, which is 15 minus the better modifier minus one per level after the first. Armor can raise a target (Penalty). A Godbound who fails a save can commit one Effort for the day to succeed anyway; the roll offers that button and records the Effort.
+**Hardiness** (STR/CON), **Evasion** (DEX/INT) and **Spirit** (WIS/CHA): roll d20 at or over the target, which is 15 minus the better modifier minus one per level after the first; a natural 20 always saves and a natural 1 always fails. Armor can raise a target (Penalty). A Godbound who fails a save can commit one Effort for the day to succeed anyway; the roll offers that button and records the Effort.
 
 ## Effort
 A Godbound has **level + 1 Effort** (plus Effort of the Word). Gifts and miracles commit it for the scene or for the day; it returns when that ends. Use **End of scene** and **New day** on the sheet. A miracle (doing any plausible thing within a Word) commits Effort for the day.
