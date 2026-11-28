@@ -16,7 +16,7 @@ Roll **d100** and get the **target** or less. The target is a characteristic (or
 | Hard | -20 |
 | Very Hard | -30 |
 
-Every full 10 the roll is under the target is a **degree of success**; every full 10 over is a **degree of failure**. A roll of 100 always fails. **Basic** skills untrained test at half the characteristic; **advanced** skills can't be used untrained (the sheet shows 0). Trained uses the full characteristic, and +10 and +20 mastery add to it. Each level of **fatigue** gives -10; more fatigue than the Toughness bonus and the acolyte passes out.
+Every full 10 the roll is under the target is a **degree of success**; every full 10 over is a **degree of failure**. A roll of 100 always fails. **Basic** skills untrained test at half the characteristic; **advanced** skills can't be used untrained (the sheet shows 0). Trained uses the full characteristic, and +10 and +20 mastery add to it. Any **fatigue** gives -10, however many levels; more fatigue than the Toughness bonus and the acolyte passes out.
 
 A characteristic's **bonus** is its tens digit (times an Unnatural multiplier, which acolytes rarely have). Strength bonus adds to melee damage, Toughness bonus soaks damage, Agility bonus gives initiative and movement, Willpower bonus adds to psychic power rolls.
 
