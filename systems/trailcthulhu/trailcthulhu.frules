@@ -1,0 +1,765 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+noAbility = { Rating = 0  Pool = 0 }
+
+abilityRating (group, name) = valueOr (valueOr (group, name, noAbility), "Rating", 0)
+
+abilityPool (group, name) = valueOr (valueOr (group, name, noAbility), "Pool", abilityRating (group, name))
+
+isFighting (name) = name == "Scuffling" or name == "Weapons" or name == "Firearms"
+
+spentOf (wanted, pool, floor) = max (0, min (wanted, pool - floor))
+
+poolField (prefix, group, name) = prefix + "." + group + "." + name + ".Pool"
+
+payFor (field, pool, spent) = if spent > 0 then [{ Field = field  Value = pool - spent }] else []
+
+paidResult (name, pool, spent) =
+{
+    Text = "Paid " + toString (spent) + " " + name + ", " + toString (pool - spent) + " left"
+    Value = pool - spent
+}
+
+payDice (name, pool, spent) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->paidResult (name, pool, spent)))
+
+woundPenalty (health, stability) = (if health < 1 then 1 else 0) + (if stability < 1 then 1 else 0)
+
+penaltyOf (char) = woundPenalty (char.Health.Pool, char.Stability.Pool)
+
+penaltyText (penalty) = if penalty > 0 then " (+" + toString (penalty) + " hurt or shaken)" else ""
+
+misfires (name, rating, die) = name == "Firearms" and rating == 0 and die == 1
+
+autoFails (name, rating) = rating < 1 and not (isFighting (name))
+
+passWord (attack) = if attack then "Hit" else "Success"
+
+failWord (attack) = if attack then "Miss" else "Failure"
+
+testOutcome (name, rating, total, die, difficulty, known, attack) =
+    if autoFails (name, rating) then "Failure"
+    else if misfires (name, rating, die) then "Fumble"
+    else if not (known) then ""
+    else if total >= difficulty then passWord (attack)
+    else failWord (attack)
+
+totalText (die, spent) =
+    if spent > 0 then toString (die) + " + " + toString (spent) + " spent = " + toString (die + spent)
+    else toString (die)
+
+judgedText (name, rating, total, die, difficulty, penalty, known, attack) =
+    if known then " vs " + toString (difficulty + penalty) + penaltyText (penalty) + ": " + testOutcome (name, rating, total, die, difficulty + penalty, known, attack)
+    else ""
+
+misfireText (name, rating, die) = if misfires (name, rating, die) then ", a 1 with no Firearms rating: you shoot yourself or an ally" else ""
+
+testResult (field, name, rating, pool, spent, die, difficulty, penalty, known, attack) =
+{
+    Text = if autoFails (name, rating) then "No " + name + " rating: the test fails" else totalText (die, spent) + judgedText (name, rating, die + spent, die, difficulty, penalty, known, attack) + misfireText (name, rating, die)
+    Value = die + spent
+    Outcome = testOutcome (name, rating, die + spent, die, difficulty + penalty, known, attack)
+    Push = if spent > 0 then payDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = payFor (field, pool, spent)
+}
+
+testDice (field, name, rating, pool, spent, penalty, attack) = ([1d6], ((baseline, throws)->testResult (field, name, rating, pool, spent, first (first (throws).rolls), asked, penalty, answered, attack)))
+
+generalTest (field, name, rating, pool, floor, penalty, label, attack) =
+    ask ("Points to spend", 0, (n)->ask (label, testDice (field, name, rating, pool, spentOf (n, pool, floor), penalty, attack)))
+
+characterTest (char, name, rating, pool) = generalTest (poolField ("characterTable", "General", name), name, rating, pool, 0, penaltyOf (char), "Difficulty", false)
+
+mythosNote (name) = if name == "Cthulhu Mythos" then ". Using the Mythos costs Stability and Sanity" else ""
+
+investigativeText (name, pool, spent, health, stability) =
+    if stability < 1 then "Shaken: you cannot spend investigative points"
+    else if health < -5 then "Seriously wounded: you can do nothing"
+    else if spent == 0 and pool > 0 then name + ": core clues come free. Spend points for more"
+    else if spent == 0 then "No " + name + " points left. Core clues still come free"
+    else "Spend " + toString (spent) + " " + name + " for a benefit" + (if health < 1 then ", after a Consciousness test (you are hurt)" else "") + mythosNote (name)
+
+canSpend (spent, health, stability) = spent > 0 and stability > 0 and health > -6
+
+investigativeResult (field, name, pool, spent, health, stability) =
+{
+    Text = investigativeText (name, pool, spent, health, stability)
+    Value = spent
+    Outcome = if canSpend (spent, health, stability) then "Spend" else ""
+    Push = if canSpend (spent, health, stability) then payDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = if canSpend (spent, health, stability) then payFor (field, pool, spent) else []
+}
+
+investigativeDice (field, name, pool, spent, health, stability) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->investigativeResult (field, name, pool, spent, health, stability)))
+
+investigativeSpend (char, group, name, pool) =
+    ask ("Points to spend", 1, (n)->investigativeDice (poolField ("characterTable", group, name), name, pool, spentOf (n, pool, 0), char.Health.Pool, char.Stability.Pool))
+
+investigativeAbility (group, name) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds. With 1 or more you get every core clue it can find." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left to spend. They come back between adventures." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Spend = integer { description = "Spend points for a benefit beyond the core clue. The window's Pay button takes them off the pool." value = Pool  valuedice = investigativeSpend (characterTable, group, name, Pool)  editable = none }
+}
+
+generalAbility (name) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them before a test, one for one, to add to the die." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty. Pay takes the spend off the pool." value = Pool  valuedice = characterTest (characterTable, name, Rating, Pool)  editable = none }
+}
+
+healthState (pool) =
+    if pool < -11 then "Dead"
+    else if pool < -5 then "Seriously wounded"
+    else if pool < 1 then "Hurt"
+    else ""
+
+stabilityState (pool) =
+    if pool < -11 then "Permanently insane"
+    else if pool < -5 then "Mind blasted"
+    else if pool < 1 then "Shaken"
+    else ""
+
+sanityState (pool) = if pool < 1 then "Lost to the Mythos" else ""
+
+hitThreshold (athletics) = if athletics >= 8 then 4 else 3
+
+pulpOnly (mode) = if mode == "Pulp" then visible else none
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+poolNumber (text) = bonusWithValue ([[text]], "pool ([0-9]+)")
+
+initiativeOrder (a, b) =
+    if firstNumber (a) != firstNumber (b) then compare (firstNumber (a), firstNumber (b))
+    else compare (poolNumber (a), poolNumber (b))
+
+initiativeResult (name, rating, pool, surprised) =
+{
+    Text = if surprised then "0 (surprised, acts last)" else toString (rating) + " " + name + " (pool " + toString (pool) + ")"
+    Value = if surprised then 0 else rating
+}
+
+initiativeDice (name, rating, pool, surprised) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->initiativeResult (name, rating, pool, surprised)))
+
+bandBonus (stats, band) =
+    switch band
+        case -1 then valueOr (stats, "Point Blank", valueOr (stats, "Damage", 0) + 2)
+        case 1 then valueOr (stats, "Near", valueOr (stats, "Damage", 0))
+        case 2 then valueOr (stats, "Long", valueOr (stats, "Damage", 0))
+        else valueOr (stats, "Damage", 0)
+
+bandName (band) =
+    switch band
+        case -1 then "point blank"
+        case 1 then "near"
+        case 2 then "long"
+        else "close"
+
+damageResult (die, bonus, unskilled, where) =
+{
+    Text = toString (max (0, die + bonus)) + " damage" + where + (if unskilled then " (2 less, no rating)" else "")
+    Value = max (0, die + bonus)
+    Outcome = "Damage"
+}
+
+damageDice (bonus, unskilled, where) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (first (first (throws).rolls), bonus, unskilled, where)))
+
+unskilledCut (unskilled) = if unskilled then -2 else 0
+
+firearmDamage (stats, unskilled) = ask ("Range", ["Point blank", "Close", "Near", "Long"], -1, (band)->damageDice (bandBonus (stats, band) + unskilledCut (unskilled), unskilled, " at " + bandName (band) + " range"))
+
+handDamage (bonus, unskilled) = damageDice (bonus + unskilledCut (unskilled), unskilled, "")
+
+weaponAbility (stats) = valueOr (stats, "Ability", "Weapons")
+
+weaponRange (stats) = valueOr (stats, "Range", "Melee")
+
+rangeFeet (band) =
+    switch band
+        case "Point Blank" then 5
+        case "Close" then 30
+        case "Near" then 120
+        case "Long" then 300
+        else 0
+
+attackKind (stats) = if weaponRange (stats) == "Melee" then "melee" else "ranged"
+
+weaponAttack (char, name, ability, stats) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { description = "d6 plus the points you spend against the target's Hit Threshold." value = abilityPool (char.General, ability)  valuedice = generalTest (poolField ("characterTable", "General", ability), ability, abilityRating (char.General, ability), abilityPool (char.General, ability), 0, penaltyOf (char), "Hit Threshold", true)  action = attackKind (stats)  reach = 5  range = rangeFeet (weaponRange (stats))  editable = none }
+    Damage = modifier { description = "d6 plus the weapon's damage modifier. Firearms ask the range band." value = valueOr (stats, "Damage", 0)  valuedice = if ability == "Firearms" then firearmDamage (stats, abilityRating (char.General, ability) < 1) else handDamage (valueOr (stats, "Damage", 0), abilityRating (char.General, ability) < 1)  editable = none }
+}
+
+unarmedStats = { Ability = "Scuffling"  Damage = -2  Range = "Melee" }
+
+attackFor (char, weapon) = weaponAttack (char, weapon.Name, weaponAbility (weapon.data.weaponStats.Stats), weapon.data.weaponStats.Stats)
+
+drives = ["Adventure", "Antiquarianism", "Arrogance", "Artistic Sensitivity", "Bad Luck", "Curiosity", "Duty", "Ennui", "Follower", "In the Blood", "Revenge", "Scholarship", "Sudden Shock", "Thirst for Knowledge"]
+
+occupations = ["Alienist", "Antiquarian", "Archaeologist", "Artist", "Author", "Clergy", "Criminal", "Dilettante", "Doctor", "Hobo", "Journalist", "Military", "Nurse", "Parapsychologist", "Pilot", "Police Detective", "Private Investigator", "Professor", "Scientist"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Health, Stability, Sanity, Combat, Attacks, General] }
+    Investigator = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Occupation = string { description = "Your trade. Its occupational abilities cost half price at creation." keys = occupations }
+        Drive = string { description = "What pulls you towards the horror. Acting on it restores Stability; refusing it costs Stability." keys = drives }
+        Mode = string { description = "Purist games are bleak and fatal; Pulp games let heroes fight back, keep Sources of Stability and recover Sanity." keys = ["Purist", "Pulp"]  default = "Purist" }
+        'Build Points' = string { description = "Investigative and general build points, such as 16 and 65." }
+        'Occupational Abilities' = string { description = "Mark the abilities your occupation gets at half price." multiline = true }
+        'Occupational Benefits' = string { description = "Special benefits of the occupation." multiline = true }
+        Description = string { description = "Age, looks, manner and background." multiline = true }
+    }
+
+    Sanity = table
+    {
+        description = "Faith that the world makes sense. Lost to Mythos truths, rarely regained. At 0 the investigator is lost."
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Sanity rating. It can never be more than 10 minus Cthulhu Mythos." default = 4  minvalue = 0  maxvalue = Ceiling }
+        Pool = integer { description = "Sanity points left." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+        Ceiling = integer { description = "The highest Sanity rating you can have: 10 minus your Cthulhu Mythos rating." value = 10 - abilityRating (Academic, "Cthulhu Mythos")  editable = none }
+        Lost = string { value = sanityState (Pool)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Stability = table
+    {
+        description = "Mental steadiness. Shocks take it away; at 0 or less you are shaken, at -6 mind blasted, at -12 insane." reference = ["gsrd", 65]
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Stability rating." default = 1  minvalue = 1 }
+        Pool = integer { description = "Stability points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
+        Test = integer { description = "Stability test: d6 plus Stability spent against 4, or 5 for a Mythos horror. You may spend down to -11." value = Pool  valuedice = generalTest (poolField ("characterTable", "Stability", "Stability"), "Stability", Rating, Pool, -11, penaltyOf (characterTable), "Difficulty", false)  editable = none }
+        State = string { value = stabilityState (Pool)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Health = table
+    {
+        description = "Physical well-being. At 0 or less you are hurt, at -6 seriously wounded, at -12 dead." reference = ["gsrd", 59]
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Health rating." default = 1  minvalue = 1 }
+        Pool = integer { description = "Health points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
+        Test = integer { description = "Consciousness test: d6 plus Health spent against how far below 0 your Health is." value = Pool  valuedice = generalTest (poolField ("characterTable", "Health", "Health"), "Health", Rating, Pool, -11, 0, "Difficulty", false)  editable = none }
+        State = string { value = healthState (Pool)  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        description = "Hit Threshold and the order of the fight." reference = ["gsrd", 57]
+        tableLayout = layout { columns = 2 }
+        'Hit Threshold' = integer { description = "What an attacker must roll to hit you: 3, or 4 with Athletics 8 or more." value = hitThreshold (abilityRating (General, "Athletics"))  editable = none }
+        'Fighting With' = string { description = "The fighting ability you use this fight. The order goes from the highest rating down, ties by the higher pool." keys = ["Firearms", "Weapons", "Scuffling", "Athletics"]  default = "Firearms"  editable = live }
+        Initiative = integer { description = "Your place in the order: the rating of the ability you fight with." value = abilityRating (General, Combat.'Fighting With')  valuedice = initiativeDice (Combat.'Fighting With', abilityRating (General, Combat.'Fighting With'), abilityPool (General, Combat.'Fighting With'), Combat.Surprised)  editable = none }
+        Surprised = bool { description = "Surprised: +2 to the Difficulty of your next test, and you act last." default = false  editable = live  indicator = "#d4b106" }
+    }
+
+    'Pillars of Sanity' = list
+    {
+        description = "Ideals that hold your mind together, one for each 3 Sanity. A Mythos revelation against one shatters it."
+        singular = "Pillar"
+        editable = character
+        valueType = string
+    }
+
+    'Sources of Stability' = list
+    {
+        description = "Pulp: a living person for each 3 Stability who keeps you sane."
+        visible = pulpOnly (Investigator.Mode)
+        singular = "Source"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Relationship = string {}
+        }
+    }
+
+    Languages = list
+    {
+        description = "One language for each point of Languages, picked as you need them."
+        singular = "Language"
+        editable = character
+        valueType = string
+    }
+
+    Academic = table
+    {
+        description = "Academic investigative abilities. With a rating you find every core clue; spend points for more." reference = ["gsrd", 50]
+        Accounting = investigativeAbility ("Academic", "Accounting")
+        Anthropology = investigativeAbility ("Academic", "Anthropology")
+        Archaeology = investigativeAbility ("Academic", "Archaeology")
+        Architecture = investigativeAbility ("Academic", "Architecture")
+        'Art History' = investigativeAbility ("Academic", "Art History")
+        Biology = investigativeAbility ("Academic", "Biology")
+        'Cthulhu Mythos' = investigativeAbility ("Academic", "Cthulhu Mythos")
+        Cryptography = investigativeAbility ("Academic", "Cryptography")
+        Geology = investigativeAbility ("Academic", "Geology")
+        History = investigativeAbility ("Academic", "History")
+        Languages = investigativeAbility ("Academic", "Languages")
+        Law = investigativeAbility ("Academic", "Law")
+        'Library Use' = investigativeAbility ("Academic", "Library Use")
+        Medicine = investigativeAbility ("Academic", "Medicine")
+        Occult = investigativeAbility ("Academic", "Occult")
+        Physics = investigativeAbility ("Academic", "Physics")
+        Theology = investigativeAbility ("Academic", "Theology")
+    }
+
+    Interpersonal = table
+    {
+        description = "Interpersonal investigative abilities: getting people to tell you things."
+        'Assess Honesty' = investigativeAbility ("Interpersonal", "Assess Honesty")
+        Bargain = investigativeAbility ("Interpersonal", "Bargain")
+        Bureaucracy = investigativeAbility ("Interpersonal", "Bureaucracy")
+        'Cop Talk' = investigativeAbility ("Interpersonal", "Cop Talk")
+        'Credit Rating' = investigativeAbility ("Interpersonal", "Credit Rating")
+        Flattery = investigativeAbility ("Interpersonal", "Flattery")
+        Interrogation = investigativeAbility ("Interpersonal", "Interrogation")
+        Intimidation = investigativeAbility ("Interpersonal", "Intimidation")
+        'Oral History' = investigativeAbility ("Interpersonal", "Oral History")
+        Reassurance = investigativeAbility ("Interpersonal", "Reassurance")
+        Streetwise = investigativeAbility ("Interpersonal", "Streetwise")
+    }
+
+    General = table
+    {
+        description = "General abilities. A test is d6 plus the points you spend against a Difficulty, usually 4." reference = ["gsrd", 52]
+        Athletics = generalAbility ("Athletics")
+        Conceal = generalAbility ("Conceal")
+        Disguise = generalAbility ("Disguise")
+        Driving = generalAbility ("Driving")
+        'Electrical Repair' = generalAbility ("Electrical Repair")
+        Explosives = generalAbility ("Explosives")
+        Filch = generalAbility ("Filch")
+        Firearms = generalAbility ("Firearms")
+        'First Aid' = generalAbility ("First Aid")
+        Fleeing = generalAbility ("Fleeing")
+        Hypnosis = generalAbility ("Hypnosis")
+        'Mechanical Repair' = generalAbility ("Mechanical Repair")
+        Piloting = generalAbility ("Piloting")
+        Preparedness = generalAbility ("Preparedness")
+        Psychoanalysis = generalAbility ("Psychoanalysis")
+        Riding = generalAbility ("Riding")
+        Scuffling = generalAbility ("Scuffling")
+        'Sense Trouble' = generalAbility ("Sense Trouble")
+        Shadowing = generalAbility ("Shadowing")
+        Stealth = generalAbility ("Stealth")
+        Weapons = generalAbility ("Weapons")
+    }
+
+    Technical = table
+    {
+        description = "Technical investigative abilities: crafts, sciences and fieldwork."
+        Art = investigativeAbility ("Technical", "Art")
+        Astronomy = investigativeAbility ("Technical", "Astronomy")
+        Chemistry = investigativeAbility ("Technical", "Chemistry")
+        Craft = investigativeAbility ("Technical", "Craft")
+        'Evidence Collection' = investigativeAbility ("Technical", "Evidence Collection")
+        Forensics = investigativeAbility ("Technical", "Forensics")
+        Locksmith = investigativeAbility ("Technical", "Locksmith")
+        Outdoorsman = investigativeAbility ("Technical", "Outdoorsman")
+        Pharmacy = investigativeAbility ("Technical", "Pharmacy")
+        Photography = investigativeAbility ("Technical", "Photography")
+    }
+
+    Refreshes = table
+    {
+        description = "Pools come back with time: fighting pools after a day, Health with rest, the rest between adventures."
+        tableLayout = layout { columns = 2  rowTitle = hidden }
+        'Fighting pools' = button
+        {
+            description = "Athletics, Driving, Firearms, Fleeing, Piloting, Riding, Scuffling and Weapons refresh 24 hours after you last spent them."
+            editable = live
+            onClick = updates
+            {
+                (root.General.Athletics.Pool) = abilityRating (characterTable.General, "Athletics")
+                (root.General.Driving.Pool) = abilityRating (characterTable.General, "Driving")
+                (root.General.Firearms.Pool) = abilityRating (characterTable.General, "Firearms")
+                (root.General.Fleeing.Pool) = abilityRating (characterTable.General, "Fleeing")
+                (root.General.Piloting.Pool) = abilityRating (characterTable.General, "Piloting")
+                (root.General.Riding.Pool) = abilityRating (characterTable.General, "Riding")
+                (root.General.Scuffling.Pool) = abilityRating (characterTable.General, "Scuffling")
+                (root.General.Weapons.Pool) = abilityRating (characterTable.General, "Weapons")
+            }
+        }
+        'Between adventures' = button
+        {
+            description = "Between adventures every investigative and general pool and Stability refresh. Sanity and Health do not."
+            editable = live
+            onClick = updates
+            {
+                (root.Academic.Accounting.Pool) = abilityRating (characterTable.Academic, "Accounting")
+                (root.Academic.Anthropology.Pool) = abilityRating (characterTable.Academic, "Anthropology")
+                (root.Academic.Archaeology.Pool) = abilityRating (characterTable.Academic, "Archaeology")
+                (root.Academic.Architecture.Pool) = abilityRating (characterTable.Academic, "Architecture")
+                (root.Academic.'Art History'.Pool) = abilityRating (characterTable.Academic, "Art History")
+                (root.Academic.Biology.Pool) = abilityRating (characterTable.Academic, "Biology")
+                (root.Academic.'Cthulhu Mythos'.Pool) = abilityRating (characterTable.Academic, "Cthulhu Mythos")
+                (root.Academic.Cryptography.Pool) = abilityRating (characterTable.Academic, "Cryptography")
+                (root.Academic.Geology.Pool) = abilityRating (characterTable.Academic, "Geology")
+                (root.Academic.History.Pool) = abilityRating (characterTable.Academic, "History")
+                (root.Academic.Languages.Pool) = abilityRating (characterTable.Academic, "Languages")
+                (root.Academic.Law.Pool) = abilityRating (characterTable.Academic, "Law")
+                (root.Academic.'Library Use'.Pool) = abilityRating (characterTable.Academic, "Library Use")
+                (root.Academic.Medicine.Pool) = abilityRating (characterTable.Academic, "Medicine")
+                (root.Academic.Occult.Pool) = abilityRating (characterTable.Academic, "Occult")
+                (root.Academic.Physics.Pool) = abilityRating (characterTable.Academic, "Physics")
+                (root.Academic.Theology.Pool) = abilityRating (characterTable.Academic, "Theology")
+                (root.Interpersonal.'Assess Honesty'.Pool) = abilityRating (characterTable.Interpersonal, "Assess Honesty")
+                (root.Interpersonal.Bargain.Pool) = abilityRating (characterTable.Interpersonal, "Bargain")
+                (root.Interpersonal.Bureaucracy.Pool) = abilityRating (characterTable.Interpersonal, "Bureaucracy")
+                (root.Interpersonal.'Cop Talk'.Pool) = abilityRating (characterTable.Interpersonal, "Cop Talk")
+                (root.Interpersonal.'Credit Rating'.Pool) = abilityRating (characterTable.Interpersonal, "Credit Rating")
+                (root.Interpersonal.Flattery.Pool) = abilityRating (characterTable.Interpersonal, "Flattery")
+                (root.Interpersonal.Interrogation.Pool) = abilityRating (characterTable.Interpersonal, "Interrogation")
+                (root.Interpersonal.Intimidation.Pool) = abilityRating (characterTable.Interpersonal, "Intimidation")
+                (root.Interpersonal.'Oral History'.Pool) = abilityRating (characterTable.Interpersonal, "Oral History")
+                (root.Interpersonal.Reassurance.Pool) = abilityRating (characterTable.Interpersonal, "Reassurance")
+                (root.Interpersonal.Streetwise.Pool) = abilityRating (characterTable.Interpersonal, "Streetwise")
+                (root.Technical.Art.Pool) = abilityRating (characterTable.Technical, "Art")
+                (root.Technical.Astronomy.Pool) = abilityRating (characterTable.Technical, "Astronomy")
+                (root.Technical.Chemistry.Pool) = abilityRating (characterTable.Technical, "Chemistry")
+                (root.Technical.Craft.Pool) = abilityRating (characterTable.Technical, "Craft")
+                (root.Technical.'Evidence Collection'.Pool) = abilityRating (characterTable.Technical, "Evidence Collection")
+                (root.Technical.Forensics.Pool) = abilityRating (characterTable.Technical, "Forensics")
+                (root.Technical.Locksmith.Pool) = abilityRating (characterTable.Technical, "Locksmith")
+                (root.Technical.Outdoorsman.Pool) = abilityRating (characterTable.Technical, "Outdoorsman")
+                (root.Technical.Pharmacy.Pool) = abilityRating (characterTable.Technical, "Pharmacy")
+                (root.Technical.Photography.Pool) = abilityRating (characterTable.Technical, "Photography")
+                (root.General.Athletics.Pool) = abilityRating (characterTable.General, "Athletics")
+                (root.General.Conceal.Pool) = abilityRating (characterTable.General, "Conceal")
+                (root.General.Disguise.Pool) = abilityRating (characterTable.General, "Disguise")
+                (root.General.Driving.Pool) = abilityRating (characterTable.General, "Driving")
+                (root.General.'Electrical Repair'.Pool) = abilityRating (characterTable.General, "Electrical Repair")
+                (root.General.Explosives.Pool) = abilityRating (characterTable.General, "Explosives")
+                (root.General.Filch.Pool) = abilityRating (characterTable.General, "Filch")
+                (root.General.Firearms.Pool) = abilityRating (characterTable.General, "Firearms")
+                (root.General.'First Aid'.Pool) = abilityRating (characterTable.General, "First Aid")
+                (root.General.Fleeing.Pool) = abilityRating (characterTable.General, "Fleeing")
+                (root.General.Hypnosis.Pool) = abilityRating (characterTable.General, "Hypnosis")
+                (root.General.'Mechanical Repair'.Pool) = abilityRating (characterTable.General, "Mechanical Repair")
+                (root.General.Piloting.Pool) = abilityRating (characterTable.General, "Piloting")
+                (root.General.Preparedness.Pool) = abilityRating (characterTable.General, "Preparedness")
+                (root.General.Psychoanalysis.Pool) = abilityRating (characterTable.General, "Psychoanalysis")
+                (root.General.Riding.Pool) = abilityRating (characterTable.General, "Riding")
+                (root.General.Scuffling.Pool) = abilityRating (characterTable.General, "Scuffling")
+                (root.General.'Sense Trouble'.Pool) = abilityRating (characterTable.General, "Sense Trouble")
+                (root.General.Shadowing.Pool) = abilityRating (characterTable.General, "Shadowing")
+                (root.General.Stealth.Pool) = abilityRating (characterTable.General, "Stealth")
+                (root.General.Weapons.Pool) = abilityRating (characterTable.General, "Weapons")
+                (root.Stability.Pool) = Stability.Rating
+            }
+        }
+        'Day of rest' = button { description = "A day of rest gives back 2 Health, unless you are seriously wounded and need a hospital."  editable = live  onClick = updates { (root.Health.Pool) = if Health.Pool < -5 then Health.Pool else min (Health.Rating, Health.Pool + 2) } }
+        'Fully healed' = button { description = "Health back to the rating, after hospital and a day of rest."  editable = live  onClick = updates { (root.Health.Pool) = Health.Rating } }
+        'Mythos defeated' = button { description = "Pulp only: at the end of an adventure where the Mythos was beaten, the Keeper may give back a Sanity point or two. This gives one."  visible = pulpOnly (Investigator.Mode)  editable = live  onClick = updates { (root.Sanity.Pool) = min (Sanity.Rating, Sanity.Pool + 1) } }
+    }
+
+    Clues = list
+    {
+        tableLayout = layout { size = wide }
+        description = "What you found, where, and where it points."
+        singular = "Clue"
+        editable = live
+        valueType = custom
+        {
+            Clue = string {}
+            Location = string {}
+            'Leads To' = string {}
+        }
+    }
+
+    Contacts = list
+    {
+        tableLayout = layout { size = wide }
+        description = "People your Interpersonal abilities and Credit Rating let you call on."
+        singular = "Contact"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Location = string {}
+            Notes = string {}
+        }
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against the target's Hit Threshold, and damage rolls."
+        source = concat ([weaponAttack (characterTable, "Unarmed", "Scuffling", unarmedStats)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    'Mythos Tomes' = list
+    {
+        source = secondary.Tomes
+        singular = "Tome"
+        editable = character
+    }
+
+    Spells = list
+    {
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Artefacts = list
+    {
+        source = secondary.Artefacts
+        singular = "Artefact"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Madness and Shock' = string { description = "Shell shock, Mythos madness and other lasting harm to the mind." multiline = true }
+        'Special Benefits and Dedicated Pools' = string { description = "Occupational benefits in play, and pools set aside for one use." multiline = true }
+    }
+}
+
+creatureTest (name, rating, pool, label, attack) = generalTest (poolField ("creatureTable", "Abilities", name), name, rating, pool, 0, 0, label, attack)
+
+creatureAbility (name) = custom
+{
+    Rating = integer { default = 0  minvalue = 0 }
+    Pool = integer { default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { value = Pool  valuedice = creatureTest (name, Rating, Pool, "Difficulty", false)  editable = none }
+}
+
+creatureAttack (char, name, ability, bonus) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { value = abilityPool (char.Abilities, ability)  valuedice = creatureTest (ability, abilityRating (char.Abilities, ability), abilityPool (char.Abilities, ability), "Hit Threshold", true)  action = if ability == "Firearms" then "ranged" else "melee"  reach = 5  editable = none }
+    Damage = modifier { value = bonus  valuedice = handDamage (bonus, false)  editable = none }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/trailcthulhu/creature.svg"  important = [Profile, Abilities, Attacks] }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Hit Threshold' = integer { description = "What an investigator must roll to hit it." default = 3 }
+        'Alertness Modifier' = modifier { description = "Added to the Difficulty of Stealth, Filch and Shadowing against it." default = 0 }
+        'Stealth Modifier' = modifier { description = "Added to the Difficulty of Sense Trouble to notice it." default = 0 }
+        Armour = string { description = "Points taken off each instance of damage, such as -2 vs bullets." }
+        'Stability Loss' = string { description = "Extra Stability lost on a failed test when it appears, such as +1." }
+        'Sanity Loss' = string { description = "Sanity lost for meeting a Mythos entity, if any." }
+        Initiative = integer { description = "Its place in the order: its best fighting rating." value = max (Abilities.Scuffling.Rating, Abilities.Weapons.Rating, Abilities.Firearms.Rating)  valuedice = initiativeDice ("", max (Abilities.Scuffling.Rating, Abilities.Weapons.Rating, Abilities.Firearms.Rating), max (Abilities.Scuffling.Pool, Abilities.Weapons.Pool, Abilities.Firearms.Pool), false)  editable = none }
+        Defeated = string { value = if Abilities.Health.Pool < 1 then "Defeated" else ""  visible = none  indicator = "#d64545" }
+    }
+    Abilities = table
+    {
+        description = "Ratings and pools. The Keeper spends from them like a player."
+        tableLayout = layout { columns = 3  size = wide }
+        Athletics = creatureAbility ("Athletics")
+        Health = creatureAbility ("Health")
+        Scuffling = creatureAbility ("Scuffling")
+        Weapons = creatureAbility ("Weapons")
+        Firearms = creatureAbility ("Firearms")
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Its claws, weapons and guns, with the ability each uses and the damage modifier."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Ability = string { keys = ["Scuffling", "Weapons", "Firearms"]  default = "Scuffling" }
+            Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against an investigator's Hit Threshold, and damage rolls."
+        source = map ((weapon)->creatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Scuffling"), valueOr (weapon, "Damage", 0)), creatureTable.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = creatureAttack
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        Ability = string { description = "The ability used to attack." keys = ["Scuffling", "Weapons", "Firearms", "Athletics"]  default = "Weapons" }
+        Range = string { description = "The longest range band it reaches." keys = ["Melee", "Point Blank", "Close", "Near", "Long"]  default = "Melee" }
+        Damage = modifier { description = "Damage modifier at close range, or for a hand weapon." default = 0 }
+        'Point Blank' = modifier { description = "Damage modifier at point blank range." default = Damage + 2 }
+        Near = modifier { description = "Damage modifier at near range." default = Damage }
+        Long = modifier { description = "Damage modifier at long range." default = Damage }
+        Notes = string {}
+    }
+}
+
+armourStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        'Against Bullets' = integer { description = "Points taken off each instance of bullet damage." default = 0 }
+        'Against Blades' = integer { description = "Points taken off each instance of cutting or stabbing damage." default = 0 }
+        Notes = string {}
+    }
+}
+
+equipmentStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/unspecified.svg" }
+    Stats = table
+    {
+        Cost = string {}
+        Notes = string {}
+    }
+}
+
+tomeStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/trailcthulhu/tome.svg"
+        filters = [filter { name = "Language" prefix = "" filter = Stats.Language }]
+    }
+    Stats = table
+    {
+        Language = string {}
+        'Cthulhu Mythos' = string { description = "Cthulhu Mythos the tome can give, such as +1." }
+        'Stability Loss' = string { description = "Stability lost by reading it." }
+        'Reading Time' = string { description = "Time to skim it, and to pore over it." }
+        Spells = string { multiline = true }
+    }
+}
+
+spellStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/spell.svg" }
+    Stats = table
+    {
+        Cost = string { description = "Stability, and sometimes Health or Magic, the casting costs." }
+        'Casting Time' = string {}
+        Effect = string { multiline = true }
+    }
+}
+
+trailNameSetting = nameSetting
+{
+    name = "The Thirties"
+    characters = [generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    creatures = [generator { library = "Cosmic horror" variant = "Entity" }, generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    Location = [generator { library = "Cosmic horror" variant = "Town" }, generator { library = "Cosmic horror" variant = "Cult" }]
+    Tomes = generator { library = "Cosmic horror" variant = "Tome" }
+}
+
+TrailOfCthulhu = system
+{
+    hints = [
+        hint
+        {
+            title = "Clues are free"
+            topic = "Getting started"
+            text = ["An investigator with 1 or more in the right investigative ability always gets the core clue. Never roll for clues.", "Points spent from an investigative pool buy extra benefits: a faster answer, a favour, a contact who owes you."]
+        },
+        hint
+        {
+            title = "Purist or Pulp"
+            topic = "Getting started"
+            text = ["Pick the Mode on each sheet. Purist is bleak and lonely; Pulp adds Sources of Stability, the Mythos defeated Sanity award and more heroics."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["A general test is d6 plus the points spent against a Difficulty, usually 4. The roll asks what you spend and the Difficulty; leave the Difficulty empty if only the Keeper knows it.", "Spending is declared before the roll. Press Pay in the roll window to take the points off the pool.", "Hurt and shaken each add 1 to the Difficulty. With no rating in a non-fighting ability the test fails."]
+        },
+        hint
+        {
+            title = "Contests"
+            topic = "Play"
+            text = ["In a contest each side tests in turn against its own Difficulty, the fleeing side or the lower rating first. The first to fail loses."]
+        },
+        hint
+        {
+            title = "Fighting order"
+            topic = "Initiative"
+            text = ["Combatants act from the highest rating in the ability they fight with down, ties by the larger pool. Pick it in Fighting With and roll Initiative. Surprised fighters act last."]
+        },
+        hint
+        {
+            title = "Damage"
+            topic = "Combat"
+            text = ["Roll against the target's Hit Threshold, then roll the weapon's Damage: d6 plus its modifier, by range band for firearms. Armour takes points off each hit."]
+        },
+        hint
+        {
+            title = "Refreshing pools"
+            topic = "Characters"
+            text = ["Fighting pools refresh after 24 hours, the rest between adventures. Health heals 2 a day. Sanity almost never comes back."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    entityTypeNames = [entityTypeName ("Character", "Investigator", "Investigators")]
+    Weapons = weaponStats
+    Armour = armourStats
+    Equipment = equipmentStats
+    Tomes = tomeStats
+    Spells = spellStats
+    secondaryTypes = ["Weapons", "Armour", "Equipment", "Tomes", "Spells", "Artefacts"]
+    description = "Trail of Cthulhu: GUMSHOE investigation of the Mythos in the 1930s"
+    initiativeCompare (item1, item2) = initiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/trailcthulhu/trailcthulhu.css"]
+    libraries = ["/systems/trailcthulhu/gumshoe-srd.json", "/systems/names/cosmic.json", "/systems/names/spies.json", "/systems/tables/modern.json"]
+    nameSettings = [trailNameSetting, cosmicHorrorNameSetting, spyThrillerNameSetting]
+}
