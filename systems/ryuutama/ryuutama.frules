@@ -1,0 +1,802 @@
+#include "/systems/common.frules"
+
+dieKeys = ["d4", "d6", "d8", "d10", "d12"]
+
+sidesOf (die) = toInt (replace ("d", "", die))
+
+dieText (dieSize) = "d" + toString (dieSize)
+
+stepped (dieSize, steps, boosted) = max (4, min (12, dieSize + (if boosted then 2 else 0)) - 2 * steps)
+
+activeStatus (strength, condition) = if strength > 0 and condition <= strength then 1 else 0
+
+isCrit (x, y, a, b) = (x == 6 and y == 6) or (x == a and y == b)
+
+isFumble (x, y) = x == 1 and y == 1
+
+outcomeOf (total, x, y, a, b, tn) =
+    if isFumble (x, y) then "Fumble"
+    else if isCrit (x, y, a, b) then "Critical"
+    else if tn > 0 then (if total >= tn then "Success" else "Failure")
+    else ""
+
+outcomeWord (outcome) =
+    switch outcome
+        case "Fumble" then "fumble"
+        case "Critical" then "critical success"
+        case "Success" then "success"
+        case "Failure" then "failure"
+        else ""
+
+terrainLevels = ["Level 1: grassland, wasteland (6)", "Level 2: woods, highlands, rocky (8)", "Level 3: deep forest, swamp, mountain (10)", "Level 4: desert, jungle (12)", "Level 5: alpine (14)"]
+
+weatherLevels = ["Clear or cloudy (+0)", "Hot, cold, rain, wind, fog (+1)", "Hard rain, snow, night, deep fog (+3)", "Hurricane, blizzard (+5)"]
+
+weatherMod (level) =
+    switch level
+        case 1 then 1
+        case 2 then 3
+        case 3 then 5
+        else 0
+
+journeyTn (terrain, weather) = if terrain > 0 then 4 + 2 * terrain + weatherMod (weather) else 0
+
+journeyText (kind, outcome) =
+    switch kind
+        case "travel" then (switch outcome
+            case "Failure" then "lose half your current HP"
+            case "Fumble" then "your HP drops to a quarter"
+            case "Critical" then "+1 Condition today"
+            else "")
+        case "direction" then (switch outcome
+            case "Success" then "the party finds the way"
+            case "Failure" then "lost: half the day's distance, +1 to the next Direction check here"
+            case "Critical" then "the way is found, whatever the terrain"
+            case "Fumble" then "lost: the party makes no progress today"
+            else "")
+        case "camp" then (switch outcome
+            case "Success" then "a good camp: everyone's HP doubles and MP refills"
+            case "Failure" then "a poor camp: everyone recovers only 2 HP and 2 MP"
+            case "Critical" then "a perfect camp: all HP and MP back, +1 Condition"
+            case "Fumble" then "no rest: no HP or MP back, -1 Condition tomorrow"
+            else "")
+        else ""
+
+conditionText (total) =
+    if total >= 10 then "in top form: raise one stat a die size today"
+    else if total <= 2 then "out of shape: take a strength 4 Injury, Poison, Exhaustion or Muddled"
+    else ""
+
+fumbleText (outcome) = if outcome == "Fumble" then "every traveler gains a Fumble Point" else ""
+
+effectsOf (kind, outcome, total) = filter ((s)->s != "", [if kind == "condition" then conditionText (total) else journeyText (kind, outcome), fumbleText (outcome)])
+
+joined (texts) = fold ("", (acc, s)->acc + ", " + s, texts)
+
+headText (kind, total, tn, outcome) =
+    (if kind == "condition" then "Condition " else "")
+    + toString (total)
+    + (if tn > 0 then " vs " + toString (tn) else "")
+    + (if outcome != "" then ": " + outcomeWord (outcome) else "")
+
+spendsMp (spend) = spend == "Half MP" or spend == "Both"
+
+spendsFp (spend) = spend == "Fumble Point" or spend == "Both"
+
+concentrationOf (spend, technical) =
+    if spend == "Both" then (if technical then 3 else 2)
+    else if spend == "Half MP" or spend == "Fumble Point" then (if technical then 2 else 1)
+    else 0
+
+npcState = { Pc = false  HP = 0  MP = 0  FP = 0  Spend = "None"  Condition = 0  Technical = false }
+
+pcState (char) = { Pc = true  HP = char.Points.HP  MP = char.Points.MP  FP = char.Condition.'Fumble Points'  Spend = char.Condition.Concentrate  Condition = char.Condition.Score  Technical = hasType (char, "Technical") }
+
+fpAfter (who, outcome) = max (0, who.FP - (if spendsFp (who.Spend) then 1 else 0) + (if outcome == "Fumble" then 1 else 0))
+
+mpSets (who) = if spendsMp (who.Spend) then [{ Field = "characterTable.Points.MP"  Value = who.MP - (who.MP + 1) / 2 }] else []
+
+fpSets (who, outcome) = if fpAfter (who, outcome) != who.FP then [{ Field = "characterTable.Condition.Fumble Points"  Value = fpAfter (who, outcome) }] else []
+
+kindSets (kind, outcome, total, who) =
+    if kind == "condition" then [{ Field = "characterTable.Condition.Score"  Value = total }]
+    else if kind == "travel" and outcome == "Failure" then [{ Field = "characterTable.Points.HP"  Value = who.HP / 2 }]
+    else if kind == "travel" and outcome == "Fumble" then [{ Field = "characterTable.Points.HP"  Value = who.HP / 4 }]
+    else if kind == "travel" and outcome == "Critical" then [{ Field = "characterTable.Condition.Score"  Value = who.Condition + 1 }]
+    else []
+
+allSets (kind, outcome, total, who) = if who.Pc then concat (concat (mpSets (who), fpSets (who, outcome)), kindSets (kind, outcome, total, who)) else []
+
+mpSummary (who) = if spendsMp (who.Spend) then ["MP " + toString (who.MP) + " to " + toString (who.MP - (who.MP + 1) / 2)] else []
+
+fpSummary (who, outcome) = if fpAfter (who, outcome) != who.FP then ["Fumble Points " + toString (who.FP) + " to " + toString (fpAfter (who, outcome))] else []
+
+kindSummary (kind, outcome, total, who) = map ((s)->s.Field + " to " + toString (s.Value), kindSets (kind, outcome, total, who))
+
+setsSummary (kind, outcome, total, who) = replace ("characterTable.Condition.Score", "Condition", replace ("characterTable.Points.", "", fold ("Applied", (acc, s)->acc + ", " + s, concat (concat (mpSummary (who), fpSummary (who, outcome)), kindSummary (kind, outcome, total, who)))))
+
+applyDice (message) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->{ Text = message  Value = 0 }))
+
+pushLabelFor (kind, total) = if kind == "condition" then "Set today's Condition to " + toString (total) else "Apply to sheet"
+
+ryuResult (total, x, y, a, b, tn, kind, who) =
+{
+    Text = headText (kind, total, tn, outcomeOf (total, x, y, a, b, tn)) + joined (effectsOf (kind, outcomeOf (total, x, y, a, b, tn), total))
+    Value = total
+    Outcome = outcomeOf (total, x, y, a, b, tn)
+    Push = if count (allSets (kind, outcomeOf (total, x, y, a, b, tn), total, who)) > 0 then applyDice (setsSummary (kind, outcomeOf (total, x, y, a, b, tn), total, who)) else 0
+    PushLabel = pushLabelFor (kind, total)
+    PushSets = allSets (kind, outcomeOf (total, x, y, a, b, tn), total, who)
+}
+
+tnFor (kind, fixedTn, terrain, answer) =
+    if kind == "travel" or kind == "direction" or kind == "camp" then journeyTn (terrain, answer)
+    else if fixedTn < 0 then answer
+    else fixedTn
+
+ryuDice (a, b, bonus, fixedTn, terrain, kind, who) = ([dice { number = 1  sides = a }, dice { number = 1  sides = b }],
+    ((baseline, throws)->ryuResult (baseline + bonus + concentrationOf (who.Spend, who.Technical) + first (first (throws).rolls) + first (item (1, throws).rolls), first (first (throws).rolls), first (item (1, throws).rolls), a, b, tnFor (kind, fixedTn, terrain, asked), kind, who)))
+
+statSides (char, name) =
+    switch name
+        case "STR" then char.Stats.STR.Current
+        case "DEX" then char.Stats.DEX.Current
+        case "INT" then char.Stats.INT.Current
+        case "SPI" then char.Stats.SPI.Current
+        else 6
+
+pairOf (text) = split ("+", replace (" ", "", text))
+
+firstOf (text) = first (pairOf (text))
+
+secondOf (text) = if count (pairOf (text)) > 1 then item (1, pairOf (text)) else first (pairOf (text))
+
+hasType (char, kind) = char.Traveler.Type == kind or char.Traveler.'Second type' == kind
+
+hasClass (char, kind) = char.Traveler.Class == kind or char.Traveler.'Second class' == kind
+
+checkPenalty (char) = 0 - char.Condition.'Supply penalty'
+
+ryuCheck (char, pair) = ask ("Bonus (support, objects)", 0, (n)->ask ("Target number", ryuDice (statSides (char, firstOf (pair)), statSides (char, secondOf (pair)), n + checkPenalty (char), -1, 0, "check", pcState (char))))
+
+journeyCheck (char, pair, kind, bonus) = ask ("Terrain", terrainLevels, 1, (t)->ask ("Weather", weatherLevels, 0, ryuDice (statSides (char, firstOf (pair)), statSides (char, secondOf (pair)), bonus + checkPenalty (char), 0, t, kind, pcState (char))))
+
+conditionCheck (char) = ryuDice (char.Stats.STR.Current, char.Stats.SPI.Current, (if hasClass (char, "Farmer") then 1 else 0) + checkPenalty (char), 0, 0, "condition", pcState (char))
+
+magicCheck (char) = ask ("Bonus (support, objects)", 0, (n)->ask ("Target's Condition", ryuDice (char.Stats.INT.Current, char.Stats.SPI.Current, n + checkPenalty (char), -1, 0, "check", pcState (char))))
+
+initiativeDice (char) = ryuDice (char.Stats.DEX.Current, char.Stats.INT.Current, checkPenalty (char), 0, 0, "initiative", pcState (char))
+
+hits (total, x, y, a, b, tn) = not (isFumble (x, y)) and (tn <= 0 or total >= tn or isCrit (x, y, a, b))
+
+damageDice (dieSize, dieCount, dmgBonus, crit) = ([dice { number = dieCount  sides = dieSize  label = "Damage" }],
+    ((baseline, throws)->{
+        Text = toString (max (0, sum (first (throws).rolls) + dmgBonus)) + " damage" + (if crit then " (critical: dice doubled)" else "") + ", less the target's armour"
+        Value = max (0, sum (first (throws).rolls) + dmgBonus)
+        Outcome = "Hit"
+    }))
+
+attackText (total, x, y, a, b, tn) =
+    toString (total)
+    + (if tn > 0 then " vs " + toString (tn) else "")
+    + (if isFumble (x, y) then ": fumble, every traveler gains a Fumble Point"
+       else if isCrit (x, y, a, b) then ": critical hit, double damage dice"
+       else if tn > 0 then (if total >= tn then ": hit" else ": miss")
+       else "")
+
+attackOutcome (total, x, y, a, b, tn) =
+    if isFumble (x, y) then "Fumble"
+    else if isCrit (x, y, a, b) then "Critical"
+    else if tn > 0 then (if total >= tn then "Hit" else "Miss")
+    else ""
+
+attackResult (total, x, y, a, b, tn, dmgSides, dmgBonus, who) =
+{
+    Text = attackText (total, x, y, a, b, tn)
+    Value = total
+    Outcome = attackOutcome (total, x, y, a, b, tn)
+    Push = if hits (total, x, y, a, b, tn) then damageDice (dmgSides, if isCrit (x, y, a, b) then 2 else 1, dmgBonus, isCrit (x, y, a, b))
+        else if count (allSets ("attack", outcomeOf (total, x, y, a, b, tn), total, who)) > 0 then applyDice (setsSummary ("attack", outcomeOf (total, x, y, a, b, tn), total, who))
+        else 0
+    PushLabel = if hits (total, x, y, a, b, tn) then "Roll damage" else "Apply to sheet"
+    PushSets = allSets ("attack", outcomeOf (total, x, y, a, b, tn), total, who)
+}
+
+attackDice (a, b, bonus, dmgSides, dmgBonus, who) = ([dice { number = 1  sides = a }, dice { number = 1  sides = b }],
+    ((baseline, throws)->attackResult (baseline + bonus + concentrationOf (who.Spend, who.Technical) + first (first (throws).rolls) + first (item (1, throws).rolls), first (first (throws).rolls), first (item (1, throws).rolls), a, b, asked, dmgSides, dmgBonus, who)))
+
+accuracyPair (category) =
+    switch category
+        case "Light blade" then "DEX + INT"
+        case "Axe" then "STR + STR"
+        case "Bow" then "INT + DEX"
+        case "Unarmed" then "STR + DEX"
+        else "DEX + STR"
+
+accuracyMod (category) =
+    switch category
+        case "Light blade" then 1
+        case "Axe" then -1
+        case "Bow" then -2
+        case "Unarmed" then 1
+        else 0
+
+damageStat (category) =
+    switch category
+        case "Light blade" then "INT"
+        case "Bow" then "DEX"
+        else "STR"
+
+damageMod (category) =
+    switch category
+        case "Light blade" then -1
+        case "Polearm" then 1
+        case "Unarmed" then -2
+        else 0
+
+attackKind (category) = if category == "Bow" then "ranged" else "melee"
+
+signed (n) = if n > 0 then " +" + toString (n) else if n < 0 then " " + toString (n) else ""
+
+pcAttack (char, category, accBonus, dmgBonus) = ask ("Bonus (objects, support)", 0, (n)->ask ("Target's Initiative", attackDice (statSides (char, firstOf (accuracyPair (category))), statSides (char, secondOf (accuracyPair (category))), n + checkPenalty (char), statSides (char, damageStat (category)), damageMod (category) + dmgBonus + (if hasType (char, "Attack") then 1 else 0), pcState (char))))
+
+weaponAttack (name, category, accBonus, dmgBonus) = custom
+{
+    Name = name
+    Accuracy = modifier { value = accuracyMod (category) + accBonus  valuedice = pcAttack (characterTable, category, accBonus, dmgBonus)  action = attackKind (category)  reach = 2  editable = none  render = "[" + accuracyPair (category) + "]" + signed (accuracyMod (category) + accBonus) }
+    Damage = "[" + damageStat (category) + "]" + signed (damageMod (category) + dmgBonus + (if hasType (characterTable, "Attack") then 1 else 0))
+}
+
+noStats = { Stats = { Kind = "" } }
+
+itemStat (item, rulesetName, field, fallback) = valueOr (valueOr (valueOr (item.data, rulesetName, noStats), "Stats", noStats.Stats), field, fallback)
+
+itemText (item, rulesetName, field, fallback) = if itemStat (item, rulesetName, field, fallback) == "" then fallback else itemStat (item, rulesetName, field, fallback)
+
+weaponCategory (weapon) = itemText (weapon, "ryuWeapon", "Category", "Blade")
+
+attackFor (weapon) = weaponAttack (weapon.Name, weaponCategory (weapon), itemStat (weapon, "ryuWeapon", "Accuracy bonus", 0), itemStat (weapon, "ryuWeapon", "Damage bonus", 0))
+
+isShield (item) = itemText (item, "ryuArmor", "Kind", "Armor") == "Shield"
+
+defensePoints (char) = sum (map ((item)->itemStat (item, "ryuArmor", "Defense Points", 1), char.Armor))
+
+armorPenalty (char) = sum (map ((item)->itemStat (item, "ryuArmor", "Penalty", 0), char.Armor))
+
+shieldDodge (char) = max (0, map ((item)->if isShield (item) then itemStat (item, "ryuArmor", "Dodge value", 7) else 0, char.Armor))
+
+carriedSize (char) = sum (map ((item)->itemStat (item, "ryuItem", "Size", 1), char.Items))
+
+downState (hp, mp, condition) =
+    if hp <= 0 then "Unconscious"
+    else if mp <= 0 then "Fainted"
+    else if condition <= 2 and condition > 0 then "Out of shape"
+    else ""
+
+activeList (char) = joined (filter ((s)->s != "", [
+    if activeStatus (char.'Status Effects'.Injury, char.Condition.Score) > 0 then "Injury" else "",
+    if activeStatus (char.'Status Effects'.Poison, char.Condition.Score) > 0 then "Poison" else "",
+    if activeStatus (char.'Status Effects'.Sickness, char.Condition.Score) > 0 then "Sickness" else "",
+    if activeStatus (char.'Status Effects'.Exhaustion, char.Condition.Score) > 0 then "Exhaustion" else "",
+    if activeStatus (char.'Status Effects'.Muddled, char.Condition.Score) > 0 then "Muddled" else "",
+    if activeStatus (char.'Status Effects'.Shock, char.Condition.Score) > 0 then "Shock" else ""]))
+
+classSkills (kind) =
+    switch kind
+        case "Minstrel" then "Well-Traveled, Knowledge of Tradition, Music"
+        case "Merchant" then "Well-Spoken, Animal Owner, Trader"
+        case "Hunter" then "Animal Tracking, Trapping, Hunting"
+        case "Healer" then "Healing, First Aid, Herb Gathering"
+        case "Artisan" then "Trapping, Crafting, Repair"
+        case "Farmer" then "Robust, Animal Owner, Side-Job"
+        case "Noble" then "Etiquette, Refined Education, Weapon Grace"
+        case "Navigator" then "Navigation, Grog Drinker, Repair"
+        else ""
+
+classKeys = ["Minstrel", "Merchant", "Hunter", "Healer", "Artisan", "Farmer", "Noble", "Navigator"]
+
+typeKeys = ["Attack", "Technical", "Magic"]
+
+stat (boostName) = custom
+{
+    Base = string { description = "The stat's die: d4, d6, d8, d10 or d12." default = "d6"  keys = dieKeys }
+    Current = integer { description = "The die rolled today, after a top-form boost and any status effects in force." value = stepped (sidesOf (Base), statSteps (characterTable, boostName), characterTable.Condition.Score >= 10 and characterTable.Condition.Boost == boostName)  editable = none  render = dieText (Current) }
+}
+
+statSteps (char, name) =
+    activeStatus (char.'Status Effects'.Sickness, char.Condition.Score)
+    + activeStatus (char.'Status Effects'.Shock, char.Condition.Score)
+    + (switch name
+        case "STR" then activeStatus (char.'Status Effects'.Poison, char.Condition.Score)
+        case "DEX" then activeStatus (char.'Status Effects'.Injury, char.Condition.Score)
+        case "INT" then activeStatus (char.'Status Effects'.Muddled, char.Condition.Score)
+        case "SPI" then activeStatus (char.'Status Effects'.Exhaustion, char.Condition.Score)
+        else 0)
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Stats, Points, Condition, 'Status Effects', Attacks] }
+
+    Traveler = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Level = integer { description = "Level, from 1 to 10. Experience comes mostly from hard journeys." default = 1  minvalue = 1  maxvalue = 10 }
+        EXP = integer { description = "Experience points." default = 0  editable = live }
+        Class = string { description = "What the traveler did before setting out. It gives three class skills." keys = classKeys }
+        Type = string { description = "Attack, Technical or Magic: how the traveler handles danger." keys = typeKeys }
+        'Second class' = string { description = "A second class, taken at level 5 instead of improving the first." keys = concat ([""], classKeys) }
+        'Second type' = string { description = "A second type, taken at level 6 instead of improving the first." keys = concat ([""], typeKeys) }
+        Hometown = string {}
+        Age = string {}
+        'Reason for traveling' = string { description = "Why the traveler left home." }
+        Appearance = string { description = "Hair, eyes, skin, clothes." }
+        'Personal item' = string { description = "A treasured item from home." }
+        'Class skills' = classSkills (Class) + (if classSkills ('Second class') != "" then ", " + classSkills ('Second class') else "")
+    }
+
+    Stats = table
+    {
+        description = "Strength, Dexterity, Intellect and Spirit, rated as dice. Every check rolls two of them and adds them."
+        tableLayout = layout { columns = 4  size = wide }
+        STR = stat ("STR")
+        DEX = stat ("DEX")
+        INT = stat ("INT")
+        SPI = stat ("SPI")
+    }
+
+    Points = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Max HP' = integer { description = "Hit points: twice the Strength die, plus level gains, plus 4 for the Attack type." value = sidesOf (Stats.STR.Base) * 2 + 'HP bonus' + (if hasType (characterTable, "Attack") then 4 else 0)  editable = none }
+        HP = integer { description = "Current hit points. At 0 the traveler falls unconscious." default = 'Max HP'  editable = live }
+        'HP bonus' = integer { description = "Hit points gained from levels." default = 0 }
+        'Max MP' = integer { description = "Mental points: twice the Spirit die, plus level gains, plus 4 for the Magic type." value = sidesOf (Stats.SPI.Base) * 2 + 'MP bonus' + (if hasType (characterTable, "Magic") then 4 else 0)  editable = none }
+        MP = integer { description = "Current mental points, spent on spells and concentration. At 0 the traveler faints." default = 'Max MP'  editable = live }
+        'MP bonus' = integer { description = "Mental points gained from levels." default = 0 }
+        State = string { value = downState (HP, MP, Condition.Score)  editable = none  indicator = "#555555" }
+    }
+
+    Condition = table
+    {
+        description = "Condition is rolled each morning with STR + SPI. Status effects whose strength is at least your Condition are in force."
+        tableLayout = layout { columns = 2 }
+        Score = integer { description = "Today's Condition. 10 or more lets you raise one stat a die size for the day; 2 is out of shape." default = 0  minvalue = 0  editable = live }
+        Boost = string { description = "With Condition 10 or more, the stat that is one die size higher today." default = ""  keys = ["", "STR", "DEX", "INT", "SPI"]  editable = live }
+        'Fumble Points' = integer { description = "Every traveler gains one whenever anyone fumbles. Spend one to concentrate for +1." default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        Concentrate = selector
+        {
+            description = "Concentrate before a check: half your current MP, a Fumble Point, or both, for +1 each (Technical type +1 more, at most +3). Use Apply to sheet on the result to pay."
+            options = ["None", "Half MP", "Fumble Point", "Both"]
+            labels = ["None", "MP", "FP", "Both"]
+            colors = ["white", "blue", "blue", "green"]
+            hold = ["", "", "", ""]
+            default = "None"
+            editable = live
+            save = nosave
+        }
+        'Supply penalty' = integer { description = "Out of food or water: -1 to every check, -2 without both, growing each day it goes on." default = 0  minvalue = 0  editable = live  indicator = "#e8913a"  indicatorLabel = "Hungry or thirsty" }
+        'Check' = modifier { description = "The morning Condition check, STR + SPI. Set today's Condition from the result." value = (if hasClass (characterTable, "Farmer") then 1 else 0)  valuedice = conditionCheck (characterTable)  editable = none }
+    }
+
+    'Status Effects' = table
+    {
+        description = "Each status has a strength. While your Condition is no higher than its strength, it lowers a stat one die size. Only the strongest of each kind counts."
+        tableLayout = layout { columns = 3 }
+        Injury = integer { description = "Body: DEX one die smaller." default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#d64545" }
+        Poison = integer { description = "Body: STR one die smaller." default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#3fa34d" }
+        Sickness = integer { description = "Body: every stat one die smaller." default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#3fa34d" }
+        Exhaustion = integer { description = "Mind: SPI one die smaller." default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#d4b106" }
+        Muddled = integer { description = "Mind: INT one die smaller." default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#8e5cc4" }
+        Shock = integer { description = "Mind: every stat one die smaller." default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#8e5cc4" }
+        Active = string { description = "The status effects in force with today's Condition." value = activeNames (characterTable)  editable = none }
+    }
+
+    Journey = table
+    {
+        description = "The daily journey checks. Each asks for the terrain and the weather, which give the target number."
+        tableLayout = layout { columns = 3 }
+        Travel = modifier { description = "STR + DEX, made by everyone. Failure halves your HP, a fumble quarters it." value = journeyBonus (characterTable, "travel") + armorPenalty (characterTable)  valuedice = journeyCheck (characterTable, "STR + DEX", "travel", journeyBonus (characterTable, "travel") + armorPenalty (characterTable))  editable = none }
+        Direction = modifier { description = "INT + INT, made by the mapper. Failure means getting lost for part of the day." value = journeyBonus (characterTable, "direction")  valuedice = journeyCheck (characterTable, "INT + INT", "direction", journeyBonus (characterTable, "direction"))  editable = none }
+        Camp = modifier { description = "DEX + INT, made by one traveler for the party. -1 without a tent or bedding. Use the Camp buttons on each sheet." value = journeyBonus (characterTable, "camp")  valuedice = journeyCheck (characterTable, "DEX + INT", "camp", journeyBonus (characterTable, "camp"))  editable = none }
+        Food = integer { description = "Rations left. Each traveler eats one a day at camp." default = 0  minvalue = 0  editable = live }
+        Water = integer { description = "Water left. Each traveler drinks one a day; it refills in town." default = 0  minvalue = 0  editable = live }
+        Role = string { description = "The traveler's job in the party." keys = ["", "Leader", "Mapper", "Quartermaster", "Diary keeper"] }
+        'Camp success' = button
+        {
+            description = "A successful camp: HP doubles (up to the maximum) and MP refills."
+            editable = live
+            onClick = updates
+            {
+                (root.Points.HP) = min (Points.'Max HP', Points.HP * 2)
+                (root.Points.MP) = Points.'Max MP'
+            }
+        }
+        'Camp failure' = button
+        {
+            description = "A failed camp: recover 2 HP and 2 MP."
+            editable = live
+            onClick = updates
+            {
+                (root.Points.HP) = min (Points.'Max HP', Points.HP + 2)
+                (root.Points.MP) = min (Points.'Max MP', Points.MP + 2)
+            }
+        }
+        'Camp critical' = button
+        {
+            description = "A critical camp: all HP and MP back. Add 1 to tomorrow's Condition yourself."
+            editable = live
+            onClick = updates
+            {
+                (root.Points.HP) = Points.'Max HP'
+                (root.Points.MP) = Points.'Max MP'
+            }
+        }
+        'Night at an inn' = button
+        {
+            description = "A good night in a bed in town: all HP and MP back. Status effects stay until treated or outlasted."
+            editable = live
+            onClick = updates
+            {
+                (root.Points.HP) = Points.'Max HP'
+                (root.Points.MP) = Points.'Max MP'
+            }
+        }
+    }
+
+    Checks = keyvalues
+    {
+        description = "Any check rolls two stat dice and adds them. Both dice at their highest, or double 6, is a critical; double 1 is a fumble."
+        singular = "Check"
+        editablekeys = character
+        keys = ["STR + DEX", "STR + INT", "STR + SPI", "DEX + DEX", "DEX + INT", "DEX + SPI", "INT + INT", "INT + SPI"]
+        tableLayout = layout { columns = 4  size = wide }
+        valueType = custom
+        {
+            Roll = modifier { value = 0  valuedice = ryuCheck (characterTable, Key)  editable = none }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Initiative = modifier { description = "DEX + INT at the start of a battle. The result is also what attacks must reach to hit you." value = armorPenalty (characterTable) + (if hasType (characterTable, "Technical") then 1 else 0)  valuedice = initiativeDice (characterTable)  editable = none }
+        'Current initiative' = integer { description = "This battle's initiative result. Attacks against you must reach it, or your shield's dodge value if that is higher." default = 0  editable = live }
+        Defense = integer { description = "What an attack must reach: current initiative or shield dodge value, whichever is higher." value = max ('Current initiative', shieldDodge (characterTable))  editable = none }
+        'Defense Points' = integer { description = "Armour and shields: taken off every hit's damage." value = defensePoints (characterTable)  editable = none }
+        'Armor penalty' = integer { description = "Heavy armour and shields: taken off initiative and travel checks." value = armorPenalty (characterTable)  editable = none }
+        Magic = modifier { description = "INT + SPI against the target's Condition, to cast a spell on an unwilling creature." value = 0  valuedice = magicCheck (characterTable)  action = ranged  editable = none }
+        'Mastered weapons' = string { description = "Weapon categories the traveler has mastered." }
+    }
+
+    Attacks = list
+    {
+        description = "Weapon accuracy against the target's initiative. A hit rolls the damage stat's die; a critical rolls two."
+        tableLayout = layout { size = wide }
+        source = concat (map ((weapon)->attackFor (weapon), characterTable.Weapons), [weaponAttack ("Unarmed", "Unarmed", 0, 0)])
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list { tableLayout = layout { size = wide }  source = secondary.Weapons  singular = "Weapon"  editable = character }
+
+    Armor = list { source = secondary.Armor  singular = "Armor"  editable = character }
+
+    Skills = list
+    {
+        description = "Class skills and what they do at the table."
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Check = string {}
+            Effect = string { multiline = true }
+        }
+    }
+
+    Spells = list { source = secondary.Spells  singular = "Spell"  editable = character }
+
+    Gear = table
+    {
+        tableLayout = layout { columns = 3 }
+        Gold = integer { default = 0  editable = live }
+        'Carrying capacity' = integer { description = "STR die plus 3, plus 3 for the Technical type and 3 for a Farmer." value = sidesOf (Stats.STR.Base) + 3 + (if hasType (characterTable, "Technical") then 3 else 0) + (if hasClass (characterTable, "Farmer") then 3 else 0)  editable = none }
+        Carried = integer { description = "Total size of the items carried. Over capacity, every check takes -1 per point." value = carriedSize (characterTable)  editable = none }
+    }
+
+    Items = list { source = secondary.Items  singular = "Item"  editable = character }
+
+    Herbs = list { source = secondary.Herbs  singular = "Herb"  editable = character }
+
+    Diary = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+activeNames (char) = replace ("|", "", replace ("|, ", "", "|" + activeList (char)))
+
+journeyBonus (char, kind) =
+    (if hasClass (char, "Minstrel") then 1 else 0)
+    + (if kind == "direction" and hasClass (char, "Navigator") then 2 else 0)
+
+npcSides (die) = sidesOf (if die == "" then "d6" else die)
+
+fixedRoll = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->baseline))
+
+monsterAttack (a, b, dmgSides, dmgBonus) = ask ("Bonus (objects, support)", 0, (n)->ask ("Target's Initiative", attackDice (a, b, n, dmgSides, dmgBonus, npcState)))
+
+monsterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Monster, Combat, Attacks]
+        sortedBy = sort { prefix = "Level" sort = Monster.Level }
+        filters = [
+            filter { name = "Category" prefix = "" filter = Monster.Category },
+            filter { name = "Season" prefix = "" filter = Monster.Season }
+        ]
+    }
+    Monster = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Level = integer { description = "The monster's level. Experience for defeating it is ten times the highest level." default = 1  minvalue = 1 }
+        Category = string { keys = ["Beast", "Phantom beast", "Plant", "Undead", "Demonstone", "Intelligent", "Magical", "Dragon"] }
+        Season = string { keys = ["Any", "Spring", "Summer", "Autumn", "Winter"] }
+        Habitat = string { description = "Terrains where it is met." }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max HP' = integer { default = 8 }
+        HP = integer { description = "Current hit points." default = 'Max HP'  editable = live }
+        'Max MP' = integer { default = 4 }
+        MP = integer { default = 'Max MP'  editable = live }
+        Condition = integer { description = "Its fixed Condition: what spells must reach, and its guard against status effects." default = 6 }
+        Initiative = modifier { description = "Its fixed initiative, also what attacks must reach to hit it." default = 6  valuedice = fixedRoll }
+        'Defense Points' = integer { description = "Taken off every hit's damage." default = 0 }
+        State = string { value = if HP <= 0 then "Defeated" else ""  editable = none  indicator = "#555555" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            'Die 1' = string { default = "d6"  keys = dieKeys }
+            'Die 2' = string { default = "d6"  keys = dieKeys }
+            Bonus = integer { default = 0 }
+            Damage = string { description = "The damage die." default = "d6"  keys = dieKeys }
+            'Damage bonus' = integer { default = 0 }
+            Ranged = bool { default = false }
+            Roll = modifier { value = Bonus  valuedice = monsterAttack (npcSides ('Die 1'), npcSides ('Die 2'), npcSides (Damage), 'Damage bonus')  action = if Ranged then "ranged" else "melee"  reach = 2  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Special abilities' = string { multiline = true }
+        Drops = string { description = "What can be taken from it, and what it sells for." multiline = true }
+    }
+}
+
+ryuujinTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/ryuutama/ryuujin-entity.svg"  important = [Ryuujin, Benedictions] }
+    Ryuujin = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Color = string { description = "The Ryuujin's kind sets the campaign's mood: green for travel, blue for bonds, red for battle, black for tragedy." default = "Midori (green)"  keys = ["Midori (green)", "Ao (blue)", "Kurenai (red)", "Kuro (black)"] }
+        Level = integer { description = "The Ryuujin's level grows with the stories it has gathered." default = 1  minvalue = 1  maxvalue = 10 }
+        'Stories gathered' = integer { description = "Experience: one for each scenario played." default = 0  editable = live }
+        'Max LP' = integer { description = "Life points, the Ryuujin's power to help its travelers." default = 10 }
+        LP = integer { description = "Life points left. Benedictions spend them." default = 'Max LP'  editable = live }
+        Artefact = string { description = "The symbolic item the Ryuujin carries." }
+        Revealed = bool { description = "Whether the travelers have met the Ryuujin in person." default = false  editable = live }
+        Appearance = string { description = "The human form and the dragon form." }
+        'New scenario' = button
+        {
+            description = "A new story begins: LP back to the maximum and one more story gathered."
+            editable = live
+            onClick = updates
+            {
+                (root.Ryuujin.LP) = 'Max LP'
+                (root.Ryuujin.'Stories gathered') = 'Stories gathered' + 1
+            }
+        }
+    }
+    Benedictions = list
+    {
+        description = "Blessings the Ryuujin can grant its travelers, each costing life points."
+        tableLayout = layout { size = wide }
+        singular = "Benediction"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            LP = integer { default = 1 }
+            Effect = string { multiline = true }
+        }
+    }
+    Travelers = list { description = "The travelers this Ryuujin watches over." singular = "Traveler"  editable = character  valueType = string }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Story seeds' = string { multiline = true }
+    }
+}
+
+ryuWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ryuutama/weapon.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Category = string { description = "The category sets accuracy and damage." default = "Blade"  keys = ["Light blade", "Blade", "Polearm", "Axe", "Bow"] }
+        'Accuracy bonus' = integer { description = "Extra accuracy from quality or magic." default = 0 }
+        'Damage bonus' = integer { description = "Extra damage from quality or magic." default = 0 }
+        Size = integer { default = 3 }
+        Price = integer { default = 0 }
+        Quality = string { description = "A word or two about this weapon, good or bad." }
+    }
+}
+
+ryuArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Armor"  keys = ["Armor", "Shield"] }
+        'Defense Points' = integer { description = "Taken off every hit's damage." default = 1 }
+        Penalty = integer { description = "Taken off initiative and travel checks, as a negative number." default = 0  maxvalue = 0 }
+        'Dodge value' = integer { description = "Shields only: what attacks must reach when it beats your initiative." default = 7 }
+        Size = integer { default = 3 }
+        Price = integer { default = 0 }
+    }
+}
+
+ryuItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ryuutama/item.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Gear"  keys = ["Gear", "Camping", "Food", "Container", "Clothing", "Animal", "Goods", "Other"] }
+        Size = integer { description = "Size counts against carrying capacity, and is also the item's durability." default = 1 }
+        Price = integer { default = 0 }
+        Durability = integer { description = "A fumble with the item takes a point off; at 0 it is broken." default = 1  editable = live }
+        Quality = string { description = "A word or two about this item, good or bad." }
+    }
+}
+
+ryuSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Level" prefix = "" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Incantation"  keys = ["Incantation", "Spring", "Summer", "Autumn", "Winter"] }
+        Level = string { default = "Low"  keys = ["Low", "Mid", "High"] }
+        MP = integer { default = 1 }
+        Casting = string { default = "Normal"  keys = ["Normal", "Ritual"] }
+        Duration = string {}
+        Target = string {}
+        Range = string {}
+    }
+}
+
+ryuHerb = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ryuutama/herb.svg"
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Terrain" prefix = "" filter = Stats.Terrain }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Physical"  keys = ["Physical", "Mental", "Enhance"] }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 5 }
+        Terrain = string {}
+        Part = string {}
+        Price = integer { default = 0 }
+    }
+}
+
+ryuutamaNameSetting = nameSetting
+{
+    name = "Seasonal lands"
+    characters = [generator { library = "Ryuutama travelers" variant = "Traveler" }, generator { library = "Ryuutama travelers" variant = "Townsfolk" }]
+    creatures = generator { library = "Ryuutama travelers" variant = "Monster" }
+    Location = [generator { library = "Ryuutama places" variant = "Village" }, generator { library = "Ryuutama places" variant = "Town" }, generator { library = "Ryuutama places" variant = "Wilds" }, generator { library = "Ryuutama places" variant = "Inn" }]
+    Ryuujin = generator { library = "Ryuutama travelers" variant = "Ryuujin" }
+    Weapons = generator { library = "Ryuutama places" variant = "Item" }
+    Items = generator { library = "Ryuutama places" variant = "Item" }
+}
+
+Ryuutama = system
+{
+    hints = [
+        hint
+        {
+            title = "Two stat dice"
+            topic = "Getting started"
+            text = ["STR, DEX, INT and SPI are dice from d4 to d12. Every check rolls two of them, such as [STR + DEX], and adds them. Double 6 or both dice at their highest is a critical success; double 1 is a fumble, and then every traveler gains a Fumble Point."]
+        },
+        hint
+        {
+            title = "Condition"
+            topic = "Getting started"
+            text = ["Each morning roll the Condition check (STR + SPI) and set today's Condition from the result. At 10 or more pick a stat to raise one die size. A status effect is in force while its strength is at least your Condition."]
+        },
+        hint
+        {
+            title = "Journey checks"
+            topic = "Play"
+            text = ["Every day of travel: everyone makes a Travel check, the mapper a Direction check, and one traveler the Camp check. Pick the terrain and the weather when asked; they make the target number. Use Apply to sheet on a travel result, and the Camp buttons on every sheet after the camp check."]
+        },
+        hint
+        {
+            title = "Concentration"
+            topic = "Play"
+            text = ["Before a check, set Concentrate to spend half your MP, a Fumble Point, or both, for +1 each. Pay with Apply to sheet on the result."]
+        },
+        hint
+        {
+            title = "Battle"
+            topic = "Combat"
+            text = ["Everyone rolls initiative (DEX + INT); the result is also what attacks must reach to hit you, so note it in Current initiative. Attacks roll the weapon's two stats against the target's initiative, and a hit rolls damage, less the target's armour."]
+        },
+        hint
+        {
+            title = "The Ryuujin"
+            topic = "Gamemaster"
+            text = ["The gamemaster also plays a Ryuujin, a dragon spirit who gathers the travelers' stories. Make one under Ryuujin to track its level, life points and benedictions."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = monsterTable
+    Ryuujin = ryuujinTable
+    Weapons = ryuWeapon
+    Armor = ryuArmor
+    Items = ryuItem
+    Spells = ryuSpell
+    Herbs = ryuHerb
+    secondaryTypes = ["Weapons", "Armor", "Items", "Spells", "Herbs"]
+    extraEntityTypes = [entityTypeDescription ("Ryuujin", "Ryuujin", false, "/systems/ryuutama/ryuujin-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Monster", "Monsters")]
+    description = "Ryuutama: gentle travelers on long journeys, rolling two stat dice for travel, direction and camp, watched over by the GM's dragon"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d4, 1d6, 1d8, 1d10, 1d12]
+    cssFiles = ["/systems/ryuutama/ryuutama.css"]
+    libraries = ["/systems/names/ryuutama.json"]
+    nameSettings = [ryuutamaNameSetting]
+}
