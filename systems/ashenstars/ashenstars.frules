@@ -1,0 +1,914 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+noAbility = { Rating = 0  Pool = 0 }
+
+noStats = { None = 0 }
+
+abilityRating (group, name) = valueOr (valueOr (group, name, noAbility), "Rating", 0)
+
+abilityPool (group, name) = valueOr (valueOr (group, name, noAbility), "Pool", abilityRating (group, name))
+
+isFighting (name) = name == "Scuffling" or name == "Shooting"
+
+spentOf (wanted, pool, floor) = max (0, min (wanted, pool - floor))
+
+poolField (prefix, group, name) = prefix + "." + group + "." + name + ".Pool"
+
+payFor (field, pool, spent) = if spent > 0 and field != "" then [{ Field = field  Value = pool - spent }] else []
+
+paidResult (name, pool, spent) =
+{
+    Text = "Paid " + toString (spent) + " " + name + ", " + toString (pool - spent) + " left"
+    Value = pool - spent
+}
+
+payDice (name, pool, spent) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->paidResult (name, pool, spent)))
+
+hurtPenalty (health) = if health < 1 then 1 else 0
+
+isDown (health) = health < -5
+
+penaltyText (penalty) = if penalty > 0 then " (+" + toString (penalty) + " hurt)" else ""
+
+autoFails (name, rating) = rating < 1 and not (isFighting (name))
+
+passWord (attack) = if attack then "Hit" else "Success"
+
+failWord (attack) = if attack then "Miss" else "Failure"
+
+testOutcome (name, rating, total, difficulty, down, known, attack) =
+    if down then "Failure"
+    else if autoFails (name, rating) then "Failure"
+    else if not (known) then ""
+    else if total >= difficulty then passWord (attack)
+    else failWord (attack)
+
+totalText (die, spent) =
+    if spent > 0 then toString (die) + " + " + toString (spent) + " spent = " + toString (die + spent)
+    else toString (die)
+
+judgedText (name, rating, total, difficulty, penalty, known, attack) =
+    if known then " vs " + toString (difficulty + penalty) + penaltyText (penalty) + ": " + testOutcome (name, rating, total, difficulty + penalty, false, known, attack)
+    else ""
+
+unpaidText (field, spent) = if field == "" and spent > 0 then ". Take " + toString (spent) + " off its points" else ""
+
+testText (field, name, rating, spent, die, difficulty, penalty, down, known, attack) =
+    if down then "Seriously wounded: you cannot act until someone treats you"
+    else if autoFails (name, rating) then "No " + name + " rating: the test fails"
+    else totalText (die, spent) + judgedText (name, rating, die + spent, difficulty, penalty, known, attack) + unpaidText (field, spent)
+
+testResult (field, name, rating, pool, spent, die, difficulty, penalty, down, known, attack) =
+{
+    Text = testText (field, name, rating, spent, die, difficulty, penalty, down, known, attack)
+    Value = die + spent
+    Outcome = testOutcome (name, rating, die + spent, difficulty + penalty, down, known, attack)
+    Push = if spent > 0 and field != "" and not (down) then payDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = if down then [] else payFor (field, pool, spent)
+}
+
+testDice (field, name, rating, pool, spent, penalty, down, attack) = ([1d6], ((baseline, throws)->testResult (field, name, rating, pool, spent, first (first (throws).rolls), asked, penalty, down, answered, attack)))
+
+generalTest (field, name, rating, pool, floor, penalty, down, label, attack) =
+    ask ("Points to spend", 0, (n)->ask (label, testDice (field, name, rating, pool, spentOf (n, pool, floor), penalty, down, attack)))
+
+characterTest (char, group, name, rating, pool) = generalTest (poolField ("characterTable", group, name), name, rating, pool, 0, hurtPenalty (char.Health.Pool), isDown (char.Health.Pool), "Difficulty", false)
+
+tollGap (die, difficulty) = max (0, difficulty - die)
+
+tollText (name, pool, die, difficulty) =
+    if tollGap (die, difficulty) == 0 then "Rolled " + toString (die) + " vs toll " + toString (difficulty) + ": Success at no cost"
+    else if tollGap (die, difficulty) <= pool then "Rolled " + toString (die) + " vs toll " + toString (difficulty) + ": pay " + toString (tollGap (die, difficulty)) + " " + name + " to succeed, or let it fail"
+    else "Rolled " + toString (die) + " vs toll " + toString (difficulty) + ": the gap of " + toString (tollGap (die, difficulty)) + " is more than your " + toString (pool) + " " + name + ", Failure"
+
+tollOutcome (pool, die, difficulty) =
+    if tollGap (die, difficulty) == 0 then "Success"
+    else if tollGap (die, difficulty) <= pool then "Toll"
+    else "Failure"
+
+canPayToll (pool, die, difficulty) = tollGap (die, difficulty) > 0 and tollGap (die, difficulty) <= pool
+
+tollResult (field, name, pool, die, difficulty) =
+{
+    Text = tollText (name, pool, die, difficulty)
+    Value = die
+    Outcome = tollOutcome (pool, die, difficulty)
+    Push = if canPayToll (pool, die, difficulty) then payDice (name, pool, tollGap (die, difficulty)) else 0
+    PushLabel = "Pay " + toString (tollGap (die, difficulty)) + " " + name
+    PushSets = if canPayToll (pool, die, difficulty) then payFor (field, pool, tollGap (die, difficulty)) else []
+}
+
+tollDifficulty (n) = if n > 0 then n else 6
+
+tollDice (field, name, pool) = ([1d6], ((baseline, throws)->tollResult (field, name, pool, first (first (throws).rolls), tollDifficulty (asked))))
+
+tollTest (field, name, pool) = ask ("Toll Difficulty", 6, tollDice (field, name, pool))
+
+investigativeText (name, pool, spent, health) =
+    if health < -5 then "Seriously wounded: you can do nothing"
+    else if spent == 0 and pool > 0 then name + ": core clues come free. Spend points for more"
+    else if spent == 0 then "No " + name + " points left. Core clues still come free"
+    else "Spend " + toString (spent) + " " + name + " for a benefit beyond the core clue"
+
+canSpend (spent, health) = spent > 0 and health > -6
+
+investigativeResult (field, name, pool, spent, health) =
+{
+    Text = investigativeText (name, pool, spent, health)
+    Value = spent
+    Outcome = if canSpend (spent, health) then "Spend" else ""
+    Push = if canSpend (spent, health) then payDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = if canSpend (spent, health) then payFor (field, pool, spent) else []
+}
+
+investigativeDice (field, name, pool, spent, health) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->investigativeResult (field, name, pool, spent, health)))
+
+investigativeSpend (char, group, name, pool) =
+    ask ("Points to spend", 1, (n)->investigativeDice (poolField ("characterTable", group, name), name, pool, spentOf (n, pool, 0), char.Health.Pool))
+
+investigativeAbility (group, name) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds. With 1 or more you get every core clue it can find." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left to spend. They come back at the end of the episode." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Spend = integer { description = "Spend points for a benefit beyond the core clue. The window's Pay button takes them off the pool." value = Pool  valuedice = investigativeSpend (characterTable, group, name, Pool)  editable = none }
+}
+
+generalAbility (group, name) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them before a test, one for one, to add to the die." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty, usually 4. Pay takes the spend off the pool." value = Pool  valuedice = characterTest (characterTable, group, name, Rating, Pool)  editable = none }
+}
+
+speciesShows (species, wanted) = if species == wanted then visible else none
+
+speciesAbility (species, name) = custom
+{
+    visible = speciesShows (Laser.Species, species)
+    Rating = integer { description = "Rating in a power of your species." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left to spend on the power." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty, or just spend them where the power says so." value = Pool  valuedice = characterTest (characterTable, "Species", name, Rating, Pool)  editable = none }
+}
+
+generalNames = ["Athletics", "Battle Console", "Business Affairs", "Communications Intercept", "Filch", "Ground Craft", "Helm Control", "Infiltration", "Medic", "Naval Tactics", "Preparedness", "Public Relations", "Scuffling", "Sense Trouble", "Shooting", "Shuttle Craft", "Surveillance", "Systems Design", "Systems Repair", "Viro Manipulation"]
+
+healthState (pool) =
+    if pool < -11 then "Dead"
+    else if pool < -5 then "Seriously wounded"
+    else if pool < 1 then "Hurt"
+    else ""
+
+hitThreshold (athletics) = if athletics >= 8 then 4 else 3
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+poolNumber (text) = bonusWithValue ([[text]], "pool ([0-9]+)")
+
+initiativeOrder (a, b) =
+    if firstNumber (a) != firstNumber (b) then compare (firstNumber (a), firstNumber (b))
+    else compare (poolNumber (a), poolNumber (b))
+
+initiativeResult (name, rating, pool, surprised) =
+{
+    Text = if surprised then "0 (surprised, acts last)" else toString (rating) + " " + name + " (pool " + toString (pool) + ")"
+    Value = if surprised then 0 else rating
+}
+
+initiativeDice (name, rating, pool, surprised) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->initiativeResult (name, rating, pool, surprised)))
+
+bandBonus (stats, band) =
+    switch band
+        case -1 then valueOr (stats, "Point Blank", valueOr (stats, "Damage", 0) + 2)
+        case 1 then valueOr (stats, "Near", valueOr (stats, "Damage", 0))
+        case 2 then valueOr (stats, "Long", valueOr (stats, "Damage", 0))
+        else valueOr (stats, "Close", valueOr (stats, "Damage", 0))
+
+bandName (band) =
+    switch band
+        case -1 then "point-blank"
+        case 1 then "near"
+        case 2 then "long"
+        else "close"
+
+damageResult (die, bonus, unskilled, where) =
+{
+    Text = toString (max (0, die + bonus)) + " damage" + where + (if unskilled then " (2 less, no rating)" else "")
+    Value = max (0, die + bonus)
+    Outcome = "Damage"
+}
+
+damageDice (bonus, unskilled, where) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (first (first (throws).rolls), bonus, unskilled, where)))
+
+unskilledCut (unskilled) = if unskilled then -2 else 0
+
+firearmDamage (stats, unskilled) = ask ("Range", ["Point-blank", "Close", "Near", "Long"], -1, (band)->damageDice (bandBonus (stats, band) + unskilledCut (unskilled), unskilled, " at " + bandName (band) + " range"))
+
+handDamage (bonus, unskilled) = damageDice (bonus + unskilledCut (unskilled), unskilled, "")
+
+weaponAbility (stats) = valueOr (stats, "Ability", "Shooting")
+
+weaponRange (stats) = valueOr (stats, "Range", "Close")
+
+rangeMetres (band) =
+    switch band
+        case "Point Blank" then 2
+        case "Close" then 10
+        case "Near" then 40
+        case "Long" then 100
+        else 0
+
+attackKind (range) = if range == "Melee" then "melee" else "ranged"
+
+weaponAttack (char, name, ability, stats) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { description = "d6 plus the points you spend against the target's Hit Threshold." value = abilityPool (char.General, ability)  valuedice = generalTest (poolField ("characterTable", "General", ability), ability, abilityRating (char.General, ability), abilityPool (char.General, ability), 0, hurtPenalty (char.Health.Pool), isDown (char.Health.Pool), "Hit Threshold", true)  action = attackKind (weaponRange (stats))  reach = 2  range = rangeMetres (weaponRange (stats))  editable = none }
+    Damage = modifier { description = "d6 plus the weapon's damage modifier. Shooting weapons ask the range band." value = valueOr (stats, "Damage", 0)  valuedice = if ability == "Shooting" then firearmDamage (stats, abilityRating (char.General, ability) < 1) else handDamage (valueOr (stats, "Damage", 0), abilityRating (char.General, ability) < 1)  editable = none }
+}
+
+unarmedStats = { Ability = "Scuffling"  Damage = -2  Range = "Melee" }
+
+statsOf (item, kind) = valueOr (valueOr (item.data, kind, noStats), "Stats", noStats)
+
+attackFor (char, weapon) = weaponAttack (char, weapon.Name, weaponAbility (statsOf (weapon, "weaponStats")), statsOf (weapon, "weaponStats"))
+
+upkeepOf (item) = valueOr (statsOf (item, "implantStats"), "Upkeep", 1)
+
+totalUpkeep (char) = sum (map ((item)->upkeepOf (item), char.Cybernetics)) + sum (map ((item)->upkeepOf (item), char.Viroware)) + (if char.Combat.Deflector then 1 else 0)
+
+species = ["Balla", "Cybe", "Durugh", "Human", "Kch-thk", "Tavak", "Vas Mal"]
+
+drives = ["Altruism", "Atonement", "Avenger", "Bleedism", "Civilizer", "Chronicler", "Combinism", "Comradeship", "Derring-Do", "Entrepreneurial", "Exploration", "Faith", "Family Tradition", "Footloose", "Hotshot", "Hunger Tourism", "Integrationist", "Justice Seeker", "Meditative", "Nowhere Else To Go", "Phase Rider", "Professionalism", "Pursued", "Programming", "Reconciliation", "Re-evolution", "Role Model", "Scientific Inquiry", "Self-Exclusion", "Sexual Adventure", "Social Engineer", "Something To Prove", "Tech Hound"]
+
+groundsidePosts = ["Cultural Officer (Face)", "Medical Officer (Doc)", "Operations Officer (Bagger)", "Survey Officer (Mapper)", "Security Officer (Chopper)", "Technical Officer (Techo)"]
+
+warpsidePosts = ["Communications Officer (Hailer)", "Medical Officer (Doc)", "Pilot", "Strategic Coordinator (Stratco)", "Systems Officer (Wrench)", "Weapons Officer (Gunner)"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Health, Combat, Attacks, General, Crew] }
+    Laser = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Species = string { description = "Your people. Each species has its own powers, listed under Species Abilities once you pick it." keys = species  default = "Human" }
+        Drive = string { description = "Why you took up a laser's badge. Acting on it keeps the story moving." keys = drives }
+        'Groundside Post' = string { description = "Your job when the crew is on a planet or station." keys = groundsidePosts }
+        'Warpside Post' = string { description = "Your job aboard the ship." keys = warpsidePosts }
+        'During the War' = string { description = "What you did in the Mohilar War." }
+        Description = string { description = "Looks, manner and what the crew knows you for." multiline = true }
+    }
+
+    Health = table
+    {
+        description = "Physical well-being. At 0 or less you are hurt, at -6 seriously wounded, at -12 dead." reference = ["gsrd", 59]
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Health rating." default = 4  minvalue = 1 }
+        Pool = integer { description = "Health points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
+        Test = integer { description = "Consciousness roll: d6 plus Health spent against how far below 0 your Health is." value = Pool  valuedice = generalTest (poolField ("characterTable", "Health", "Health"), "Health", Rating, Pool, -11, 0, false, "Difficulty", false)  editable = none }
+        State = string { value = healthState (Pool)  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        description = "Hit Threshold, armour and the order of the fight." reference = ["gsrd", 58]
+        tableLayout = layout { columns = 2 }
+        'Hit Threshold' = integer { description = "What an attacker must roll to hit you: 3, or 4 with Athletics 8 or more." value = hitThreshold (abilityRating (General, "Athletics"))  editable = none }
+        'Fighting With' = string { description = "The ability you fight with this fight. The order goes from the highest rating down, ties by the larger pool." keys = ["Shooting", "Scuffling", "Athletics"]  default = "Shooting"  editable = live }
+        Initiative = integer { description = "Your place in the order: the rating of the ability you fight with." value = abilityRating (General, Combat.'Fighting With')  valuedice = initiativeDice (Combat.'Fighting With', abilityRating (General, Combat.'Fighting With'), abilityPool (General, Combat.'Fighting With'), Combat.Surprised)  editable = none }
+        Surprised = bool { description = "Surprised: you act last this fight." default = false  editable = live  indicator = "#d4b106" }
+        Deflector = bool { description = "Wearing a personal deflector field. It adds 1 to your upkeep." default = false  editable = live  indicator = "#3a7bd5" }
+    }
+
+    Academic = table
+    {
+        description = "Academic investigative abilities. With a rating you find every core clue; spend points for more."
+        Anthropology = investigativeAbility ("Academic", "Anthropology")
+        Archaeology = investigativeAbility ("Academic", "Archaeology")
+        Botany = investigativeAbility ("Academic", "Botany")
+        'Cybe Culture' = investigativeAbility ("Academic", "Cybe Culture")
+        'Forensic Accounting' = investigativeAbility ("Academic", "Forensic Accounting")
+        'Forensic Psychology' = investigativeAbility ("Academic", "Forensic Psychology")
+        Geology = investigativeAbility ("Academic", "Geology")
+        'Balla History' = investigativeAbility ("Academic", "Balla History")
+        'Combine History' = investigativeAbility ("Academic", "Combine History")
+        'Durugh History' = investigativeAbility ("Academic", "Durugh History")
+        'Human History' = investigativeAbility ("Academic", "Human History")
+        'Kch Thk History' = investigativeAbility ("Academic", "Kch Thk History")
+        'Tavak History' = investigativeAbility ("Academic", "Tavak History")
+        Law = investigativeAbility ("Academic", "Law")
+        Linguistics = investigativeAbility ("Academic", "Linguistics")
+        'Vas Mal Culture' = investigativeAbility ("Academic", "Vas Mal Culture")
+        Xenoculture = investigativeAbility ("Academic", "Xenoculture")
+        Zoology = investigativeAbility ("Academic", "Zoology")
+    }
+
+    Technical = table
+    {
+        description = "Technical investigative abilities: lab work, scans and data."
+        Astronomy = investigativeAbility ("Technical", "Astronomy")
+        'Bio Signatures' = investigativeAbility ("Technical", "Bio Signatures")
+        Chemistry = investigativeAbility ("Technical", "Chemistry")
+        'Data Retrieval' = investigativeAbility ("Technical", "Data Retrieval")
+        Decryption = investigativeAbility ("Technical", "Decryption")
+        'Energy Signatures' = investigativeAbility ("Technical", "Energy Signatures")
+        'Evidence Collection' = investigativeAbility ("Technical", "Evidence Collection")
+        'Explosive Devices' = investigativeAbility ("Technical", "Explosive Devices")
+        'Forensic Anthropology' = investigativeAbility ("Technical", "Forensic Anthropology")
+        'Forensic Engineering' = investigativeAbility ("Technical", "Forensic Engineering")
+        'Holo Surveillance' = investigativeAbility ("Technical", "Holo Surveillance")
+        Imaging = investigativeAbility ("Technical", "Imaging")
+        'Industrial Design' = investigativeAbility ("Technical", "Industrial Design")
+        Kinetics = investigativeAbility ("Technical", "Kinetics")
+        Virology = investigativeAbility ("Technical", "Virology")
+    }
+
+    Interpersonal = table
+    {
+        description = "Interpersonal investigative abilities: getting people to tell you things and do you favours."
+        'Bullshit Detector' = investigativeAbility ("Interpersonal", "Bullshit Detector")
+        Bureaucracy = investigativeAbility ("Interpersonal", "Bureaucracy")
+        'Cop Talk' = investigativeAbility ("Interpersonal", "Cop Talk")
+        Downside = investigativeAbility ("Interpersonal", "Downside")
+        Flattery = investigativeAbility ("Interpersonal", "Flattery")
+        Flirting = investigativeAbility ("Interpersonal", "Flirting")
+        Impersonate = investigativeAbility ("Interpersonal", "Impersonate")
+        Inspiration = investigativeAbility ("Interpersonal", "Inspiration")
+        Interrogation = investigativeAbility ("Interpersonal", "Interrogation")
+        Intimidation = investigativeAbility ("Interpersonal", "Intimidation")
+        Negotiation = investigativeAbility ("Interpersonal", "Negotiation")
+        Reassurance = investigativeAbility ("Interpersonal", "Reassurance")
+        Respect = investigativeAbility ("Interpersonal", "Respect")
+    }
+
+    Psychic = table
+    {
+        description = "The Vas Mal's psychic investigative abilities."
+        visible = speciesShows (Laser.Species, "Vas Mal")
+        'Consciousness Simulation' = investigativeAbility ("Psychic", "Consciousness Simulation")
+        Dreamsight = investigativeAbility ("Psychic", "Dreamsight")
+        Neurosight = investigativeAbility ("Psychic", "Neurosight")
+        Timesight = investigativeAbility ("Psychic", "Timesight")
+    }
+
+    General = table
+    {
+        description = "General abilities. A test is d6 plus the points you spend against a Difficulty, usually 4. They don't find clues." reference = ["gsrd", 34]
+        Athletics = generalAbility ("General", "Athletics")
+        'Battle Console' = generalAbility ("General", "Battle Console")
+        'Business Affairs' = generalAbility ("General", "Business Affairs")
+        'Communications Intercept' = generalAbility ("General", "Communications Intercept")
+        Filch = generalAbility ("General", "Filch")
+        'Ground Craft' = generalAbility ("General", "Ground Craft")
+        'Helm Control' = generalAbility ("General", "Helm Control")
+        Infiltration = generalAbility ("General", "Infiltration")
+        Medic = generalAbility ("General", "Medic")
+        'Naval Tactics' = generalAbility ("General", "Naval Tactics")
+        Preparedness = generalAbility ("General", "Preparedness")
+        'Public Relations' = generalAbility ("General", "Public Relations")
+        Scuffling = generalAbility ("General", "Scuffling")
+        'Sense Trouble' = generalAbility ("General", "Sense Trouble")
+        Shooting = generalAbility ("General", "Shooting")
+        'Shuttle Craft' = generalAbility ("General", "Shuttle Craft")
+        Surveillance = generalAbility ("General", "Surveillance")
+        'Systems Design' = generalAbility ("General", "Systems Design")
+        'Systems Repair' = generalAbility ("General", "Systems Repair")
+        'Viro Manipulation' = generalAbility ("General", "Viro Manipulation")
+    }
+
+    Species = table
+    {
+        description = "The powers of your species. Only those of the species you picked show."
+        'Emotion Suppression' = speciesAbility ("Balla", "Emotion Suppression")
+        'Enhancement Integration' = speciesAbility ("Cybe", "Enhancement Integration")
+        'Neural Rewiring' = speciesAbility ("Cybe", "Neural Rewiring")
+        Phase = speciesAbility ("Durugh", "Phase")
+        'Migrate Consciousness' = speciesAbility ("Kch-thk", "Migrate Consciousness")
+        'Resist Battle Frenzy' = speciesAbility ("Tavak", "Resist Battle Frenzy")
+        Farsight = speciesAbility ("Vas Mal", "Farsight")
+        'Pathway Amplification' = speciesAbility ("Vas Mal", "Pathway Amplification")
+        'Probability Override' = speciesAbility ("Vas Mal", "Probability Override")
+        'Psychic Vitality' = speciesAbility ("Vas Mal", "Psychic Vitality")
+    }
+
+    Toll = table
+    {
+        description = "A toll test: roll first, then decide whether to pay the gap between the die and the Difficulty, 6 or more." reference = ["gsrd", 55]
+        tableLayout = layout { columns = 1 }
+        'Toll Ability' = string { description = "The general ability you pay from, such as Systems Repair or Systems Design." keys = generalNames  default = "Systems Repair"  editable = live }
+        'Toll Test' = integer { description = "Roll a d6 against the toll Difficulty. Pay shows only when your pool covers the gap." value = abilityPool (General, Toll.'Toll Ability')  valuedice = tollTest (poolField ("characterTable", "General", Toll.'Toll Ability'), Toll.'Toll Ability', abilityPool (General, Toll.'Toll Ability'))  editable = none }
+    }
+
+    Crew = table
+    {
+        description = "The crew's standing and money: Reputation, your Bonus Credits and the contract you work."
+        tableLayout = layout { columns = 3  size = wide }
+        Reputation = integer { description = "The crew's public standing. Clients look at it before they hire you." default = 0  editable = live }
+        'Bonus Credits' = integer { description = "Your own money, spent on upkeep, gear and ship upgrades." default = 0  editable = live }
+        'Total Upkeep' = integer { description = "What your cybernetics, viroware and deflector cost each episode." value = totalUpkeep (characterTable)  editable = none }
+        Contract = string { description = "The case you were hired for, and the client." editable = live }
+        'Contract Fee' = integer { description = "What the client pays the whole crew when the case is closed." default = 0  minvalue = 0  editable = live }
+        'Crew Size' = integer { description = "How many lasers share the fee." default = 5  minvalue = 1 }
+        'Contract paid' = button
+        {
+            description = "Adds your share of the fee, rounded down, to your Bonus Credits."
+            editable = live
+            onClick = updates
+            {
+                (root.Crew.'Bonus Credits') = Crew.'Bonus Credits' + Crew.'Contract Fee' / Crew.'Crew Size'
+            }
+        }
+        'Pay upkeep' = button
+        {
+            description = "Takes the Total Upkeep off your Bonus Credits."
+            editable = live
+            onClick = updates
+            {
+                (root.Crew.'Bonus Credits') = Crew.'Bonus Credits' - totalUpkeep (characterTable)
+            }
+        }
+    }
+
+    Cybernetics = list
+    {
+        description = "Cybernetic enhancements. Each has an upkeep in Bonus Credits."
+        source = secondary.Cybernetics
+        singular = "Cybernetic enhancement"
+        editable = character
+    }
+
+    Viroware = list
+    {
+        description = "Viroware enhancements. Each has an upkeep in Bonus Credits."
+        source = secondary.Viroware
+        singular = "Viroware enhancement"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against the target's Hit Threshold, and damage rolls."
+        source = concat ([weaponAttack (characterTable, "Unarmed", "Scuffling", unarmedStats)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Poppers = list
+    {
+        description = "The pills in your popper case, up to seven."
+        singular = "Popper"
+        editable = live
+        valueType = string
+    }
+
+    'Personal Arc' = table
+    {
+        description = "Three steps of your own story, played out over the season."
+        tableLayout = layout { columns = 3  size = wide }
+        'Step 1' = string { editable = live }
+        'Step 2' = string { editable = live }
+        'Step 3' = string { editable = live }
+    }
+
+    Refreshes = table
+    {
+        description = "Pools come back with time: Athletics, Scuffling and Shooting after a day, Health with rest, the others at the end of the episode."
+        tableLayout = layout { columns = 4  rowTitle = hidden }
+        'Daily refresh' = button
+        {
+            description = "Athletics, Scuffling and Shooting refresh 24 hours after you last spent them."
+            editable = live
+            onClick = updates
+            {
+                (root.General.Athletics.Pool) = abilityRating (characterTable.General, "Athletics")
+                (root.General.Scuffling.Pool) = abilityRating (characterTable.General, "Scuffling")
+                (root.General.Shooting.Pool) = abilityRating (characterTable.General, "Shooting")
+            }
+        }
+        'End of episode' = button
+        {
+            description = "At the end of an episode every investigative and general pool refreshes, except Health."
+            editable = live
+            onClick = updates
+            {
+                (root.Academic.Anthropology.Pool) = abilityRating (characterTable.Academic, "Anthropology")
+                (root.Academic.Archaeology.Pool) = abilityRating (characterTable.Academic, "Archaeology")
+                (root.Academic.Botany.Pool) = abilityRating (characterTable.Academic, "Botany")
+                (root.Academic.'Cybe Culture'.Pool) = abilityRating (characterTable.Academic, "Cybe Culture")
+                (root.Academic.'Forensic Accounting'.Pool) = abilityRating (characterTable.Academic, "Forensic Accounting")
+                (root.Academic.'Forensic Psychology'.Pool) = abilityRating (characterTable.Academic, "Forensic Psychology")
+                (root.Academic.Geology.Pool) = abilityRating (characterTable.Academic, "Geology")
+                (root.Academic.'Balla History'.Pool) = abilityRating (characterTable.Academic, "Balla History")
+                (root.Academic.'Combine History'.Pool) = abilityRating (characterTable.Academic, "Combine History")
+                (root.Academic.'Durugh History'.Pool) = abilityRating (characterTable.Academic, "Durugh History")
+                (root.Academic.'Human History'.Pool) = abilityRating (characterTable.Academic, "Human History")
+                (root.Academic.'Kch Thk History'.Pool) = abilityRating (characterTable.Academic, "Kch Thk History")
+                (root.Academic.'Tavak History'.Pool) = abilityRating (characterTable.Academic, "Tavak History")
+                (root.Academic.Law.Pool) = abilityRating (characterTable.Academic, "Law")
+                (root.Academic.Linguistics.Pool) = abilityRating (characterTable.Academic, "Linguistics")
+                (root.Academic.'Vas Mal Culture'.Pool) = abilityRating (characterTable.Academic, "Vas Mal Culture")
+                (root.Academic.Xenoculture.Pool) = abilityRating (characterTable.Academic, "Xenoculture")
+                (root.Academic.Zoology.Pool) = abilityRating (characterTable.Academic, "Zoology")
+                (root.Technical.Astronomy.Pool) = abilityRating (characterTable.Technical, "Astronomy")
+                (root.Technical.'Bio Signatures'.Pool) = abilityRating (characterTable.Technical, "Bio Signatures")
+                (root.Technical.Chemistry.Pool) = abilityRating (characterTable.Technical, "Chemistry")
+                (root.Technical.'Data Retrieval'.Pool) = abilityRating (characterTable.Technical, "Data Retrieval")
+                (root.Technical.Decryption.Pool) = abilityRating (characterTable.Technical, "Decryption")
+                (root.Technical.'Energy Signatures'.Pool) = abilityRating (characterTable.Technical, "Energy Signatures")
+                (root.Technical.'Evidence Collection'.Pool) = abilityRating (characterTable.Technical, "Evidence Collection")
+                (root.Technical.'Explosive Devices'.Pool) = abilityRating (characterTable.Technical, "Explosive Devices")
+                (root.Technical.'Forensic Anthropology'.Pool) = abilityRating (characterTable.Technical, "Forensic Anthropology")
+                (root.Technical.'Forensic Engineering'.Pool) = abilityRating (characterTable.Technical, "Forensic Engineering")
+                (root.Technical.'Holo Surveillance'.Pool) = abilityRating (characterTable.Technical, "Holo Surveillance")
+                (root.Technical.Imaging.Pool) = abilityRating (characterTable.Technical, "Imaging")
+                (root.Technical.'Industrial Design'.Pool) = abilityRating (characterTable.Technical, "Industrial Design")
+                (root.Technical.Kinetics.Pool) = abilityRating (characterTable.Technical, "Kinetics")
+                (root.Technical.Virology.Pool) = abilityRating (characterTable.Technical, "Virology")
+                (root.Interpersonal.'Bullshit Detector'.Pool) = abilityRating (characterTable.Interpersonal, "Bullshit Detector")
+                (root.Interpersonal.Bureaucracy.Pool) = abilityRating (characterTable.Interpersonal, "Bureaucracy")
+                (root.Interpersonal.'Cop Talk'.Pool) = abilityRating (characterTable.Interpersonal, "Cop Talk")
+                (root.Interpersonal.Downside.Pool) = abilityRating (characterTable.Interpersonal, "Downside")
+                (root.Interpersonal.Flattery.Pool) = abilityRating (characterTable.Interpersonal, "Flattery")
+                (root.Interpersonal.Flirting.Pool) = abilityRating (characterTable.Interpersonal, "Flirting")
+                (root.Interpersonal.Impersonate.Pool) = abilityRating (characterTable.Interpersonal, "Impersonate")
+                (root.Interpersonal.Inspiration.Pool) = abilityRating (characterTable.Interpersonal, "Inspiration")
+                (root.Interpersonal.Interrogation.Pool) = abilityRating (characterTable.Interpersonal, "Interrogation")
+                (root.Interpersonal.Intimidation.Pool) = abilityRating (characterTable.Interpersonal, "Intimidation")
+                (root.Interpersonal.Negotiation.Pool) = abilityRating (characterTable.Interpersonal, "Negotiation")
+                (root.Interpersonal.Reassurance.Pool) = abilityRating (characterTable.Interpersonal, "Reassurance")
+                (root.Interpersonal.Respect.Pool) = abilityRating (characterTable.Interpersonal, "Respect")
+                (root.Psychic.'Consciousness Simulation'.Pool) = abilityRating (characterTable.Psychic, "Consciousness Simulation")
+                (root.Psychic.Dreamsight.Pool) = abilityRating (characterTable.Psychic, "Dreamsight")
+                (root.Psychic.Neurosight.Pool) = abilityRating (characterTable.Psychic, "Neurosight")
+                (root.Psychic.Timesight.Pool) = abilityRating (characterTable.Psychic, "Timesight")
+                (root.General.Athletics.Pool) = abilityRating (characterTable.General, "Athletics")
+                (root.General.'Battle Console'.Pool) = abilityRating (characterTable.General, "Battle Console")
+                (root.General.'Business Affairs'.Pool) = abilityRating (characterTable.General, "Business Affairs")
+                (root.General.'Communications Intercept'.Pool) = abilityRating (characterTable.General, "Communications Intercept")
+                (root.General.Filch.Pool) = abilityRating (characterTable.General, "Filch")
+                (root.General.'Ground Craft'.Pool) = abilityRating (characterTable.General, "Ground Craft")
+                (root.General.'Helm Control'.Pool) = abilityRating (characterTable.General, "Helm Control")
+                (root.General.Infiltration.Pool) = abilityRating (characterTable.General, "Infiltration")
+                (root.General.Medic.Pool) = abilityRating (characterTable.General, "Medic")
+                (root.General.'Naval Tactics'.Pool) = abilityRating (characterTable.General, "Naval Tactics")
+                (root.General.Preparedness.Pool) = abilityRating (characterTable.General, "Preparedness")
+                (root.General.'Public Relations'.Pool) = abilityRating (characterTable.General, "Public Relations")
+                (root.General.Scuffling.Pool) = abilityRating (characterTable.General, "Scuffling")
+                (root.General.'Sense Trouble'.Pool) = abilityRating (characterTable.General, "Sense Trouble")
+                (root.General.Shooting.Pool) = abilityRating (characterTable.General, "Shooting")
+                (root.General.'Shuttle Craft'.Pool) = abilityRating (characterTable.General, "Shuttle Craft")
+                (root.General.Surveillance.Pool) = abilityRating (characterTable.General, "Surveillance")
+                (root.General.'Systems Design'.Pool) = abilityRating (characterTable.General, "Systems Design")
+                (root.General.'Systems Repair'.Pool) = abilityRating (characterTable.General, "Systems Repair")
+                (root.General.'Viro Manipulation'.Pool) = abilityRating (characterTable.General, "Viro Manipulation")
+                (root.Species.'Emotion Suppression'.Pool) = abilityRating (characterTable.Species, "Emotion Suppression")
+                (root.Species.'Enhancement Integration'.Pool) = abilityRating (characterTable.Species, "Enhancement Integration")
+                (root.Species.'Neural Rewiring'.Pool) = abilityRating (characterTable.Species, "Neural Rewiring")
+                (root.Species.Phase.Pool) = abilityRating (characterTable.Species, "Phase")
+                (root.Species.'Migrate Consciousness'.Pool) = abilityRating (characterTable.Species, "Migrate Consciousness")
+                (root.Species.'Resist Battle Frenzy'.Pool) = abilityRating (characterTable.Species, "Resist Battle Frenzy")
+                (root.Species.Farsight.Pool) = abilityRating (characterTable.Species, "Farsight")
+                (root.Species.'Pathway Amplification'.Pool) = abilityRating (characterTable.Species, "Pathway Amplification")
+                (root.Species.'Probability Override'.Pool) = abilityRating (characterTable.Species, "Probability Override")
+                (root.Species.'Psychic Vitality'.Pool) = abilityRating (characterTable.Species, "Psychic Vitality")
+            }
+        }
+        'Day of rest' = button { description = "A day of rest gives back 2 Health, unless you are seriously wounded and need sick bay."  editable = live  onClick = updates { (root.Health.Pool) = if Health.Pool < -5 then Health.Pool else min (Health.Rating, Health.Pool + 2) } }
+        'Fully healed' = button { description = "Health back to the rating, after a stay in sick bay."  editable = live  onClick = updates { (root.Health.Pool) = Health.Rating } }
+    }
+}
+
+creatureTest (name, rating, pool, label, attack) = generalTest (poolField ("creatureTable", "Abilities", name), name, rating, pool, 0, 0, false, label, attack)
+
+creatureAbility (name) = custom
+{
+    Rating = integer { default = 0  minvalue = 0 }
+    Pool = integer { default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { value = Pool  valuedice = creatureTest (name, Rating, Pool, "Difficulty", false)  editable = none }
+}
+
+creatureAttack (char, name, ability, bonus, band) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { value = abilityPool (char.Abilities, ability)  valuedice = creatureTest (ability, abilityRating (char.Abilities, ability), abilityPool (char.Abilities, ability), "Hit Threshold", true)  action = attackKind (band)  reach = 2  range = rangeMetres (band)  editable = none }
+    Damage = modifier { value = bonus  valuedice = handDamage (bonus, false)  editable = none }
+}
+
+creatureKinds = ["Alien", "Animal", "Balla", "Cybe", "Durugh", "Human", "Kch-thk", "Tavak", "Vas Mal", "Robot", "Other"]
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/ashenstars/alien.svg"  important = [Profile, Abilities, Attacks] }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Alien beast, one of the Bleed's peoples, a robot or something else." keys = creatureKinds  default = "Alien" }
+        'Hit Threshold' = integer { description = "What a laser must roll to hit it: 2 for the clumsy, 3 for most, 4 or more for the quick." default = 3 }
+        'Alertness Modifier' = modifier { description = "Added to the Difficulty of sneaking past or filching from it." default = 0 }
+        'Stealth Modifier' = modifier { description = "Added to the Difficulty of noticing it." default = 0 }
+        'Savvy Modifier' = modifier { description = "Added to the Difficulty of fooling or bluffing it." default = 0 }
+        Armor = string { description = "Points taken off each instance of damage." }
+        'Typical Tech' = string { description = "The gear it usually carries." }
+        Initiative = integer { description = "Its place in the order: its best fighting rating." value = max (Abilities.Scuffling.Rating, Abilities.Shooting.Rating)  valuedice = initiativeDice ("", max (Abilities.Scuffling.Rating, Abilities.Shooting.Rating), max (Abilities.Scuffling.Pool, Abilities.Shooting.Pool), false)  editable = none }
+        Defeated = string { value = if Abilities.Health.Pool < 1 then "Defeated" else ""  visible = none  indicator = "#d64545" }
+    }
+    Abilities = table
+    {
+        description = "Ratings and pools. The GM spends from them like a player."
+        tableLayout = layout { columns = 3  size = wide }
+        Athletics = creatureAbility ("Athletics")
+        Health = creatureAbility ("Health")
+        Scuffling = creatureAbility ("Scuffling")
+        Shooting = creatureAbility ("Shooting")
+        'Other Abilities' = string { description = "Other general abilities, such as Helm Control 8, Surveillance 6." }
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Its claws, blades and guns, with the ability each uses and the damage modifier."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Ability = string { keys = ["Scuffling", "Shooting"]  default = "Scuffling" }
+            Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
+            Range = string { keys = ["Melee", "Point Blank", "Close", "Near", "Long"]  default = "Melee" }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against a laser's Hit Threshold, and damage rolls."
+        source = map ((weapon)->creatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Scuffling"), valueOr (weapon, "Damage", 0), valueOr (weapon, "Range", "Melee")), creatureTable.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = creatureAttack
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Special = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+shipTest (name, rating, pool, label, attack) = generalTest (poolField ("shipTable", "Stations", name), name, rating, pool, 0, 0, false, label, attack)
+
+shipStation (name) = custom
+{
+    Rating = integer { description = "The rating of the crew member at this station." default = 0  minvalue = 0 }
+    Pool = integer { description = "Their points left for this fight." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "d6 plus the points spent against the Difficulty." value = Pool  valuedice = shipTest (name, Rating, Pool, "Difficulty", false)  editable = none }
+}
+
+shipDamageResult (die, bonus) =
+{
+    Text = toString (max (0, die + bonus)) + " damage, off the target's Shields first, then its Hull"
+    Value = max (0, die + bonus)
+    Outcome = "Damage"
+}
+
+shipDamage (bonus) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->shipDamageResult (first (first (throws).rolls), bonus)))
+
+shipAttack (ship, name, bonus) = custom
+{
+    Name = name
+    Attack = integer { description = "The gunner's Battle Console: d6 plus the points spent against the target ship's Hit Threshold." value = abilityPool (ship.Stations, "Battle Console")  valuedice = shipTest ("Battle Console", abilityRating (ship.Stations, "Battle Console"), abilityPool (ship.Stations, "Battle Console"), "Target's Hit Threshold", true)  action = "ranged"  editable = none }
+    Damage = modifier { description = "d6 plus the weapon's damage modifier." value = bonus  valuedice = shipDamage (bonus)  editable = none }
+}
+
+shipState (shields, hull) =
+    if hull < 1 then "Disabled"
+    else if shields < 1 then "Shields down"
+    else ""
+
+shipTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/ashenstars/spaceship-entity.svg"  important = [Ship, Defences, Stations, Attacks] }
+    Ship = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Model = string { description = "The make and class of the ship." }
+        Role = string { description = "Laser cruiser, freighter, fighter, warship, station." keys = ["Laser cruiser", "Freighter", "Fighter", "Warship", "Shuttle", "Station", "Other"]  default = "Laser cruiser" }
+        Owner = string { description = "The crew or power that flies it." }
+        Initiative = integer { description = "Its place in the order: the pilot's Helm Control rating." value = abilityRating (Stations, "Helm Control")  valuedice = initiativeDice ("Helm Control", abilityRating (Stations, "Helm Control"), abilityPool (Stations, "Helm Control"), false)  editable = none }
+        State = string { value = shipState (Defences.'Shields Pool', Defences.'Hull Pool')  visible = none  indicator = "#d64545" }
+    }
+    Defences = table
+    {
+        description = "Shields soak damage first; when they are down, hits go to the Hull. At 0 Hull the ship is disabled."
+        tableLayout = layout { columns = 3 }
+        'Hit Threshold' = integer { description = "What an enemy gunner's Battle Console must reach to hit this ship." default = 3  minvalue = 1 }
+        'Shields Rating' = integer { description = "Shield strength when fully raised." default = 5  minvalue = 0 }
+        'Shields Pool' = integer { description = "Shield points left." default = 'Shields Rating'  minvalue = 0  maxvalue = 'Shields Rating'  editable = live  indicator = "#3a7bd5" }
+        'Hull Rating' = integer { description = "How much damage the hull takes before the ship is disabled." default = 10  minvalue = 1 }
+        'Hull Pool' = integer { description = "Hull points left." default = 'Hull Rating'  minvalue = -20  maxvalue = 'Hull Rating'  editable = live }
+        'Raise shields' = button { description = "Shields back to full, between fights." editable = live  onClick = updates { (root.Defences.'Shields Pool') = Defences.'Shields Rating' } }
+        'Dock repairs' = button { description = "Hull and shields back to full after repairs at a dock." editable = live  onClick = updates {
+            (root.Defences.'Shields Pool') = Defences.'Shields Rating'
+            (root.Defences.'Hull Pool') = Defences.'Hull Rating'
+        } }
+    }
+    Stations = table
+    {
+        description = "The crew at each station and the points they bring to the fight."
+        tableLayout = layout { columns = 3  size = wide }
+        'Battle Console' = shipStation ("Battle Console")
+        'Helm Control' = shipStation ("Helm Control")
+        'Communications Intercept' = shipStation ("Communications Intercept")
+        'Systems Repair' = shipStation ("Systems Repair")
+        'Naval Tactics' = shipStation ("Naval Tactics")
+        'Refresh stations' = button { description = "Every station's pool back to its rating, after the fight." editable = live  onClick = updates {
+            (root.Stations.'Battle Console'.Pool) = abilityRating (shipTable.Stations, "Battle Console")
+            (root.Stations.'Helm Control'.Pool) = abilityRating (shipTable.Stations, "Helm Control")
+            (root.Stations.'Communications Intercept'.Pool) = abilityRating (shipTable.Stations, "Communications Intercept")
+            (root.Stations.'Systems Repair'.Pool) = abilityRating (shipTable.Stations, "Systems Repair")
+            (root.Stations.'Naval Tactics'.Pool) = abilityRating (shipTable.Stations, "Naval Tactics")
+        } }
+    }
+    'Ship Weapons' = list
+    {
+        tableLayout = layout { size = wide }
+        description = "The ship's guns, beams and missiles, each with its damage modifier."
+        singular = "Ship weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
+            Notes = string {}
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Battle Console attacks against the target ship's Hit Threshold, and damage rolls."
+        source = map ((weapon)->shipAttack (shipTable, valueOr (weapon, "Name", "Ship weapon"), valueOr (weapon, "Damage", 0)), shipTable.'Ship Weapons')
+        singular = "Attack"
+        editable = none
+        valueType = shipAttack
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Upgrades = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ashenstars/weapon.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        Ability = string { description = "The ability used to attack." keys = ["Scuffling", "Shooting"]  default = "Shooting" }
+        Range = string { description = "The longest range band it reaches." keys = ["Melee", "Point Blank", "Close", "Near", "Long"]  default = "Close" }
+        Damage = modifier { description = "Damage modifier for a hand weapon, or for a gun at close range." default = 0 }
+        'Point Blank' = modifier { description = "Damage modifier at point-blank range: +2 for guns." default = Damage + 2 }
+        Close = modifier { description = "Damage modifier at close range." default = Damage }
+        Near = modifier { description = "Damage modifier at near range." default = Damage }
+        Long = modifier { description = "Damage modifier at long range." default = Damage }
+        Notes = string {}
+    }
+}
+
+armourStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        Armor = integer { description = "Points taken off each instance of damage." default = 1 }
+        Notes = string {}
+    }
+}
+
+implantStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ashenstars/implant.svg"
+        sortedBy = sort { prefix = "Upkeep" sort = Stats.Upkeep }
+        filters = [filter { name = "Upkeep" prefix = "Upkeep" filter = Stats.Upkeep }, filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        Upkeep = integer { description = "Bonus Credits it costs each episode to keep it working." default = 1  minvalue = 0 }
+        Ability = string { description = "The ability it works with or boosts." }
+        Effect = string { multiline = true }
+    }
+}
+
+gearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/unspecified.svg" }
+    Stats = table
+    {
+        Cost = integer { description = "Price in Bonus Credits." default = 0  minvalue = 0 }
+        Notes = string {}
+    }
+}
+
+bleedNameSetting = nameSetting
+{
+    name = "The Bleed"
+    characters = [generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Callsign" }]
+    creatures = [generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Droid" }, generator { library = "Galaxy people" variant = "Gang" }]
+    Spaceships = [generator { library = "Galaxy ships" variant = "Ship" }, generator { library = "Blue-collar space" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Warship" }, generator { library = "Galaxy ships" variant = "Freighter" }]
+    Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "Moon" }, generator { library = "Blue-collar space" variant = "Outpost" }, generator { library = "Galaxy places" variant = "Cantina" }]
+    'Ship Weapons' = generator { library = "Galaxy ships" variant = "Weapon" }
+}
+
+AshenStars = system
+{
+    hints = [
+        hint
+        {
+            title = "Clues are free"
+            topic = "Getting started"
+            text = ["A laser with 1 or more in the right investigative ability always gets the core clue. Never roll for clues.", "Points spent from an investigative pool buy extra benefits: a faster answer, a favour, a tactical edge later. General abilities never find clues."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["A general test is d6 plus the points spent against a Difficulty, usually 4. The roll asks what you spend and the Difficulty; leave the Difficulty empty if only the GM knows it.", "Press Pay in the roll window to take the points off the pool. Hurt adds 1 to the Difficulty. With no rating outside a fight the test fails."]
+        },
+        hint
+        {
+            title = "Toll tests"
+            topic = "Play"
+            text = ["When the crew builds or fixes something, the GM may call a toll test: roll first against a Difficulty of 6 or more, then decide whether to pay the gap from your pool. Use the Toll block on the sheet."]
+        },
+        hint
+        {
+            title = "Fights"
+            topic = "Combat"
+            text = ["Fighters act from the highest rating in the ability they fight with down. An attack is a Shooting or Scuffling test against the target's Hit Threshold (3, or 4 with Athletics 8+). Damage is d6 plus the weapon's modifier, +2 for a gun at point-blank range.", "At 0 Health or less you are hurt, at -6 seriously wounded, at -12 dead. Medic points give 2 Health each to someone else."]
+        },
+        hint
+        {
+            title = "Ship combat"
+            topic = "Combat"
+            text = ["Make the crew's ship a Spaceship and put each laser's rating at their station. The gunner rolls Battle Console against the enemy ship's Hit Threshold; damage goes off the Shields first, then the Hull. Helm Control sets the order and wins chases."]
+        },
+        hint
+        {
+            title = "Money and upkeep"
+            topic = "Characters"
+            text = ["Contracts pay the crew; Contract paid adds your share to your Bonus Credits. Cybernetics, viroware and a deflector cost upkeep each episode: Pay upkeep takes it off. Reputation is the crew's standing with clients."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    entityTypeNames = [entityTypeName ("Character", "Laser", "Lasers"), entityTypeName ("Creature", "Opponent", "Opponents")]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "spaceship", true, "/systems/ashenstars/spaceship-entity.svg", [])]
+    Spaceships = shipTable
+    Weapons = weaponStats
+    Armour = armourStats
+    Cybernetics = implantStats
+    Viroware = implantStats
+    Gear = gearStats
+    secondaryTypes = ["Weapons", "Armour", "Cybernetics", "Viroware", "Gear"]
+    description = "GUMSHOE space opera: freelance lasers solving cases in the Bleed"
+    initiativeCompare (item1, item2) = initiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/ashenstars/ashenstars.css"]
+    libraries = ["/systems/ashenstars/ashenstars-gumshoe-srd.json", "/systems/names/scifi.json", "/systems/names/bluecollar.json"]
+    nameSettings = [bleedNameSetting, spaceNameSetting, blueCollarSpaceNameSetting]
+}

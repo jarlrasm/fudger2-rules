@@ -1,0 +1,861 @@
+#include "/systems/common.frules"
+
+cpOutcome (total, nat, dv) =
+    if nat == 1 then "Fumble"
+    else if dv == 0 then (if nat == 10 then "Critical" else "")
+    else if total >= dv then (if nat == 10 then "Critical success" else "Success")
+    else "Failure"
+
+dieNote (rolls) =
+    if first (rolls) == 10 then " (critical, d10 " + toString (sum (rolls)) + ")"
+    else if first (rolls) == 1 then " (fumble)"
+    else ""
+
+cpText (total, rolls, dv) =
+    toString (total) + dieNote (rolls)
+    + (if dv > 0 then " vs " + toString (dv) + ": " + cpOutcome (total, first (rolls), dv) else "")
+
+skillFumble (n) =
+    if n < 5 then "No fumble: you simply fail"
+    else if n < 8 then "Minor mishap: you fail and look foolish, or cause a small problem"
+    else "Bad mishap: you fail badly, break something or make things worse"
+
+combatFumble (n) =
+    if n < 5 then "No fumble: you just miss"
+    else if n == 5 then "You drop your weapon"
+    else if n == 6 then "Weapon discharges or strikes something harmless"
+    else if n == 7 then "Weapon jams, or a blade sticks fast"
+    else if n == 8 then "You manage to wound yourself"
+    else "You wound a member of your own party"
+
+fumbleText (kind, n) = if kind == "combat" then combatFumble (n) else skillFumble (n)
+
+fumbleRoll (kind) = ([1d10], ((baseline, throws)->
+    {
+        Text = toString (first (first (throws).rolls)) + ": " + fumbleText (kind, first (first (throws).rolls))
+        Outcome = if first (first (throws).rolls) < 5 then "Failure" else "Mishap"
+    }))
+
+cpResult (total, rolls, dv) =
+{
+    Text = cpText (total, rolls, dv)
+    Value = total
+    Outcome = cpOutcome (total, first (rolls), dv)
+    Push = if first (rolls) == 1 then fumbleRoll ("skill") else 0
+    PushLabel = "Fumble table"
+}
+
+cpRoll (dv) = ([dice { number = 1  sides = 10  explode = 10 }],
+    ((baseline, throws)->cpResult (baseline + sum (first (throws).rolls), first (throws).rolls, dv)))
+
+cpCheckRoll (mods) = ([dice { number = 1  sides = 10  explode = 10 }],
+    ((baseline, throws)->cpResult (baseline + mods + sum (first (throws).rolls), first (throws).rolls, asked)))
+
+cpCheck = ask ("Modifiers", 0, (n)->ask ("Difficulty", cpCheckRoll (n)))
+
+attackHit (total, nat, dv, mode) =
+    nat != 1 and dv > 0 and (if mode == "melee" then total > dv else total >= dv)
+
+attackOutcome (total, nat, dv, mode) =
+    if nat == 1 then "Fumble"
+    else if dv == 0 then (if nat == 10 then "Critical" else "")
+    else if attackHit (total, nat, dv, mode) then (if nat == 10 then "Critical hit" else "Hit")
+    else "Miss"
+
+burstHits (roundRolls) = (first (roundRolls) + 1) / 2
+
+hitsText (total, nat, dv, mode, rof, roundRolls) =
+    if mode == "burst" and dv == 0 then ", " + toString (burstHits (roundRolls)) + " rounds hit if it hits"
+    else if mode == "burst" and attackHit (total, nat, dv, mode) then ", " + toString (burstHits (roundRolls)) + " rounds hit"
+    else if mode == "auto" and attackHit (total, nat, dv, mode) then ", " + toString (min (rof, max (1, total - dv))) + " rounds hit"
+    else ""
+
+attackText (total, rolls, dv, mode, rof, roundRolls) =
+    toString (total) + dieNote (rolls)
+    + (if dv > 0 then " vs " + toString (dv) + ": " + attackOutcome (total, first (rolls), dv, mode) else "")
+    + hitsText (total, first (rolls), dv, mode, rof, roundRolls)
+
+attackResult (total, rolls, roundRolls, dv, mode, rof) =
+{
+    Text = attackText (total, rolls, dv, mode, rof, roundRolls)
+    Value = total
+    Outcome = attackOutcome (total, first (rolls), dv, mode)
+    Push = if first (rolls) == 1 then fumbleRoll ("combat") else 0
+    PushLabel = "Fumble table"
+}
+
+cpAttackRoll (mods, mode, rof, dv) = ([dice { number = 1  sides = 10  explode = 10 }, dice { number = if mode == "burst" then 1 else 0  sides = 6  label = if mode == "burst" then "Rounds" else "" }],
+    ((baseline, throws)->attackResult (baseline + mods + sum (first (throws).rolls), first (throws).rolls, item (1, throws).rolls, dv, mode, rof)))
+
+cpAskedAttack (mods, mode, rof) = ([dice { number = 1  sides = 10  explode = 10 }, dice { number = if mode == "burst" then 1 else 0  sides = 6  label = if mode == "burst" then "Rounds" else "" }],
+    ((baseline, throws)->attackResult (baseline + mods + sum (first (throws).rolls), first (throws).rolls, item (1, throws).rolls, asked, mode, rof)))
+
+rangedAttack (mode, rof) = ask ("Modifiers", 0, (n)->ask ("Range difficulty", cpAskedAttack (n, mode, rof)))
+
+meleeAttack = ask ("Modifiers", 0, (n)->ask ("Defender's roll", cpAskedAttack (n, "melee", 1)))
+
+attackDice (mode, rof) = if mode == "melee" then meleeAttack else rangedAttack (mode, rof)
+
+diceCount (text) = if bonusWithValue ([[text]], "^[^0-9]*([0-9]+)[dD]") > 0 then bonusWithValue ([[text]], "^[^0-9]*([0-9]+)[dD]") else if bonusWithValue ([[text]], "[dD]([0-9]+)") > 0 then 1 else 0
+
+dieSides (text) = if bonusWithValue ([[text]], "[dD]([0-9]+)") > 0 then bonusWithValue ([[text]], "[dD]([0-9]+)") else 6
+
+flatBonus (text) = bonusWithValue ([[text]], "\+([0-9]+)") - bonusWithValue ([[text]], "[dD][0-9]+-([0-9]+)")
+
+locationName (n) =
+    if n == 1 then "head"
+    else if n < 5 then "torso"
+    else if n == 5 then "right arm"
+    else if n == 6 then "left arm"
+    else if n < 9 then "right leg"
+    else "left leg"
+
+halfDice (total, half) = if half then (total + 1) / 2 else total
+
+damageResult (rolled, bonusDmg, half, loc) =
+{
+    Text = toString (max (0, halfDice (rolled, half) + bonusDmg)) + " damage to the " + locationName (loc) + (if loc == 1 then ", doubled after armor" else "")
+    Value = max (0, halfDice (rolled, half) + bonusDmg)
+}
+
+damageRoll (text, extra) = ([dice { number = diceCount (text)  sides = dieSides (text) }, dice { number = 1  sides = 10  label = "Location"  color = "black" }],
+    ((baseline, throws)->damageResult (sum (first (throws).rolls), flatBonus (text) + extra, contains (text, "/2"), first (item (1, throws).rolls))))
+
+btm (body) =
+    if body < 3 then 0
+    else if body < 5 then 1
+    else if body < 8 then 2
+    else if body < 10 then 3
+    else if body < 11 then 4
+    else 5
+
+bodyType (body) =
+    if body < 3 then "Very Weak"
+    else if body < 5 then "Weak"
+    else if body < 8 then "Average"
+    else if body < 10 then "Strong"
+    else if body < 11 then "Very Strong"
+    else "Superhuman"
+
+strengthBonus (body) =
+    if body < 3 then -2
+    else if body < 5 then -1
+    else if body < 8 then 0
+    else if body < 10 then 1
+    else if body < 11 then 2
+    else if body < 13 then 4
+    else if body < 15 then 6
+    else 8
+
+woundLevel (dmg) = if dmg < 1 then 0 else min (10, (dmg + 3) / 4)
+
+woundName (lvl) =
+    if lvl < 1 then ""
+    else if lvl == 1 then "Light"
+    else if lvl == 2 then "Serious"
+    else if lvl == 3 then "Critical"
+    else "Mortal " + toString (lvl - 4)
+
+stunTarget (body, lvl) = body - max (0, lvl - 1)
+
+deathTarget (body, lvl) = body - max (0, lvl - 4)
+
+cutStat (stat, lvl) =
+    if lvl >= 4 then (stat + 2) / 3
+    else if lvl == 3 then (stat + 1) / 2
+    else stat
+
+refNow (ref, ev, lvl) = cutStat (max (0, ref - ev - (if lvl == 2 then 2 else 0)), lvl)
+
+underResult (roll, target, good, bad) =
+{
+    Text = toString (roll) + " vs " + toString (target) + ": " + (if roll <= target then good else bad)
+    Outcome = if roll <= target then "Success" else "Failure"
+}
+
+stunSave = ([1d10], ((baseline, throws)->underResult (first (first (throws).rolls), baseline, "stays up", "stunned")))
+
+deathSave = ([1d10], ((baseline, throws)->underResult (first (first (throws).rolls), baseline, "survives this turn", "dies")))
+
+noStats = { Stats = { Type = "P" } }
+
+itemStat (item, rulesetName, field, fallback) = valueOr (valueOr (valueOr (item.data, rulesetName, noStats), "Stats", noStats.Stats), field, fallback)
+
+armorEV (items) = sum (map ((x)->itemStat (x, "armorStats", "EV", 0), items))
+
+cyberLoss (items) = sum (map ((x)->itemStat (x, "cyberwareStats", "Humanity Loss", 0), items))
+
+programMU (items) = sum (map ((x)->itemStat (x, "programStats", "MU", 1), items))
+
+skill (stat) = custom
+{
+    Level = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Total = integer { value = stat + Level  valuedice = cpCheck  editable = none }
+}
+
+noSkill = { Total = 0 }
+
+noGroup = { Unused = noSkill }
+
+skillTotal (char, group, name) = valueOr (valueOr (valueOr (char.Skills, group, noGroup), name, noSkill), "Total", 0)
+
+typeSkill (kind) = switch kind
+    case "P" then "Handgun"
+    case "SMG" then "Submachinegun"
+    case "RIF" then "Rifle"
+    case "SHT" then "Rifle"
+    case "HVY" then "Heavy Weapons"
+    case "MEL" then "Melee"
+    case "EX" then "Athletics"
+    else "Handgun"
+
+weaponSkill (weapon) =
+    if itemStat (weapon, "weaponStats", "Skill", "By type") == "By type" or itemStat (weapon, "weaponStats", "Skill", "By type") == "" then typeSkill (itemStat (weapon, "weaponStats", "Type", "P"))
+    else itemStat (weapon, "weaponStats", "Skill", "By type")
+
+isMeleeSkill (name) = name == "Melee" or name == "Fencing" or name == "Martial Art" or name == "Brawling"
+
+weaponAttack (name, toHit, mode, rof, kind, distance, damageText, extra) = custom
+{
+    Name = name
+    'To hit' = integer { value = toHit  valuedice = attackDice (mode, rof)  action = kind  reach = 2  range = distance }
+    Damage = integer { value = 0  render = damageText  valuedice = damageRoll (damageText, extra)  editable = none }
+}
+
+weaponRow (char, weapon, label, mode) =
+    weaponAttack (
+        label,
+        skillTotal (char, "REF", weaponSkill (weapon)) + itemStat (weapon, "weaponStats", "WA", 0),
+        if isMeleeSkill (weaponSkill (weapon)) then "melee" else mode,
+        itemStat (weapon, "weaponStats", "ROF", 1),
+        if isMeleeSkill (weaponSkill (weapon)) then "melee" else "ranged",
+        2 * itemStat (weapon, "weaponStats", "Range", 50),
+        itemStat (weapon, "weaponStats", "Damage", "1d6"),
+        if isMeleeSkill (weaponSkill (weapon)) then strengthBonus (char.Stats.BODY) else 0)
+
+weaponRows (char, weapon) =
+    if itemStat (weapon, "weaponStats", "ROF", 1) >= 3 and not (isMeleeSkill (weaponSkill (weapon))) then
+        [weaponRow (char, weapon, weapon.Name, "single"), weaponRow (char, weapon, weapon.Name + " burst", "burst"), weaponRow (char, weapon, weapon.Name + " full auto", "auto")]
+    else [weaponRow (char, weapon, weapon.Name, "single")]
+
+attackList (char, weapons) =
+    fold ([
+        weaponAttack ("Punch", skillTotal (char, "REF", "Brawling"), "melee", 1, "melee", 2, "1d6/2", strengthBonus (char.Stats.BODY)),
+        weaponAttack ("Kick", skillTotal (char, "REF", "Brawling"), "melee", 1, "melee", 2, "1d6", strengthBonus (char.Stats.BODY))
+    ], (acc, weapon)->concat (acc, weaponRows (char, weapon)), weapons)
+
+programRun (name, total, strength) = custom
+{
+    Name = name
+    Strength = strength
+    Run = integer { value = total + strength  valuedice = cpCheck  action = ranged  editable = none }
+}
+
+programRows (base, programs) = map ((p)->programRun (p.Name, base, itemStat (p, "programStats", "Strength", 1)), programs)
+
+statField (text) = integer { description = text  default = 5  minvalue = 1  maxvalue = 10  valuedice = cpCheck }
+
+damageLabels = ["Light 0", "", "", "", "Serious -1", "", "", "", "Critical -2", "", "", "", "Mortal 0 -3", "", "", "", "Mortal 1 -4", "", "", "", "Mortal 2 -5", "", "", "", "Mortal 3 -6", "", "", "", "Mortal 4 -7", "", "", "", "Mortal 5 -8", "", "", "", "Mortal 6 -9", "", "", ""]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats, 'Current Stats', Armor, Wounds, Attacks]
+    }
+
+    Handle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Role = string { description = "Your role, which gives you its special ability."  keys = ["Rockerboy", "Solo", "Netrunner", "Techie", "Media", "Cop", "Corporate", "Fixer", "Nomad", "Medtechie"] }
+        Age = integer { default = 20 }
+        'Character Points' = integer { description = "Points spent on the nine stats at creation."  default = 50 }
+        Reputation = integer { description = "What the street knows about you. Added to COOL in a facedown."  default = 0  minvalue = 0  maxvalue = 10 }
+        'Improvement Points' = integer { description = "Earned in play and spent to raise skills."  default = 0  editable = live }
+        Eurobucks = integer { description = "Money on hand."  default = 0  editable = live }
+    }
+
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        INT = statField ("Intelligence: how clever you are, and how much you notice.")
+        REF = statField ("Reflexes: response time, coordination and aim. Most combat skills use it.")
+        TECH = statField ("Technical ability: how well you fix, build and use tools.")
+        COOL = statField ("Cool: how well you keep calm under fire and pressure.")
+        ATTR = statField ("Attractiveness: how good you look.")
+        LUCK = integer { description = "Luck points, spent one for one on rolls each session."  default = 5  minvalue = 1  maxvalue = 10 }
+        MA = integer { description = "Movement Allowance: how fast you run."  default = 5  minvalue = 1  maxvalue = 10 }
+        BODY = statField ("Body: strength, toughness and how much damage you can soak up.")
+        EMP = statField ("Empathy: how well you relate to people. Cyberware wears it down through Humanity.")
+    }
+
+    'Current Stats' = table
+    {
+        description = "The stats as they stand now, after wounds, armor encumbrance and Humanity loss."
+        tableLayout = layout { columns = 5  size = wide }
+        REF = integer { description = "REF less armor EV; Serious wounds -2, Critical halves it, Mortal leaves a third."  value = refNow (Stats.REF, armorEV (secondary.Armor), woundLevel (max (0, Wounds.Damage.realvalue)))  valuedice = cpCheck  editable = none }
+        INT = integer { description = "INT, halved by a Critical wound and cut to a third by a Mortal one."  value = cutStat (Stats.INT, woundLevel (max (0, Wounds.Damage.realvalue)))  valuedice = cpCheck  editable = none }
+        COOL = integer { description = "COOL, halved by a Critical wound and cut to a third by a Mortal one."  value = cutStat (Stats.COOL, woundLevel (max (0, Wounds.Damage.realvalue)))  valuedice = cpCheck  editable = none }
+        EMP = integer { description = "EMP less one for every 10 Humanity lost."  value = max (0, Stats.EMP - (cyberLoss (secondary.Cyberware) + Humanity.'Other Loss') / 10)  valuedice = cpCheck  editable = none }
+        'Armor EV' = integer { description = "Encumbrance of the armor worn, taken off REF."  value = armorEV (secondary.Armor)  editable = none }
+        Run = string { description = "MA times 3 metres a turn."  value = toString (Stats.MA * 3) + " m" }
+        Leap = string { description = "A quarter of Run."  value = toString ((Stats.MA * 3) / 4) + " m" }
+        Lift = string { description = "BODY times 40 kg lifted; carry BODY times 10 kg."  value = toString (Stats.BODY * 40) + " kg" }
+        'Body Type' = string { value = bodyType (Stats.BODY) }
+        BTM = modifier { description = "Body Type Modifier: taken off the damage of every hit that gets through armor (never below 1)."  value = 0 - btm (Stats.BODY)  editable = none }
+    }
+
+    Humanity = table
+    {
+        description = "EMP times 10. Cyberware costs Humanity, and every 10 points lost costs a point of EMP."
+        tableLayout = layout { columns = 4  size = wide }
+        Max = integer { value = Stats.EMP * 10  editable = none }
+        'Cyberware Loss' = integer { description = "Humanity Loss of the cyberware below."  value = cyberLoss (secondary.Cyberware)  editable = none }
+        'Other Loss' = integer { description = "Loss from other causes, less what therapy gave back."  default = 0  editable = live }
+        Current = integer { value = Stats.EMP * 10 - cyberLoss (secondary.Cyberware) - 'Other Loss'  editable = none }
+        Cyberpsychosis = string { value = if Stats.EMP * 10 - cyberLoss (secondary.Cyberware) - 'Other Loss' < 1 then "Cyberpsycho" else ""  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Armor = table
+    {
+        description = "Stopping Power on each hit location, with the d10 roll that hits it. A hit that gets through takes 1 off the SP there."
+        tableLayout = layout { columns = 3  size = wide }
+        Head = integer { description = "Location 1. Damage that gets through is doubled."  default = 0  minvalue = 0  editable = live }
+        Torso = integer { description = "Locations 2 to 4."  default = 0  minvalue = 0  editable = live }
+        'R Arm' = integer { description = "Location 5."  default = 0  minvalue = 0  editable = live }
+        'L Arm' = integer { description = "Location 6."  default = 0  minvalue = 0  editable = live }
+        'R Leg' = integer { description = "Locations 7 and 8."  default = 0  minvalue = 0  editable = live }
+        'L Leg' = integer { description = "Locations 9 and 10."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Wounds = table
+    {
+        description = "Four boxes to each wound level. The number by each level is its Stun penalty."
+        tableLayout = layout { columns = 4  size = wide }
+        Damage = slots { number = 40  labels = damageLabels  editable = live }
+        'Wound Level' = string { value = woundName (woundLevel (max (0, Damage.realvalue)))  indicator = "#d64545" }
+        Save = integer { description = "Your Save number, equal to BODY."  value = Stats.BODY  editable = none }
+        'Stun Save' = integer { description = "Roll a d10 at or under BODY less the Stun penalty of your wound level when hit, or be stunned."  value = stunTarget (Stats.BODY, woundLevel (max (0, Damage.realvalue)))  valuedice = stunSave  editable = none }
+        'Death Save' = integer { description = "While Mortally wounded, roll a d10 at or under BODY less the Mortal level every turn, or die."  value = deathTarget (Stats.BODY, woundLevel (max (0, Damage.realvalue)))  valuedice = deathSave  editable = none }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        Stabilized = bool { default = false  editable = live }
+        Initiative = integer { description = "REF plus Combat Sense plus a d10. Highest acts first."  value = 'Current Stats'.REF + Skills.'Special Abilities'.'Combat Sense'.Level  valuedice = 1d10  editable = none }
+        'Day of rest' = button { description = "A day of rest under care heals 1 point of damage."  editable = live  onClick = updates
+            {
+                (root.Wounds.Damage.realvalue) = max (0, max (0, Damage.realvalue) - 1)
+                (root.Wounds.Stunned) = false
+            }
+        }
+    }
+
+    Skills = table
+    {
+        description = "STAT plus skill plus a d10 against a Difficulty: 10 Easy, 15 Average, 20 Difficult, 25 Very Difficult, 30 Nearly Impossible."
+        tableLayout = layout { columns = 4  size = wide }
+        'Special Abilities' = table
+        {
+            description = "Your role's special ability, used like a skill with the stat that fits."
+            Authority = skill ('Current Stats'.COOL)
+            'Charismatic Leadership' = skill ('Current Stats'.COOL)
+            'Combat Sense' = skill ('Current Stats'.INT)
+            Credibility = skill ('Current Stats'.COOL)
+            Family = skill ('Current Stats'.COOL)
+            Interface = skill ('Current Stats'.INT)
+            'Jury Rig' = skill (Stats.TECH)
+            'Medical Tech' = skill (Stats.TECH)
+            Resources = skill ('Current Stats'.INT)
+            Streetdeal = skill ('Current Stats'.COOL)
+        }
+        ATTR = table
+        {
+            'Personal Grooming' = skill (Stats.ATTR)
+            'Wardrobe and Style' = skill (Stats.ATTR)
+        }
+        BODY = table
+        {
+            Endurance = skill (Stats.BODY)
+            'Strength Feat' = skill (Stats.BODY)
+            Swimming = skill (Stats.BODY)
+        }
+        COOL = table
+        {
+            Interrogation = skill ('Current Stats'.COOL)
+            Intimidate = skill ('Current Stats'.COOL)
+            Oratory = skill ('Current Stats'.COOL)
+            'Resist Torture and Drugs' = skill ('Current Stats'.COOL)
+            Streetwise = skill ('Current Stats'.COOL)
+        }
+        EMP = table
+        {
+            'Human Perception' = skill ('Current Stats'.EMP)
+            Interview = skill ('Current Stats'.EMP)
+            Leadership = skill ('Current Stats'.EMP)
+            Seduction = skill ('Current Stats'.EMP)
+            Social = skill ('Current Stats'.EMP)
+            'Persuasion and Fast Talk' = skill ('Current Stats'.EMP)
+            Perform = skill ('Current Stats'.EMP)
+        }
+        INT = table
+        {
+            Accounting = skill ('Current Stats'.INT)
+            Anthropology = skill ('Current Stats'.INT)
+            'Awareness Notice' = skill ('Current Stats'.INT)
+            Biology = skill ('Current Stats'.INT)
+            Botany = skill ('Current Stats'.INT)
+            Chemistry = skill ('Current Stats'.INT)
+            Composition = skill ('Current Stats'.INT)
+            'Diagnose Illness' = skill ('Current Stats'.INT)
+            Education = skill ('Current Stats'.INT)
+            Expert = skill ('Current Stats'.INT)
+            Gamble = skill ('Current Stats'.INT)
+            Geology = skill ('Current Stats'.INT)
+            'Hide Evade' = skill ('Current Stats'.INT)
+            History = skill ('Current Stats'.INT)
+            'Know Language' = skill ('Current Stats'.INT)
+            'Library Search' = skill ('Current Stats'.INT)
+            Mathematics = skill ('Current Stats'.INT)
+            Physics = skill ('Current Stats'.INT)
+            Programming = skill ('Current Stats'.INT)
+            'Shadow Track' = skill ('Current Stats'.INT)
+            'Stock Market' = skill ('Current Stats'.INT)
+            'System Knowledge' = skill ('Current Stats'.INT)
+            Teaching = skill ('Current Stats'.INT)
+            'Wilderness Survival' = skill ('Current Stats'.INT)
+            Zoology = skill ('Current Stats'.INT)
+        }
+        REF = table
+        {
+            Archery = skill ('Current Stats'.REF)
+            Athletics = skill ('Current Stats'.REF)
+            Brawling = skill ('Current Stats'.REF)
+            Dance = skill ('Current Stats'.REF)
+            'Dodge and Escape' = skill ('Current Stats'.REF)
+            Driving = skill ('Current Stats'.REF)
+            Fencing = skill ('Current Stats'.REF)
+            Handgun = skill ('Current Stats'.REF)
+            'Heavy Weapons' = skill ('Current Stats'.REF)
+            'Martial Art' = skill ('Current Stats'.REF)
+            Melee = skill ('Current Stats'.REF)
+            Motorcycle = skill ('Current Stats'.REF)
+            'Operate Heavy Machinery' = skill ('Current Stats'.REF)
+            'Pilot Gyro' = skill ('Current Stats'.REF)
+            'Pilot Fixed Wing' = skill ('Current Stats'.REF)
+            'Pilot Dirigible' = skill ('Current Stats'.REF)
+            'Pilot Vectored Thrust' = skill ('Current Stats'.REF)
+            Rifle = skill ('Current Stats'.REF)
+            Stealth = skill ('Current Stats'.REF)
+            Submachinegun = skill ('Current Stats'.REF)
+        }
+        TECH = table
+        {
+            'Aero Tech' = skill (Stats.TECH)
+            'AV Tech' = skill (Stats.TECH)
+            'Basic Tech' = skill (Stats.TECH)
+            'Cryotank Operation' = skill (Stats.TECH)
+            'Cyberdeck Design' = skill (Stats.TECH)
+            CyberTech = skill (Stats.TECH)
+            Demolitions = skill (Stats.TECH)
+            Disguise = skill (Stats.TECH)
+            Electronics = skill (Stats.TECH)
+            'Electronic Security' = skill (Stats.TECH)
+            'First Aid' = skill (Stats.TECH)
+            Forgery = skill (Stats.TECH)
+            'Gyro Tech' = skill (Stats.TECH)
+            'Paint or Draw' = skill (Stats.TECH)
+            'Photo and Film' = skill (Stats.TECH)
+            Pharmaceuticals = skill (Stats.TECH)
+            'Pick Lock' = skill (Stats.TECH)
+            'Pick Pocket' = skill (Stats.TECH)
+            'Play Instrument' = skill (Stats.TECH)
+            Weaponsmith = skill (Stats.TECH)
+        }
+    }
+
+    'Other Skills' = keyvalues
+    {
+        description = "Extra skills, such as a second Martial Art or a language, with the stat they use."
+        singular = "Skill"
+        editablekeys = character
+        keys = []
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            STAT = integer { default = 5 }
+            Level = integer { default = 0 }
+            Total = integer { value = STAT + Level  valuedice = cpCheck  editable = none }
+        }
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "REF plus weapon skill plus WA plus a d10. Ranged attacks ask the range difficulty; melee asks the defender's roll."
+        tableLayout = layout { size = wide }
+        source = attackList (characterTable, characterTable.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    'Worn Armor' = list
+    {
+        description = "Armor pieces and their SP. Enter the SP they give on each location in Armor above."
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Cyberware = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Cyberware
+        singular = "Cyberware"
+        editable = character
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Netrunning = table
+    {
+        description = "Your cyberdeck. Net actions are INT plus Interface plus the deck's Speed plus a d10."
+        tableLayout = layout { columns = 3  size = wide }
+        Cyberdeck = string {}
+        Speed = modifier { description = "The deck's speed bonus, added to Net actions and initiative in the Net."  default = 0  editable = live }
+        'Data Walls' = integer { description = "Strength of the deck's own data walls."  default = 2 }
+        Memory = integer { description = "Memory Units the deck holds programs in."  default = 10 }
+        'MU Used' = integer { value = programMU (secondary.Programs)  editable = none }
+        'Net Action' = integer { value = 'Current Stats'.INT + Skills.'Special Abilities'.Interface.Level + Speed  valuedice = cpCheck  editable = none }
+    }
+
+    Programs = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Programs
+        singular = "Program"
+        editable = character
+    }
+
+    'Program Runs' = list
+    {
+        description = "Each program run as a Net action, adding its Strength."
+        tableLayout = layout { size = wide }
+        source = programRows ('Current Stats'.INT + Skills.'Special Abilities'.Interface.Level + Netrunning.Speed, characterTable.Programs)
+        singular = "Program"
+        editable = none
+        valueType = programRun
+    }
+
+    Lifepath = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Cultural Origin' = string {}
+        Personality = string {}
+        'Clothes and Hair' = string {}
+        Affectations = string {}
+        'Ethnicity and Language' = string {}
+        'Valued Most' = string {}
+        'Feelings About People' = string {}
+        'Most Valued Person' = string {}
+        'Most Valued Possession' = string {}
+        'Family Background' = string { multiline = true }
+        Motivations = string { multiline = true }
+        'Life Events' = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats, Combat, Armor, Attacks]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        INT = statField ("Intelligence.")
+        REF = statField ("Reflexes, with armor and wounds already taken off.")
+        TECH = statField ("Technical ability.")
+        COOL = statField ("Cool under pressure.")
+        ATTR = integer { default = 5 }
+        LUCK = integer { default = 5 }
+        MA = integer { default = 5 }
+        BODY = statField ("Body: Save and BTM come from it.")
+        EMP = statField ("Empathy.")
+        Role = string {}
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Damage = integer { description = "Damage taken, out of 40. Four points to each wound level."  default = 0  minvalue = 0  maxvalue = 40  editable = live }
+        'Wound Level' = string { value = woundName (woundLevel (Damage))  indicator = "#d64545" }
+        BTM = modifier { value = 0 - btm (BODY)  editable = none }
+        'Stun Save' = integer { value = stunTarget (BODY, woundLevel (Damage))  valuedice = stunSave  editable = none }
+        'Death Save' = integer { value = deathTarget (BODY, woundLevel (Damage))  valuedice = deathSave  editable = none }
+        Initiative = integer { description = "REF plus Combat Sense plus a d10."  value = REF + 'Combat Sense'  valuedice = 1d10  editable = none }
+        'Combat Sense' = integer { default = 0 }
+        Dodge = integer { description = "REF plus Dodge and Escape, rolled against melee attacks."  default = 10  valuedice = cpCheck }
+        Awareness = integer { description = "INT plus Awareness."  default = 10  valuedice = cpCheck }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+    }
+    Armor = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Head = integer { default = 0  editable = live }
+        Torso = integer { default = 0  editable = live }
+        'R Arm' = integer { default = 0  editable = live }
+        'L Arm' = integer { default = 0  editable = live }
+        'R Leg' = integer { default = 0  editable = live }
+        'L Leg' = integer { default = 0  editable = live }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            'To hit' = integer { description = "REF plus skill plus WA."  default = 14  valuedice = attackDice (if Melee then "melee" else "single", 1)  action = if Melee then "melee" else "ranged"  reach = 2  range = if Range > 0 then Range * 2 else 100 }
+            'Damage Dice' = string { default = "2d6" }
+            Damage = integer { value = 0  render = 'Damage Dice'  valuedice = damageRoll ('Damage Dice', 0)  editable = none }
+            Range = integer { default = 50 }
+            ROF = integer { default = 1 }
+            Melee = bool { default = false }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Skills = string { multiline = true }
+        Cyberware = string { multiline = true }
+        Gear = string { multiline = true }
+    }
+}
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cp2020/vehicle-entity.svg"
+        important = [Vehicle, Structure, 'Vehicle Weapons']
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Car"  keys = ["Car", "Motorcycle", "Truck", "AV", "Gyro", "Aircraft", "Boat", "Hovercraft"] }
+        'Top Speed' = integer { description = "Top speed in km/h."  default = 160 }
+        'Acc Dec' = string { description = "Acceleration and deceleration in km/h per turn."  default = "20/40" }
+        Crew = integer { default = 1 }
+        Passengers = integer { default = 3 }
+        Cargo = string {}
+        Range = string { default = "500 km" }
+        Cost = string {}
+    }
+    Structure = table
+    {
+        description = "Structural Damage Points and the armor over them. SP is taken off each hit; what gets through comes off SDP."
+        tableLayout = layout { columns = 4  size = wide }
+        'SDP Max' = integer { default = 40 }
+        SDP = integer { default = 'SDP Max'  editable = live }
+        SP = integer { default = 10  editable = live }
+        Maneuverability = modifier { description = "Added to the driver's control rolls."  default = 0 }
+        'Driver Skill' = integer { description = "The driver's REF plus Driving, Motorcycle or Pilot skill."  default = 12 }
+        'Control Roll' = integer { description = "Driver skill plus Maneuverability plus a d10 against the maneuver's difficulty."  value = 'Driver Skill' + Maneuverability  valuedice = cpCheck  editable = none }
+        Initiative = integer { value = 'Driver Skill'  valuedice = 1d10  editable = none }
+        State = string { value = if SDP < 1 then "Wrecked" else ""  visible = none  indicator = "#d64545" }
+    }
+    'Vehicle Weapons' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            'To hit' = integer { description = "Gunner's REF plus skill plus WA."  default = 14  valuedice = rangedAttack ("single", 1)  action = ranged  range = if Range > 0 then Range * 2 else 400 }
+            'Damage Dice' = string { default = "4d6" }
+            Damage = integer { value = 0  render = 'Damage Dice'  valuedice = damageRoll ('Damage Dice', 0)  editable = none }
+            Range = integer { default = 200 }
+            ROF = integer { default = 1 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Options = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cp2020/weapon.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [
+            filter { name = "Type" prefix = "" filter = Stats.Type },
+            filter { name = "Concealability" prefix = "" filter = Stats.Concealability }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { description = "P pistol, SMG, RIF rifle, SHT shotgun, HVY heavy, MEL melee, EX exotic."  default = "P"  keys = ["P", "SMG", "RIF", "SHT", "HVY", "MEL", "EX"] }
+        Skill = string { description = "The skill it fires with; By type takes it from the weapon type."  default = "By type"  keys = ["By type", "Handgun", "Submachinegun", "Rifle", "Heavy Weapons", "Archery", "Athletics", "Melee", "Fencing", "Martial Art", "Brawling"] }
+        WA = modifier { description = "Weapon Accuracy, added to the attack roll."  default = 0 }
+        Concealability = string { default = "J"  keys = ["P", "J", "L", "N"] }
+        Availability = string { default = "C"  keys = ["E", "C", "P", "R"] }
+        Damage = string { description = "Damage dice, such as 2d6+1. 1d6/2 means half."  default = "1d6" }
+        Shots = integer { description = "Rounds in a full magazine."  default = 6 }
+        ROF = integer { description = "Rate of fire: rounds a turn. At 3 or more the weapon can burst and fire full auto."  default = 1 }
+        Reliability = string { default = "ST"  keys = ["VR", "ST", "UR"] }
+        Range = integer { description = "Range in metres. Close is a quarter, Medium half, Long the full range and Extreme double."  default = 50 }
+        Cost = integer { default = 0 }
+    }
+}
+
+armorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.SP }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Covers = string { default = "Torso" }
+        SP = integer { default = 10 }
+        EV = integer { description = "Encumbrance Value, taken off REF."  default = 0 }
+        Type = string { default = "Soft"  keys = ["Soft", "Hard"] }
+        Cost = integer { default = 0 }
+    }
+}
+
+cyberwareStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cp2020/cyberware.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [
+            filter { name = "Type" prefix = "" filter = Stats.Type },
+            filter { name = "Surgery" prefix = "" filter = Stats.Surgery }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { default = "Implant"  keys = ["Fashionware", "Neuralware", "Implant", "Bioware", "Cyberweapon", "Cyberoptic", "Cyberaudio", "Cyberlimb", "Body Plating", "Borgware"] }
+        Surgery = string { description = "N negligible, M minor, MA major, CR critical."  default = "M"  keys = ["N", "M", "MA", "CR"] }
+        'Humanity Cost' = string { description = "The dice rolled for Humanity Loss when it is installed."  default = "1d6" }
+        'Humanity Loss' = integer { description = "What the Humanity Cost roll came to."  default = 0 }
+        Cost = integer { default = 0 }
+    }
+}
+
+gearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/unspecified.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Cost = integer { default = 0 }
+        Weight = string {}
+    }
+}
+
+programStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cp2020/program.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Class }
+        filters = [filter { name = "Class" prefix = "" filter = Stats.Class }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Class = string { default = "Utility"  keys = ["Intrusion", "Decryption", "Detection", "Anti IC", "Anti System", "Evasion", "Protection", "Utility", "Demon", "Anti Personnel"] }
+        Strength = integer { description = "Added to Net actions run with the program."  default = 1 }
+        MU = integer { description = "Memory Units it takes in the deck."  default = 1 }
+        Cost = integer { default = 0 }
+        Effect = string { multiline = true }
+    }
+}
+
+nightCityNameSetting = nameSetting
+{
+    name = "Night City 2020"
+    characters = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Exec" }]
+    creatures = [generator { library = "Neon streets" variant = "Gang" }, generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }]
+    Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Club" }, generator { library = "Neon streets" variant = "Corporation" }]
+    Vehicles = generator { library = "Neon streets" variant = "Corporation" }
+}
+
+Cyberpunk2020 = system
+{
+    hints = [
+        hint
+        {
+            title = "Roles"
+            topic = "Getting started"
+            text = ["Each character has a Role with one special ability: Solos have Combat Sense, Netrunners Interface, Techies Jury Rig, Medtechies Medical Tech, Fixers Streetdeal and so on. Put the ability's level in Special Abilities."]
+        },
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["STAT + skill + 1d10 against a Difficulty: 10 Easy, 15 Average, 20 Difficult, 25 Very Difficult, 30 Nearly Impossible. Each roll asks for modifiers and the Difficulty (leave it blank when only the GM knows it). A 10 rolls again and adds; a 1 is a fumble, with a button for the fumble table."]
+        },
+        hint
+        {
+            title = "Friday Night Firefight"
+            topic = "Combat"
+            text = ["Initiative is REF + Combat Sense + 1d10. To hit is REF + weapon skill + WA + 1d10 against the range: 10 point blank, 15 close, 20 medium, 25 long, 30 extreme. Melee is opposed by the defender's roll.", "The damage roll also rolls the hit location. Take the SP there off the damage, double it for the head, take off BTM (at least 1 gets through) and tick the boxes. Every hit calls for a Stun Save; Mortal wounds also call for a Death Save each turn."]
+        },
+        hint
+        {
+            title = "Cyberware and Humanity"
+            topic = "Play"
+            text = ["Humanity starts at EMP x 10. Enter each implant's Humanity Loss; every 10 points lost takes a point off EMP, and at 0 the character is a cyberpsycho."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = vehicleTable
+    Weapons = weaponStats
+    Armor = armorStats
+    Cyberware = cyberwareStats
+    Gear = gearStats
+    Programs = programStats
+    secondaryTypes = ["Weapons", "Armor", "Cyberware", "Gear", "Programs"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/cp2020/vehicle-entity.svg", [])]
+    description = "Cyberpunk 2020: Interlock rules, Friday Night Firefight and the Net, in the dark future of 2020"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d10, 1d6, 2d6, 3d6]
+    cssFiles = ["/systems/cp2020/cp2020.css"]
+    libraries = ["/systems/names/cyberpunk.json", "/systems/tables/scifi.json", "/systems/tables/modern.json"]
+    nameSettings = [nightCityNameSetting]
+}

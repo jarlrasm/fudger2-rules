@@ -1,0 +1,816 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+flag (b) = if b then 1 else 0
+
+clampMode (m) = max (-1, min (1, m))
+
+modeLabel (mode) = if mode < 0 then "Disadvantage" else if mode > 0 then "Advantage" else ""
+
+modeText (mode) = if mode < 0 then " (disadvantage)" else if mode > 0 then " (advantage)" else ""
+
+keptRoll (rolls, mode) = if mode < 0 then max (rolls) else if mode > 0 then min (rolls) else first (rolls)
+
+plusText (n) = if n > 0 then " + " + toString (n) else ""
+
+joinText (a, b) = if a == "" then b else if b == "" then a else a + ". " + b
+
+classHitDie (cls) = switch cls
+    case "Warrior" then 8
+    case "Thief" then 6
+    case "Cleric" then 8
+    case "Wizard" then 4
+    else 6
+
+classDamageText (cls, level) = switch cls
+    case "Warrior" then toString (max (1, level)) + "d6, Dealer of Death"
+    case "Wizard" then "d4, unarmed 1"
+    else "d6, unarmed d4"
+
+isCaster (cls) = cls == "Cleric" or cls == "Wizard"
+
+classOnly (cls, wanted) = if cls == wanted then visible else none
+
+casterOnly (cls) = if isCaster (cls) then visible else none
+
+armourAllowed (cls, kind) = switch cls
+    case "Thief" then kind == "Cloth" or kind == "Leather"
+    case "Cleric" then kind == "Cloth" or kind == "Leather" or kind == "Chain"
+    case "Wizard" then kind == "Cloth"
+    else true
+
+noStats = { Stats = { Kind = "" } }
+
+itemStat (item, field) = valueOr (valueOr (valueOr (item.data, "bhItem", noStats), "Stats", noStats.Stats), field, "")
+
+itemValue (item, field, fallback) = if itemStat (item, field) == "" then fallback else itemStat (item, field)
+
+itemKind (item) = itemValue (item, "Kind", "Gear")
+
+armoursOf (char) = filter ((item)->itemKind (item) == "Armour", char.Inventory)
+
+armourValue (char) = max (0, max (map ((item)->itemValue (item, "AV", 0), armoursOf (char))))
+
+extraArmourDice (char) = count (filter ((item)->itemKind (item) == "Shield" or itemKind (item) == "Helmet", char.Inventory))
+
+armourPool (char) = armourValue (char) + extraArmourDice (char)
+
+hasShield (char) = count (filter ((item)->itemKind (item) == "Shield", char.Inventory)) > 0
+
+proficiencyPenalty (char) = max (0, max (map ((item)->if armourAllowed (char.Character.Class, itemValue (item, "Armour type", "Cloth")) then 0 else itemValue (item, "AV", 0), armoursOf (char))))
+
+itemsCarried (char) = count (char.Inventory)
+
+isEncumbered (char) = itemsCarried (char) > char.Attributes.STR.Score
+
+testShift (char) = 0 - flag (isEncumbered (char)) - flag (char.Hindrances.Weakened)
+
+testOutcome (total, score) = if total < score then "Success" else "Failure"
+
+testText (die, added, score, mode) =
+    toString (die) + plusText (added) + (if added > 0 then " = " + toString (die + added) else "") + " under " + toString (score) + modeText (mode)
+
+testResult (die, added, score, mode) =
+{
+    Text = testText (die, added, score, mode) + ": " + testOutcome (die + added, score)
+    Value = die + added
+    Outcome = testOutcome (die + added, score)
+}
+
+bhTestDice (mode, penalty) = ([dice { number = 1  sides = 20 }, dice { number = if mode == 0 then 0 else 1  sides = 20  label = modeLabel (mode) }],
+    ((baseline, throws)->testResult (keptRoll (concat (first (throws).rolls, item (1, throws).rolls), mode), penalty + asked, baseline, mode)))
+
+bhTest (penalty, shift) = ask ("Roll", ["Disadvantage", "Normal", "Advantage"], -1, (m)->ask ("Added to the d20 (spell level, foe's HD over yours, armour)", 0, bhTestDice (clampMode (m + shift), penalty)))
+
+testAt (score, added) = ([1d20], ((baseline, throws)->testResult (first (first (throws).rolls), added, score, 0)))
+
+foeBonus (hd, level, answered) = if answered then max (0, hd - level) else 0
+
+foeText (hd, level, answered) =
+    if not (answered) then ""
+    else if hd > level then ", Powerful Foe +" + toString (hd - level)
+    else ""
+
+attackOutcome (die, total, score) =
+    if die == 1 then "Critical hit"
+    else if total < score then "Hit"
+    else "Miss"
+
+attackNote (die, total, score) =
+    if die == 1 then ": double damage"
+    else if total < score then ": roll damage"
+    else ""
+
+damageResult (total, doubled, note) =
+{
+    Text = toString (if doubled then 2 * total else total) + " damage" + (if doubled then " (doubled)" else "") + note
+    Value = if doubled then 2 * total else total
+}
+
+damageDice (nDice, dieSides, flat, large, doubled) = ([dice { number = nDice  sides = dieSides }, dice { number = flag (large)  sides = 4  label = if large then "Large weapon" else "" }],
+    ((baseline, throws)->damageResult (sum (first (throws).rolls) + sum (item (1, throws).rolls) + flat, doubled, "")))
+
+attackResult (die, bigDie, added, score, mode, foe, nDice, dieSides, flat, large) =
+{
+    Text = testText (die, added + bigDie, score, mode) + foe + ": " + attackOutcome (die, die + added + bigDie, score) + attackNote (die, die + added + bigDie, score)
+    Value = die + added + bigDie
+    Outcome = attackOutcome (die, die + added + bigDie, score)
+    Push = if die == 1 or die + added + bigDie < score then damageDice (nDice, dieSides, flat, large, die == 1) else 0
+    PushLabel = if die == 1 then "Roll double damage" else "Roll damage"
+}
+
+attackDice (mode, level, penalty, nDice, dieSides, flat, large) =
+    ([dice { number = 1  sides = 20 }, dice { number = if mode == 0 then 0 else 1  sides = 20  label = modeLabel (mode) }, dice { number = flag (large)  sides = 4  label = if large then "Large weapon" else "" }],
+    ((baseline, throws)->attackResult (keptRoll (concat (first (throws).rolls, item (1, throws).rolls), mode), sum (item (2, throws).rolls),
+        penalty + foeBonus (asked, level, answered), baseline, mode, foeText (asked, level, answered), nDice, dieSides, flat, large)))
+
+bhAttack (level, penalty, shift, nDice, dieSides, flat, large) =
+    ask ("Roll", ["Disadvantage", "Normal", "Advantage"], -1, (m)->ask ("Foe's Hit Dice", 1, attackDice (clampMode (m + shift), level, penalty, nDice, dieSides, flat, large)))
+
+bhDamage (nDice, dieSides, flat, large) = ask ("Damage", ["Normal", "Critical, doubled"], 0, (crit)->damageDice (nDice, dieSides, flat, large, crit == 1))
+
+hdCount1 (hd) = switch min (10, max (1, hd))
+    case 3 then 2
+    case 7 then 2
+    case 8 then 3
+    case 9 then 2
+    else 1
+
+hdSides1 (hd) = switch min (10, max (1, hd))
+    case 1 then 4
+    case 2 then 6
+    case 3 then 4
+    case 4 then 10
+    case 5 then 12
+    case 6 then 6
+    case 7 then 8
+    case 8 then 6
+    case 9 then 10
+    else 10
+
+hdCount2 (hd) = if hd == 6 or hd >= 10 then 1 else 0
+
+hdSides2 (hd) = if hd == 6 then 8 else 12
+
+hdDamageText (hd) = switch min (10, max (1, hd))
+    case 1 then "d4"
+    case 2 then "d6"
+    case 3 then "2d4"
+    case 4 then "d10"
+    case 5 then "d12"
+    case 6 then "d6+d8"
+    case 7 then "2d8"
+    case 8 then "3d6"
+    case 9 then "2d10"
+    else "d10+d12"
+
+hdDamageDice (hd, doubled, note) = ([dice { number = hdCount1 (hd)  sides = hdSides1 (hd) }, dice { number = hdCount2 (hd)  sides = hdSides2 (hd) }],
+    ((baseline, throws)->damageResult (sum (first (throws).rolls) + sum (item (1, throws).rolls), doubled, note)))
+
+hdDamage (hd) = ask ("Damage", ["Normal", "Critical, doubled"], 0, (crit)->hdDamageDice (hd, crit == 1, ""))
+
+defendOutcome (die, total, score) =
+    if die == 20 then "Failure, double damage"
+    else if total < score then "Defended"
+    else "Failure, take the damage"
+
+shieldText (die, level, shield) = if shield and die <= 5 then "Shield bash: the attacker takes " + toString (level) + " damage" else ""
+
+armourText (die, total, score, armourLeft) =
+    if total < score and die != 20 then ""
+    else if armourLeft > 0 then "Or break an Armour Die to ignore it (" + toString (armourLeft) + " left)"
+    else ""
+
+defendResult (die, added, score, mode, foe, hd, answered, level, shield, armourLeft) =
+{
+    Text = joinText (joinText (testText (die, added, score, mode) + foe + ": " + defendOutcome (die, die + added, score), shieldText (die, level, shield)), armourText (die, die + added, score, armourLeft))
+    Value = die + added
+    Outcome = defendOutcome (die, die + added, score)
+    Push = if die == 20 or die + added >= score then hdDamageDice (if answered then hd else 1, die == 20, "") else 0
+    PushLabel = if die == 20 then "Roll its damage, doubled" else "Roll its damage"
+}
+
+defendDice (mode, level, penalty, shield, armourLeft) = ([dice { number = 1  sides = 20 }, dice { number = if mode == 0 then 0 else 1  sides = 20  label = modeLabel (mode) }],
+    ((baseline, throws)->defendResult (keptRoll (concat (first (throws).rolls, item (1, throws).rolls), mode), penalty + foeBonus (asked, level, answered), baseline, mode,
+        foeText (asked, level, answered), asked, answered, level, shield, armourLeft)))
+
+bhDefend (level, penalty, shift, shield, armourLeft) =
+    ask ("Roll", ["Disadvantage", "Normal", "Advantage"], -1, (m)->ask ("Foe's Hit Dice", 1, defendDice (clampMode (m + shift), level, penalty, shield, armourLeft)))
+
+initiativeResult (die, added, score) =
+{
+    Text = (if die + added < score then "1 Before the foes" else "3 After the foes") + ": " + toString (die + added) + " under DEX " + toString (score)
+    Value = die + added
+    Outcome = testOutcome (die + added, score)
+}
+
+bhInitiative (penalty) = ([1d20], ((baseline, throws)->initiativeResult (first (first (throws).rolls), penalty, baseline)))
+
+foeTurn = ([dice { number = 0  sides = 20 }], ((baseline, throws)->{ Text = "2 Foes"  Value = 0 }))
+
+phaseOrder (text) = toInt (first (split (" ", text)))
+
+udSides (die) = switch die
+    case "d20" then 20
+    case "d12" then 12
+    case "d10" then 10
+    case "d8" then 8
+    case "d6" then 6
+    case "d4" then 4
+    else 0
+
+udNext (die) = switch die
+    case "d20" then "d12"
+    case "d12" then "d10"
+    case "d10" then "d8"
+    case "d8" then "d6"
+    case "d6" then "d4"
+    else "Gone"
+
+stepDown (next) = ([dice { number = 0  sides = 4 }], ((baseline, throws)->{ Text = if next == "Gone" then "Used up"  else "Now " + next  Value = 0 }))
+
+usageResult (key, die, rolls) =
+    if count (rolls) == 0 then { Text = "None left"  Outcome = "Failure" }
+    else if first (rolls) <= 2 then
+    {
+        Text = toString (first (rolls)) + " on the " + die + ": " + (if udNext (die) == "Gone" then "used up" else "steps down to " + udNext (die))
+        Value = first (rolls)
+        Outcome = if udNext (die) == "Gone" then "Failure, used up" else "Steps down"
+        Color = "orange"
+        Push = stepDown (udNext (die))
+        PushLabel = if udNext (die) == "Gone" then "Mark it used up" else "Step down to " + udNext (die)
+        PushSets = [{ Field = "characterTable.Usage dice." + key + ".Die"  Value = udNext (die) }]
+    }
+    else
+    {
+        Text = toString (first (rolls)) + " on the " + die + ": stays " + die
+        Value = first (rolls)
+        Outcome = "Success"
+    }
+
+usageRoll (key, die) = ([dice { number = if udSides (die) > 0 then 1 else 0  sides = max (4, udSides (die))  label = "Usage" }], ((baseline, throws)->usageResult (key, die, first (throws).rolls)))
+
+repairCount (av, rolls, ones, rerolls, warrior) =
+    count (filter ((x)->x > av, rolls))
+    + (if warrior then mod (fold (0, (acc, x)->acc + 100 + (if acc / 100 < ones and x > av then 1 else 0), rerolls), 100) else 0)
+
+repairResult (broken, av, lost, fixed) =
+{
+    Text = if broken == 0 then "No broken Armour Dice" else toString (fixed) + " fixed, " + toString (broken - fixed) + " broken for good until an armourer repairs them"
+    Value = fixed
+    Outcome = if broken == 0 then "" else if fixed == broken then "Success" else "Partly repaired"
+    Push = if broken > 0 then ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Armour Dice updated"  Value = 0 })) else 0
+    PushLabel = "Mark the dice"
+    PushSets = [{ Field = "characterTable.Armour.Broken"  Value = 0 }, { Field = "characterTable.Armour.Broken for good"  Value = lost + broken - fixed }]
+}
+
+repairRoll (broken, av, lost, warrior) = ([dice { number = max (0, broken)  sides = 6  label = "Broken dice" }, dice { number = if warrior then max (0, broken) else 0  sides = 6  label = if warrior then "Self Reliant rerolls" else "" }],
+    ((baseline, throws)->repairResult (max (0, broken), av, lost,
+        repairCount (av, filter ((x)->x != 1 or not (warrior), first (throws).rolls), count (filter ((x)->x == 1, first (throws).rolls)), item (1, throws).rolls, warrior))))
+
+oofaText (roll) = switch roll
+    case 1 then "KO'd: just knocked out"
+    case 2 then "Fat Head: disadvantage on all tests for half an hour of play"
+    case 3 then "Cracked Bones: disadvantage on STR, DEX and CON tests for the rest of the session"
+    case 4 then "Disfigured: CHA reduced by 1d4"
+    case 5 then "Badly maimed: STR or DEX reduced for good"
+    else "Dead!"
+
+oofaResult (roll, hp, chaLoss, cha) =
+{
+    Text = toString (roll) + ", " + oofaText (roll) + (if roll == 4 then " (" + toString (chaLoss) + ")" else "") + (if roll <= 5 then ". Back up with " + toString (hp) + " HP" else "")
+    Value = roll
+    Outcome = if roll == 6 then "Failure, dead" else "Survives"
+    Push = if roll <= 5 then ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Back on their feet"  Value = 0 })) else 0
+    PushLabel = "Get up"
+    PushSets = if roll == 4 then [{ Field = "characterTable.Status.HP"  Value = hp }, { Field = "characterTable.Status.Out of Action"  Value = false }, { Field = "characterTable.Attributes.CHA.Score"  Value = max (1, cha - chaLoss) }]
+        else [{ Field = "characterTable.Status.HP"  Value = hp }, { Field = "characterTable.Status.Out of Action"  Value = false }]
+}
+
+oofaRoll (cha) = ([dice { number = 1  sides = 6  label = "Out of Action" }, dice { number = 1  sides = 4  label = "HP" }, dice { number = 1  sides = 4  label = "CHA loss" }],
+    ((baseline, throws)->oofaResult (first (first (throws).rolls), first (item (1, throws).rolls), first (item (2, throws).rolls), cha)))
+
+healResult (roll, hp, maxHp) =
+{
+    Text = "Regain " + toString (roll) + " HP: " + toString (min (maxHp, hp + roll)) + " of " + toString (maxHp)
+    Value = roll
+    Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "HP " + toString (min (maxHp, hp + roll))  Value = 0 }))
+    PushLabel = "Heal"
+    PushSets = [{ Field = "characterTable.Status.HP"  Value = min (maxHp, hp + roll) }]
+}
+
+restRoll (dieCount, dieSides, hp, maxHp) = ([dice { number = max (1, dieCount)  sides = dieSides  label = "Hit Dice" }], ((baseline, throws)->healResult (sum (first (throws).rolls), hp, maxHp)))
+
+raised (rolls, n, score) = if item (n, rolls) > score then 1 else 0
+
+raisedText (rolls, n, score, name) = if item (n, rolls) > score then name + " +1" else ""
+
+levelUpText (rolls, s) =
+    fold ("", (acc, x)->joinList (acc, x), [raisedText (rolls, 0, s.STR, "STR"), raisedText (rolls, 1, s.DEX, "DEX"), raisedText (rolls, 2, s.CON, "CON"),
+        raisedText (rolls, 3, s.INT, "INT"), raisedText (rolls, 4, s.WIS, "WIS"), raisedText (rolls, 5, s.CHA, "CHA")])
+
+joinList (a, b) = if a == "" then b else if b == "" then a else a + ", " + b
+
+extraAttributes (cls) = switch cls
+    case "Thief" then "DEX or WIS"
+    case "Cleric" then "STR or WIS"
+    case "Wizard" then "INT or WIS"
+    else "any one attribute"
+
+levelUpResult (cls, level, xp, maxHp, s, rolls, hpRoll, extra) =
+{
+    Text = "Level " + toString (level + 1) + ": +" + toString (hpRoll) + " max HP"
+        + (if levelUpText (rolls, s) == "" then ", no attribute goes up" else ", " + levelUpText (rolls, s))
+        + ". Extra roll " + toString (extra) + " for " + extraAttributes (cls) + ": +1 if over the score"
+    Value = hpRoll
+    Outcome = "Level up"
+    Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Now level " + toString (level + 1)  Value = level + 1 }))
+    PushLabel = "Gain the level"
+    PushSets = [
+        { Field = "characterTable.Character.Level"  Value = level + 1 },
+        { Field = "characterTable.Character.Experiences"  Value = max (0, xp - level) },
+        { Field = "characterTable.Status.Max HP"  Value = maxHp + hpRoll },
+        { Field = "characterTable.Attributes.STR.Score"  Value = s.STR + raised (rolls, 0, s.STR) },
+        { Field = "characterTable.Attributes.DEX.Score"  Value = s.DEX + raised (rolls, 1, s.DEX) },
+        { Field = "characterTable.Attributes.CON.Score"  Value = s.CON + raised (rolls, 2, s.CON) },
+        { Field = "characterTable.Attributes.INT.Score"  Value = s.INT + raised (rolls, 3, s.INT) },
+        { Field = "characterTable.Attributes.WIS.Score"  Value = s.WIS + raised (rolls, 4, s.WIS) },
+        { Field = "characterTable.Attributes.CHA.Score"  Value = s.CHA + raised (rolls, 5, s.CHA) }
+    ]
+}
+
+scoresOf (char) =
+{
+    STR = char.Attributes.STR.Score
+    DEX = char.Attributes.DEX.Score
+    CON = char.Attributes.CON.Score
+    INT = char.Attributes.INT.Score
+    WIS = char.Attributes.WIS.Score
+    CHA = char.Attributes.CHA.Score
+}
+
+levelUpRoll (cls, level, xp, maxHp, s) =
+    ([dice { number = 6  sides = 20  label = "STR DEX CON INT WIS CHA" }, dice { number = if cls == "Warrior" then 2 else 1  sides = classHitDie (cls)  label = "Hit Die" }, dice { number = 1  sides = 20  label = "Extra" }],
+    ((baseline, throws)->levelUpResult (cls, level, xp, maxHp, s, first (throws).rolls, max (item (1, throws).rolls), first (item (2, throws).rolls))))
+
+castOutcome (total, score) = if total < score then "Success, stays memorised" else "Failure, forgotten"
+
+castResult (die, added, score, mode) =
+{
+    Text = testText (die, added, score, mode) + ": " + castOutcome (die + added, score)
+    Value = die + added
+    Outcome = castOutcome (die + added, score)
+}
+
+castDice (mode, added) = ([dice { number = 1  sides = 20 }, dice { number = if mode == 0 then 0 else 1  sides = 20  label = modeLabel (mode) }],
+    ((baseline, throws)->castResult (keptRoll (concat (first (throws).rolls, item (1, throws).rolls), mode), added, baseline, mode)))
+
+bhCast (added, shift) = ask ("Cast", ["Already cast this session", "First cast this session", "Advantage"], -1, (m)->castDice (clampMode (m + shift), added))
+
+banishResult (die, added, score, mode, level, moments) =
+{
+    Text = testText (die, added, score, mode) + ": " + (if die + added < score then "Banished: they take " + toString (level) + " damage and flee to Distant for " + toString (moments + level) + " Moments" else "Failure, they stand")
+    Value = die + added
+    Outcome = if die + added < score then "Success" else "Failure"
+}
+
+banishDice (mode, level, penalty) = ([dice { number = 1  sides = 20 }, dice { number = if mode == 0 then 0 else 1  sides = 20  label = modeLabel (mode) }, dice { number = 1  sides = 4  label = "Moments" }],
+    ((baseline, throws)->banishResult (keptRoll (concat (first (throws).rolls, item (1, throws).rolls), mode), penalty + asked, baseline, mode, level, first (item (2, throws).rolls))))
+
+bhBanish (level, penalty, shift) = ask ("Roll", ["Disadvantage", "Normal", "Advantage"], -1, (m)->ask ("Highest undead HD", banishDice (clampMode (m + shift), level, penalty)))
+
+pastResult (roll, level) =
+{
+    Text = toString (roll) + " vs level " + toString (level) + ": " + (if roll < level then "change or rework your Background" else "keep your Background")
+    Value = roll
+    Outcome = if roll < level then "Success" else ""
+}
+
+murkyPast (level) = ([1d10], ((baseline, throws)->pastResult (first (first (throws).rolls), level)))
+
+moraleResult (roll, hd) =
+{
+    Text = toString (roll) + " on d12 vs HD " + toString (hd) + ": " + (if roll <= hd then "holds" else "breaks and flees")
+    Value = roll
+    Outcome = if roll <= hd then "Success" else "Failure"
+}
+
+moraleRoll (hd) = ([1d12], ((baseline, throws)->moraleResult (first (first (throws).rolls), hd)))
+
+reactionText (total) = switch min (12, total)
+    case 2 then "Surrender or offer allegiance"
+    case 3 then "Give the characters an item, information or aid"
+    case 4 then "Offer a trade that helps both sides"
+    case 5 then "Mistake the characters for allies"
+    case 6 then "Wait for the characters to act first"
+    case 7 then "Withdraw somewhere safer"
+    case 8 then "Demand the characters withdraw; if they don't, add 1d6 to this roll"
+    case 9 then "Call 1d6 reinforcements, then wait for the characters to act"
+    case 10 then "Trick the characters with a 2 to 4 result; roll again for its real intent"
+    case 11 then "Capture the characters"
+    else "Kill or eat the characters"
+
+reactionRoll = ([2d6], ((baseline, throws)->{ Text = toString (sum (first (throws).rolls)) + ": " + reactionText (sum (first (throws).rolls))  Value = sum (first (throws).rolls) }))
+
+downState (hp, oofa) = if oofa then "Out of Action" else if hp <= 0 then "0 HP" else ""
+
+weaponsOf (char) = filter ((item)->itemKind (item) == "Weapon", char.Inventory)
+
+isRanged (item) = itemValue (item, "Ranged", false) == true
+
+isLarge (item) = itemValue (item, "Large", false) == true
+
+damageCount (cls, level) = if cls == "Warrior" then max (1, level) else 1
+
+damageSides (cls) = if cls == "Wizard" then 4 else 6
+
+diceText (nDice, dieSides, flat, large) =
+    (if nDice > 0 then toString (nDice) + "d" + toString (dieSides) else "") + (if flat > 0 then (if nDice > 0 then "+" else "") + toString (flat) else "") + (if large then "+d4" else "")
+
+weaponAttack (name, score, level, penalty, shift, kind, rangeFeet, nDice, dieSides, flat, large) = custom
+{
+    Name = name
+    Attack = integer { value = score  valuedice = bhAttack (level, penalty, shift, nDice, dieSides, flat, large)  action = kind  reach = 5  range = rangeFeet  render = (if kind == "ranged" then "DEX " else "STR ") + toString (score)  editable = none }
+    Damage = integer { value = 0  valuedice = bhDamage (nDice, dieSides, flat, large)  render = diceText (nDice, dieSides, flat, large)  editable = none }
+}
+
+attackFor (char, item) =
+    weaponAttack (item.Name,
+        if isRanged (item) then char.Attributes.DEX.Score else char.Attributes.STR.Score,
+        char.Character.Level, proficiencyPenalty (char), testShift (char),
+        if isRanged (item) then "ranged" else "melee",
+        if isRanged (item) then 120 else 5,
+        damageCount (char.Character.Class, char.Character.Level), damageSides (char.Character.Class), 0, isLarge (item))
+
+unarmedFor (char) =
+    weaponAttack ("Unarmed", char.Attributes.STR.Score, char.Character.Level, proficiencyPenalty (char), testShift (char), "melee", 5,
+        if char.Character.Class == "Wizard" then 0 else 1, 4, if char.Character.Class == "Wizard" then 1 else 0, false)
+
+throwingKnife (char) =
+    if char.Character.Class == "Thief" then [weaponAttack ("Throwing knife", char.Attributes.DEX.Score, char.Character.Level, proficiencyPenalty (char), testShift (char), "ranged", 30, 1, 6, 0, false)]
+    else []
+
+spellScore (char, item) = if spellKind (item) == "Prayer" then char.Attributes.WIS.Score else char.Attributes.INT.Score
+
+spellStat (item, field) = valueOr (valueOr (valueOr (item.data, "bhSpell", noStats), "Stats", noStats.Stats), field, "")
+
+spellKind (item) = if spellStat (item, "Kind") == "" then "Spell" else spellStat (item, "Kind")
+
+spellLevel (item) = if spellStat (item, "Level") == "" then 1 else spellStat (item, "Level")
+
+spellCast (name, kind, level, score, penalty, shift, maxLevel) = custom
+{
+    Name = name
+    Level = integer { value = level  editable = none }
+    Cast = integer { value = score  valuedice = bhCast (level + penalty, shift)  render = (if kind == "Prayer" then "WIS " else "INT ") + toString (score) + (if level > maxLevel then ", too high" else "")  editable = none }
+}
+
+castFor (char, item) = spellCast (item.Name, spellKind (item), spellLevel (item), spellScore (char, item), proficiencyPenalty (char), testShift (char), char.Character.Level)
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Status, Armour, Combat, Attacks, Hindrances, 'Usage dice'] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Class = string { description = "Warrior, Thief, Cleric or Wizard: sets the Hit Die, damage, usable armour and what each level brings." keys = ["Warrior", "Thief", "Cleric", "Wizard"] default = "Warrior" }
+        Level = integer { description = "Your Hit Dice. Foes with more HD than your level add the difference to your tests against them." default = 1  minvalue = 1  maxvalue = 10 }
+        Experiences = integer { description = "Milestones: a named foe beaten, a new dungeon level, an artefact, a quest, a deadly threat survived, a glorious failure. Share as many as your level by carousing to gain a level." default = 0  minvalue = 0  editable = live }
+        Background = string { description = "A line of history. Once a session it gives advantage on a test it fits." }
+        Concept = string { description = "One sentence on who the character is." }
+        'Hit Die' = string { description = "Rolled for HP at each new level and for healing on rests." value = "d" + toString (classHitDie (Class))  editable = none }
+        Damage = string { description = "Attack damage comes from the class, not the weapon." value = classDamageText (Class, Level)  editable = none }
+        'Level up' = integer { description = "Roll a d20 for each attribute: over the score raises it by one. Then the class Hit Die for max HP (Warriors with advantage) and one extra attribute roll." value = Level  valuedice = levelUpRoll (Class, Level, Experiences, Status.'Max HP', scoresOf (characterTable))  render = "Roll"  editable = none }
+    }
+
+    Attributes = keyvalues
+    {
+        description = "Tests: roll a d20 and get under the score. Advantage rolls two and you pick, disadvantage rolls two and the GM picks. Unfit armour adds its AV, and Weakened or encumbered gives disadvantage."
+        keys = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+        descriptions = {
+            STR = "Strength: physical power, melee attacks and melee defence, harm that can't be dodged. You carry up to STR items."
+            DEX = "Dexterity: speed and agility, ranged attacks and defence, dodging, staying unseen, and initiative."
+            CON = "Constitution: resilience against poison, disease and death magic, endurance and healing."
+            INT = "Intelligence: knowledge, lore and languages, resisting spells; Wizards cast with it."
+            WIS = "Wisdom: cunning and perception, seeing through illusions, searching; Clerics pray with it."
+            CHA = "Charisma: influence and force of personality, resisting charms, haggling and hiring."
+        }
+        valueType = custom
+        {
+            Score = integer { default = 10  minvalue = 1  maxvalue = 20 }
+            Test = integer { value = Score  valuedice = bhTest (proficiencyPenalty (characterTable), 0 - flag (itemsCarried (characterTable) > Attributes.STR.Score) - flag (Hindrances.Weakened))  render = "d20 under " + toString (Score)  editable = none }
+        }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max HP' = integer { description = "Rolled at the start (Warrior d4+6, Thief d6+2, Cleric d6+4, Wizard d4), plus a Hit Die each level." default = 8  minvalue = 1 }
+        HP = integer { description = "At 0 HP you are Out of Action." default = 'Max HP'  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Out of Action' = bool { description = "At 0 HP you can't act or move. When helped or safe, roll on the Out of Action table." default = false  editable = live  indicator = "#555555" }
+        Coins = integer { default = 0  minvalue = 0  editable = live }
+        'Out of Action roll' = integer { description = "d6: 1 KO'd, 2 Fat Head, 3 Cracked Bones, 4 Disfigured, 5 Badly maimed, 6 Dead. Survivors get up with d4 HP." value = 0  valuedice = oofaRoll (Attributes.CHA.Score)  render = "Roll d6"  editable = none }
+        'Hour of rest' = integer { description = "An hour's rest: roll one Hit Die and regain that many HP, and roll your broken Armour Dice." value = 0  valuedice = restRoll (1, classHitDie (Character.Class), HP, 'Max HP')  render = "Roll"  editable = none }
+        'Day of rest' = integer { description = "A day of rest without STR or DEX tests: roll all your Hit Dice and regain that many HP." value = 0  valuedice = restRoll (Character.Level, classHitDie (Character.Class), HP, 'Max HP')  render = "Roll"  editable = none }
+        'Background used' = bool { description = "Using your Background for advantage, once per session." default = false  editable = live }
+        'New session' = button
+        {
+            description = "Start of a session: the Background can be used again."
+            editable = live
+            onClick = updates
+            {
+                (root.Status.'Background used') = false
+            }
+        }
+        State = string { value = downState (HP, 'Out of Action')  visible = none  indicator = "#555555" }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Each Moment, test DEX: pass to act before the foes, fail to act after them." value = Attributes.DEX.Score  valuedice = bhInitiative (proficiencyPenalty (characterTable))  render = "DEX " + toString (Attributes.DEX.Score)  editable = none }
+        'Defend melee' = integer { description = "Test STR to avoid a melee attack. Foes with more HD than your level add the difference. A natural 20 doubles the damage." value = Attributes.STR.Score  valuedice = bhDefend (Character.Level, proficiencyPenalty (characterTable), testShift (characterTable), hasShield (characterTable), Armour.Left)  render = "STR " + toString (Attributes.STR.Score)  editable = none }
+        'Defend ranged' = integer { description = "Test DEX to avoid a ranged attack or something you can dodge." value = Attributes.DEX.Score  valuedice = bhDefend (Character.Level, proficiencyPenalty (characterTable), testShift (characterTable), false, Armour.Left)  render = "DEX " + toString (Attributes.DEX.Score)  editable = none }
+        'Sneak attack' = integer { description = "Unnoticed, from behind after moving silently: hits automatically for 2d6 plus your level." visible = classOnly (Character.Class, "Thief")  value = 0  valuedice = damageDice (2, 6, Character.Level, false, false)  render = "2d6+" + toString (Character.Level)  editable = none }
+        'Banish undead' = integer { description = "An action: test WIS adding the highest undead HD. Banished undead take your level in damage and flee for d4 plus your level Moments." visible = classOnly (Character.Class, "Cleric")  value = Attributes.WIS.Score  valuedice = bhBanish (Character.Level, proficiencyPenalty (characterTable), testShift (characterTable))  render = "WIS " + toString (Attributes.WIS.Score)  editable = none }
+        'Murky past' = integer { description = "Start of a session: roll d10; under your level, change your Background." visible = classOnly (Character.Class, "Thief")  value = 0  valuedice = murkyPast (Character.Level)  render = "d10"  editable = none }
+        'Damage dice' = integer { description = "Dealer of Death: a pool of d6s equal to your level, shared among Nearby targets each turn, one test per target." visible = classOnly (Character.Class, "Warrior")  value = Character.Level  editable = none }
+    }
+
+    Armour = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        description = "Armour gives a pool of d6 Armour Dice equal to its AV; shields and helmets add one each. When you fail to Defend, break a die to ignore all of that attack's damage. After a rest, roll the broken dice: over the AV they work again."
+        AV = integer { description = "Armour Value of your best armour: cloth 1, leather 2, chain 3, plate 4. AVs don't stack." value = armourValue (characterTable)  editable = none }
+        'Armour Dice' = integer { description = "AV plus one per shield and helmet." value = armourPool (characterTable)  editable = none }
+        Broken = integer { description = "Broken this fight; roll them after a rest." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Broken for good' = integer { description = "Rolled on or under the AV: broken until an armourer repairs them. All of them broken for good destroys the armour." default = 0  minvalue = 0  editable = live }
+        Left = integer { value = max (0, 'Armour Dice' - Broken - 'Broken for good')  editable = none }
+        'Break a die' = button
+        {
+            description = "Ignore all the damage of an attack you failed to defend."
+            editable = live
+            onClick = updates
+            {
+                (root.Armour.Broken) = Broken + 1
+            }
+        }
+        Repair = integer { description = "After a rest: each broken die over the AV works again. Warriors reroll 1s." value = Broken  valuedice = repairRoll (Broken, AV, 'Broken for good', Character.Class == "Warrior")  render = "Roll"  editable = none }
+        'Unfit armour' = integer { description = "Armour your class can't use adds its AV to every test." value = proficiencyPenalty (characterTable)  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "Melee attacks test STR, ranged attacks DEX. A natural 1 doubles the damage. Large weapons add d4 to the test and to damage."
+        tableLayout = layout { size = wide }
+        source = concat (concat ([unarmedFor (characterTable)], throwingKnife (characterTable)), map ((item)->attackFor (characterTable, item), weaponsOf (characterTable)))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    'Usage dice' = keyvalues
+    {
+        description = "Roll the Usage Die when you use the item (ammunition after the fight). On a 1 or 2 it steps down: d20, d12, d10, d8, d6, d4, then it's gone."
+        singular = "Supply"
+        editablekeys = character
+        keys = ["Torches", "Rations", "Arrows", "Oil"]
+        valueType = custom
+        {
+            Die = string { keys = ["d20", "d12", "d10", "d8", "d6", "d4", "Gone"] default = "d6"  editable = live }
+            Use = integer { value = 0  valuedice = usageRoll (Key, Die)  render = "Roll " + Die  editable = none }
+        }
+    }
+
+    Hindrances = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        description = "Each lasts until a test of the GM's choosing succeeds."
+        Weakened = bool { description = "All tests with disadvantage." default = false  editable = live  indicator = "#3fa34d" }
+        Distracted = bool { description = "No actions, but you can still move." default = false  editable = live  indicator = "#8e5cc4" }
+        Stuck = bool { description = "No moving, but you can still act." default = false  editable = live  indicator = "#e8913a" }
+        Paralysed = bool { description = "No moving and no actions." default = false  editable = live  indicator = "#d4b106" }
+        'Ongoing damage' = bool { description = "Lose HP equal to the source's level at the start of each turn, until a test ends it." default = false  editable = live  indicator = "#d64545" }
+        Encumbered = string { value = if isEncumbered (characterTable) then "Encumbered" else ""  visible = none  indicator = "#e8913a" }
+    }
+
+    Inventory = list
+    {
+        description = "Carry up to STR items freely; more is Encumbered (disadvantage on every test), and never more than twice STR."
+        tableLayout = layout { size = wide }
+        source = secondary.Items
+        singular = "Item"
+        editable = character
+    }
+
+    Load = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Items = integer { value = itemsCarried (characterTable)  editable = none }
+        'Carry freely' = integer { value = Attributes.STR.Score  editable = none }
+        'At most' = integer { value = 2 * Attributes.STR.Score  editable = none }
+    }
+
+    Magic = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        visible = casterOnly (Character.Class)
+        description = "Once a day, spend an hour memorising as many spells or prayers as your level, of levels up to your level. After casting, test INT (spells) or WIS (prayers) adding the spell's level; with disadvantage if already cast this session. A failure forgets it."
+        'Can memorise' = integer { value = Character.Level  editable = none }
+        'Highest level' = integer { value = Character.Level  editable = none }
+        Memorised = string { description = "What you memorised today." multiline = true  editable = live }
+    }
+
+    'Spell casting' = list
+    {
+        visible = casterOnly (Character.Class)
+        description = "Cast after the effect: the test keeps the spell in memory."
+        tableLayout = layout { size = wide }
+        source = map ((item)->castFor (characterTable, item), characterTable.Spells)
+        singular = "Spell"
+        editable = none
+        valueType = spellCast
+    }
+
+    Spells = list
+    {
+        visible = casterOnly (Character.Class)
+        description = "Your spellbook or prayer book."
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Trophy = string { description = "Warrior's war trophy, Thief's lucky charm, Cleric's holy symbol or Wizard's familiar." }
+        Hirelings = string { description = "Retainers and their talents and wages." multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Attack]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        HD = integer { description = "Hit Dice: its level. Characters of lower level add the difference to tests against it." default = 1  minvalue = 0  maxvalue = 20 }
+        'Max HP' = integer { description = "d8 per HD." default = 4  minvalue = 1 }
+        HP = integer { description = "Removed from the game at 0 HP." default = 'Max HP'  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Armour Dice' = integer { description = "Armoured monsters have half their HD, rounded down." default = 0  minvalue = 0 }
+        Broken = integer { default = 0  minvalue = 0  editable = live }
+        Moves = string { description = "How far it moves in a turn." default = "Nearby" }
+        Morale = integer { description = "When half its group is out or it loses half its HP: d12 on or under its HD holds." value = HD  valuedice = moraleRoll (HD)  render = "d12"  editable = none }
+        Reaction = integer { description = "2d6 on the reactions table, for creatures without set goals." value = 0  valuedice = reactionRoll  render = "2d6"  editable = none }
+        Initiative = integer { description = "Foes act between the characters who passed their DEX test and those who failed." value = 0  valuedice = foeTurn  render = "Foes"  editable = none }
+    }
+    Attack = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Attacks = string { description = "Who defends with what, at what range: STR vs 1 Close, DEX vs 2 Nearby." default = "STR vs 1 Close" }
+        'Damage dice' = string { description = "Damage by HD, unless the creature says otherwise." value = hdDamageText (Stats.HD)  editable = none }
+        Damage = integer { description = "Rolled by the GM when a character fails to defend." value = 0  valuedice = hdDamage (Stats.HD)  action = "melee"  reach = 5  render = hdDamageText (Stats.HD)  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Special = string { description = "Abilities, weaknesses and what it wants." multiline = true }
+    }
+}
+
+hirelingTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/blackhack/hireling.svg"  important = [Hireling, Attack] }
+    Hireling = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Talent = string { description = "What they're good at; it works when they're Nearby." }
+        Rarity = string { description = "How rare the talent is, which sets the wage." keys = ["Common", "Rare", "Exotic"] default = "Common" }
+        Wage = string { description = "Common 1d8 coins, rare 2d8 x 5, exotic 4d8 x 10." default = "1d8 coins" }
+        Employer = string {}
+        HD = integer { default = 1  minvalue = 0  maxvalue = 10 }
+        'Max HP' = integer { default = 4  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live  indicator = "#d64545" }
+        Morale = integer { description = "d12 on or under their HD to hold when things go badly." value = HD  valuedice = moraleRoll (HD)  render = "d12"  editable = none }
+        Initiative = integer { value = 0  valuedice = foeTurn  render = "With the NPCs"  editable = none }
+    }
+    Attack = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Damage dice' = string { value = hdDamageText (Hireling.HD)  editable = none }
+        Damage = integer { value = 0  valuedice = hdDamage (Hireling.HD)  action = "melee"  reach = 5  render = hdDamageText (Hireling.HD)  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Carrying = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+bhItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/blackhack/item.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Rarity" prefix = "" filter = Stats.Rarity }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Weapon", "Armour", "Shield", "Helmet", "Gear", "Light", "Food", "Ammunition", "Tool", "Magic", "Treasure"] default = "Gear" }
+        Rarity = string { description = "Common items cost 1d8 coins, rare 2d8 x 5, exotic 4d8 x 10." keys = ["Common", "Rare", "Exotic"] default = "Common" }
+        Cost = string { description = "Rolled when sought: a CHA test to haggle rolls it with advantage, a failure with disadvantage." }
+        'Usage die' = string { description = "Consumables: track it under Usage dice." keys = ["", "d20", "d12", "d10", "d8", "d6", "d4"] default = "" }
+        AV = integer { description = "Armour Value: Armour Dice it gives." default = 0  minvalue = 0  maxvalue = 6 }
+        'Armour type' = string { description = "For class armour limits." keys = ["Cloth", "Leather", "Chain", "Plate"] default = "Cloth" }
+        Ranged = bool { description = "Attacks and is defended with DEX." default = false }
+        Large = bool { description = "Two-handed or large: add d4 to attack and defend tests and to damage." default = false }
+    }
+}
+
+bhSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { description = "Arcane spells test INT, prayers WIS." keys = ["Spell", "Prayer"] default = "Spell" }
+        Level = integer { description = "Added to the casting test." default = 1  minvalue = 1  maxvalue = 10 }
+        Duration = string { description = "Often a Usage Die of Minutes or Moments." }
+    }
+}
+
+blackHackNameSetting = nameSetting
+{
+    name = "Black Hack"
+    characters = [generator { library = "Old world" variant = "Rogue" }, generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    Hirelings = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }]
+    Location = [generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Old world" variant = "Town" }, generator { library = "Old world" variant = "Inn" }]
+    Items = generator { library = "Fantasy things" variant = "Weapon" }
+    Spells = generator { library = "Fantasy things" variant = "Artifact" }
+}
+
+'The Black Hack 2e' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Roll 3d6 for STR, DEX, CON, INT, WIS and CHA in order; after a 14 or more the next one is 7 instead. Swap two, pick Warrior, Thief, Cleric or Wizard, roll starting HP, write a Background and take kit A or B. Casters start with d4+2 spells or prayers of levels 1 and 2."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Everything is a d20 roll under an attribute; rolling the score or more fails. The roll asks for advantage (roll two, you pick) or disadvantage (the GM picks) and a number added to the d20: a spell's level, unfit armour, or a foe's HD over your level. The GM never rolls against the characters."]
+        },
+        hint
+        {
+            title = "Attack and defend"
+            topic = "Combat"
+            text = ["Attacks test STR in melee and DEX at range; when a foe attacks, the player defends the same way. Both ask for the foe's Hit Dice and add any HD above your level. A natural 1 attacking or a natural 20 defending doubles the damage. A failed defence rolls the foe's damage by HD; break an Armour Die to ignore it."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["At the start of every Moment each player tests DEX: those who pass act before the foes, the rest after them."]
+        },
+        hint
+        {
+            title = "Usage dice and rests"
+            topic = "Play"
+            text = ["Torches, rations, arrows and other supplies have a Usage Die that steps down on a 1 or 2. An hour's rest heals one Hit Die and lets you roll broken Armour Dice; a day of rest heals all your Hit Dice."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Hirelings = hirelingTable
+    Items = bhItem
+    Spells = bhSpell
+    secondaryTypes = ["Items", "Spells"]
+    extraEntityTypes = [entityTypeDescription ("Hirelings", "hireling", true, "/systems/blackhack/hireling.svg", [])]
+    description = "The Black Hack 2nd edition: old-school fantasy where players roll every d20 under their attributes, with Usage Dice, Armour Dice and Powerful Foes"
+    initiativeCompare (item1, item2) = compare (phaseOrder (item2), phaseOrder (item1))
+    quickdice = [1d20, 1d4, 1d6, 1d8, 1d12]
+    cssFiles = ["/systems/blackhack/blackhack.css"]
+    libraries = ["/systems/blackhack/blackhack.json", "/systems/names/oldworld.json", "/systems/names/fantasy.json"]
+    nameSettings = [blackHackNameSetting, oldWorldNameSetting, fantasyNameSetting]
+}
