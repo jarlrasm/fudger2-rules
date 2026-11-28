@@ -18,7 +18,7 @@ Roll **d100** and get the **target** or less. The target is a characteristic (or
 | Very Hard | -30 |
 | Hellish | -60 |
 
-01 always succeeds and 100 always fails. A success is **one degree of success**, plus one for every step the target's tens digit is above the roll's tens digit (45 against 23 is 3 degrees); a failure counts **degrees of failure** the same way. **Untrained** skills test at -20, and Forbidden Lore can't be tried untrained. Skill ranks: Known (the characteristic), Trained +10, Experienced +20, Veteran +30. Each level of **fatigue** gives -10 to tests; more fatigue than the Toughness bonus and the heretic passes out.
+01 always succeeds and 100 always fails. A success is **one degree of success**, plus one for every step the target's tens digit is above the roll's tens digit (45 against 23 is 3 degrees); a failure counts **degrees of failure** the same way. **Untrained** skills test at -20, and Forbidden Lore can't be tried untrained. Skill ranks: Known (the characteristic), Trained +10, Experienced +20, Veteran +30. Any **fatigue** gives -10 to tests, however many levels; more fatigue than the Toughness bonus and the heretic passes out.
 
 A characteristic's **bonus** is its tens digit, multiplied by its **Unnatural** multiplier. Chaos Space Marines have Unnatural Strength and Toughness (x2), and power armour adds to Strength first. Strength bonus adds to melee damage, Toughness bonus soaks damage, Agility bonus gives initiative and movement.
 
