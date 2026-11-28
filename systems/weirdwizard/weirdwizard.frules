@@ -1,0 +1,640 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+boonValue (throws, net) =
+    if count (item (1, throws).rolls) == 0 then 0
+    else if net > 0 then max (item (1, throws).rolls)
+    else 0 - max (item (1, throws).rolls)
+
+boonText (bonus) =
+    if bonus > 0 then " (boon +" + toString (bonus) + ")"
+    else if bonus < 0 then " (bane " + toString (bonus) + ")"
+    else ""
+
+wwOutcome (total, target, autoFail) =
+    if autoFail then "Failure, unconscious"
+    else if total <= 0 then "Critical failure"
+    else if target <= 0 then ""
+    else if total >= 20 and total >= target + 5 then "Critical success"
+    else if total >= target then "Success"
+    else "Failure"
+
+wwResult (total, bonus, target, autoFail) =
+{
+    Text = toString (total) + boonText (bonus)
+        + (if target > 0 then " vs " + toString (target) else "")
+        + (if wwOutcome (total, target, autoFail) == "" then "" else ": " + wwOutcome (total, target, autoFail))
+    Value = total
+    Outcome = wwOutcome (total, target, autoFail)
+}
+
+wwRoll (net, target, autoFail) = ([dice { number = 1  sides = 20 }, dice { number = abs (net)  sides = 6  color = if net > 0 then "green" else "red"  label = if net > 0 then "Boons" else if net < 0 then "Banes" else "" }],
+    ((baseline, throws)->wwResult (baseline + first (first (throws).rolls) + boonValue (throws, net), boonValue (throws, net), if target > 0 then target else asked, autoFail)))
+
+wwCheck (net, autoFail) = ask ("Boons (+) or banes (-)", 0, (n)->ask ("Target number", 10, wwRoll (net + n, 0, autoFail)))
+
+wwAttack (net, autoFail) = ask ("Boons (+) or banes (-)", 0, (n)->ask ("Target's Defense or attribute", wwRoll (net + n, 0, autoFail)))
+
+wwLuck (net) = ask ("Boons (+) or banes (-)", 0, (n)->wwRoll (net + n, 10, false))
+
+incapacitatedResult (luck, loss) =
+{
+    Text = "Luck " + toString (luck) + (if luck >= 10 then ": you hold on, no Health lost" else ": lose " + toString (loss) + " Health")
+    Value = if luck >= 10 then 0 else loss
+    Outcome = if luck >= 10 then "Success" else "Failure"
+}
+
+incapacitatedRoll = ([1d20, 1d6], ((baseline, throws)->incapacitatedResult (first (first (throws).rolls), first (item (1, throws).rolls))))
+
+wwDamageResult (total, bonusDice) =
+{
+    Text = toString (total) + " damage" + (if bonusDice > 0 then " (with " + toString (bonusDice) + "d6 bonus damage)" else "")
+    Value = total
+}
+
+wwDamage (numDice, dieSize, plus, bonusDice) = ([dice { number = numDice  sides = dieSize }, dice { number = bonusDice  sides = 6  color = "red"  label = if bonusDice > 0 then "Bonus damage" else "" }],
+    ((baseline, throws)->wwDamageResult (sum (first (throws).rolls) + sum (item (1, throws).rolls) + plus, bonusDice)))
+
+diceCount (text) = if bonusWithValue ([[toLower (text)]], "^ *([0-9]+)d") > 0 then bonusWithValue ([[toLower (text)]], "^ *([0-9]+)d") else if contains (toLower (text), "d") then 1 else 0
+
+dieSides (text) = if bonusWithValue ([[toLower (text)]], "d([0-9]+)") > 0 then bonusWithValue ([[toLower (text)]], "d([0-9]+)") else 6
+
+flatBonus (text) = bonusWithValue ([[toLower (text)]], "d[0-9]+ *\+ *([0-9]+)")
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+damageState (damage, health) =
+    if health <= 0 then "Dead"
+    else if damage >= health then "Incapacitated"
+    else if damage * 2 >= health then "Injured"
+    else ""
+
+tierFor (level) = if level >= 7 then "Master" else if level >= 3 then "Expert" else "Novice"
+
+pathDefense (path) = switch path
+    case "Fighter" then 10
+    case "Mage" then 8
+    case "Priest" then 9
+    case "Rogue" then 11
+    else 10
+
+pathHealth (path) = switch path
+    case "Fighter" then 16
+    case "Mage" then 12
+    case "Priest" then 14
+    case "Rogue" then 14
+    else 10
+
+phaseNumber (turn, side) =
+    if turn == "Take the initiative" then 1
+    else if side == "Enemy" then 2
+    else 3
+
+phaseText (phase) = switch phase
+    case 1 then "1 Taking the initiative"
+    case 2 then "2 Enemies"
+    else "3 Allies, regular turns"
+
+phaseResult (phase) =
+{
+    Text = phaseText (phase)
+    Value = phase
+}
+
+phaseRoll (phase) = ([1d1], ((baseline, throws)->phaseResult (phase)))
+
+phaseOrder (text) = toInt (first (split (" ", text)))
+
+flag (b) = if b then 1 else 0
+
+generalBanes (a) = flag (a.Frightened) + flag (a.Poisoned) + 2 * flag (a.Stunned)
+
+attributeBanes (char, attrName) =
+    generalBanes (char.Afflictions)
+    + (switch attrName
+        case "Strength" then flag (char.Afflictions.'Strength impaired') + flag (char.Afflictions.Weakened)
+        case "Agility" then flag (char.Afflictions.'Agility impaired') + flag (char.Afflictions.Weakened)
+        case "Intellect" then flag (char.Afflictions.'Intellect impaired') + flag (char.Afflictions.Confused)
+        case "Will" then flag (char.Afflictions.'Will impaired') + flag (char.Afflictions.Confused)
+        else 0)
+
+attribute (attrName) = custom
+{
+    Score = integer { description = "The attribute score: 10 is ordinary, 15 is remarkable." default = 10  minvalue = 1  maxvalue = 20 }
+    Modifier = modifier { description = "Score minus 10. An attribute roll is d20 + modifier with boons and banes, 10 or more succeeds unless it is against a Defense or attribute." value = Score - 10  valuedice = wwCheck (0 - attributeBanes (characterTable, attrName), characterTable.Afflictions.Unconscious)  editable = none }
+}
+
+noStats = { Stats = { Damage = "" } }
+
+itemValue (item, rulesetName, field, fallback) = valueOr (valueOr (valueOr (item.data, rulesetName, noStats), "Stats", noStats.Stats), field, fallback)
+
+weaponText (weapon, field, fallback) = itemValue (weapon, "wwWeapon", field, fallback)
+
+weaponDamage (weapon) = if weaponText (weapon, "Damage", "1d6") == "" then "1d6" else weaponText (weapon, "Damage", "1d6")
+
+weaponTraits (weapon) = toLower (weaponText (weapon, "Traits", ""))
+
+weaponRange (weapon) = weaponText (weapon, "Range", 0)
+
+isThrown (weapon) = contains (weaponTraits (weapon), "thrown")
+
+isRanged (weapon) = not (isThrown (weapon)) and (contains (weaponTraits (weapon), "range") or weaponRange (weapon) > 0)
+
+weaponReach (weapon) = if contains (weaponTraits (weapon), "long") then 2 else 1
+
+attackModifier (char, weapon) =
+    if isRanged (weapon) then char.Attributes.Agility.Modifier
+    else if contains (weaponTraits (weapon), "nimble") then max (char.Attributes.Strength.Modifier, char.Attributes.Agility.Modifier)
+    else char.Attributes.Strength.Modifier
+
+attackAttribute (char, weapon) =
+    if isRanged (weapon) then "Agility"
+    else if contains (weaponTraits (weapon), "nimble") and char.Attributes.Agility.Modifier > char.Attributes.Strength.Modifier then "Agility"
+    else "Strength"
+
+requirementBanes (char, requirement) =
+    if firstNumber (requirement) == 0 then 0
+    else if contains (toLower (requirement), "agi") then (if char.Attributes.Agility.Score < firstNumber (requirement) then 1 else 0)
+    else if char.Attributes.Strength.Score < firstNumber (requirement) then 1
+    else 0
+
+bonusDiceFor (char, weapon) =
+    if char.Combat.'Bonus damage' <= 0 then 0
+    else if contains (weaponTraits (weapon), "light") then max (1, char.Combat.'Bonus damage' - 1)
+    else char.Combat.'Bonus damage'
+
+weaponAttack (attackName, attackBonus, net, unconscious, kind, reachYards, rangeYards, damageText, numDice, dieSize, plus, bonusDice) = custom
+{
+    Name = attackName
+    Attack = modifier { value = attackBonus  valuedice = wwAttack (net, unconscious)  action = kind  reach = reachYards  range = rangeYards  editable = none }
+    Damage = integer { value = numDice  valuedice = wwDamage (numDice, dieSize, plus, bonusDice)  render = damageText  editable = none }
+}
+
+attackRow (char, weapon, label, kind, rangeYards) =
+    weaponAttack (label,
+        attackModifier (char, weapon),
+        0 - attributeBanes (char, attackAttribute (char, weapon)) - requirementBanes (char, weaponText (weapon, "Requirement", "")),
+        char.Afflictions.Unconscious,
+        kind,
+        weaponReach (weapon),
+        rangeYards,
+        weaponDamage (weapon) + (if bonusDiceFor (char, weapon) > 0 then " +" + toString (bonusDiceFor (char, weapon)) + "d6" else ""),
+        diceCount (weaponDamage (weapon)),
+        dieSides (weaponDamage (weapon)),
+        flatBonus (weaponDamage (weapon)),
+        bonusDiceFor (char, weapon))
+
+attacksFor (char, weapon) =
+    if isRanged (weapon) then [attackRow (char, weapon, weapon.Name, "ranged", weaponRange (weapon))]
+    else if isThrown (weapon) then [attackRow (char, weapon, weapon.Name, "melee", 0), attackRow (char, weapon, weapon.Name + " (thrown)", "ranged", weaponRange (weapon))]
+    else [attackRow (char, weapon, weapon.Name, "melee", 0)]
+
+allAttacks (char) = fold ([], (acc, weapon)->concat (acc, attacksFor (char, weapon)), char.Weapons)
+
+armoredDefense (char) = max (0, max (map ((x)->itemValue (x, "wwArmor", "Defense", 0), char.Armor)))
+
+shieldBonus (char) = sum (map ((x)->itemValue (x, "wwArmor", "Defense bonus", 0), char.Armor))
+
+castingModifier (char) = if char.Magic.'Casting attribute' == "Will" then char.Attributes.Will.Modifier else char.Attributes.Intellect.Modifier
+
+castingAttribute (char) = if char.Magic.'Casting attribute' == "Will" then "Will" else "Intellect"
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { important = [Combat, Attributes, Afflictions, Attacks] }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Ancestry = string { description = "Your people. Human is the default; the other ancestries change your traits, Size and Speed." default = "Human"  keys = ["Human", "Archon", "Cambion", "Changeling", "Clockwork", "Daeva", "Dhampir", "Dragonet", "Dwarf", "Elf", "Faun", "Fenoderee", "Halfling", "Hobgoblin", "Marid", "Revenant", "Sphinx", "Spriggan", "Sprite", "Triton", "Warg"] }
+        Level = integer { description = "The group's level, from 1 to 10. Novice path at 1, expert path at 3, master path at 7." default = 1  minvalue = 1  maxvalue = 10 }
+        Tier = string { description = "Which spells and paths you can take: novice, expert from level 3, master from level 7." value = tierFor (Level)  editable = none }
+        'Novice path' = string { description = "Your first path: it sets your starting Health and natural Defense." keys = ["Fighter", "Mage", "Priest", "Rogue"] }
+        'Expert path' = string { description = "The path you take at level 3." }
+        'Master path' = string { description = "The path you take at level 7." }
+        Professions = string { description = "What you did before adventuring. A profession lets you know things and gives a boon on tasks it covers." }
+        Languages = string { default = "Common" }
+        Senses = string { description = "Special senses such as dark sight." }
+    }
+
+    Attributes = table
+    {
+        description = "Strength, Agility, Intellect and Will. Roll d20 + modifier; banes from afflictions are counted for you."
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = attribute ("Strength")
+        Agility = attribute ("Agility")
+        Intellect = attribute ("Intellect")
+        Will = attribute ("Will")
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Defense = integer { description = "What attack rolls must reach: the better of your natural and armored Defense, plus shields and bonuses." value = max ('Natural Defense', 'Armored Defense') + 'Defense bonus' + shieldBonus (characterTable)  editable = none }
+        'Natural Defense' = integer { description = "Your Defense without armor, set by your novice path." default = pathDefense (characterTable.Character.'Novice path') }
+        'Armored Defense' = integer { description = "The Defense of the armor you wear." value = armoredDefense (characterTable)  editable = none }
+        'Defense bonus' = integer { description = "Bonuses to Defense from talents and spells. Shields add their own." default = 0 }
+        'Normal Health' = integer { description = "Your Health when you have lost none: the novice path's starting Health plus what your paths add as you level." default = pathHealth (characterTable.Character.'Novice path')  minvalue = 1 }
+        Health = integer { description = "Your current Health. Effects that make you lose Health lower it; a rest gives back a tenth of your normal Health. At 0 you die." default = 'Normal Health'  minvalue = 0  editable = live }
+        Damage = integer { description = "Damage taken. At half your Health you are injured; at your Health you are incapacitated." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        State = string { value = damageState (Damage, Health)  visible = none  indicator = "#d64545" }
+        'Bonus damage' = integer { description = "Extra d6s you add to the damage of your attacks." default = 0  minvalue = 0 }
+        Speed = integer { description = "Yards you move when you use a move." default = 5  minvalue = 0 }
+        Size = string { default = "1"  keys = ["1/8", "1/4", "1/2", "1", "2", "3", "4", "5"] }
+        Luck = modifier { description = "A luck roll: d20 with no modifier, 10 or more succeeds. It ends many effects." value = 0  valuedice = wwLuck (0 - flag (characterTable.Afflictions.Cursed))  editable = none }
+        'Incapacitated roll' = integer { description = "While incapacitated, roll at the end of each round: fail the luck roll and you lose 1d6 Health." value = 0  valuedice = incapacitatedRoll  editable = none }
+        Turn = string { description = "Use your reaction to take the initiative and act before the enemies, or take a regular turn after them." default = "Regular turn"  keys = ["Regular turn", "Take the initiative"]  editable = live }
+        Initiative = integer { description = "Puts your phase of the round in the initiative list." value = phaseNumber (Turn, "Ally")  valuedice = phaseRoll (phaseNumber (Turn, "Ally"))  editable = none }
+        Rest = button
+        {
+            description = "Six hours of uninterrupted rest heal all damage, give back a tenth of your normal Health and restore your spell castings."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.Damage) = 0
+                (root.Combat.Health) = min ('Normal Health', Health + 'Normal Health' / 10)
+                (root.Magic.'Castings used') = 0
+            }
+        }
+    }
+
+    Afflictions = table
+    {
+        description = "Afflictions. Frightened, poisoned, stunned, impaired, weakened and confused add banes to the rolls they cover; the sheet counts them."
+        tableLayout = layout { columns = 5  size = wide }
+        Asleep = bool { default = false  editable = live  indicator = "#555555" }
+        Blinded = bool { default = false  editable = live  indicator = "#555555" }
+        Confused = bool { description = "1 bane on Intellect and Will rolls; no reactions." default = false  editable = live  indicator = "#8e5cc4" }
+        Controlled = bool { default = false  editable = live  indicator = "#8e5cc4" }
+        Cursed = bool { description = "1 bane on luck rolls." default = false  editable = live  indicator = "#8e5cc4" }
+        Deafened = bool { default = false  editable = live  indicator = "#555555" }
+        Frightened = bool { description = "1 bane on attribute rolls while you can see the source." default = false  editable = live  indicator = "#8e5cc4" }
+        Held = bool { default = false  editable = live  indicator = "#e8913a" }
+        'Strength impaired' = bool { default = false  editable = live  indicator = "#d4b106" }
+        'Agility impaired' = bool { default = false  editable = live  indicator = "#d4b106" }
+        'Intellect impaired' = bool { default = false  editable = live  indicator = "#d4b106" }
+        'Will impaired' = bool { default = false  editable = live  indicator = "#d4b106" }
+        'On fire' = bool { description = "1d6 damage at the end of each round until put out." default = false  editable = live  indicator = "#d64545" }
+        Poisoned = bool { description = "1 bane on attribute rolls; lose 1d6 Health at the end of each round." default = false  editable = live  indicator = "#3fa34d" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Slowed = bool { default = false  editable = live  indicator = "#d4b106" }
+        Stunned = bool { description = "No actions or reactions, 2 banes on attribute rolls." default = false  editable = live  indicator = "#d4b106" }
+        Unconscious = bool { description = "No actions; you fail every attribute roll." default = false  editable = live  indicator = "#555555" }
+        Vulnerable = bool { default = false  editable = live  indicator = "#d4b106" }
+        Weakened = bool { description = "1 bane on Strength and Agility rolls, half Speed." default = false  editable = live  indicator = "#d4b106" }
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = allAttacks (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Magic = table
+    {
+        description = "Traditions, castings and the roll for attack spells."
+        tableLayout = layout { columns = 2 }
+        Traditions = string { description = "The traditions of magic you have discovered." }
+        'Casting attribute' = string { description = "Mages cast with Intellect, priests with Will." default = "Intellect"  keys = ["Intellect", "Will"] }
+        'Castings used' = integer { description = "Spell castings spent since your last rest." default = 0  minvalue = 0  editable = live }
+        'Spell attack' = modifier { description = "Roll for a spell that attacks: your casting attribute against a Defense or attribute." value = castingModifier (characterTable)  valuedice = wwAttack (0 - attributeBanes (characterTable, castingAttribute (characterTable)), characterTable.Afflictions.Unconscious)  editable = none }
+    }
+
+    Spells = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Money = string { description = "Gold crowns, silver shillings and copper pennies." }
+        Appearance = string { multiline = true }
+        Background = string { multiline = true }
+        Personality = string { multiline = true }
+        Beliefs = string { multiline = true }
+        Notes = string { multiline = true  editable = live }
+    }
+}
+
+npcAttributeMod (npc, name) = switch name
+    case "Agility" then npc.Attributes.Agility.Modifier
+    case "Intellect" then npc.Attributes.Intellect.Modifier
+    case "Will" then npc.Attributes.Will.Modifier
+    else npc.Attributes.Strength.Modifier
+
+npcBanes (npc) = flag (npc.Stats.Frightened) + flag (npc.Stats.Poisoned) + 2 * flag (npc.Stats.Stunned)
+
+npcAttribute = custom
+{
+    Score = integer { default = 10  minvalue = 1  maxvalue = 30 }
+    Modifier = modifier { value = Score - 10  valuedice = wwCheck (0 - npcBanes (creatureTable), creatureTable.Stats.Unconscious)  editable = none }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        important = [Stats, Attributes, Attacks]
+        defaultImage = "/images/monster.svg"
+        sortedBy = sort { prefix = "Difficulty" sort = Stats.Difficulty }
+        filters = [filter { name = "Difficulty" prefix = "Difficulty" filter = Stats.Difficulty }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Difficulty = integer { description = "How dangerous it is: 1, 5, 10, 25, 50, 100, 250 or 500." default = 1 }
+        Descriptors = string { description = "Size and kind, such as Size 1 human or Size 2 monster." }
+        Senses = string {}
+        Languages = string {}
+        Defense = integer { default = 10 }
+        Health = integer { default = 10  minvalue = 0  editable = live }
+        Damage = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        State = string { value = damageState (Damage, Health)  visible = none  indicator = "#d64545" }
+        Size = string { default = "1"  keys = ["1/8", "1/4", "1/2", "1", "2", "3", "4", "5", "6"] }
+        Speed = integer { default = 5 }
+        Immune = string {}
+        Side = string { description = "Enemies act after those who take the initiative; allied creatures act with the characters' regular turns." default = "Enemy"  keys = ["Enemy", "Ally"] }
+        Initiative = integer { value = phaseNumber ("", Side)  valuedice = phaseRoll (phaseNumber ("", Side))  editable = none }
+        Frightened = bool { default = false  editable = live  indicator = "#8e5cc4" }
+        Poisoned = bool { default = false  editable = live  indicator = "#3fa34d" }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Unconscious = bool { default = false  editable = live  indicator = "#555555" }
+    }
+    Attributes = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = npcAttribute {}
+        Agility = npcAttribute {}
+        Intellect = npcAttribute {}
+        Will = npcAttribute {}
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Attribute = string { default = "Strength"  keys = ["Strength", "Agility", "Intellect", "Will"] }
+            Boons = integer { default = 0 }
+            Range = integer { description = "Yards; 0 for a melee attack." default = 0  minvalue = 0 }
+            Roll = modifier { value = npcAttributeMod (creatureTable, Attribute)  valuedice = wwAttack (Boons - npcBanes (creatureTable), creatureTable.Stats.Unconscious)  action = if Range > 0 then "ranged" else "melee"  reach = 1  range = Range  editable = none }
+            Damage = string { default = "1d6" }
+            'Damage roll' = integer { value = 0  valuedice = wwDamage (diceCount (Damage), dieSides (Damage), flatBonus (Damage), 0)  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Traits = string { description = "Immunities, senses and other traits." multiline = true }
+        Actions = string { multiline = true }
+        Reactions = string { multiline = true }
+        'End of the round' = string { multiline = true }
+        Magic = string { multiline = true }
+    }
+}
+
+groupTable = ruleset
+{
+    rulesetConfiguration = { important = [Group]  defaultImage = "/systems/weirdwizard/group-entity.svg" }
+    Group = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Level = integer { description = "The group's level. Every member shares it." default = 1  minvalue = 1  maxvalue = 10 }
+        Tier = string { value = tierFor (Level)  editable = none }
+        Fortune = bool { description = "Ticked while the group holds its fortune, a shared resource the Sage awards." default = false  editable = live }
+        Wealth = string { description = "How well off the group is." default = "Getting by"  keys = ["Destitute", "Poor", "Getting by", "Comfortable", "Wealthy", "Rich"]  editable = live }
+        Members = string { multiline = true }
+        Stash = string { description = "Equipment the group keeps but does not carry." multiline = true  editable = live }
+    }
+    Connections = table
+    {
+        description = "People and places the group can call on."
+        tableLayout = layout { columns = 3  size = wide }
+        Financial = string {}
+        Influence = string {}
+        Professional = string {}
+        Information = string {}
+        Resource = string {}
+        Security = string {}
+    }
+    History = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Origin = string { multiline = true }
+        Achievements = string { description = "Deeds and reputation." multiline = true  editable = live }
+    }
+}
+
+wwWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Grip" prefix = "" filter = Stats.Grip }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Damage = string { default = "1d6" }
+        Grip = string { default = "One"  keys = ["One", "Two", "Off", "Natural"] }
+        Range = integer { description = "Yards, for ranged and thrown weapons." default = 0  minvalue = 0 }
+        Traits = string { description = "Such as Long, Nimble, Thrown, Range, Light, Brutal or Slow." }
+        Requirement = string { description = "The attribute score you need, such as Str 12; below it you attack with 1 bane." }
+        Price = string {}
+        Availability = string { default = "Common"  keys = ["Common", "Uncommon", "Rare", "Exotic"] }
+    }
+}
+
+wwArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { default = "Light"  keys = ["Light", "Medium", "Heavy", "Shield"] }
+        Defense = integer { description = "Your armored Defense while you wear it; 0 for a shield." default = 0  minvalue = 0 }
+        'Defense bonus' = integer { description = "Added to your Defense, as a shield does." default = 0 }
+        Requirement = string {}
+        Price = string {}
+    }
+}
+
+wwTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Source" prefix = "" filter = Stats.Source }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Source = string { default = "Novice path"  keys = ["Ancestry", "Novice path", "Expert path", "Master path", "Tradition", "Profession", "Other"] }
+        Type = string { default = "Trait"  keys = ["Trait", "Action", "Reaction", "Special action", "End of the round"] }
+        Uses = string { description = "How often you can use it, such as 1/day or 1/minute." }
+    }
+}
+
+wwSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Tier }
+        filters = [
+            filter { name = "Tradition" prefix = "" filter = Stats.Tradition },
+            filter { name = "Tier" prefix = "" filter = Stats.Tier }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Tradition = string {}
+        Tier = string { default = "Novice"  keys = ["Novice", "Expert", "Master"] }
+        Castings = integer { description = "How many times you can cast it between rests." default = 1  minvalue = 0 }
+        Target = string {}
+        Duration = string {}
+        Casting = string { description = "Action, move or reaction, if not an action." }
+    }
+}
+
+wwItem = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Quantity = integer { default = 1  minvalue = 0 }
+        Price = string {}
+        Availability = string { default = "Common"  keys = ["Common", "Uncommon", "Rare", "Exotic"] }
+    }
+}
+
+wwPath = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        filters = [filter { name = "Tier" prefix = "" filter = Stats.Tier }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Tier = string { default = "Novice"  keys = ["Novice", "Expert", "Master"] }
+        Group = string { description = "Such as battle, faith, power or skill." }
+    }
+}
+
+wwTradition = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/spell.svg" }
+    Stats = table
+    {
+        Theme = string {}
+    }
+}
+
+borderlandsNameSetting = nameSetting
+{
+    name = "Borderlands"
+    characters = [generator { library = "Fantasy folk" variant = Character.Ancestry }, generator { library = "Faerie courts" variant = "Fey" }, generator { library = "Faerie courts" variant = "Changeling" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Faerie courts" variant = "Fey noble" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    Location = [generator { library = "Fantasy places" variant = "Village" }, generator { library = "Fantasy places" variant = "Wilds" }, generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Faerie courts" variant = "Glade" }]
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armor = generator { library = "Fantasy things" variant = "Armour" }
+    Equipment = [generator { library = "Fantasy things" variant = "Artifact" }, generator { library = "Fantasy things" variant = "Potion" }]
+}
+
+WeirdWizard = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Characters start at level 1 as humans, or one of twenty other ancestries. Pick a novice path (fighter, mage, priest or rogue): it sets starting Health and natural Defense. Take an expert path at level 3 and a master path at 7. The whole group shares one level."]
+        },
+        hint
+        {
+            title = "Boons and banes"
+            topic = "Play"
+            text = ["Roll d20 + attribute modifier; 10 or more succeeds, or the target's Defense or attribute when you act against someone. The roll asks for boons (plus) or banes (minus): each adds a d6, they cancel, and only the highest d6 counts. Banes from afflictions are added for you.", "A total of 20 or more that beats the target number by 5 is a critical success; 0 or less is a critical failure. A luck roll is a d20 alone against 10."]
+        },
+        hint
+        {
+            title = "Damage and Health"
+            topic = "Combat"
+            text = ["Damage adds up against Health. At half your Health you are injured, at all of it incapacitated: then each round's end roll luck or lose 1d6 Health, and you die at 0 Health. Rest six hours to heal all damage and regain a tenth of your normal Health."]
+        },
+        hint
+        {
+            title = "Taking the initiative"
+            topic = "Initiative"
+            text = ["No initiative roll. Each round starts with the characters who use their reaction to take the initiative, then the enemies act, then everyone else takes a regular turn. Set Turn on the sheet and roll Initiative to put your phase in the list."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 1
+    characters = characterTable
+    creatures = creatureTable
+    Groups = groupTable
+    Weapons = wwWeapon
+    Armor = wwArmor
+    Talents = wwTalent
+    Spells = wwSpell
+    Equipment = wwItem
+    Paths = wwPath
+    Traditions = wwTradition
+    secondaryTypes = ["Weapons", "Armor", "Talents", "Spells", "Equipment"]
+    otherLibararyTypes = ["Paths", "Traditions"]
+    extraEntityTypes = [entityTypeDescription ("Groups", "group", false, "/systems/weirdwizard/group-entity.svg", [])]
+    description = "Shadow of the Weird Wizard: fantasy adventure in the borderlands, d20 with boons and banes"
+    initiativeCompare (item1, item2) = compare (phaseOrder (item2), phaseOrder (item1))
+    quickdice = [1d20, 1d6, 2d6, 3d6]
+    cssFiles = ["/systems/weirdwizard/weirdwizard.css"]
+    libraries = ["/systems/names/fantasy.json", "/systems/names/faerie.json", "/systems/tables/fantasy.json"]
+    nameSettings = [borderlandsNameSetting, fantasyNameSetting, faerieCourtsNameSetting]
+}
