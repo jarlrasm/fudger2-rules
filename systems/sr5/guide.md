@@ -1,7 +1,7 @@
 # Playing Shadowrun (5th edition)
 
 ## Tests
-Roll a pool of **d6s**: skill rating + linked attribute, plus or minus situational dice. Every **5 or 6 is a hit**. Each test asks for bonus or penalty dice and then the threshold: Easy 1, Average 2, Hard 4, Extreme 6 (leave it blank when only the GM knows, or for opposed tests the GM resolves).
+Roll a pool of **d6s**: skill rating + linked attribute, plus or minus situational dice. Every **5 or 6 is a hit**. Each test asks for bonus or penalty dice and then the threshold: Easy 1, Average 2, Hard 4, Very Hard 6, Extreme 8 to 10 (leave it blank when only the GM knows, or for opposed tests the GM resolves).
 
 - **Limits:** hits above the test's limit are lost. Physical = (Strength x 2 + Body + Reaction) / 3, Mental = (Logic x 2 + Intuition + Willpower) / 3, Social = (Charisma x 2 + Willpower + Essence) / 3, all rounded up. Weapons use their Accuracy, spells their Force, complex forms their Level, matrix skills the deck's Attack, Sleaze or Data Processing, vehicle tests Handling. The sheet caps hits for you and shows the limit.
 - **Glitch:** more than half the dice show 1. A glitch with no hits is a **critical glitch**.

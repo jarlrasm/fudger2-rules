@@ -14,7 +14,7 @@ This system follows the 1978 TSR rules. The 2010 seventh edition (Wizards of the
 - A melee turn is 10 seconds; movement is about 12 m a turn. Distances are in metres.
 - Roll d6 for surprise: 1-2 is surprised. Then each combatant rolls d6 for initiative, plus Dexterity over 15; highest strikes first.
 - **Physical attacks** read the weapon's class (1 club to 16 fusion rifle) against the target's descending Armour Class (10 unprotected to 1 powered assault armour) on d20. The roll asks for the AC; left empty it says the worst AC it hits. Beyond a weapon's range, up to double, attacks are at -5. Creatures without weapons attack with their hit dice instead.
-- **Mental attacks** read the attacker's Mental Strength against the defender's: d20 at or over 10 plus the defender's MS minus the attacker's. A character can't make a mental and a physical attack in the same turn. Each mental attack or defence uses a mutation's own range, uses and damage.
+- **Mental attacks** read the attacker's Mental Strength against the defender's: d20 at or over 10 plus the defender's MS minus the attacker's. The attacker uses the plain score; the defender uses their Mental Resistance, which adds the defensive bonuses (Heightened Intelligence, Mental Defense Shield). A character can't make a mental and a physical attack in the same turn. Each mental attack or defence uses a mutation's own range, uses and damage.
 - There are no critical hits or fumbles. At 0 hit points a character is dead. A full day of rest heals 1 hit point (Day of Rest); some mutations and medical artifacts heal far more.
 - **Morale**: d10 plus Charisma's morale adjustment; intelligent creatures hold on 3 or more, animals on 5. Check again each round once it starts.
 
