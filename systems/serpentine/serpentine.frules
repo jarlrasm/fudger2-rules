@@ -1,0 +1,608 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+noAbility = { Rating = 0  Pool = 0 }
+
+abilityRating (group, name) = valueOr (valueOr (group, name, noAbility), "Rating", 0)
+
+abilityPool (group, name) = valueOr (valueOr (group, name, noAbility), "Pool", abilityRating (group, name))
+
+spentOf (wanted, pool, floor) = max (0, min (wanted, pool - floor))
+
+poolField (prefix, group, name) = prefix + "." + group + "." + name + ".Pool"
+
+payFor (field, pool, spent) = if spent > 0 and field != "" then [{ Field = field  Value = pool - spent }] else []
+
+paidResult (name, pool, spent) =
+{
+    Text = "Paid " + toString (spent) + " " + name + ", " + toString (pool - spent) + " left"
+    Value = pool - spent
+}
+
+payDice (name, pool, spent) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->paidResult (name, pool, spent)))
+
+statePenalty (pool) = if pool < -5 then 2 else if pool < 0 then 1 else 0
+
+penaltyOf (char) = statePenalty (char.Health.Pool) + statePenalty (char.Morale.Pool)
+
+healthState (pool) =
+    if pool < -10 then "Defeated"
+    else if pool < -5 then "Seriously Wounded"
+    else if pool < 0 then "Hurt"
+    else ""
+
+moraleState (pool) =
+    if pool < -10 then "Broken"
+    else if pool < -5 then "Panicked"
+    else if pool < 0 then "Unstable"
+    else ""
+
+totalText (die, spent, penalty) =
+    toString (die)
+    + (if spent > 0 then " + " + toString (spent) + " spent" else "")
+    + (if penalty > 0 then " - " + toString (penalty) + " hurt or shaken" else "")
+    + (if spent > 0 or penalty > 0 then " = " + toString (die + spent - penalty) else "")
+
+extraDice (margin) = if margin >= 15 then 3 else if margin >= 10 then 2 else if margin >= 5 then 1 else 0
+
+extraTargets (margin) = if margin >= 9 then 3 else if margin >= 6 then 2 else if margin >= 3 then 1 else 0
+
+testOutcome (total, difficulty, known, attack) =
+    if not (known) then ""
+    else if attack and total >= difficulty + 5 then "Critical hit"
+    else if total >= difficulty then (if attack then "Hit" else "Success")
+    else if attack then "Miss"
+    else "Failure"
+
+criticalText (margin, attack) = if attack and extraDice (margin) > 0 then ", " + toString (extraDice (margin)) + " extra damage " + (if extraDice (margin) == 1 then "die" else "dice") else ""
+
+targetsText (margin, rating, attack) = if attack and rating >= 8 and extraTargets (margin) > 0 then ", or hit up to " + toString (extraTargets (margin)) + " more in range for the base die" else ""
+
+judgedText (total, difficulty, rating, known, attack) =
+    if known then " vs " + toString (difficulty) + ": " + testOutcome (total, difficulty, known, attack) + (if total >= difficulty then criticalText (total - difficulty, attack) + targetsText (total - difficulty, rating, attack) else "")
+    else ""
+
+testResult (field, name, rating, pool, spent, die, difficulty, penalty, known, attack) =
+{
+    Text = totalText (die, spent, penalty) + judgedText (die + spent - penalty, difficulty, rating, known, attack) + (if field == "" and spent > 0 then ". Take " + toString (spent) + " off its points" else "")
+    Value = die + spent - penalty
+    Outcome = testOutcome (die + spent - penalty, difficulty, known, attack)
+    Push = if spent > 0 and field != "" then payDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = payFor (field, pool, spent)
+}
+
+testDice (field, name, rating, pool, spent, penalty, attack) = ([1d6], ((baseline, throws)->testResult (field, name, rating, pool, spent, first (first (throws).rolls), asked, penalty, answered, attack)))
+
+generalTest (field, name, rating, pool, floor, penalty, label, attack) =
+    ask ("Points to spend", 0, (n)->ask (label, testDice (field, name, rating, pool, spentOf (n, pool, floor), penalty, attack)))
+
+characterTest (char, name, rating, pool) = generalTest (poolField ("characterTable", "General", name), name, rating, pool, 0, penaltyOf (char), "Difficulty", false)
+
+attackTest (char, name, rating, pool, label) = generalTest (poolField ("characterTable", "General", name), name, rating, pool, 0, penaltyOf (char), label, true)
+
+investigativeText (name, pool, spent, health, morale) =
+    if health < -10 or morale < -10 then "Out of action: you can do nothing"
+    else if spent == 0 and pool > 0 then name + ": core clues come free. Spend points for more"
+    else if spent == 0 then "No " + name + " points left. Core clues still come free"
+    else "Spend " + toString (spent) + " " + name + " for a benefit, or +" + toString (spent * 3) + " to a general test, threshold or armour"
+
+canSpend (spent, health, morale) = spent > 0 and health > -11 and morale > -11
+
+investigativeResult (field, name, pool, spent, health, morale) =
+{
+    Text = investigativeText (name, pool, spent, health, morale)
+    Value = spent
+    Outcome = if canSpend (spent, health, morale) then "Spend" else ""
+    Push = if canSpend (spent, health, morale) then payDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = if canSpend (spent, health, morale) then payFor (field, pool, spent) else []
+}
+
+investigativeDice (field, name, pool, spent, health, morale) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->investigativeResult (field, name, pool, spent, health, morale)))
+
+investigativeSpend (char, group, name, pool) =
+    ask ("Points to spend", 1, (n)->investigativeDice (poolField ("characterTable", group, name), name, pool, spentOf (n, pool, 0), char.Health.Pool, char.Morale.Pool))
+
+investigativeAbility (group, name) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds. With 1 or more you get every core clue it can find." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them for a benefit, or 1 point for +3 to a general test. They come back at the end of the adventure." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Spend = integer { description = "Spend points for a benefit beyond the core clue. The window's Pay button takes them off the pool." value = Pool  valuedice = investigativeSpend (characterTable, group, name, Pool)  editable = none }
+}
+
+generalAbility (name) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them before a test, one for one, to add to the die." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty. Hurt or shaken heroes take 1 or 2 off. Pay takes the spend off the pool." value = Pool  valuedice = characterTest (characterTable, name, Rating, Pool)  editable = none }
+}
+
+generalNames = ["Athletics", "Bind Wounds", "Preparedness", "Sneaking", "Sorcery", "Sway", "Warfare"]
+
+fightingNames = ["Warfare", "Sway", "Sorcery"]
+
+threshold (rating) = if rating >= 8 then 4 else 3
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+initiativeOrder (a, b) = compare (firstNumber (a), firstNumber (b))
+
+initiativeResult (name, rating) =
+{
+    Text = toString (rating) + " " + name + ", popcorn order: whoever acts picks who goes next"
+    Value = rating
+}
+
+initiativeDice (name, rating) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->initiativeResult (name, rating)))
+
+damageResult (total, bonus, count, unskilled) =
+{
+    Text = toString (max (0, total + bonus)) + " damage" + (if count > 1 then " (" + toString (count) + " dice)" else "") + (if unskilled then " (2 less, no rating)" else "")
+    Value = max (0, total + bonus)
+    Outcome = "Damage"
+}
+
+damageDice (count, bonus, unskilled) = ([dice { number = count  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (sum (first (throws).rolls), bonus, count, unskilled)))
+
+unskilledCut (unskilled) = if unskilled then -2 else 0
+
+damageRoll (bonus, unskilled) = ask ("Points spent on the hit", 0, (s)->ask ("Extra dice", 0, (e)->damageDice (1 + max (0, e), bonus + max (0, s) + unskilledCut (unskilled), unskilled)))
+
+rangeMetres (band) =
+    switch band
+        case "Point Blank" then 2
+        case "Close" then 10
+        case "Medium" then 40
+        case "Long" then 100
+        else 2
+
+weaponAbility (stats) = valueOr (stats, "Ability", "Warfare")
+
+weaponRange (stats) = valueOr (stats, "Range", "Point Blank")
+
+weaponDamage (stats) = valueOr (stats, "Damage", 0)
+
+targetLabel (ability) = if ability == "Sway" then "Morale Threshold" else "Health Threshold"
+
+attackKind (band) = if band == "Point Blank" then "melee" else "ranged"
+
+weaponAttack (char, name, ability, stats) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { description = "d6 plus the points you spend against the target's Health Threshold (Morale Threshold for Sway). Every 5 over adds a damage die." value = abilityPool (char.General, ability)  valuedice = attackTest (char, ability, abilityRating (char.General, ability), abilityPool (char.General, ability), targetLabel (ability))  action = attackKind (weaponRange (stats))  reach = 2  range = rangeMetres (weaponRange (stats))  editable = none }
+    Damage = modifier { description = "d6 plus the damage modifier and the points spent on the hit. Extra dice from a critical or an investigative spend are asked." value = weaponDamage (stats)  valuedice = damageRoll (weaponDamage (stats), abilityRating (char.General, ability) < 1)  editable = none }
+}
+
+unarmedStats = { Ability = "Warfare"  Damage = -2  Range = "Point Blank" }
+
+swayStats = { Ability = "Sway"  Damage = 0  Range = "Close" }
+
+attackFor (char, weapon) = weaponAttack (char, weapon.Name, weaponAbility (weapon.data.weaponStats.Stats), weapon.data.weaponStats.Stats)
+
+drives = ["Ambition", "Curiosity", "Duty", "Faith", "Greed", "Justice", "Love", "Revenge", "Thrills", "Other"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Health, Morale, Combat, Attacks, General, Hero] }
+    Hero = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Profession = string { description = "What the hero does for coin: duellist, thief, scholar, priest, sorcerer." }
+        Drive = string { description = "What pushes the hero into trouble." keys = drives }
+        Heritage = string { description = "Where the hero comes from and who they were raised by." }
+        'Refresh Tokens' = integer { description = "Tokens the GM gave for beating foes (1 for a mook, 3 for a named foe, 5 for a major one). Take one to refresh a general ability fully; unused ones are lost at the next scene." default = 0  minvalue = 0  editable = live }
+        Corruption = integer { description = "The taint sorcery leaves on its user. It grows as you cast." default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4" }
+        Description = string { description = "Looks, manner and reputation in the city." multiline = true }
+    }
+
+    Health = table
+    {
+        description = "Physical harm. Below 0 you are hurt, at -6 seriously wounded, below -10 defeated (dead, if a weapon did it)."
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Health rating." default = 4  minvalue = 1 }
+        Pool = integer { description = "Health left, down to -11." default = Rating  minvalue = -11  maxvalue = Rating  editable = live }
+        Test = integer { description = "Health test to stay up: d6 plus Health spent against 4." value = Pool  valuedice = generalTest (poolField ("characterTable", "Health", "Health"), "Health", Rating, Pool, -10, 0, "Difficulty", false)  editable = none }
+        State = string { value = healthState (Pool)  visible = none  indicator = "#d64545" }
+    }
+
+    Morale = table
+    {
+        description = "Courage and will. Sway attacks take it away; below 0 you are unstable, at -6 panicked, below -10 broken."
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Morale rating." default = 4  minvalue = 1 }
+        Pool = integer { description = "Morale left, down to -11." default = Rating  minvalue = -11  maxvalue = Rating  editable = live }
+        Test = integer { description = "Morale test to keep going: d6 plus Morale spent against 4." value = Pool  valuedice = generalTest (poolField ("characterTable", "Morale", "Morale"), "Morale", Rating, Pool, -10, 0, "Difficulty", false)  editable = none }
+        State = string { value = moraleState (Pool)  visible = none  indicator = "#e8913a" }
+    }
+
+    Combat = table
+    {
+        description = "What foes must roll to hurt you. Spend 1 investigative point for +3 to a threshold against one attack, or Armor 4 for a round."
+        tableLayout = layout { columns = 2 }
+        'Health Threshold' = integer { description = "What a Warfare or Sorcery attack must roll to hit you: 3, or 4 with Athletics 8 or more." value = threshold (abilityRating (General, "Athletics"))  editable = none }
+        'Morale Threshold' = integer { description = "What a Sway attack must roll to hit you: 3, or 4 with Sway 8 or more." value = threshold (abilityRating (General, "Sway"))  editable = none }
+        Armor = integer { description = "Points taken off each hit." default = 0  minvalue = 0  editable = live }
+        'Fighting With' = string { description = "The ability you fight with this fight." keys = fightingNames  default = "Warfare"  editable = live }
+        Initiative = integer { description = "Popcorn order: the GM picks who starts and each one who acts picks the next. This sorts by your fighting rating." value = abilityRating (General, Combat.'Fighting With')  valuedice = initiativeDice (Combat.'Fighting With', abilityRating (General, Combat.'Fighting With'))  editable = none }
+    }
+
+    Social = table
+    {
+        description = "Social investigative abilities: getting people to talk and to help."
+        Charm = investigativeAbility ("Social", "Charm")
+        Command = investigativeAbility ("Social", "Command")
+        Intimidation = investigativeAbility ("Social", "Intimidation")
+        'Liars Tell' = investigativeAbility ("Social", "Liars Tell")
+        Nobility = investigativeAbility ("Social", "Nobility")
+        Servility = investigativeAbility ("Social", "Servility")
+        Taunt = investigativeAbility ("Social", "Taunt")
+        Trustworthy = investigativeAbility ("Social", "Trustworthy")
+        Wealth = investigativeAbility ("Social", "Wealth")
+    }
+
+    Academic = table
+    {
+        description = "Academic investigative abilities: what the hero has learned."
+        Bureaucracy = investigativeAbility ("Academic", "Bureaucracy")
+        History = investigativeAbility ("Academic", "History")
+        Languages = investigativeAbility ("Academic", "Languages")
+        Law = investigativeAbility ("Academic", "Law")
+        Leechcraft = investigativeAbility ("Academic", "Leechcraft")
+        Religion = investigativeAbility ("Academic", "Religion")
+        'Sorcerous Lore' = investigativeAbility ("Academic", "Sorcerous Lore")
+    }
+
+    Technical = table
+    {
+        description = "Technical investigative abilities: the hands and the eyes."
+        Craft = investigativeAbility ("Technical", "Craft")
+        'Felonious Intent' = investigativeAbility ("Technical", "Felonious Intent")
+        Forgery = investigativeAbility ("Technical", "Forgery")
+        Scrutiny = investigativeAbility ("Technical", "Scrutiny")
+        Streetwise = investigativeAbility ("Technical", "Streetwise")
+    }
+
+    General = table
+    {
+        description = "General abilities. A test is d6 plus the points you spend against a Difficulty, usually 4. Warfare, Sway and Sorcery are also attacks."
+        Athletics = generalAbility ("Athletics")
+        'Bind Wounds' = generalAbility ("Bind Wounds")
+        Preparedness = generalAbility ("Preparedness")
+        Sneaking = generalAbility ("Sneaking")
+        Sorcery = generalAbility ("Sorcery")
+        Sway = generalAbility ("Sway")
+        Warfare = generalAbility ("Warfare")
+    }
+
+    Refreshes = table
+    {
+        description = "Pools come back at the end of the adventure; refresh tokens bring back one general ability at once."
+        tableLayout = layout { columns = 3  rowTitle = hidden }
+        'New scene' = button { description = "Unused refresh tokens are lost."  editable = live  onClick = updates { (root.Hero.'Refresh Tokens') = 0 } }
+        'Fully healed' = button { description = "Health back to the rating."  editable = live  onClick = updates { (root.Health.Pool) = Health.Rating } }
+        'Morale restored' = button { description = "Morale back to the rating."  editable = live  onClick = updates { (root.Morale.Pool) = Morale.Rating } }
+        'End of adventure' = button
+        {
+            description = "Every investigative and general pool refreshes."
+            editable = live
+            onClick = updates
+            {
+                (root.Social.Charm.Pool) = abilityRating (characterTable.Social, "Charm")
+                (root.Social.Command.Pool) = abilityRating (characterTable.Social, "Command")
+                (root.Social.Intimidation.Pool) = abilityRating (characterTable.Social, "Intimidation")
+                (root.Social.'Liars Tell'.Pool) = abilityRating (characterTable.Social, "Liars Tell")
+                (root.Social.Nobility.Pool) = abilityRating (characterTable.Social, "Nobility")
+                (root.Social.Servility.Pool) = abilityRating (characterTable.Social, "Servility")
+                (root.Social.Taunt.Pool) = abilityRating (characterTable.Social, "Taunt")
+                (root.Social.Trustworthy.Pool) = abilityRating (characterTable.Social, "Trustworthy")
+                (root.Social.Wealth.Pool) = abilityRating (characterTable.Social, "Wealth")
+                (root.Academic.Bureaucracy.Pool) = abilityRating (characterTable.Academic, "Bureaucracy")
+                (root.Academic.History.Pool) = abilityRating (characterTable.Academic, "History")
+                (root.Academic.Languages.Pool) = abilityRating (characterTable.Academic, "Languages")
+                (root.Academic.Law.Pool) = abilityRating (characterTable.Academic, "Law")
+                (root.Academic.Leechcraft.Pool) = abilityRating (characterTable.Academic, "Leechcraft")
+                (root.Academic.Religion.Pool) = abilityRating (characterTable.Academic, "Religion")
+                (root.Academic.'Sorcerous Lore'.Pool) = abilityRating (characterTable.Academic, "Sorcerous Lore")
+                (root.Technical.Craft.Pool) = abilityRating (characterTable.Technical, "Craft")
+                (root.Technical.'Felonious Intent'.Pool) = abilityRating (characterTable.Technical, "Felonious Intent")
+                (root.Technical.Forgery.Pool) = abilityRating (characterTable.Technical, "Forgery")
+                (root.Technical.Scrutiny.Pool) = abilityRating (characterTable.Technical, "Scrutiny")
+                (root.Technical.Streetwise.Pool) = abilityRating (characterTable.Technical, "Streetwise")
+                (root.General.Athletics.Pool) = abilityRating (characterTable.General, "Athletics")
+                (root.General.'Bind Wounds'.Pool) = abilityRating (characterTable.General, "Bind Wounds")
+                (root.General.Preparedness.Pool) = abilityRating (characterTable.General, "Preparedness")
+                (root.General.Sneaking.Pool) = abilityRating (characterTable.General, "Sneaking")
+                (root.General.Sorcery.Pool) = abilityRating (characterTable.General, "Sorcery")
+                (root.General.Sway.Pool) = abilityRating (characterTable.General, "Sway")
+                (root.General.Warfare.Pool) = abilityRating (characterTable.General, "Warfare")
+            }
+        }
+    }
+
+    Leverage = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Secrets, debts and favours the hero holds over someone. Use one to get your way without a fight."
+        singular = "Leverage"
+        editable = character
+        valueType = custom
+        {
+            Over = string {}
+            What = string {}
+            Used = bool { default = false  editable = live }
+        }
+    }
+
+    Allegiances = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Factions of the city that help the hero, and the ones that want them gone."
+        singular = "Allegiance"
+        editable = character
+        valueType = custom
+        {
+            Faction = string {}
+            Standing = string { keys = ["Ally", "Enemy"]  default = "Ally" }
+            Points = integer { default = 1  minvalue = 0  editable = live }
+        }
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against the target's threshold, and damage rolls."
+        source = concat ([weaponAttack (characterTable, "Unarmed", "Warfare", unarmedStats), weaponAttack (characterTable, "Words", "Sway", swayStats)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Spells = list
+    {
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Lasting Harm' = string { description = "Scars, curses and fears left by defeat." multiline = true }
+        'City Notes' = string { description = "Contacts, hideouts and debts around the city." multiline = true }
+    }
+}
+
+creatureTest (name, rating, pool, label, attack) = generalTest (poolField ("creatureTable", "Abilities", name), name, rating, pool, 0, 0, label, attack)
+
+creatureAbility (name) = custom
+{
+    Rating = integer { default = 0  minvalue = 0 }
+    Pool = integer { default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { value = Pool  valuedice = creatureTest (name, Rating, Pool, if name == "Sway" then "Morale Threshold" else "Health Threshold", name == "Warfare" or name == "Sway" or name == "Sorcery")  editable = none }
+}
+
+foeTokens (kind) =
+    switch kind
+        case "Mook" then 1
+        case "Major" then 5
+        else 3
+
+creatureAttack (char, name, ability, bonus, band) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { value = abilityPool (char.Abilities, ability)  valuedice = creatureTest (ability, abilityRating (char.Abilities, ability), abilityPool (char.Abilities, ability), targetLabel (ability), true)  action = attackKind (band)  reach = 2  range = rangeMetres (band)  editable = none }
+    Damage = modifier { value = bonus  valuedice = damageRoll (bonus, false)  editable = none }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Profile, Abilities, Attacks] }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Mook, named foe or major foe." keys = ["Mook", "Named", "Major"]  default = "Named" }
+        'Health Threshold' = integer { description = "What a hero's Warfare or Sorcery must roll to hit it." default = 3 }
+        'Morale Threshold' = integer { description = "What a hero's Sway must roll to hit it." default = 3 }
+        Armor = integer { description = "Points taken off each hit." default = 0  minvalue = 0 }
+        'Refresh Tokens' = integer { description = "Tokens the heroes earn for beating it." value = foeTokens (Kind)  editable = none }
+        Initiative = integer { description = "Popcorn order; this sorts by its best fighting rating." value = max (Abilities.Warfare.Rating, Abilities.Sway.Rating, Abilities.Sorcery.Rating)  valuedice = initiativeDice ("", max (Abilities.Warfare.Rating, Abilities.Sway.Rating, Abilities.Sorcery.Rating))  editable = none }
+        Defeated = string { value = if Abilities.Health.Pool < 0 or Abilities.Morale.Pool < 0 then "Defeated" else ""  visible = none  indicator = "#d64545" }
+    }
+    Abilities = table
+    {
+        description = "Ratings and pools. The GM spends from them like a player. Foes are out of the fight when Health or Morale drops below 0."
+        tableLayout = layout { columns = 3  size = wide }
+        Health = creatureAbility ("Health")
+        Morale = creatureAbility ("Morale")
+        Warfare = creatureAbility ("Warfare")
+        Sway = creatureAbility ("Sway")
+        Sorcery = creatureAbility ("Sorcery")
+        Athletics = creatureAbility ("Athletics")
+        'Other Abilities' = string { description = "Other abilities, such as Sneaking 6." }
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Its weapons, words and spells, with the ability each uses and the damage modifier."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Ability = string { keys = fightingNames  default = "Warfare" }
+            Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
+            Range = string { keys = ["Point Blank", "Close", "Medium", "Long"]  default = "Point Blank" }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against a hero's threshold, and damage rolls."
+        source = map ((weapon)->creatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Warfare"), valueOr (weapon, "Damage", 0), valueOr (weapon, "Range", "Point Blank")), creatureTable.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = creatureAttack
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+factionTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/serpentine/faction-entity.svg"  important = [Faction] }
+    Faction = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Guild, noble house, temple, gang, cult or sorcerous society." keys = ["Guild", "Noble House", "Temple", "Gang", "Cult", "Society", "Other"]  default = "Guild" }
+        Leader = string { description = "Who gives the orders." }
+        Seat = string { description = "Where it meets and keeps its treasure." }
+        Goal = string { description = "What it wants from the city." }
+        Standing = string { description = "How it feels about the heroes." keys = ["Ally", "Neutral", "Enemy"]  default = "Neutral"  editable = live }
+        Power = integer { description = "How much weight it throws around, 1 to 5." default = 2  minvalue = 1  maxvalue = 5 }
+        Hostile = string { value = if Faction.Standing == "Enemy" then "Enemy" else ""  visible = none  indicator = "#d64545" }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Members = string { multiline = true }
+        Secrets = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        Ability = string { description = "The ability used to attack." keys = fightingNames  default = "Warfare" }
+        Range = string { description = "The longest range band it reaches." keys = ["Point Blank", "Close", "Medium", "Long"]  default = "Point Blank" }
+        Damage = modifier { description = "Damage modifier added to the d6." default = 0 }
+        Notes = string {}
+    }
+}
+
+armourStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg"  sortedBy = sort { prefix = "" sort = Stats.Armor } }
+    Stats = table
+    {
+        Armor = integer { description = "Points taken off each hit." default = 1 }
+        Notes = string {}
+    }
+}
+
+spellStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/serpentine/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { description = "What the spell does." keys = ["Attack", "Ward", "Divination", "Curse", "Other"]  default = "Attack" }
+        Cost = string { description = "Sorcery points or Corruption it costs." }
+        Effect = string { multiline = true }
+    }
+}
+
+equipmentStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg"  sortedBy = sort { prefix = "" sort = Stats.Notes } }
+    Stats = table
+    {
+        Notes = string {}
+    }
+}
+
+serpentineNameSetting = nameSetting
+{
+    name = "Serpentine city"
+    characters = [generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }, generator { library = "Sword and sorcery" variant = "Sorcerer" }]
+    creatures = [generator { library = "Sword and sorcery" variant = "Demon" }, generator { library = "Sword and sorcery" variant = "Sorcerer" }, generator { library = "Desert realms" variant = "Man" }]
+    Factions = [generator { library = "Tower city" variant = "Society" }]
+    Location = [generator { library = "Tower city" variant = "District" }, generator { library = "Tower city" variant = "Tavern" }, generator { library = "Sword and sorcery" variant = "Ruin" }]
+}
+
+SwordsOfTheSerpentine = system
+{
+    hints = [
+        hint
+        {
+            title = "Clues are free"
+            topic = "Getting started"
+            text = ["A hero with 1 or more in the right investigative ability always gets the core clue. Never roll for clues.", "Spent investigative points buy more: a favour, a shortcut, or +3 to a general test, a threshold or Armor 4 for a round."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["A general test is d6 plus the points spent against a Difficulty, usually 4. The roll asks what you spend and the Difficulty; leave the Difficulty empty if only the GM knows it.", "Press Pay in the roll window to take the points off the pool. Hurt or unstable heroes take 1 off the die, seriously wounded or panicked ones 2."]
+        },
+        hint
+        {
+            title = "Fights"
+            topic = "Combat"
+            text = ["Warfare and Sorcery attack Health, Sway attacks Morale, each against the target's threshold. Every 5 over the threshold adds a damage die; points spent on the hit add to the damage.", "Order is popcorn: the GM picks who starts, then whoever acts picks the next. Beaten foes give refresh tokens: 1 for a mook, 3 named, 5 major."]
+        },
+        hint
+        {
+            title = "Factions"
+            topic = "Characters"
+            text = ["The city is run by guilds, houses, temples and gangs. Make them as Factions and list your heroes' allies and enemies under Allegiances."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    entityTypeNames = [entityTypeName ("Character", "Hero", "Heroes"), entityTypeName ("Creature", "Foe", "Foes")]
+    extraEntityTypes = [entityTypeDescription ("Factions", "faction", false, "/systems/serpentine/faction-entity.svg", [])]
+    Factions = factionTable
+    Weapons = weaponStats
+    Armour = armourStats
+    Spells = spellStats
+    Equipment = equipmentStats
+    secondaryTypes = ["Weapons", "Armour", "Spells", "Equipment"]
+    description = "Swords of the Serpentine: GUMSHOE sword and sorcery in a decadent city"
+    initiativeCompare (item1, item2) = initiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/serpentine/serpentine.css"]
+    libraries = ["/systems/names/barbarian.json", "/systems/names/desert.json", "/systems/names/towercity.json"]
+    nameSettings = [serpentineNameSetting, swordAndSorceryNameSetting, desertRealmsNameSetting]
+}
