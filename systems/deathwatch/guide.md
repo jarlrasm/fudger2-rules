@@ -18,7 +18,7 @@ Roll **d100** and get the **target** or less. The target is a characteristic (or
 | Very Hard | -30 |
 | Hellish | -60 |
 
-Every full 10 the roll is under the target is a **degree of success**; every full 10 over is a **degree of failure**. A roll of 100 always fails. **Basic** skills untrained test at half the characteristic, **advanced** skills can't be used untrained (the sheet shows 0), Trained uses the full characteristic, and mastery adds +10 or +20. Each level of **fatigue** gives -10 to tests; more fatigue than the Toughness bonus and the Battle-Brother passes out.
+Every full 10 the roll is under the target is a **degree of success**; every full 10 over is a **degree of failure**. A roll of 100 always fails. **Basic** skills untrained test at half the characteristic, **advanced** skills can't be used untrained (the sheet shows 0), Trained uses the full characteristic, and mastery adds +10 or +20. Any **fatigue** gives -10 to tests (one penalty, however many levels); more fatigue than the Toughness bonus and the Battle-Brother passes out.
 
 A characteristic's **bonus** is its tens digit, multiplied by its **Unnatural** multiplier. Every Space Marine has Unnatural Strength and Toughness (x2), and power armour adds +20 to Strength first, so a Strength of 45 in armour has a bonus of 12. Strength bonus adds to melee damage, Toughness bonus soaks damage, Agility bonus gives initiative and movement.
 
