@@ -5,7 +5,7 @@ Call for a check only when failure is interesting. The player rolls **2d6 + skil
 
 ## Combat
 - **Initiative:** each side rolls **1d8 + best DEX modifier**; PCs win ties. Individual initiative (d8 + own DEX) is an option.
-- **Attack:** **d20 + attack bonus + combat skill (Stab, Shoot or Punch) + attribute modifier**, equal to or over the target's **AC** hits. No skill at all is −2. The roll asks for the target's AC. Long range is −2; one-handed and thrown attacks in melee are −4, bows can't be shot in melee.
+- **Attack:** **d20 + attack bonus + combat skill (Stab, Shoot or Punch) + attribute modifier**, equal to or over the target's **AC** hits. A natural 20 always hits and a natural 1 always misses. No skill at all is −2. The roll asks for the target's AC. Long range is −2; one-handed and thrown attacks in melee are −4, bows can't be shot in melee.
 - **Damage** is the weapon die plus the attribute modifier; a full **Warrior** adds half their level, rounded up (Killing Blow), to damage and Shock.
 - **Shock:** many melee weapons list Shock such as 2/AC 15. On a miss against a target with AC at or under that number, it still takes the Shock (plus the attribute modifier). "−" means any AC. A shield ignores the first Shock each round; Total Defense ignores it all. A hit never does less than the Shock would have.
 - **Veteran's Luck:** once per scene a full Warrior turns their own miss into a hit (the attack roll offers it) or an enemy's hit on them into a miss.
@@ -32,7 +32,7 @@ Readied items up to half STR, Stowed up to STR. Pulling out a Stowed item is a M
 Stat lines give HD, AC, attack bonus (x2 for two attacks), damage, Shock, Move, Morale, Instinct, Skill and Save. Check **Morale** (2d6 over ML: they break) when the first of them falls, when the fight turns, or at terrifying magic. Roll **Instinct** (d10 at or under it: something rash) when they are confused, goaded or panicked. Make a reaction roll (2d6, + CHA of whoever greets them) before swords come out.
 
 ## Factions
-Each faction has Cunning, Force and Wealth (1–8), Magic, Treasure, HP and assets. Each faction turn: roll d8 for order, **Collect Income** (half Wealth plus a quarter of Force and Cunning, rounded up), pay upkeep, use asset abilities, take one action with all its assets (Attack, Move, Repair, Expand Influence, Create, Hide or Sell Asset), and check its goal. An attack rolls **d10 + attacker's attribute** against **d10 + defender's**; the defender wins ties. A success deals the asset's attack damage, a failure takes the defender's counterattack. Damage to a Base of Influence also comes off the faction's HP. The Assets library lists the SRD's assets by attribute and rating.
+Each faction has Cunning, Force and Wealth (1–8), Magic, Treasure, HP and assets. Each faction turn: roll d8 for order, **Collect Income** (half Wealth plus a quarter of Force and Cunning, rounded up), pay upkeep, use asset abilities, take one action with all its assets (Attack, Move, Repair, Expand Influence, Create, Hide or Sell Asset), and check its goal. An attack rolls **d10 + attacker's attribute** against **d10 + defender's**; a higher attack deals the asset's attack damage, a lower one takes the defender's counterattack, and on a tie both happen. Damage to a Base of Influence also comes off the faction's HP. The Assets library lists the SRD's assets by attribute and rating.
 
 ## Style
 A sandbox: build a region of ruins, lairs, settlements and factions with their own goals, let the players choose where to go, and run a faction turn between adventures.

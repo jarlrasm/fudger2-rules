@@ -7,7 +7,7 @@ Epic fantasy in the old percentile style. The heroes are bold folk of many kins 
 - Every roll is an **open-ended d100** plus a bonus. A natural 96 to 100 rolls again and adds (and again on another 96+). A natural 01 to 05 rolls again and **subtracts**; the roll window offers that second roll as a button.
 - Skill rolls are read on one scale: **4 or less** critical failure, **5 to 74** failure, **75 to 99** partial success (it works, with a cost or only partly), **100 to 174** success, **175 or more** outstanding success.
 - The roll asks first for a **modifier** (help from others is about +10 each, good tools, extra time, the hero's own Drive at +10) and then a **difficulty**: Routine +30, Easy +20, Light +10, Standard +0, Challenging -10, Hard -20, Very Hard -30, Extremely Hard -40, Heroic -50, Sheer Folly -60, Insane -70.
-- A skill bonus is 5 per rank plus the stat bonus, the vocation bonus and special bonuses (kin, culture, items). The sheet adds them; the Activity Penalty is taken off every roll for you.
+- A skill bonus is 5 per rank plus the stat bonus, the vocation bonus and special bonuses (kin, culture, items). The sheet adds them; the Activity Penalty is taken off every roll but Toughness and Willpower saves for you.
 - **Saves** (Toughness against poison, disease and bodily harm; Willpower against fear, illusion and mind control) are open-ended rolls against **50 plus five times the attack level** of the effect. The result says by how much the save passed or failed; many effects last longer the worse the failure.
 
 ## Drive and Passions
@@ -19,7 +19,7 @@ Epic fantasy in the old percentile style. The heroes are bold folk of many kins 
 
 - Each round runs in phases: readied spells (Spell A), readied missiles (Ranged A), melee from the longest weapons to the shortest, other missiles (Ranged B), then other spells (Spell B). Each combatant picks a **Phase** on the sheet; Initiative sorts by phase, with Swiftness breaking ties. Actions are full, half or free: one full and one free, or two halves.
 - An **attack** is open-ended d100 plus the combat bonus (CB), less the target's **Defence**. The result is read on the weapon's **attack table** (Edged, Blunt, Missile, Grappling, Beast, or a spell's Bolt or Area table) under the target's armour type (None, Light, Medium, Heavy), and is capped at the weapon's Max. The table gives hits (Health lost) and often a critical of some severity: Superficial, Light, Moderate, Grievous or Lethal.
-- A total of 4 or less is a **fumble**: something goes wrong with the weapon or the attack.
+- A natural roll within the weapon's **fumble range** (Fumble on the weapon, usually 1-2) is a **fumble**: something goes wrong with the weapon or the attack, whatever the bonuses.
 - **Parry**: a fighter may move some CB into Defence for the round; put it in the Parry field and the attacks drop by the same amount.
 - **Critical strikes** roll d100 (not open-ended) plus the severity's bonus on the critical table for the weapon (cut, impact, pierce, grapple, beast, fire, frost, lightning, dark magic). Criticals bring extra hits, Bleed per round, Stun rounds, Prone, Held, activity penalties, crippled limbs or death.
 - If you have no tables at hand, improvise (this is our rule of thumb, not the book's): a result under about 70 misses, 70 to 99 deals a few hits, and from 100 up it deals more hits and a critical whose severity grows every 25 points or so; heavier armour turns more blows into plain hits.

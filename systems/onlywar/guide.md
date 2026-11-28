@@ -27,7 +27,7 @@ Roll **d100** and get the **target** or less. The target is a characteristic (or
 
 A success is **one degree of success**, plus one for each step the tens digit of the roll is below the target's; a failure counts its **degrees of failure** the same way. 01 always succeeds and 100 always fails.
 
-Skills have ranks: **Known** (+0), **Trained** (+10), **Experienced** (+20) and **Veteran** (+30). An untrained skill tests at -20, and the specialist skills (Common Lore, Forbidden Lore, Scholastic Lore, Linguistics, Navigate, Operate, Trade) can't be used untrained (the sheet shows 0). Each level of **fatigue** gives -10 to tests; more fatigue than the Toughness bonus and the Guardsman passes out.
+Skills have ranks: **Known** (+0), **Trained** (+10), **Experienced** (+20) and **Veteran** (+30). An untrained skill tests at -20, and the specialist skills (Common Lore, Forbidden Lore, Scholastic Lore, Linguistics, Navigate, Operate, Trade) can't be used untrained (the sheet shows 0). Any **fatigue** gives -10 to tests, however many levels; more fatigue than the Toughness bonus and the Guardsman passes out.
 
 A characteristic's **bonus** is its tens digit (times an Unnatural multiplier, as for an Ogryn). Strength bonus adds to melee damage, Toughness bonus soaks damage, Agility bonus gives initiative and movement.
 

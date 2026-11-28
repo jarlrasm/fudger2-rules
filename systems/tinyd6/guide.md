@@ -1,7 +1,7 @@
 # TinyD6 (Tiny Dungeon 2e)
 
 ## Tests
-Anything risky is a **Test**: roll 2d6, and if any die shows 5 or 6 it succeeds. **Advantage** (a fitting trait, the family trade, a clever plan) rolls 3d6; **Disadvantage** (bad footing, an unfamiliar weapon) rolls 1d6. They cancel each other and never stack, so a roll is always 1, 2 or 3 dice. The sheet asks for Advantage (+1) or Disadvantage (−1) and then what a die must show, 5 by default. Use 6 only for something truly hard; there is no difficulty number otherwise. The result says how many dice hit; one is enough.
+Anything risky is a **Test**: roll 2d6, and if any die shows 5 or 6 it succeeds. **Advantage** (a fitting trait, the family trade, a clever plan) rolls 3d6; **Disadvantage** (bad footing, an unfamiliar weapon) rolls 1d6. They never stack, and Disadvantage always wins: any Disadvantage means 1d6, even on an attack that has Advantage from a mastered weapon. A roll is always 1, 2 or 3 dice. The sheet asks for Advantage (+1) or Disadvantage (−1) and then what a die must show, 5 by default. Use 6 only for something truly hard; there is no difficulty number otherwise. The result says how many dice hit; one is enough.
 
 ## Characters
 A character is a **heritage** (Human, Dwarf, Elf, Fae, Goblin, Karhu, Salimar, Treefolk...), which sets starting Hit Points (usually 6, fewer for small folk, more for big ones) and gives one heritage trait, plus three **traits** chosen from the list. Traits give Advantage in their area or let the character do something special. Each character is proficient with one **weapon group** (Light Melee, Heavy Melee or Ranged) and has one **mastered weapon**, a **family trade** (Advantage on tests it covers) and a **belief**.
