@@ -1,0 +1,737 @@
+#include "/systems/common.frules"
+
+attributeNames = ["Brawn", "Nerves", "Smooth", "Focus", "Crime"]
+
+withNames = ["Usual", "Brawn", "Nerves", "Smooth", "Focus", "Crime"]
+
+difficultyNames = ["Basic", "Double Basic", "Critical", "Double Critical", "Extreme", "Double Extreme", "Impossible"]
+
+faces = [1, 2, 3, 4, 5, 6]
+
+needFor (level) =
+    switch level
+        case 1 then 1
+        case 2 then 2
+        case 3 then 3
+        case 4 then 6
+        case 5 then 9
+        case 6 then 18
+        case 7 then 27
+        else 0
+
+faceCount (rolls, f) = count (filter ((x)->x == f, rolls))
+
+setValue (n) =
+    if n >= 6 then 81
+    else if n == 5 then 27
+    else if n == 4 then 9
+    else if n == 3 then 3
+    else if n == 2 then 1
+    else 0
+
+setName (n) =
+    if n >= 6 then "Jackpot"
+    else if n == 5 then "Impossible"
+    else if n == 4 then "Extreme"
+    else if n == 3 then "Critical"
+    else "Basic"
+
+units (rolls) = sum (map ((f)->setValue (faceCount (rolls, f)), faces))
+
+jackpot (rolls) = count (filter ((f)->faceCount (rolls, f) >= 6, faces)) > 0
+
+keptDice (rolls) = filter ((x)->faceCount (rolls, x) >= 2, rolls)
+
+restDice (rolls) = filter ((x)->faceCount (rolls, x) < 2, rolls)
+
+ones (rolls) = faceCount (rolls, 1)
+
+tierFaces (rolls, n) = filter ((f)->if n >= 6 then faceCount (rolls, f) >= 6 else faceCount (rolls, f) == n, faces)
+
+setLabel (n, f) = setName (n) + " (" + toString (f) + "s)"
+
+tierLabels (rolls, n) = map ((f)->setLabel (n, f), tierFaces (rolls, n))
+
+setsList (rolls) = concat (concat (concat (concat (tierLabels (rolls, 6), tierLabels (rolls, 5)), tierLabels (rolls, 4)), tierLabels (rolls, 3)), tierLabels (rolls, 2))
+
+joinPlus (list) = fold ("", (acc, x)->if acc == "" then x else acc + " + " + x, list)
+
+setsText (rolls) = if count (setsList (rolls)) == 0 then "No Successes" else joinPlus (setsList (rolls))
+
+pick (f, n) = { Face = f  Size = n }
+
+noSet = { Face = 0  Size = 99 }
+
+lowestSet (rolls) = fold (noSet, (acc, f)->if faceCount (rolls, f) >= 2 and faceCount (rolls, f) < acc.Size then pick (f, faceCount (rolls, f)) else acc, faces)
+
+dropSet (rolls) = filter ((x)->x != lowestSet (rolls).Face, rolls)
+
+verdict (rolls, need) =
+    if jackpot (rolls) then ": Jackpot, six of a kind: you direct the next turn"
+    else if need == 0 then ""
+    else if units (rolls) > need then ": Higher Success, " + toString (units (rolls) - need) + " Basic to spare"
+    else if units (rolls) == need then ": Success"
+    else ": Failure"
+
+dangerText (rolls, need, mode) =
+    if mode == "Danger" and need > 0 and units (rolls) < need then ", lose " + toString (max (0, min (12, need) - units (rolls))) + " Grit"
+    else ""
+
+gambleText (rolls, mode) =
+    if mode == "Gamble" and ones (rolls) > 0 then ", the Gamble costs " + toString (ones (rolls)) + " Grit"
+    else ""
+
+ogOutcome (rolls, need) =
+    if jackpot (rolls) then "Jackpot success"
+    else if need == 0 and units (rolls) > 0 then "Success"
+    else if need == 0 then "Failure"
+    else if units (rolls) > need then "Higher Success"
+    else if units (rolls) == need then "Success"
+    else "Failure"
+
+pushKind (rolls, stage, free) =
+    if count (restDice (rolls)) == 0 then ""
+    else if stage == 0 and free > 0 then "Free Re-roll"
+    else if stage == 0 and units (rolls) > 0 then "Re-roll"
+    else if stage == 1 then "All In"
+    else ""
+
+pushLabelFor (kind) =
+    if kind == "Free Re-roll" then "Free Re-roll"
+    else if kind == "Re-roll" then "Re-roll (risk a Success)"
+    else "All In (risk every Success)"
+
+ogResult (rolls, need, stage, free, spend, mode, note) =
+{
+    Text = setsText (rolls) + verdict (rolls, need) + note + dangerText (rolls, need, mode) + gambleText (rolls, mode)
+    Value = units (rolls)
+    Outcome = ogOutcome (rolls, need)
+    Push = if pushKind (rolls, stage, free) == "" then 0 else ogPush (rolls, need, pushKind (rolls, stage, free), mode)
+    PushLabel = pushLabelFor (pushKind (rolls, stage, free))
+    PushSets = if pushKind (rolls, stage, free) == "Free Re-roll" then spend else []
+}
+
+ogLostAll (rolls, need, mode) =
+{
+    Text = "All In failed: every Success is lost" + dangerText ([], need, mode) + gambleText (rolls, mode)
+    Value = 0
+    Outcome = "Failure"
+}
+
+ogPush (rolls, need, kind, mode) = ([dice { number = count (restDice (rolls))  sides = 6  label = kind }],
+    ((baseline, throws)->ogAfter (rolls, concat (keptDice (rolls), first (throws).rolls), need, kind, mode)))
+
+ogAfter (old, new, need, kind, mode) =
+    if units (new) > units (old) and kind == "All In" then ogResult (new, need, 2, 0, [], mode, ", All In paid off")
+    else if units (new) > units (old) then ogResult (new, need, 1, 0, [], mode, ", better than before")
+    else if kind == "All In" then ogLostAll (new, need, mode)
+    else if kind == "Free Re-roll" then ogResult (old, need, 2, 0, [], mode, ", the Free Re-roll changed nothing")
+    else ogResult (dropSet (new), need, 2, 0, [], mode, ", no better: a " + setName (lowestSet (new).Size) + " is lost")
+
+ogPool (n) = min (9, max (2, n))
+
+ogRoll (pool, level, free, mode) = ([dice { number = ogPool (pool)  sides = 6 }],
+    ((baseline, throws)->ogResult (first (throws).rolls, needFor (level), 0, free, [], mode, "")))
+
+freeSpend (char) = [{ Field = "characterTable.Roll.Free Rerolls"  Value = max (0, char.Roll.'Free Rerolls' - 1) }]
+
+heroDice (char, pool) = ([dice { number = ogPool (pool)  sides = 6 }],
+    ((baseline, throws)->ogResult (first (throws).rolls, needFor (asked), 0, char.Roll.'Free Rerolls', freeSpend (char), char.Roll.Mode, "")))
+
+heroAsk (char, pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", difficultyNames, 1, heroDice (char, pool + n)))
+
+plainAsk (pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", difficultyNames, 1, ogRoll (pool + n, 0, 0, "Action")))
+
+plainDice (pool) = ([dice { number = ogPool (pool)  sides = 6 }],
+    ((baseline, throws)->ogResult (first (throws).rolls, needFor (asked), 0, 0, [], "Action", "")))
+
+npcAsk (pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", difficultyNames, 1, plainDice (pool + n)))
+
+attrScore (char, name) =
+    switch name
+        case "Brawn" then char.Brawn.Score
+        case "Nerves" then char.Nerves.Score
+        case "Smooth" then char.Smooth.Score
+        case "Focus" then char.Focus.Score
+        case "Crime" then char.Crime.Score
+        else 0
+
+attrCondition (char, name) =
+    switch name
+        case "Brawn" then char.Brawn.Condition
+        case "Nerves" then char.Nerves.Condition
+        case "Smooth" then char.Smooth.Condition
+        case "Focus" then char.Focus.Condition
+        case "Crime" then char.Crime.Condition
+        else false
+
+conditionDice (char, name) = (if attrCondition (char, name) then 1 else 0) + (if char.Conditions.Broken then 1 else 0)
+
+rollWith (char, usual) = if char.Roll.With == "Usual" or char.Roll.With == "" then usual else char.Roll.With
+
+attrPool (char, name) = attrScore (char, name) - conditionDice (char, name)
+
+skillPool (char, usual, level) = attrScore (char, rollWith (char, usual)) + level - conditionDice (char, rollWith (char, usual))
+
+skill (usual) = custom
+{
+    Level = integer { description = "Skill points, usually 0 to 3, added to the Attribute's dice." default = 0  minvalue = 0  maxvalue = 5 }
+    Dice = integer { description = "Attribute plus Skill in d6s, 2 to 9. Matching faces are the Successes." value = ogPool (skillPool (characterTable, usual, Level))  valuedice = heroAsk (characterTable, skillPool (characterTable, usual, Level))  editable = none }
+}
+
+heroInitiative = ([1d6], ((baseline, throws)->initiativeResult (10 + first (first (throws).rolls), "Action turn")))
+
+enemyInitiative = ([1d6], ((baseline, throws)->initiativeResult (first (first (throws).rolls), "Reaction turn")))
+
+initiativeResult (n, turn) =
+{
+    Text = toString (n) + " " + turn
+    Value = n
+}
+
+rouletteRoll (bullets) = ([1d6], ((baseline, throws)->rouletteResult (first (first (throws).rolls), bullets)))
+
+rouletteResult (die, bullets) =
+{
+    Text = toString (die) + " against " + toString (bullets) + (if bullets == 1 then " Lethal Bullet" else " Lethal Bullets") + (if die > bullets then ": Narrow Escape, you live; add a Lethal Bullet" else ": Left for Dead, unless a friend spends a Spotlight")
+    Value = die
+    Outcome = if die > bullets then "Success" else "Failure"
+}
+
+spotlightRoll = ([1d6], ((baseline, throws)->spotlightResult (first (first (throws).rolls))))
+
+spotlightResult (die) =
+{
+    Text = toString (die) + (if die <= 3 then ": the Spotlight comes back" else ": the Spotlight is spent")
+    Value = die
+    Outcome = if die <= 3 then "Success" else "Failure"
+}
+
+gritLabels = ["", "", "", "", "", "", "", "Bad", "", "", "", "Hot"]
+
+gritState (lost) =
+    if lost >= 12 then "Out of Grit"
+    else ""
+
+usable (text) = text != "-" and text != "X" and text != "x" and text != "none"
+
+gunStat (gun, field) = valueOr (gun.data.gunStats.Stats, field, "0")
+
+gunMetres (gun) =
+    if usable (gunStat (gun, "Long")) then 100
+    else if usable (gunStat (gun, "Medium")) then 30
+    else if usable (gunStat (gun, "Close")) then 10
+    else 2
+
+gunKind (gun) = if gunMetres (gun) > 2 then "ranged" else "melee"
+
+gunBands (gun) = "Melee " + gunStat (gun, "Melee") + ", Close " + gunStat (gun, "Close") + ", Medium " + gunStat (gun, "Medium") + ", Long " + gunStat (gun, "Long")
+
+attackRow (name, pool, kind, metres, bands) = custom
+{
+    Name = name
+    Dice = integer { value = ogPool (pool)  valuedice = heroAsk (characterTable, pool)  action = kind  reach = 2  range = metres  editable = none }
+    Range = bands
+}
+
+gunRow (char, gun) = attackRow (gun.Name, skillPool (char, "Nerves", char.Nerves.Shoot.Level), gunKind (gun), gunMetres (gun), gunBands (gun))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Grit, Adrenaline, Conditions, Attacks] }
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Role = string { description = "What the Hero does best: the Role gives an Attribute point, Skills, Feats and Gear." }
+        Trope = string { description = "The movie cliche the Hero plays: it adds an Attribute point, Skills and a Feat." }
+        Job = string {}
+        Age = string { description = "Young, Adult or Old: changes the starting Feats, Adrenaline and Lethal Bullets." keys = ["Young", "Adult", "Old"]  default = "Adult" }
+        Catchphrase = string { description = "Say it at the right moment to earn a Spotlight." }
+        Flaw = string { description = "Let it get the Hero into trouble to earn a Spotlight." }
+        Mission = string { description = "What the Hero wants out of this story." }
+        Cash = integer { description = "How much money the Hero can throw around, 1 to 5." default = 1  minvalue = 0  maxvalue = 5  editable = live }
+    }
+
+    Brawn = table
+    {
+        description = "Strength, toughness and fighting. Its Skills: Endure, Fight, Force and Stunt."
+        Score = integer { description = "Brawn, usually 1 to 3, rolled with a Skill as d6s." default = 2  minvalue = 1  maxvalue = 5  valuedice = heroAsk (characterTable, attrPool (characterTable, "Brawn")) }
+        Condition = bool { description = "A Condition on Brawn takes a die from every Brawn roll." default = false  editable = live  indicator = "#d64545"  indicatorLabel = "Brawn Condition" }
+        Endure = skill ("Brawn")
+        Fight = skill ("Brawn")
+        Force = skill ("Brawn")
+        Stunt = skill ("Brawn")
+    }
+
+    Nerves = table
+    {
+        description = "Courage, reflexes and cool under fire. Its Skills: Cool, Drive, Shoot and Survival."
+        Score = integer { description = "Nerves, usually 1 to 3, rolled with a Skill as d6s." default = 2  minvalue = 1  maxvalue = 5  valuedice = heroAsk (characterTable, attrPool (characterTable, "Nerves")) }
+        Condition = bool { description = "A Condition on Nerves takes a die from every Nerves roll." default = false  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Nerves Condition" }
+        Cool = skill ("Nerves")
+        Drive = skill ("Nerves")
+        Shoot = skill ("Nerves")
+        Survival = skill ("Nerves")
+    }
+
+    Smooth = table
+    {
+        description = "Charm, wit and style. Its Skills: Flirt, Leadership, Speech and Style."
+        Score = integer { description = "Smooth, usually 1 to 3, rolled with a Skill as d6s." default = 2  minvalue = 1  maxvalue = 5  valuedice = heroAsk (characterTable, attrPool (characterTable, "Smooth")) }
+        Condition = bool { description = "A Condition on Smooth takes a die from every Smooth roll." default = false  editable = live  indicator = "#e8913a"  indicatorLabel = "Smooth Condition" }
+        Flirt = skill ("Smooth")
+        Leadership = skill ("Smooth")
+        Speech = skill ("Smooth")
+        Style = skill ("Smooth")
+    }
+
+    Focus = table
+    {
+        description = "Brains, attention and know-how. Its Skills: Detect, Fix, Heal and Know."
+        Score = integer { description = "Focus, usually 1 to 3, rolled with a Skill as d6s." default = 2  minvalue = 1  maxvalue = 5  valuedice = heroAsk (characterTable, attrPool (characterTable, "Focus")) }
+        Condition = bool { description = "A Condition on Focus takes a die from every Focus roll." default = false  editable = live  indicator = "#3a7bd5"  indicatorLabel = "Focus Condition" }
+        Detect = skill ("Focus")
+        Fix = skill ("Focus")
+        Heal = skill ("Focus")
+        Know = skill ("Focus")
+    }
+
+    Crime = table
+    {
+        description = "Street smarts, quick hands and dirty tricks. Its Skills: Awareness, Dexterity, Stealth and Streetwise."
+        Score = integer { description = "Crime, usually 1 to 3, rolled with a Skill as d6s." default = 2  minvalue = 1  maxvalue = 5  valuedice = heroAsk (characterTable, attrPool (characterTable, "Crime")) }
+        Condition = bool { description = "A Condition on Crime takes a die from every Crime roll." default = false  editable = live  indicator = "#d4b106"  indicatorLabel = "Crime Condition" }
+        Awareness = skill ("Crime")
+        Dexterity = skill ("Crime")
+        Stealth = skill ("Crime")
+        Streetwise = skill ("Crime")
+    }
+
+    Roll = table
+    {
+        description = "How the next roll is made. Enter bonus dice (Adrenaline, Gear, help) and the Difficulty when you roll."
+        tableLayout = layout { columns = 4  size = wide }
+        Mode = selector { description = "Action: a normal roll. Danger: a failure costs Grit (Basic 1, Critical 3, Extreme 9, Impossible all), less 1 per Basic you rolled. Gamble: every 1 rolled costs a Grit." options = ["Action", "Danger", "Gamble"]  labels = ["Action", "Danger", "Gamble"]  colors = ["", "red", "red"]  default = "Action"  editable = live  save = nosave }
+        With = string { description = "The Director may pair a Skill with another Attribute. Usual rolls each Skill with its own." keys = withNames  default = "Usual"  editable = live }
+        'Free Rerolls' = integer { description = "Free Re-rolls from Feats or the situation. The next roll's push button spends one: it needs no Success and loses nothing." default = 0  minvalue = 0  editable = live }
+        Initiative = integer { description = "There is no initiative: Heroes act together on the Action turn, then enemies on the Reaction turn. The roll only orders the tracker." value = 0  valuedice = heroInitiative  editable = none }
+    }
+
+    Grit = table
+    {
+        description = "Fill a box for each Grit lost. Box 8 (Bad) brings a Condition, box 12 (Hot) gives 2 Adrenaline; past that, play Death Roulette."
+        'Grit lost' = slots { description = "Grit lost so far, out of 12." number = 12  labels = gritLabels  editable = live }
+        State = string { value = gritState ('Grit lost'.realvalue)  visible = none  indicator = "#d64545" }
+        Recover = button
+        {
+            description = "A good night's sleep, a Break the Director allows, or the end of a Shot clears the track."
+            editable = live
+            onClick = updates
+            {
+                (root.Grit.'Grit lost'.realvalue) = 0
+            }
+        }
+    }
+
+    Adrenaline = table
+    {
+        description = "Spend 1 Adrenaline for a die on any roll or to fuel a Feat; 6 buy a Spotlight. Outgunned Adventure calls it Luck."
+        Adrenaline = integer { description = "Start each Shot with 1, at most 6. Gain 2 at the Hot box and more for playing it like a movie." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Spotlight = integer { description = "At most 3. Earned with Catchphrase or Flaw, or for 6 Adrenaline. Spend one for an automatic Extreme Success, to save a friend from Death Roulette or to drop a Condition." default = 0  minvalue = 0  maxvalue = 3  editable = live }
+        'Spotlight back' = integer { description = "After spending a Spotlight roll a d6: on 1 to 3 it comes back." value = 0  valuedice = spotlightRoll  editable = none }
+        'Buy a Spotlight' = button
+        {
+            description = "Trade 6 Adrenaline for a Spotlight."
+            editable = live
+            onClick = updates
+            {
+                (root.Adrenaline.Spotlight) = if Adrenaline >= 6 then min (3, Spotlight + 1) else Spotlight
+                (root.Adrenaline.Adrenaline) = if Adrenaline >= 6 then Adrenaline - 6 else Adrenaline
+            }
+        }
+    }
+
+    'Death Roulette' = table
+    {
+        description = "Out of Grit, roll the revolver: a d6 above your Lethal Bullets and you live, with one more bullet in the chamber."
+        'Lethal Bullets' = integer { description = "Bullets in the chamber, 1 to 6. Heat 6 and 12 add one each." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Roulette = integer { description = "Roll a d6 against the Lethal Bullets." value = 'Lethal Bullets'  valuedice = rouletteRoll ('Lethal Bullets')  editable = none }
+        'Left for Dead' = bool { default = false  editable = live  indicator = "#555555" }
+    }
+
+    Conditions = table
+    {
+        description = "Each Condition takes a die from the rolls it hits. The fourth Condition is always Broken."
+        Broken = bool { description = "One die less on every roll until it is removed." default = false  editable = live  indicator = "#555555" }
+        Suffered = string { description = "The Conditions the Hero suffers and the Attribute each one hits." multiline = true  editable = live }
+    }
+
+    Attacks = list
+    {
+        description = "Fight rolls Brawn + Fight, guns roll Nerves + Shoot. The enemy's Defence is the Difficulty; each Success does 1 Grit, a bigger set 3 times as much."
+        tableLayout = layout { size = wide }
+        source = concat ([attackRow ("Fight", skillPool (characterTable, "Brawn", Brawn.Fight.Level), "melee", 2, "Melee")], map ((gun)->gunRow (characterTable, gun), secondary.Guns))
+        singular = "Attack"
+        editable = none
+        valueType = attackRow
+    }
+
+    Feats = list
+    {
+        source = secondary.Feats
+        singular = "Feat"
+        editable = character
+    }
+
+    Guns = list
+    {
+        source = secondary.Guns
+        singular = "Gun"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Roles = list
+    {
+        description = "The Hero's Role from the library, with its Skills, Feats and Gear."
+        source = secondary.Roles
+        singular = "Role"
+        editable = character
+    }
+
+    Tropes = list
+    {
+        source = secondary.Tropes
+        singular = "Trope"
+        editable = character
+    }
+
+    Experiences = list
+    {
+        description = "Achievements and Experiences earned in play, spent to improve the Hero."
+        singular = "Experience"
+        editable = live
+        valueType = string
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'You Look' = string { description = "How the Hero looks in the opening shot." multiline = true }
+        Ride = string { description = "The Hero's wheels, boat or plane." }
+        Contacts = string { multiline = true }
+    }
+}
+
+enemyDown (grit) = if grit <= 0 then "Down" else ""
+
+enemyTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Enemy] }
+    Enemy = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Goons go down in a hit or two, Bad Guys take more, a Boss carries the fight." keys = ["Goon", "Bad Guy", "Boss"]  default = "Goon" }
+        'Max Grit' = integer { description = "How much harm it takes before it is out of the fight." default = 3  minvalue = 1  maxvalue = 24 }
+        Grit = integer { default = 'Max Grit'  minvalue = 0  editable = live }
+        Attack = string { description = "The Difficulty a Hero must beat to avoid its attacks on the Reaction turn." keys = difficultyNames  default = "Basic" }
+        Defence = string { description = "The Difficulty a Hero must beat to hurt it on the Action turn." keys = difficultyNames  default = "Basic" }
+        Adrenaline = integer { description = "Spent on its Special Actions." default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Strike = string { description = "The Heroes roll against its Attack to avoid the harm." value = "Heroes roll vs " + Attack  action = ranged  editable = none }
+        Initiative = integer { description = "Enemies act on the Reaction turn, after the Heroes." value = 0  valuedice = enemyInitiative  editable = none }
+        Down = string { value = enemyDown (Grit)  visible = none  indicator = "#555555" }
+    }
+    'Enemy Feats' = list
+    {
+        source = secondary.'Enemy Feats'
+        singular = "Enemy Feat"
+        editable = character
+    }
+    'Special Actions' = list
+    {
+        description = "What it can do for Adrenaline."
+        tableLayout = layout { size = wide }
+        singular = "Special Action"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Cost = integer { default = 1 }
+            Effect = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Strong Spots' = string { multiline = true }
+        'Weak Spots' = string { multiline = true }
+    }
+}
+
+heatLabels = ["", "", "", "", "", "Bullet", "", "", "Feat", "", "", "Bullet"]
+
+heatEffects (heat) =
+    if heat >= 12 then "Every Hero has 2 more Lethal Bullets and 1 more Adrenaline; enemies have 1 more Feat point"
+    else if heat >= 9 then "Every Hero has 1 more Lethal Bullet; enemies have 1 more Feat point"
+    else if heat >= 6 then "Every Hero has 1 more Lethal Bullet"
+    else "Not hot yet"
+
+villainTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/outgunned/villain-entity.svg"  important = [Villain, Heat] }
+    Villain = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Scheme = string { description = "What the Villain wants and what happens if nobody stops them." multiline = true }
+        'Max Grit' = integer { default = 12  minvalue = 1  maxvalue = 36 }
+        Grit = integer { default = 'Max Grit'  minvalue = 0  editable = live }
+        Attack = string { keys = difficultyNames  default = "Critical" }
+        Defence = string { keys = difficultyNames  default = "Critical" }
+        Adrenaline = integer { default = 3  minvalue = 0  maxvalue = 12  editable = live }
+        Strike = string { value = "Heroes roll vs " + Attack  action = ranged  editable = none }
+        Initiative = integer { value = 0  valuedice = enemyInitiative  editable = none }
+        Down = string { value = enemyDown (Grit)  visible = none  indicator = "#555555" }
+    }
+    Heat = table
+    {
+        description = "The Director's tension track. It rises as the Heroes cause trouble; at 6, 9 and 12 the story turns deadlier."
+        tableLayout = layout { columns = 2 }
+        Heat = slots { description = "From 0 to 12." number = 12  labels = heatLabels  editable = live  indicator = "#e8913a" }
+        Effects = string { value = heatEffects (Heat.realvalue)  editable = none }
+        Countdown = clock { description = "Turns or scenes until the Villain's plan goes off." segments = 6  editable = live }
+        'Raise the Heat' = button
+        {
+            editable = live
+            onClick = updates
+            {
+                (root.Heat.Heat.realvalue) = min (12, max (0, Heat.realvalue) + 1)
+            }
+        }
+    }
+    'Special Actions' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Special Action"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Cost = integer { default = 1 }
+            Effect = string {}
+        }
+    }
+    'Enemy Feats' = list
+    {
+        source = secondary.'Enemy Feats'
+        singular = "Enemy Feat"
+        editable = character
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Strong Spots' = string { multiline = true }
+        'Weak Spots' = string { multiline = true }
+        Henchmen = string { multiline = true }
+    }
+}
+
+needLabels = ["", "", "Hot", "", "", "Hot", "", "", "Hot", "", "", "", "", "", "", "", "", ""]
+
+speedEffects (speed) =
+    if speed >= 6 then "Every roll has a die less"
+    else if speed == 5 then "Every roll is a Gamble"
+    else ""
+
+rideTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/outgunned/ride-entity.svg"  important = [Ride, Chase] }
+    Ride = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { keys = ["Car", "Motorbike", "Truck", "Boat", "Plane", "Helicopter", "Spaceship", "Beast of Burden", "Pedal Power", "Other"]  default = "Car" }
+        'Starting Speed' = integer { description = "Speed at the start of a chase." default = 1  minvalue = 1  maxvalue = 6 }
+        Speed = integer { description = "Ticked off the Need track at the end of every turn. At 5 every roll is a Gamble, at 6 every roll loses a die." default = 'Starting Speed'  minvalue = 0  maxvalue = 6  editable = live }
+        'Max Armour' = integer { default = 3  minvalue = 1  maxvalue = 6 }
+        Armour = integer { description = "Lost when the driver fails a Reaction roll. At 0 the Ride blows up: 6 Grit to everyone aboard." default = 'Max Armour'  minvalue = 0  editable = live }
+        Effects = string { value = speedEffects (Speed)  editable = none }
+        Wrecked = string { value = if Armour <= 0 then "Wrecked" else ""  visible = none  indicator = "#d64545" }
+        Features = string { multiline = true }
+    }
+    Chase = table
+    {
+        description = "The Need is how far the Heroes must go. Every failed Reaction roll drops Speed by 1."
+        tableLayout = layout { columns = 2 }
+        Need = slots { description = "Distance to the goal, 18 boxes." number = 18  labels = needLabels  editable = live }
+        Countdown = integer { description = "Turns left, if the chase has a limit." default = 0  minvalue = 0  editable = live }
+        'End of turn' = button
+        {
+            description = "Tick the current Speed off the Need track."
+            editable = live
+            onClick = updates
+            {
+                (root.Chase.Need.realvalue) = min (18, max (0, Need.realvalue) + Ride.Speed)
+                (root.Chase.Countdown) = max (0, Countdown - 1)
+            }
+        }
+    }
+}
+
+featStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.'Adrenaline Cost' }
+        filters = [
+            filter { name = "Source" prefix = "" filter = Stats.Source },
+            filter { name = "Use" prefix = "" filter = Stats.Use }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Adrenaline Cost' = integer { default = 0  minvalue = 0 }
+        Use = string { keys = ["Always active", "Quick Action", "Full Turn", "Reaction", "Once per Shot"]  default = "Always active" }
+        Source = string { keys = ["Role", "Trope", "Age", "Weapon", "Other"]  default = "Role" }
+        Restricted = bool { description = "Ticked for Feats that can only be taken when the Hero is made." default = false }
+    }
+}
+
+roleStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        filters = [filter { name = "Attribute" prefix = "" filter = Stats.Attribute }]
+    }
+    Stats = table
+    {
+        Attribute = string { description = "The Attribute that gets a point." default = "Brawn" }
+        Skills = string {}
+        Feats = string { multiline = true }
+        Gear = string { multiline = true }
+    }
+}
+
+gunStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        description = "Range modifiers in dice for Melee, Close, Medium and Long; a dash means the gun can't be used there."
+        tableLayout = layout { columns = 4 }
+        Melee = string { default = "0" }
+        Close = string { default = "0" }
+        Medium = string { default = "0" }
+        Long = string { default = "0" }
+        Magazines = integer { description = "A failed shooting roll empties one." default = 3  minvalue = 0 }
+        Cost = integer { default = 1  minvalue = 0 }
+        'Weapon Feats' = string {}
+    }
+}
+
+gearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Cost = integer { default = 1  minvalue = 0 }
+        'Key Item' = bool { default = false }
+        Bonus = string { description = "What it adds, such as a die on certain rolls." }
+    }
+}
+
+enemyFeatStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg" }
+    Stats = table
+    {
+        Cost = integer { description = "Feat points it costs the Director." default = 1  minvalue = 0 }
+    }
+}
+
+Outgunned = system
+{
+    hints = [
+        hint
+        {
+            title = "Action Heroes"
+            topic = "Getting started"
+            text = ["Pick a Role and a Trope, an Age, a Catchphrase and a Flaw. Attributes start at 2 and Skills at 0; the Role and Trope add points and Feats. Attach Feats, Guns and Gear from the library."]
+        },
+        hint
+        {
+            title = "Matching dice"
+            topic = "Play"
+            text = ["Roll Attribute + Skill in d6s (2 to 9, plus or minus bonus dice). Every set of matching faces is a Success: a pair is Basic, three of a kind Critical, four Extreme, five Impossible, six a Jackpot. Three of a level make one of the next. Pick the Difficulty when you roll and the result says if you made it."]
+        },
+        hint
+        {
+            title = "Re-roll and All In"
+            topic = "Play"
+            text = ["With at least one Success the push button re-rolls the dice outside your sets; if nothing gets better you lose a Success. After a better re-roll you may go All In: one more re-roll, and if it doesn't help every Success is gone. A Free Re-roll needs no Success and costs nothing; set them in the Roll block."]
+        },
+        hint
+        {
+            title = "Grit and Death Roulette"
+            topic = "Combat"
+            text = ["Fill a Grit box per point lost. Box 8 brings a Condition, box 12 gives 2 Adrenaline. Out of Grit, roll Death Roulette: beat your Lethal Bullets on a d6 or be Left for Dead, unless a friend spends a Spotlight."]
+        },
+        hint
+        {
+            title = "Action and Reaction turns"
+            topic = "Initiative"
+            text = ["There is no initiative order. On the Action turn every Hero acts; on the Reaction turn the enemies attack and the Heroes roll against their Attack to avoid harm. The tracker puts Heroes first."]
+        },
+        hint
+        {
+            title = "Enemies and Heat"
+            topic = "Combat"
+            text = ["Enemies don't roll: their Attack and Defence are Difficulties. Each Success on an attack does 1 Grit, three times as much for each set above the Defence. The Director's Villain sheet tracks Heat: at 6, 9 and 12 the fight gets deadlier."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = enemyTable
+    Villains = villainTable
+    Rides = rideTable
+    extraEntityTypes = [entityTypeDescription ("Villains", "villain", true, "/systems/outgunned/villain-entity.svg", ["Enemy Feats"]), entityTypeDescription ("Rides", "ride", true, "/systems/outgunned/ride-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Enemy", "Enemies")]
+    Feats = featStats
+    Roles = roleStats
+    Tropes = roleStats
+    Guns = gunStats
+    Gear = gearStats
+    'Enemy Feats' = enemyFeatStats
+    secondaryTypes = ["Feats", "Guns", "Gear", "Roles", "Tropes", "Enemy Feats"]
+    description = "Outgunned: action-movie heroes, Attribute + Skill d6 pools read as matching sets"
+    initiativeCompare (item1, item2) = compare (toInt (first (split (" ", item1))), toInt (first (split (" ", item2))))
+    quickdice = [1d6, 2d6, 3d6, 4d6, 5d6, 6d6]
+    cssFiles = ["/systems/outgunned/outgunned.css"]
+    libraries = ["/systems/names/spies.json", "/systems/names/heroes.json"]
+    nameSettings = [
+        nameSetting
+        {
+            name = "Action movie"
+            characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Spy thriller" variant = "Codename" }]
+            creatures = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Spy thriller" variant = "Codename" }]
+            Villains = [generator { library = "Superheroes" variant = "Villain" }, generator { library = "Spy thriller" variant = "Codename" }]
+            Location = [generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Spy thriller" variant = "Operation" }, generator { library = "Superheroes" variant = "Organisation" }]
+        }
+    ]
+}
