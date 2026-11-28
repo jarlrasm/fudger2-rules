@@ -79,6 +79,7 @@ A reference is looked up in the current table first, then each enclosing table, 
 | `sum (list)` | Sum of numbers |
 | `max (a, b, ...)`, `min (a, b, ...)` | Largest or smallest number. Arguments can be numbers or lists of numbers: `max (0, hp - damage)`, `max (rolls)`. Missing values are skipped; with no numbers at all the result is 0 |
 | `mod (a, b)`, `abs (n)` | Remainder (never negative, so `mod (-1, 10)` is 9) and absolute value |
+| `raises (rolls, size, bigSize)` | How many sets of dice adding up to `size` or more the rolls make, each die in one set at most (7th Sea's Raises). With `bigSize` above `size`, a set of `bigSize` counts as two; 0 turns that off. The sets are found greedily, which is close to the best grouping. Needs the app from branch `claude/b8-seventhsea` or later |
 | `count (list)` | Length |
 | `first (list)` | First item |
 | `item (n, list)` | Item at index `n` (0-based) |

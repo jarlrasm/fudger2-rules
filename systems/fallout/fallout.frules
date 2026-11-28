@@ -1,0 +1,593 @@
+#include "/systems/common.frules"
+
+plural (n, one, many) = toString (n) + " " + (if n == 1 then one else many)
+
+falloutSuccess (x, target, rank, tagged) = if x == 1 or (tagged and x <= rank) then 2 else if x <= target then 1 else 0
+
+successesIn (rolls, target, rank, tagged) = sum (map ((x)->falloutSuccess (x, target, rank, tagged), rolls))
+
+isComplication (x, spread) = x > 20 - spread
+
+complicationsIn (rolls, spread) = count (filter ((x)->isComplication (x, spread), rolls))
+
+complicationText (n) = if n > 0 then ", " + plural (n, "complication", "complications") else ""
+
+testOutcome (successes, difficulty) = if successes >= difficulty then "Success" else "Failure"
+
+knownOutcome (successes, difficulty, known) = if known then testOutcome (successes, difficulty) else if successes > 0 then "Success" else "Failure"
+
+testText (successes, complications, target, rank, tagged, difficulty, known) =
+    plural (successes, "success", "successes")
+    + " (TN " + toString (target) + (if tagged then ", tag " + toString (rank) else "") + ")"
+    + (if known then " vs Difficulty " + toString (difficulty) + ": " + testOutcome (successes, difficulty) + (if successes > difficulty then ", " + toString (successes - difficulty) + " AP" else "") else "")
+    + complicationText (complications)
+
+pushedResult (successes, complications, target, rank, tagged, difficulty, known) =
+{
+    Text = testText (successes, complications, target, rank, tagged, difficulty, known)
+    Value = successes
+    Outcome = knownOutcome (successes, difficulty, known)
+}
+
+missFortune (keptSuccesses, keptComplications, target, rank, tagged, spread) = ([dice { number = 1  sides = 20  label = "Miss Fortune" }],
+    ((baseline, throws)->pushedResult (keptSuccesses + falloutSuccess (first (first (throws).rolls), target, rank, tagged), keptComplications + (if isComplication (first (first (throws).rolls), spread) then 1 else 0), target, rank, tagged, asked, answered)))
+
+worstSuccesses (rolls, target, rank, tagged) = successesIn (rolls, target, rank, tagged) - falloutSuccess (max (rolls), target, rank, tagged)
+
+worstComplications (rolls, spread) = complicationsIn (rolls, spread) - (if isComplication (max (rolls), spread) then 1 else 0)
+
+testResult (rolls, target, rank, tagged, spread, luck, difficulty, known) =
+{
+    Text = testText (successesIn (rolls, target, rank, tagged), complicationsIn (rolls, spread), target, rank, tagged, difficulty, known)
+    Value = successesIn (rolls, target, rank, tagged)
+    Outcome = knownOutcome (successesIn (rolls, target, rank, tagged), difficulty, known)
+    Push = if luck > 0 then missFortune (worstSuccesses (rolls, target, rank, tagged), worstComplications (rolls, spread), target, rank, tagged, spread) else 0
+    PushLabel = "Miss Fortune: reroll the worst d20 (1 Luck)"
+    PushSets = [{ Field = "characterTable.Status.Luck points"  Value = luck - 1 }]
+}
+
+falloutRoll (extra, target, rank, tagged, spread, luck) = ([dice { number = 2 + max (0, min (extra, 3))  sides = 20 }],
+    ((baseline, throws)->testResult (first (throws).rolls, target, rank, tagged, max (1, spread), luck, asked, answered)))
+
+falloutTest (target, rank, tagged, spread, luck) = ask ("Extra d20s (1, 3 or 6 AP)", 0, (n)->ask ("Difficulty", falloutRoll (n, target, rank, tagged, spread, luck)))
+
+hitLocation (x) =
+    if x <= 2 then "Head"
+    else if x <= 8 then "Torso"
+    else if x <= 11 then "Left Arm"
+    else if x <= 14 then "Right Arm"
+    else if x <= 17 then "Left Leg"
+    else "Right Leg"
+
+combatDie (x) = if x == 1 then 1 else if x == 2 then 2 else if x >= 5 then 1 else 0
+
+effectsIn (rolls) = count (filter ((x)->x >= 5, rolls))
+
+damageText (rolls, where) =
+    toString (sum (map ((x)->combatDie (x), rolls))) + " damage"
+    + (if effectsIn (rolls) > 0 then ", " + plural (effectsIn (rolls), "Effect", "Effects") else "")
+    + " to the " + hitLocation (where)
+
+damageRoll (dieCount) = ([dice { number = max (0, dieCount)  sides = 6  faces = ["1", "2", "", "", "1E", "1E"]  label = "Combat dice" }, dice { number = 1  sides = 20  label = "Hit location" }],
+    ((baseline, throws)->{ Text = damageText (first (throws).rolls, first (item (1, throws).rolls))  Value = sum (map ((x)->combatDie (x), first (throws).rolls)) }))
+
+damageDice (dieCount) = ask ("Extra combat dice (AP or ammo)", 0, (n)->damageRoll (dieCount + n))
+
+staticInitiative = ([dice { number = 0  sides = 20 }], ((baseline, throws)->baseline))
+
+meleeBonus (str) = if str >= 11 then 3 else if str >= 9 then 2 else if str >= 7 then 1 else 0
+
+defenseFor (agi) = if agi >= 9 then 2 else 1
+
+nextLevelXP (level) = level * (level + 1) / 2 * 100
+
+specialValue (char, name) =
+    switch name
+        case "STR" then char.SPECIAL.Strength
+        case "PER" then char.SPECIAL.Perception
+        case "END" then char.SPECIAL.Endurance
+        case "CHA" then char.SPECIAL.Charisma
+        case "INT" then char.SPECIAL.Intelligence
+        case "AGI" then char.SPECIAL.Agility
+        else char.SPECIAL.Luck
+
+attributeFor (char, name) = if char.Status.'Stacked deck' then char.SPECIAL.Luck else specialValue (char, name)
+
+skill (attributeName) = custom
+{
+    Tag = bool { description = "A tag skill: each d20 at or under its rank is a critical, two successes." default = false }
+    Rank = integer { description = "Skill rank, 0 to 6. Added to the attribute for the target number." default = 0  minvalue = 0  maxvalue = 6 }
+    TN = integer { description = "Attribute plus rank. Roll 2d20 at or under it; the roll asks for extra d20s and the Difficulty." value = attributeFor (characterTable, attributeName) + Rank  valuedice = falloutTest (attributeFor (characterTable, attributeName) + Rank, Rank, Tag, characterTable.Status.'Complication range', characterTable.Status.'Luck points')  editable = none }
+}
+
+noSkill = { Tag = false  Rank = 0 }
+
+skillStat (char, name, field) = valueOr (valueOr (char.Skills, name, noSkill), field, 0)
+
+skillTagged (char, name) = if skillStat (char, name, "Tag") == true then true else false
+
+noStats = { Stats = { Damage = "2" } }
+
+weaponDefault (field) =
+    switch field
+        case "Skill" then "Small Guns"
+        case "Damage" then "4"
+        case "Damage type" then "Physical"
+        case "Fire rate" then "0"
+        else ""
+
+weaponStat (weapon, field) = valueOr (valueOr (valueOr (weapon.data, "falloutWeapon", noStats), "Stats", noStats.Stats), field, weaponDefault (field))
+
+rangeMetres (text) =
+    switch text
+        case "Close" then 10
+        case "Medium" then 30
+        case "Long" then 100
+        case "Extreme" then 300
+        else 0
+
+reachOfBand (text) =
+    switch text
+        case "Close" then 30
+        case "Medium" then 100
+        case "Long" then 300
+        else 0
+
+skillAttribute (name) =
+    switch name
+        case "Melee Weapons" then "STR"
+        case "Unarmed" then "STR"
+        case "Big Guns" then "END"
+        case "Energy Weapons" then "PER"
+        case "Explosives" then "PER"
+        case "Throwing" then "AGI"
+        else "AGI"
+
+isMeleeSkill (name) = name == "Melee Weapons" or name == "Unarmed"
+
+weaponSkill (weapon) = if weaponStat (weapon, "Skill") == "" then "Small Guns" else weaponStat (weapon, "Skill")
+
+attack (name, target, rank, tagged, dieCount, effects, damageType, kind, metres) = custom
+{
+    Name = name
+    TN = integer { value = target  valuedice = falloutTest (target, rank, tagged, characterTable.Status.'Complication range', characterTable.Status.'Luck points')  action = kind  reach = 2  range = metres  editable = none }
+    Damage = integer { value = dieCount  render = toString (dieCount) + " CD"  valuedice = damageDice (dieCount)  editable = none }
+    Effects = effects
+    Type = damageType
+}
+
+attackFor (char, weapon) =
+    attack (weapon.Name,
+        attributeFor (char, skillAttribute (weaponSkill (weapon))) + skillStat (char, weaponSkill (weapon), "Rank"),
+        skillStat (char, weaponSkill (weapon), "Rank"),
+        skillTagged (char, weaponSkill (weapon)),
+        toInt (weaponStat (weapon, "Damage")) + (if isMeleeSkill (weaponSkill (weapon)) then meleeBonus (char.SPECIAL.Strength) else 0),
+        weaponStat (weapon, "Effects"),
+        weaponStat (weapon, "Damage type"),
+        if isMeleeSkill (weaponSkill (weapon)) then "melee" else "ranged",
+        reachOfBand (weaponStat (weapon, "Range")))
+
+injuryCount (char) = count (filter ((x)->x.Value.Injured == true, toList (char.Body)))
+
+harmState (char) =
+    if char.Status.HP <= 0 then "Dying"
+    else if injuryCount (char) > 0 then plural (injuryCount (char), "injury", "injuries")
+    else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Status, SPECIAL, Attacks, Body] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Origin = string { description = "Where the character comes from; it gives a trait and sometimes a free tag skill." keys = ["Vault Dweller", "Survivor", "Brotherhood Initiate", "Ghoul", "Super Mutant", "Mister Handy", "Minuteman", "Child of Atom", "Other"] }
+        Level = integer { description = "Each level adds 1 to maximum HP and a skill rank." default = 1  minvalue = 1 }
+        XP = integer { default = 0  minvalue = 0  editable = live }
+        'Next level' = integer { description = "XP needed to reach the next level." value = nextLevelXP (Level)  editable = none }
+        Caps = integer { description = "Bottle caps, the wasteland's money." default = 0  editable = live }
+        Traits = string { description = "The origin's trait and any others." }
+    }
+
+    SPECIAL = table
+    {
+        description = "Seven attributes, 4 to 10 for most (super mutants reach 12 in Strength and Endurance). A test's target number is attribute plus skill rank."
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = integer { description = "Muscle: melee and unarmed attacks, Athletics, carry weight and melee damage." default = 5  minvalue = 1  maxvalue = 12 }
+        Perception = integer { description = "Senses: energy weapons, explosives, lockpicking, piloting and initiative." default = 5  minvalue = 1  maxvalue = 12 }
+        Endurance = integer { description = "Toughness: big guns, Survival and hit points." default = 5  minvalue = 1  maxvalue = 12 }
+        Charisma = integer { description = "Presence: Speech and Barter." default = 5  minvalue = 1  maxvalue = 12 }
+        Intelligence = integer { description = "Wits: Medicine, Repair and Science." default = 5  minvalue = 1  maxvalue = 12 }
+        Agility = integer { description = "Speed and grace: small guns, Sneak, Throwing, Defense and initiative." default = 5  minvalue = 1  maxvalue = 12 }
+        Luck = integer { description = "Fortune: hit points, and the Luck points you start each session with." default = 5  minvalue = 1  maxvalue = 12 }
+    }
+
+    Skills = table
+    {
+        description = "Each skill has a rank from 0 to 6. Tick Tag for a tag skill: dice at or under its rank are criticals."
+        tableLayout = layout { columns = 2 }
+        Athletics = skill ("STR")
+        Barter = skill ("CHA")
+        'Big Guns' = skill ("END")
+        'Energy Weapons' = skill ("PER")
+        Explosives = skill ("PER")
+        Lockpick = skill ("PER")
+        Medicine = skill ("INT")
+        'Melee Weapons' = skill ("STR")
+        Pilot = skill ("PER")
+        Repair = skill ("INT")
+        Science = skill ("INT")
+        'Small Guns' = skill ("AGI")
+        Sneak = skill ("AGI")
+        Speech = skill ("CHA")
+        Survival = skill ("END")
+        Throwing = skill ("AGI")
+        Unarmed = skill ("STR")
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Max HP' = integer { description = "Endurance plus Luck, plus one per level after the first, less radiation damage." value = max (1, SPECIAL.Endurance + SPECIAL.Luck + Character.Level - 1 - Rads)  editable = none }
+        HP = integer { description = "Hit points. At 0 you are dying: test END + Survival each turn, Difficulty equal to your injuries." default = 'Max HP'  minvalue = 0  editable = live }
+        Rads = integer { description = "Radiation damage. It lowers maximum HP and goes only with RadAway or similar." default = 0  minvalue = 0  editable = live  indicator = "#3fa34d" }
+        Defense = integer { description = "The Difficulty to hit you: 1, or 2 with Agility 9 or more." value = defenseFor (SPECIAL.Agility)  editable = none }
+        Initiative = integer { description = "Perception plus Agility. Highest acts first." value = SPECIAL.Perception + SPECIAL.Agility  valuedice = staticInitiative  editable = none }
+        'Melee damage' = integer { description = "Extra combat dice on melee and unarmed attacks from Strength." value = meleeBonus (SPECIAL.Strength)  render = "+" + toString (meleeBonus (SPECIAL.Strength)) + " CD"  editable = none }
+        'Carry weight' = integer { description = "150 lbs plus 10 per point of Strength." value = 150 + 10 * SPECIAL.Strength  render = toString (150 + 10 * SPECIAL.Strength) + " lbs"  editable = none }
+        'Poison DR' = integer { description = "Resistance to poison damage, the same everywhere on the body." default = 0  minvalue = 0 }
+        'Luck points' = integer { description = "Start each session with Luck points equal to Luck. Spend one to use Luck for a test, act out of turn, or reroll a d20 or up to three combat dice." default = SPECIAL.Luck  minvalue = 0  maxvalue = SPECIAL.Luck  editable = live }
+        'Stacked deck' = bool { description = "Tick after spending a Luck point to use Luck in place of the attribute on the next test." default = false  editable = live  save = nosave }
+        'Complication range' = integer { description = "Dice at or above 21 minus this are complications: 1 is a 20 only, a risky test is 2 (19 and 20), up to 5." default = 1  minvalue = 1  maxvalue = 5  editable = live  save = nosave }
+        Fatigue = integer { description = "From hunger, thirst or lack of sleep; each point raises the Difficulty of tests." default = 0  minvalue = 0  editable = live  indicator = "#d4b106" }
+        State = string { value = harmState (characterTable)  visible = none  indicator = "#d64545" }
+        Rest = button
+        {
+            description = "Six hours of sleep: all hit points back. Injuries and rads stay until treated."
+            editable = live
+            onClick = updates
+            {
+                (root.Status.HP) = 'Max HP'
+            }
+        }
+        'New session' = button
+        {
+            description = "Luck points back to your Luck at the start of a session or a milestone."
+            editable = live
+            onClick = updates
+            {
+                (root.Status.'Luck points') = SPECIAL.Luck
+            }
+        }
+    }
+
+    Body = keyvalues
+    {
+        description = "Damage resistance by hit location, from apparel and armour, and injuries there. The damage roll's d20 gives the location."
+        tableLayout = layout { size = wide }
+        keys = ["Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"]
+        valueType = custom
+        {
+            Physical = integer { description = "Physical damage resistance here." default = 0  minvalue = 0 }
+            Energy = integer { description = "Energy damage resistance here." default = 0  minvalue = 0 }
+            Radiation = integer { description = "Radiation damage resistance here." default = 0  minvalue = 0 }
+            Injured = bool { description = "An injury here, from a critical hit (5 or more damage after resistance). It lasts until treated." default = false  editable = live }
+        }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat ([attack ("Unarmed strike", attributeFor (characterTable, "STR") + skillStat (characterTable, "Unarmed", "Rank"), skillStat (characterTable, "Unarmed", "Rank"), skillTagged (characterTable, "Unarmed"), 2 + meleeBonus (SPECIAL.Strength), "", "Physical", "melee", 2)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = attack
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Apparel = list
+    {
+        source = secondary.Apparel
+        singular = "Apparel"
+        editable = character
+    }
+
+    Perks = list
+    {
+        source = secondary.Perks
+        singular = "Perk"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureAttribute (char, name) = if name == "Mind" then char.Stats.Mind else char.Stats.Body
+
+creatureState (hp, injuries) = if hp <= 0 then "Down" else if injuries > 0 then plural (injuries, "injury", "injuries") else ""
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attacks] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { description = "Normal, Mighty or Legendary creatures; Notable or Major characters." default = "Normal"  keys = ["Normal", "Mighty", "Legendary", "Notable", "Major"] }
+        Level = integer { default = 1  minvalue = 0 }
+        Keywords = string { description = "Such as Mutated Mammal, Robot, Human." }
+        XP = integer { description = "XP for defeating or overcoming it." default = 10  minvalue = 0 }
+        Body = integer { description = "Stands in for Strength, Endurance and Agility." default = 6  minvalue = 1 }
+        Mind = integer { description = "Stands in for Perception, Charisma and Intelligence." default = 5  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        'Max HP' = integer { default = 8  minvalue = 1 }
+        Initiative = integer { description = "Highest acts first." default = 10  valuedice = staticInitiative }
+        Defense = integer { default = 1  minvalue = 0 }
+        'Physical DR' = integer { default = 0 }
+        'Energy DR' = integer { default = 0 }
+        'Radiation DR' = integer { default = 0 }
+        'Poison DR' = integer { default = 0 }
+        Injuries = integer { default = 0  minvalue = 0  editable = live }
+        State = string { value = creatureState (HP, Injuries)  visible = none  indicator = "#d64545" }
+    }
+    Skills = keyvalues
+    {
+        description = "Creature skills; a d20 at or under the rank is a critical."
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Melee", "Guns", "Other"]
+        valueType = custom
+        {
+            Attribute = string { default = "Body"  keys = ["Body", "Mind"] }
+            Rank = integer { default = 1  minvalue = 0  maxvalue = 6 }
+            TN = integer { value = creatureAttribute (creatureTable, Attribute) + Rank  valuedice = falloutTest (creatureAttribute (creatureTable, Attribute) + Rank, Rank, true, 1, 0)  editable = none }
+        }
+    }
+    Attacks = keyvalues
+    {
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Bite"]
+        valueType = custom
+        {
+            TN = integer { description = "Body or Mind plus the skill." default = 9  valuedice = falloutTest (TN, Rank, true, 1, 0)  action = if Ranged then "ranged" else "melee"  reach = 2  range = reachOfBand ('Ideal range') }
+            Rank = integer { description = "Skill rank: dice at or under it are criticals." default = 2  minvalue = 0 }
+            Damage = integer { description = "Combat dice." default = 3  valuedice = damageDice (Damage) }
+            Effects = string {}
+            Type = string { default = "Physical"  keys = ["Physical", "Energy", "Radiation", "Poison"] }
+            Ranged = bool { default = false }
+            'Ideal range' = string { keys = ["Close", "Medium", "Long", "Extreme"] }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special abilities' = string { multiline = true }
+        Inventory = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+powerArmorTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/fallout/power-armor.svg"  important = [Frame, Pieces] }
+    Frame = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Model = string { keys = ["Raider", "T-45", "T-51", "T-60", "X-01", "Other"] }
+        Wearer = string {}
+        'Fusion core' = integer { description = "Charge left in the fusion core. Without charge the suit is dead weight." default = 0  minvalue = 0  editable = live }
+        Strength = integer { description = "The wearer's Strength while the suit has power." default = 11 }
+        Upgrades = string { multiline = true }
+    }
+    Pieces = keyvalues
+    {
+        description = "Each piece has its own resistance and hit points. Damage to that location takes the piece's HP first; at 0 it breaks."
+        tableLayout = layout { size = wide }
+        keys = ["Helmet", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"]
+        valueType = custom
+        {
+            Physical = integer { default = 5  minvalue = 0 }
+            Energy = integer { default = 5  minvalue = 0 }
+            Radiation = integer { default = 10  minvalue = 0 }
+            HP = integer { default = 10  minvalue = 0  editable = live }
+            'Max HP' = integer { default = 10  minvalue = 0 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+settlementTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/fallout/settlement.svg"  important = [Settlement] }
+    Settlement = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Leader = string {}
+        Region = string {}
+        People = integer { default = 0  minvalue = 0  editable = live }
+        Happiness = integer { default = 0  editable = live }
+        Food = integer { default = 0  minvalue = 0  editable = live }
+        Water = integer { default = 0  minvalue = 0  editable = live }
+        Power = integer { default = 0  minvalue = 0  editable = live }
+        Beds = integer { default = 0  minvalue = 0  editable = live }
+        Defense = integer { default = 0  minvalue = 0  editable = live }
+        Caps = integer { default = 0  editable = live }
+    }
+    Structures = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Structure"
+        editable = character
+        valueType = custom { Name = string {}  Kind = string { keys = ["Shelter", "Food", "Water", "Power", "Defense", "Store", "Workshop", "Other"] }  Notes = string {} }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Threats = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+falloutWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Type" prefix = "" filter = Stats.'Damage type' }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { default = "Small Guns"  keys = ["Small Guns", "Energy Weapons", "Big Guns", "Melee Weapons", "Unarmed", "Throwing", "Explosives"] }
+        Damage = string { description = "Combat dice. Melee and unarmed add the Strength bonus." default = "4" }
+        Effects = string { description = "Such as Piercing 1, Vicious, Burst, Spread, Stun." }
+        'Damage type' = string { default = "Physical"  keys = ["Physical", "Energy", "Radiation", "Poison"] }
+        'Fire rate' = string { description = "Extra combat dice ammo can buy." default = "0" }
+        Range = string { description = "The ideal range. Each band further or nearer adds 1 to the Difficulty." keys = ["Close", "Medium", "Long", "Extreme"] }
+        Qualities = string {}
+        Ammo = string {}
+        Weight = string {}
+        Cost = string {}
+        Rarity = string {}
+    }
+}
+
+falloutApparel = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Covers" prefix = "" filter = split (",", Stats.Covers) }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Covers = string { description = "Locations, such as Torso, Arms." }
+        Physical = string { default = "0" }
+        Energy = string { default = "0" }
+        Radiation = string { default = "0" }
+        Weight = string {}
+        Cost = string {}
+    }
+}
+
+falloutPerk = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Level" sort = toInt (Stats.Level) }
+        filters = [filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rank = string { default = "1" }
+        Level = string { description = "Lowest level to take it." default = "1" }
+        Requirements = string { description = "Such as STR 6." }
+    }
+}
+
+falloutGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Chem", "Food", "Drink", "Ammo", "Tool", "Junk", "Other"] }
+        Effect = string {}
+        Addictive = string {}
+        Weight = string {}
+        Cost = string {}
+        Rarity = string {}
+    }
+}
+
+falloutNameSetting = nameSetting
+{
+    name = "Fallout wasteland"
+    characters = [generator { library = "Wasteland" variant = "Survivor" }, generator { library = "Wasteland" variant = "Mutant" }]
+    creatures = [generator { library = "Wasteland" variant = "Mutant" }, generator { library = "Wasteland" variant = "Raiders" }, generator { library = "Wasteland" variant = "Survivor" }]
+    Location = [generator { library = "Wasteland" variant = "Settlement" }, generator { library = "Wasteland" variant = "Ruin" }]
+    Settlements = generator { library = "Wasteland" variant = "Settlement" }
+    Weapons = generator { library = "Wasteland" variant = "Scrap weapon" }
+}
+
+Fallout = system
+{
+    lowRollsAreLucky = [20]
+    hints = [
+        hint
+        {
+            title = "Out of the vault"
+            topic = "Getting started"
+            text = ["Pick an origin, set the seven S.P.E.C.I.A.L. attributes and give the 17 skills ranks from 0 to 6. Tick three tag skills (plus any the origin gives). HP is Endurance + Luck, Initiative Perception + Agility, Defense 1 or 2 by Agility."]
+        },
+        hint
+        {
+            title = "Skill tests"
+            topic = "Play"
+            text = ["Roll 2d20 against attribute + skill rank: each die at or under is a success, a 1 is two. With a tag skill, each die at or under the rank is two. The roll asks for extra d20s bought with Action Points (1, 3 or 6 AP for one, two or three) and the Difficulty; extra successes become AP for the group pool (up to 6). A 20 is a complication; raise Complication range on the sheet for risky tests."]
+        },
+        hint
+        {
+            title = "Luck"
+            topic = "Play"
+            text = ["Luck points start each session at your Luck. Spend one to tick Stacked deck and use Luck for a test, to act out of turn, or with the roll's Miss Fortune button to reroll the worst d20."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["The Difficulty is the target's Defense plus 1 for each range band away from the weapon's ideal range. Damage is combat dice (1, 2, blank, blank, 1 + Effect, 1 + Effect); the damage roll also gives the hit location, whose resistance soaks. 5 or more damage after resistance is a critical hit and an injury there. At 0 HP a character is dying."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Initiative is Perception + Agility, no roll: highest acts first, the GM breaks ties. A Luck point lets a character act right after the current turn."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    'Power Armor' = powerArmorTable
+    Settlements = settlementTable
+    Weapons = falloutWeapon
+    Apparel = falloutApparel
+    Perks = falloutPerk
+    Gear = falloutGear
+    secondaryTypes = ["Weapons", "Apparel", "Perks", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Power Armor", "power armor", false, "/systems/fallout/power-armor.svg", []), entityTypeDescription ("Settlements", "settlement", false, "/systems/fallout/settlement.svg", [])]
+    description = "Fallout: The Roleplaying Game: the 2d20 system in the wasteland, S.P.E.C.I.A.L. and tag skills, Action Points, Luck and combat dice"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [2d20, 1d20, 4d6]
+    cssFiles = ["/systems/fallout/fallout.css"]
+    libraries = ["/systems/names/wasteland.json"]
+    nameSettings = [falloutNameSetting]
+}

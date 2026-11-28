@@ -1,0 +1,501 @@
+#include "/systems/common.frules"
+
+traitNames = ["Brawn", "Finesse", "Resolve", "Wits", "Panache"]
+
+skillNames = ["Aim", "Athletics", "Brawl", "Convince", "Empathy", "Hide", "Intimidate", "Notice", "Perform", "Ride", "Sailing", "Scholarship", "Tempt", "Theft", "Warfare", "Weaponry"]
+
+nations = ["Avalon", "Inismore", "Highland Marches", "Castille", "Eisen", "Montaigne", "Sarmatian Commonwealth", "Ussura", "Vestenmennavenjar", "Vodacce", "Other"]
+
+raisesText (n) =
+    if n == 0 then "No Raises"
+    else if n == 1 then "1 Raise"
+    else toString (n) + " Raises"
+
+raiseCount (rolls, rank) = raises (rolls, 10, if rank >= 4 then 15 else 0)
+
+tensIn (rolls) = count (filter ((x)->x == 10, rolls))
+
+startSkip = { Skip = true  Kept = [] }
+
+keptAfter (kept) = { Skip = false  Kept = kept }
+
+dropLowest (rolls) = fold (startSkip, (acc, x)->if acc.Skip then keptAfter ([]) else keptAfter (concat (acc.Kept, [x])), sort (rolls)).Kept
+
+heroPushes (rolls, boom, points) = points > 0 and boom > 10 and tensIn (rolls) > 0
+
+seaResult (rolls, rank, boom, reroll, points, spend) =
+{
+    Text = raisesText (raiseCount (rolls, rank)) + (if rank >= 4 then ", sets of 15 are two" else "")
+    Value = raiseCount (rolls, rank)
+    Outcome = if raiseCount (rolls, rank) == 0 then "Failure" else "Success"
+    Push = if heroPushes (rolls, boom, points) then explodePush (rolls, rank, reroll, spend)
+        else if reroll and count (rolls) > 0 then rerollPush (rolls, rank, boom, points, spend)
+        else 0
+    PushLabel = if heroPushes (rolls, boom, points) then "Spend a point: 10s explode" else "Reroll the lowest die"
+    PushSets = if heroPushes (rolls, boom, points) then spend else []
+}
+
+explodePush (rolls, rank, reroll, spend) = ([dice { number = tensIn (rolls)  sides = 10  explode = 10  label = "Explosions" }],
+    ((baseline, throws)->seaResult (concat (rolls, first (throws).rolls), rank, 10, reroll, 0, spend)))
+
+rerollPush (rolls, rank, boom, points, spend) = ([dice { number = 1  sides = 10  explode = boom  label = "Reroll" }],
+    ((baseline, throws)->seaResult (concat (dropLowest (rolls), first (throws).rolls), rank, boom, false, points, spend)))
+
+seaPool (pool, rank, boom, reroll, points, spend) = ([dice { number = max (0, pool)  sides = 10  explode = boom }],
+    ((baseline, throws)->seaResult (first (throws).rolls, rank, boom, reroll, points, spend)))
+
+traitValue (char, name) =
+    switch name
+        case "Brawn" then char.Traits.Brawn
+        case "Finesse" then char.Traits.Finesse
+        case "Resolve" then char.Traits.Resolve
+        case "Wits" then char.Traits.Wits
+        case "Panache" then char.Traits.Panache
+        else 0
+
+noSkill = { Rank = 0 }
+
+skillRank (char, name) = valueOr (valueOr (char.Skills, name, noSkill), "Rank", 0)
+
+dramaticWounds (char) = max (max (0, char.'Death Spiral'.'Dramatic Wounds'.realvalue), max (0, char.'Death Spiral'.Wounds.realvalue) / 5)
+
+woundDice (char) = if dramaticWounds (char) >= 1 then 1 else 0
+
+heroBoom (char, rank) = if rank >= 5 or dramaticWounds (char) >= 3 then 10 else 11
+
+heroSpend (char) = [{ Field = "characterTable.Hero.Hero Points"  Value = max (0, char.Hero.'Hero Points' - 1) }]
+
+heroPool (char, pool, rank) = seaPool (pool + woundDice (char), rank, heroBoom (char, rank), rank >= 3, char.Hero.'Hero Points', heroSpend (char))
+
+riskPool (char, traitName, skillName) = traitValue (char, traitName) + skillRank (char, skillName)
+
+heroDiceWith (char, traitDice, rank) = ask ("Bonus dice", 0, (n)->heroPool (char, traitDice + rank + n, rank))
+
+heroDice (char, traitName, skillName) = heroDiceWith (char, traitValue (char, traitName), skillRank (char, skillName))
+
+spiralEffects (dw) =
+    if dw >= 4 then "Helpless: prone, a Hero Point for each Action, a Villain may kill"
+    else if dw == 3 then "+1 die, Villains +2 dice against you, your 10s explode"
+    else if dw == 2 then "+1 die, Villains +2 dice against you"
+    else if dw == 1 then "+1 die on every Risk"
+    else "None yet"
+
+spiralState (dw) =
+    if dw >= 4 then "Helpless"
+    else if dw == 1 then "1 Dramatic Wound"
+    else if dw > 1 then toString (dw) + " Dramatic Wounds"
+    else ""
+
+woundLabels = ["", "", "", "", "DW", "", "", "", "", "DW", "", "", "", "", "DW", "", "", "", "", "DW"]
+
+skill (usual) = custom
+{
+    Rank = integer { description = "Rank 0 to 5. Rank 3 rerolls a die, rank 4 makes sets of 15 two Raises, rank 5 makes 10s explode." default = 0  minvalue = 0  maxvalue = 5 }
+    With = string { description = "The Trait of the Approach, picked to suit how the Hero goes about it." default = usual  keys = traitNames  editable = live }
+    Pool = integer { description = "Trait plus Skill d10s, grouped into sets of 10: each set is a Raise." value = traitValue (characterTable, With) + Rank  valuedice = heroDiceWith (characterTable, traitValue (characterTable, With), Rank)  editable = none }
+}
+
+attackRow (name, traitName, skillName, kind) = custom
+{
+    Name = name
+    Approach = traitName + " + " + skillName
+    Pool = integer { value = riskPool (characterTable, traitName, skillName)  valuedice = heroDice (characterTable, traitName, skillName)  action = kind  reach = 2  editable = none }
+    Wounds = "1 per Raise spent"
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Traits, 'Death Spiral', Hero.'Hero Points', Attacks] }
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Concept = string {}
+        Nation = string { keys = nations  default = "Avalon" }
+        Religion = string { default = "Vaticine" }
+        Reputation = string { description = "What people say about the Hero, good and bad." }
+        Wealth = integer { description = "Wealth points to spend between Scenes." default = 0  minvalue = 0  editable = live }
+        Corruption = integer { description = "Points of Corruption from villainous acts. Too many and the Hero turns." default = 0  minvalue = 0  editable = live }
+        'Hero Points' = integer { description = "Spend one to make the 10s of a roll explode, to give another Hero 3 dice, or to fuel an Advantage or Sorcery. Up to 5 in your own pool." default = 1  minvalue = 0  editable = live }
+        Experience = integer { description = "Steps of Stories finished, to spend on new Skills and Advantages." default = 0  editable = live }
+    }
+
+    Traits = table
+    {
+        description = "Five Traits from 2 to 5. Every Risk rolls a Trait plus a Skill in d10s."
+        tableLayout = layout { columns = 5  size = wide }
+        Brawn = integer { description = "Strength and endurance: lifting, hitting hard, shrugging off harm."  default = 2  minvalue = 1  maxvalue = 5  valuedice = heroDiceWith (characterTable, Brawn, 0) }
+        Finesse = integer { description = "Coordination and agility: a deft blade, a careful aim, a quick hand."  default = 2  minvalue = 1  maxvalue = 5  valuedice = heroDiceWith (characterTable, Finesse, 0) }
+        Resolve = integer { description = "Willpower and nerve: holding firm against fear, pain and temptation."  default = 2  minvalue = 1  maxvalue = 5  valuedice = heroDiceWith (characterTable, Resolve, 0) }
+        Wits = integer { description = "Quick thinking: reading people, spotting the trick, finding the answer."  default = 2  minvalue = 1  maxvalue = 5  valuedice = heroDiceWith (characterTable, Wits, 0) }
+        Panache = integer { description = "Charm and style: the grand gesture that makes everyone look."  default = 2  minvalue = 1  maxvalue = 5  valuedice = heroDiceWith (characterTable, Panache, 0) }
+    }
+
+    Skills = table
+    {
+        description = "Sixteen Skills ranked 0 to 5. Rank 3 rerolls one die, rank 4 makes sets of 15 two Raises, rank 5 makes 10s explode."
+        tableLayout = layout { columns = 2 }
+        Aim = skill ("Finesse")
+        Athletics = skill ("Finesse")
+        Brawl = skill ("Brawn")
+        Convince = skill ("Panache")
+        Empathy = skill ("Wits")
+        Hide = skill ("Wits")
+        Intimidate = skill ("Brawn")
+        Notice = skill ("Wits")
+        Perform = skill ("Panache")
+        Ride = skill ("Finesse")
+        Sailing = skill ("Finesse")
+        Scholarship = skill ("Wits")
+        Tempt = skill ("Panache")
+        Theft = skill ("Finesse")
+        Warfare = skill ("Wits")
+        Weaponry = skill ("Finesse")
+    }
+
+    'Death Spiral' = table
+    {
+        description = "Every fifth Wound is a Dramatic Wound. Four Dramatic Wounds and the Hero is Helpless."
+        Wounds = slots { description = "Ordinary Wounds, 20 boxes. Each box marked DW also marks a Dramatic Wound." number = 20  labels = woundLabels  editable = live  indicator = "#d64545" }
+        'Dramatic Wounds' = slots { description = "Mark extra Dramatic Wounds from Villains, duels and sorcery here; the spiral counts the higher of these and Wounds / 5." number = 4  editable = live }
+        Effects = string { description = "What the Dramatic Wounds do now." value = spiralEffects (dramaticWounds (characterTable))  editable = none }
+        State = string { value = spiralState (dramaticWounds (characterTable))  visible = none  indicator = "#555555" }
+        Heal = button
+        {
+            description = "Rest and care clear ordinary Wounds. Dramatic Wounds take longer: mark them off by hand."
+            editable = live
+            onClick = updates
+            {
+                (root.'Death Spiral'.Wounds.realvalue) = 0
+            }
+        }
+    }
+
+    Arcana = table
+    {
+        description = "The Hero's card from the Sorte deck: a Virtue to call on and a Hubris that gets them in trouble."
+        tableLayout = layout { columns = 2 }
+        Virtue = string { description = "Once per session, spend a Hero Point to use it." }
+        Hubris = string { description = "When it gets the Hero into trouble, gain a Hero Point." }
+    }
+
+    Approach = table
+    {
+        description = "The Trait and Skill the Hero rolls this Round. The most Raises acts first."
+        tableLayout = layout { columns = 3 }
+        Trait = string { default = "Finesse"  keys = traitNames  editable = live }
+        Skill = string { default = "Weaponry"  keys = skillNames  editable = live }
+        Initiative = integer { description = "Rolls the Approach. The Hero with the most Raises takes the first Action; Villains win ties, Brute Squads lose them." value = riskPool (characterTable, Trait, Skill)  valuedice = heroPool (characterTable, riskPool (characterTable, Trait, Skill), skillRank (characterTable, Skill))  editable = none }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = [attackRow ("Weaponry", "Finesse", "Weaponry", "melee"), attackRow ("Brawl", "Brawn", "Brawl", "melee"), attackRow ("Aim", "Finesse", "Aim", "ranged")]
+        singular = "Attack"
+        editable = none
+        valueType = attackRow
+    }
+
+    Advantages = list
+    {
+        source = secondary.Advantages
+        singular = "Advantage"
+        editable = character
+    }
+
+    Backgrounds = list
+    {
+        source = secondary.Backgrounds
+        singular = "Background"
+        editable = character
+    }
+
+    Quirks = list
+    {
+        description = "One Quirk per Background. Acting on one earns a Hero Point, once a session each."
+        singular = "Quirk"
+        editable = character
+        valueType = string
+    }
+
+    Sorcery = list
+    {
+        source = secondary.Sorcery
+        singular = "Sorcery"
+        editable = character
+    }
+
+    Dueling = table
+    {
+        description = "Duelists know the six Maneuvers: Slash, Parry, Feint, Lunge, Bash and Riposte, each for a Raise."
+        tableLayout = layout { columns = 2 }
+        Duelist = bool { description = "Ticked for a Hero with the Duelist Academy Advantage." default = false }
+        Style = string { description = "The Dueling Style the Hero learned." }
+        'Style Bonus' = string { description = "What the Style adds, in your own words." multiline = true }
+    }
+
+    Stories = list
+    {
+        description = "Each Story has an ending and steps toward it. Finishing it gives its reward."
+        tableLayout = layout { size = wide }
+        singular = "Story"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Ending = string {}
+            Steps = string { multiline = true }
+            Done = integer { default = 0 }
+            Reward = string {}
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Relationships = string { multiline = true }
+        Possessions = string { multiline = true }
+    }
+}
+
+villainRank (char) = char.Villain.Strength + char.Villain.Influence
+
+villainDramatic (char) = max (max (0, char.'Death Spiral'.'Dramatic Wounds'.realvalue), max (0, char.'Death Spiral'.Wounds.realvalue) / 5)
+
+villainSpend (char) = [{ Field = "villainTable.Villain.Villain Points"  Value = max (0, char.Villain.'Villain Points' - 1) }]
+
+villainPool (char, pool) = seaPool (pool, 0, 11, false, char.Villain.'Villain Points', villainSpend (char))
+
+villainDice (char) = ask ("Bonus dice", 0, (n)->villainPool (char, villainRank (char) + n))
+
+villainTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Villain, 'Death Spiral'] }
+    Villain = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Nation = string { keys = nations  default = "Montaigne" }
+        Strength = integer { description = "Personal might: fighting, sorcery, sheer menace." default = 5  minvalue = 1  maxvalue = 20 }
+        Influence = integer { description = "Reach through money, servants and allies. Invested in Schemes." default = 5  minvalue = 0  maxvalue = 20 }
+        'Villainy Rank' = integer { description = "Strength plus Influence: the dice the Villain rolls for a Risk." value = villainRank (villainTable)  editable = none }
+        Risk = integer { description = "Rolls the Villainy Rank; add +2 dice for each Villain Point, and +2 against a Hero with 2 or more Dramatic Wounds." value = villainRank (villainTable)  valuedice = villainDice (villainTable)  action = melee  reach = 2  editable = none }
+        Initiative = integer { description = "The Villain's Raises this Round. Villains act before Heroes with as many." value = villainRank (villainTable)  valuedice = villainPool (villainTable, villainRank (villainTable))  editable = none }
+        'Villain Points' = integer { description = "Spend one for 2 more dice before a roll, to make the 10s explode after it, or to use sorcery or an Advantage." default = 3  minvalue = 0  editable = live }
+        Virtue = string {}
+        Hubris = string {}
+    }
+    'Death Spiral' = table
+    {
+        Wounds = slots { number = 20  labels = woundLabels  editable = live  indicator = "#d64545" }
+        'Dramatic Wounds' = slots { number = 4  editable = live }
+        State = string { value = spiralState (villainDramatic (villainTable))  visible = none  indicator = "#555555" }
+    }
+    Schemes = list
+    {
+        description = "What the Villain is working toward, with the Influence put into each."
+        tableLayout = layout { size = wide }
+        singular = "Scheme"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Influence = integer { default = 1 }
+            Goal = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Advantages = string { multiline = true }
+        'Sorcery and Dueling' = string { multiline = true }
+        Henchmen = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+bruteDice (strength) = ask ("Bonus dice", 0, (n)->seaPool (strength + n, 0, 11, false, 0, []))
+
+bruteTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/seventhsea/brutes-entity.svg"  important = [Squad] }
+    Squad = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { keys = ["Thugs", "Guards", "Soldiers", "Pirates", "Sailors", "Duelists", "Assassins", "Musketeers", "Monsters"]  default = "Thugs" }
+        Strength = integer { description = "How many brutes are left. Every Raise spent against the squad takes one out." default = 5  minvalue = 0  editable = live  indicator = "#d64545" }
+        Starting = integer { description = "Strength when the fight began." default = 5 }
+        Attack = integer { description = "Strength in dice. Each Raise can make a Consequence of Wounds equal to Strength, which a Hero stops with one Raise." value = Strength  valuedice = bruteDice (Strength)  action = melee  reach = 2  editable = none }
+        Initiative = integer { description = "Brute Squads act after Heroes with as many Raises." value = Strength  valuedice = seaPool (Strength, 0, 11, false, 0, [])  editable = none }
+        Defeated = string { value = if Strength <= 0 then "Defeated" else ""  visible = none  indicator = "#555555" }
+        Ability = string { description = "A special trick of this kind of squad, if any." multiline = true }
+    }
+}
+
+shipTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/seventhsea/ship-entity.svg"  important = [Ship, Damage] }
+    Ship = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Class = string { keys = ["Sloop", "Brig", "Frigate", "Galleon", "Ship of the line", "Longship", "Galley"]  default = "Brig" }
+        Origin = string { description = "Where the ship was built; the shipwrights of each nation give their own edge." keys = nations  default = "Castille" }
+        Captain = string {}
+        Crew = integer { description = "The fighting crew, rolled and hurt like a Brute Squad of this Strength." default = 10  minvalue = 0  editable = live }
+        'Crew Attack' = integer { description = "The crew boarding or repelling boarders, rolled as a Brute Squad." value = Crew  valuedice = bruteDice (Crew)  action = melee  reach = 2  editable = none }
+        Cannons = integer { default = 10  minvalue = 0 }
+    }
+    Damage = table
+    {
+        tableLayout = layout { columns = 2 }
+        Hull = slots { description = "Hits to the hull. Each box marked DW is a critical hit." number = 20  labels = woundLabels  editable = live  indicator = "#d64545" }
+        'Critical Hits' = slots { description = "Masts, rudder, magazine: at four the ship is sinking." number = 4  editable = live }
+        Sinking = string { value = if max (0, 'Critical Hits'.realvalue) >= 4 or max (0, Hull.realvalue) >= 20 then "Sinking" else ""  visible = none  indicator = "#555555" }
+    }
+    Backgrounds = list
+    {
+        description = "The ship's history and what it is known for, each with its own benefit and flaw."
+        singular = "Background"
+        editable = character
+        valueType = nameAndDescription
+    }
+    Adventures = list
+    {
+        description = "Deeds the ship and crew have shared; each can be called on once a session."
+        singular = "Adventure"
+        editable = live
+        valueType = nameAndDescription
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Cargo = string { multiline = true }
+        Officers = string { multiline = true }
+    }
+}
+
+advantageStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+        filters = [
+            filter { name = "Cost" prefix = "Cost" filter = Stats.Cost },
+            filter { name = "Kind" prefix = "" filter = Stats.Kind }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Cost = integer { default = 1  minvalue = 1  maxvalue = 5 }
+        Kind = string { keys = ["General", "Innate", "Learned", "Nation", "Duelist", "Sorcery"]  default = "General" }
+        Nation = string {}
+        'Hero Point' = bool { description = "Ticked when using it costs a Hero Point." default = false }
+    }
+}
+
+backgroundStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        filters = [filter { name = "Nation" prefix = "" filter = Stats.Nation }]
+    }
+    Stats = table
+    {
+        Nation = string { default = "Any" }
+        Skills = string {}
+        Advantages = string {}
+        Quirk = string { multiline = true }
+    }
+}
+
+sorceryStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [
+            filter { name = "Tradition" prefix = "" filter = Stats.Tradition },
+            filter { name = "Kind" prefix = "" filter = Stats.Kind }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Tradition = string { keys = ["Glamour", "El Fuego Adentro", "Hexenwerk", "Porte", "Sanderis", "Mother's Touch", "Sorte", "Seidr", "Other"]  default = "Glamour" }
+        Kind = string { keys = ["Major", "Minor", "Ritual", "Other"]  default = "Minor" }
+        Cost = string { default = "1 Hero Point" }
+        Duration = string {}
+    }
+}
+
+SeventhSea = system
+{
+    hints = [
+        hint
+        {
+            title = "Heroes of Theah"
+            topic = "Getting started"
+            text = ["Pick a Nation, a Concept and an Arcana (Virtue and Hubris). Traits start at 2: raise them, give Skills ranks, take two Backgrounds and their Quirks, Advantages and two Stories."]
+        },
+        hint
+        {
+            title = "Risks and Raises"
+            topic = "Play"
+            text = ["Say your Approach, hear the Consequences and Opportunities, then roll Trait + Skill d10s. The roll groups them into sets of 10: each set is a Raise to spend on doing it, stopping a Consequence or seizing an Opportunity. Enter bonus dice before the roll (Flair, a description, help from another Hero)."]
+        },
+        hint
+        {
+            title = "Skill ranks and Hero Points"
+            topic = "Play"
+            text = ["At rank 3 a Skill rerolls one die, at rank 4 sets of 15 count as two Raises, at rank 5 its 10s explode. After a roll with 10s, the push button spends a Hero Point to make them explode."]
+        },
+        hint
+        {
+            title = "Wounds"
+            topic = "Combat"
+            text = ["Each Raise spent on an attack deals a Wound. Every fifth Wound is a Dramatic Wound: one gives +1 die, two give Villains +2 dice against you, three make your 10s explode, four leave you Helpless."]
+        },
+        hint
+        {
+            title = "Who acts first"
+            topic = "Initiative"
+            text = ["Roll Initiative with the Round's Approach. The most Raises acts first and spends Raises on Actions; then whoever has the most left acts. Villains win ties, Brute Squads lose them."]
+        },
+        hint
+        {
+            title = "Villains and Brutes"
+            topic = "Combat"
+            text = ["A Villain rolls Strength + Influence and spends Villain Points for 2 more dice or exploding 10s. A Brute Squad rolls its Strength; each Raise makes a Consequence of Wounds equal to its Strength, and each Raise a Hero spends on it removes one brute."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = villainTable
+    'Brute Squads' = bruteTable
+    Ships = shipTable
+    extraEntityTypes = [entityTypeDescription ("Brute Squads", "brute squad", true, "/systems/seventhsea/brutes-entity.svg", []), entityTypeDescription ("Ships", "ship", true, "/systems/seventhsea/ship-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Villain", "Villains")]
+    Advantages = advantageStats
+    Backgrounds = backgroundStats
+    Sorcery = sorceryStats
+    secondaryTypes = ["Advantages", "Backgrounds", "Sorcery"]
+    description = "7th Sea 2nd edition: swashbuckling heroes of Theah, Trait + Skill d10 pools grouped into Raises"
+    initiativeCompare (item1, item2) = compare (toInt (first (split (" ", item1))), toInt (first (split (" ", item2))))
+    quickdice = [1d10]
+    cssFiles = ["/systems/seventhsea/seventhsea.css"]
+    libraries = ["/systems/names/swashbuckling.json", "/systems/names/pirates.json"]
+    nameSettings = [
+        nameSetting
+        {
+            name = "Theah"
+            characters = [generator { library = "Swashbuckling romance" variant = "Swordswoman" }, generator { library = "Swashbuckling romance" variant = "Noble" }]
+            creatures = [generator { library = "Swashbuckling romance" variant = "Villain" }, generator { library = "Swashbuckling romance" variant = "Noble" }]
+            'Brute Squads' = [generator { library = "High seas" variant = "Pirate" }]
+            Location = [generator { library = "Swashbuckling romance" variant = "Realm" }, generator { library = "Swashbuckling romance" variant = "Tavern" }, generator { library = "High seas" variant = "Port" }]
+            Ships = generator { library = "High seas" variant = "Ship" }
+            Sorcery = generator { library = "Swashbuckling romance" variant = "Witch" }
+        }
+    ]
+}

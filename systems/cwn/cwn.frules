@@ -1,0 +1,943 @@
+#include "/systems/common.frules"
+
+shownIf (flag) = if flag then visible else none
+
+attributeModifier (score) =
+    if score < 4 then -2
+    else if score < 8 then -1
+    else if score < 14 then 0
+    else if score < 18 then 1
+    else 2
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+diceCount (text) = bonusWithValue ([[text]], "^([0-9]+)d")
+
+diceSize (text) = bonusWithValue ([[text]], "d([0-9]+)")
+
+diceBonus (text) = bonusWithValue ([[text]], "d[0-9]+\+([0-9]+)") - bonusWithValue ([[text]], "d[0-9]+-([0-9]+)")
+
+ratingOf (text) = max (1, bonusWithValue ([[text]], "x([0-9]+)"))
+
+isLethal (traumaDie, traits) = diceSize (traumaDie) > 0 and not (contains (traits, "Non-lethal"))
+
+shockPoints (text) = if contains (text, "/") then bonusWithValue ([[text]], "^([0-9]+)/") else 0
+
+shockArmor (text) = if not (contains (text, "/")) then 0 else bonusWithValue ([[text]], "/[^0-9]*([0-9]+)")
+
+longRange (text) = bonusWithValue ([[replace (",", "", text)]], "/([0-9]+)")
+
+strainCenti (text) = 100 * bonusWithValue ([[text]], "^([0-9]+)") + 10 * bonusWithValue ([[text]], "\.([0-9])$") + bonusWithValue ([[text]], "\.([0-9][0-9])$")
+
+centiText (n) =
+    toString (n / 100)
+    + (if mod (n, 100) == 0 then ""
+       else if mod (n, 10) == 0 then "." + toString (mod (n, 100) / 10)
+       else if mod (n, 100) < 10 then ".0" + toString (mod (n, 100))
+       else "." + toString (mod (n, 100)))
+
+bestTwo (rolls) = if count (rolls) < 2 then sum (rolls) else item (count (rolls) - 1, sort (rolls)) + item (count (rolls) - 2, sort (rolls))
+
+checkOutcome (total, difficulty) = if difficulty < 1 then "" else if total >= difficulty then "Success" else "Failure"
+
+checkText (total, difficulty) = toString (total) + (if difficulty > 0 then " vs " + toString (difficulty) + (if total >= difficulty then ": success" else ": failure") else "")
+
+checkResult (total, difficulty, note) =
+{
+    Text = checkText (total, difficulty) + note
+    Value = total
+    Outcome = checkOutcome (total, difficulty)
+}
+
+expertResult (total, difficulty, reroll, skillBonus, extra) =
+{
+    Text = checkText (total, difficulty)
+    Value = total
+    Outcome = checkOutcome (total, difficulty)
+    Push = if reroll and difficulty > 0 and total < difficulty then expertReroll (total, difficulty, skillBonus, extra) else 0
+    PushLabel = "Masterful Expertise"
+    PushSets = [{ Field = "characterTable.Scene.Expertise used"  Value = true }]
+}
+
+expertReroll (firstTotal, difficulty, skillBonus, extra) = ([dice { number = 2 + extra  sides = 6 }], ((baseline, throws)->checkResult (max (firstTotal, skillBonus + bestTwo (first (throws).rolls)), difficulty, " (Masterful Expertise reroll)")))
+
+skillRoll (difficulty, extra, reroll) = ([dice { number = 2 + extra  sides = 6 }], ((baseline, throws)->expertResult (baseline + bestTwo (first (throws).rolls), if difficulty > 0 then difficulty else asked, reroll, baseline, extra)))
+
+skillCheck (difficulty) = ([2d6], ((baseline, throws)->checkResult (baseline + sum (first (throws).rolls), if difficulty > 0 then difficulty else asked, "")))
+
+hasNamed (items, name) = count (filter ((x)->x.Name == name, items)) > 0
+
+hasEdge (char, name) = hasNamed (char.Edges, name)
+
+hasFocus (char, name) = hasNamed (char.Foci, name)
+
+hasCyber (char, name) = hasNamed (char.Cyberware, name)
+
+canReroll (char) = hasEdge (char, "Masterful Expertise") and not (char.Scene.'Expertise used')
+
+skillDice (char, extra) = ask ("Difficulty", skillRoll (0, extra, canReroll (char)))
+
+plainSkillDice = ask ("Difficulty", skillCheck (0))
+
+securityDice = ask ("Security", skillCheck (0))
+
+traumaNote (dmg, trauma, tt, rating, lethal) =
+    if not (lethal) then ""
+    else if trauma >= tt then " (Traumatic Hit: " + toString (dmg) + " x" + toString (rating) + ", trauma " + toString (trauma) + " vs " + toString (tt) + ")"
+    else " (trauma " + toString (trauma) + " vs " + toString (tt) + ")"
+
+finalDamage (dmg, trauma, tt, rating, lethal, shockPts) = max (shockPts, if lethal and trauma >= tt then dmg * rating else dmg)
+
+hitText (dmg, trauma, tt, rating, lethal, shockPts) = " for " + toString (finalDamage (dmg, trauma, tt, rating, lethal, shockPts)) + traumaNote (dmg, trauma, tt, rating, lethal)
+
+shockApplies (ac, shockPts, shockAC) = shockPts > 0 and shockAC > 0 and ac <= shockAC
+
+attackText (total, ac, dmg, trauma, tt, rating, lethal, shockPts, shockAC) =
+    if ac < 1 then toString (total) + ": hits AC " + toString (total) + " or less" + hitText (dmg, trauma, tt, rating, lethal, shockPts) + (if shockPts > 0 then ", else " + toString (shockPts) + " Shock vs AC " + toString (shockAC) + " or less" else "")
+    else if total >= ac then toString (total) + " vs AC " + toString (ac) + ": hit" + hitText (dmg, trauma, tt, rating, lethal, shockPts)
+    else toString (total) + " vs AC " + toString (ac) + ": miss" + (if shockApplies (ac, shockPts, shockAC) then ", " + toString (shockPts) + " Shock" else "")
+
+attackOutcome (total, ac, trauma, tt, lethal) =
+    if ac < 1 then ""
+    else if total < ac then "Miss"
+    else if lethal and trauma >= tt then "Traumatic Hit"
+    else "Hit"
+
+attackResult (total, ac, dmg, trauma, tt, rating, lethal, shockPts, shockAC, luck, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus) =
+{
+    Text = attackText (total, ac, max (0, dmg), trauma, tt, rating, lethal, shockPts, shockAC)
+    Value = total
+    Outcome = attackOutcome (total, ac, trauma, tt, lethal)
+    Push = if luck and ac > 0 and total < ac then veteransLuck (tt, rating, lethal, shockPts, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus) else 0
+    PushLabel = "Veteran's Luck"
+    PushSets = [{ Field = "characterTable.Scene.Veterans Luck used"  Value = true }]
+}
+
+veteransLuck (tt, rating, lethal, shockPts, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus) =
+    ([dice { number = dmgCount  sides = max (1, dmgSides)  label = "Damage" }, dice { number = if lethal then 1 else 0  sides = max (1, tdSides)  color = "red"  label = if lethal then "Trauma" else "" }],
+    ((baseline, throws)->{
+        Text = "Hit by Veteran's Luck" + hitText (max (0, dmgBonus + sum (first (throws).rolls)), tdBonus + sum (item (1, throws).rolls), tt, rating, lethal, shockPts)
+        Value = finalDamage (max (0, dmgBonus + sum (first (throws).rolls)), tdBonus + sum (item (1, throws).rolls), tt, rating, lethal, shockPts)
+        Outcome = "Hit"
+    }))
+
+strike (ac, tt, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus, rating, lethal, shockPts, shockAC, luck) =
+    ([dice { number = 1  sides = 20 }, dice { number = dmgCount  sides = max (1, dmgSides)  label = "Damage" }, dice { number = if lethal then 1 else 0  sides = max (1, tdSides)  color = "red"  label = if lethal then "Trauma" else "" }],
+    ((baseline, throws)->attackResult (baseline + first (first (throws).rolls), ac, dmgBonus + sum (item (1, throws).rolls), tdBonus + sum (item (2, throws).rolls), if tt > 0 then tt else asked, rating, lethal, shockPts, shockAC, luck, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus)))
+
+attackDice (dmgCount, dmgSides, dmgBonus, tdSides, tdBonus, rating, lethal, shockPts, shockAC, luck) =
+    ask ("Target AC", (acv)->ask ("Trauma Target", 6, strike (acv, 0, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus, rating, lethal, shockPts, shockAC, luck)))
+
+damageDice (dmgCount, dmgSides) = ([dice { number = dmgCount  sides = max (1, dmgSides) }], ((baseline, throws)->max (0, baseline + sum (first (throws).rolls))))
+
+saveResult (natural, target) =
+{
+    Text = toString (natural) + " vs " + toString (target) + (if natural == 20 then ": natural 20, saved" else if natural == 1 then ": natural 1, failed" else if natural >= target then ": saved" else ": failed")
+    Value = natural
+    Outcome = if natural == 20 then "Success" else if natural == 1 then "Failure" else if natural >= target then "Success" else "Failure"
+}
+
+saveDice = ([1d20], ((baseline, throws)->saveResult (first (first (throws).rolls), baseline)))
+
+initiativeDice (alert) = ([dice { number = if alert then 2 else 1  sides = 8 }], ((baseline, throws)->{ Text = toString (baseline + max (first (throws).rolls))  Value = baseline + max (first (throws).rolls) }))
+
+moraleDice = ([2d6], ((baseline, throws)->if sum (first (throws).rolls) > baseline then { Text = toString (sum (first (throws).rolls)) + " vs ML " + toString (baseline) + ": breaks and flees"  Outcome = "Failure" } else { Text = toString (sum (first (throws).rolls)) + " vs ML " + toString (baseline) + ": holds"  Outcome = "Success" }))
+
+majorInjuryText (n) = switch n
+    case 1 then "Instant death"
+    case 2 then "Internal damage: dead within an hour without a street doc, comatose until prosthetic cyber; Body or Nerve cyber critically damaged"
+    case 3 then "Brain damage: comatose until prosthetic cyber; Head or Nerve cyber critically damaged"
+    case 4 then "Eye damage: blind until cybereyes; eye cyber critically damaged"
+    case 5 then "Gut wound: -1 CON modifier until prosthetic cyber, unless a street doc helps within an hour"
+    case 6 then "Right leg ruined: crawl only"
+    case 7 then "Left leg ruined: crawl only"
+    case 8 then "Right arm ruined: one working hand"
+    case 9 then "Left arm ruined: one working hand"
+    case 10 then "System damage: the implant with the most System Strain is critically damaged"
+    else "Flesh wound: not as bad as it looked"
+
+majorInjuryDice = ([1d12], ((baseline, throws)->{
+    Text = toString (max (1, min (12, baseline + first (first (throws).rolls)))) + ": " + majorInjuryText (max (1, min (12, baseline + first (first (throws).rolls))))
+    Value = max (1, min (12, baseline + first (first (throws).rolls)))
+    Outcome = if baseline + first (first (throws).rolls) >= 11 then "Success" else "Failure"
+}))
+
+downState (hp, frail) = if hp > 0 then "" else if frail then "Dead" else "Mortally Injured"
+
+attribute = custom
+{
+    Score = integer { description = "Attribute score from 3 to 18." default = 10  minvalue = 3  maxvalue = 18 }
+    Modifier = modifier { description = "Modifier from the score: 3 is -2, 4-7 -1, 8-13 +0, 14-17 +1, 18 +2. Prodigy makes it +3." value = attributeModifier (Score) + 'Extra'  editable = none }
+    Extra = modifier { description = "Extra modifier, such as Prodigy's +3 at 18." default = 0  minvalue = 0  maxvalue = 1 }
+}
+
+noAttribute = { Modifier = 0 }
+
+noSkill = { Level = -1 }
+
+modOf (char, name) = valueOr (valueOr (char.Attributes, name, noAttribute), "Modifier", 0)
+
+skill (attr) = custom
+{
+    Level = integer { description = "Skill level from 0 to 4. -1 means untrained, a -1 on the check." default = -1  minvalue = -1  maxvalue = 4 }
+    Attribute = string { description = "The attribute that fits this use of the skill." default = attr  keys = ["STR", "DEX", "CON", "INT", "WIS", "CHA"] }
+    Extra = integer { description = "Extra dice from Specialist or Healer: 1 rolls 3d6 and keeps the best two, 2 rolls 4d6." default = 0  minvalue = 0  maxvalue = 2 }
+    Check = modifier { description = "Roll 2d6 plus skill level and attribute modifier against the difficulty." value = Level + modOf (characterTable, Attribute)  valuedice = skillDice (characterTable, Extra)  editable = none }
+}
+
+skillLevel (char, name) = valueOr (valueOr (char.Skills, name, noSkill), "Level", -1)
+
+trained (char, name) = max (0, skillLevel (char, name))
+
+combatSkill (char, name) = if skillLevel (char, name) < 0 then -2 else skillLevel (char, name)
+
+weaponDefault (field) =
+    switch field
+        case "Skill" then "Shoot"
+        case "Attribute" then "DEX"
+        case "Damage" then "1d6"
+        case "Trauma Die" then "1d6"
+        case "Trauma Rating" then "x2"
+        case "Shock" then "-"
+        else ""
+
+weaponStat (weapon, field) = valueOr (weapon.data.cwnWeapon.Stats, field, weaponDefault (field))
+
+armorStat (armor, field) = valueOr (armor.data.cwnArmor.Stats, field, 0)
+
+cyberStat (cyber, field, fallback) = valueOr (cyber.data.cwnCyber.Stats, field, fallback)
+
+isAccessory (armor) = valueOr (armor.data.cwnArmor.Stats, "Category", "") == "Accessory"
+
+bodyArmor (char) = filter ((a)->not (isAccessory (a)), char.Armor)
+
+accessories (char) = filter ((a)->isAccessory (a), char.Armor)
+
+dermalAC (char) = max (0, map ((c)->cyberStat (c, "Base AC", 0), char.Cyberware))
+
+armorAC (char, field) = max (10, dermalAC (char), map ((a)->armorStat (a, field), bodyArmor (char))) + sum (map ((a)->armorStat (a, field), accessories (char)))
+
+armorSoak (char) = max (0, map ((a)->armorStat (a, "Soak"), bodyArmor (char))) + sum (map ((a)->armorStat (a, "Soak"), accessories (char)))
+
+traumaTarget (char) =
+    6
+    + (if hasEdge (char, "Hard To Kill") then 1 else 0)
+    + max (0, map ((a)->armorStat (a, "Trauma Mod"), bodyArmor (char)))
+    + sum (map ((a)->armorStat (a, "Trauma Mod"), accessories (char)))
+    + sum (map ((c)->cyberStat (c, "Trauma Mod", 0), char.Cyberware))
+
+cyberStrain (char) = sum (map ((c)->strainCenti (cyberStat (c, "Strain", "1")), char.Cyberware))
+
+deckDefault (field) =
+    switch field
+        case "Bonus Access" then 1
+        case "Memory" then 8
+        case "Shielding" then 5
+        case "CPU" then 2
+        else 0
+
+deckStat (char, field) = if count (char.Cyberdecks) > 0 then valueOr (first (char.Cyberdecks).data.cwnDeck.Stats, field, deckDefault (field)) else 0
+
+attackBonusFor (char) = if hasEdge (char, "On Target") then char.Character.Level else char.Character.Level / 2
+
+killingBlow (char) = if hasEdge (char, "Killing Blow") then (char.Character.Level + 1) / 2 else 0
+
+traumaBonus (char) = if hasEdge (char, "Killing Blow") then 1 else 0
+
+hasLuck (char) = hasEdge (char, "Veteran's Luck") and not (char.Scene.'Veterans Luck used')
+
+weaponMod (char, attrs) =
+    if contains (attrs, "/") then max (modOf (char, first (split ("/", attrs))), modOf (char, item (1, split ("/", attrs))))
+    else modOf (char, attrs)
+
+signed (n) = if n > 0 then "+" + toString (n) else if n < 0 then toString (n) else ""
+
+weaponAttack (name, toHit, damageText, dmgCount, dmgSides, dmgBonus, tdSides, tdBonus, rating, lethal, shockPts, shockAC, luck, kind, reachMetres, rangeMetres) = custom
+{
+    Name = name
+    Attack = modifier { value = toHit  valuedice = attackDice (dmgCount, dmgSides, dmgBonus, tdSides, tdBonus, rating, lethal, shockPts, shockAC, luck)  action = kind  reach = reachMetres  range = rangeMetres }
+    Damage = modifier { value = dmgBonus  valuedice = damageDice (dmgCount, dmgSides)  render = damageText }
+    Trauma = if lethal then "1d" + toString (tdSides) + signed (tdBonus) + " x" + toString (rating) else "-"
+    Shock = if shockPts > 0 then toString (shockPts) + " vs AC " + toString (shockAC) else "-"
+}
+
+damageTextOf (dmgCount, dmgSides, dmgBonus) = if dmgCount < 1 then "-" else toString (dmgCount) + "d" + toString (dmgSides) + signed (dmgBonus)
+
+meleeShock (char, weapon, extraDamage) = if shockPoints (weaponStat (weapon, "Shock")) > 0 then max (0, shockPoints (weaponStat (weapon, "Shock")) + weaponMod (char, weaponStat (weapon, "Attribute")) + extraDamage) else 0
+
+weaponRow (char, weapon, label, burst, thrown) =
+    weaponAttack (weapon.Name + label,
+        char.Combat.'Attack Bonus' + (if thrown then max (combatSkill (char, "Shoot"), combatSkill (char, "Stab")) else combatSkill (char, weaponStat (weapon, "Skill"))) + weaponMod (char, weaponStat (weapon, "Attribute")) + (if burst then 2 else 0),
+        damageTextOf (diceCount (weaponStat (weapon, "Damage")), diceSize (weaponStat (weapon, "Damage")), diceBonus (weaponStat (weapon, "Damage")) + weaponMod (char, weaponStat (weapon, "Attribute")) + killingBlow (char) + (if burst then 2 else 0)),
+        diceCount (weaponStat (weapon, "Damage")),
+        diceSize (weaponStat (weapon, "Damage")),
+        diceBonus (weaponStat (weapon, "Damage")) + weaponMod (char, weaponStat (weapon, "Attribute")) + killingBlow (char) + (if burst then 2 else 0),
+        diceSize (weaponStat (weapon, "Trauma Die")),
+        diceBonus (weaponStat (weapon, "Trauma Die")) + traumaBonus (char),
+        ratingOf (weaponStat (weapon, "Trauma Rating")),
+        isLethal (weaponStat (weapon, "Trauma Die"), weaponStat (weapon, "Traits")),
+        if thrown then 0 else meleeShock (char, weapon, killingBlow (char)),
+        if thrown then 0 else shockArmor (weaponStat (weapon, "Shock")),
+        hasLuck (char),
+        if thrown or weaponStat (weapon, "Skill") == "Shoot" then "ranged" else "melee",
+        2,
+        longRange (weaponStat (weapon, "Range")))
+
+unarmedBonus (char) = trained (char, "Punch") + max (modOf (char, "STR"), modOf (char, "DEX")) + killingBlow (char)
+
+unarmedDie (punch) = switch punch
+    case 1 then 8
+    case 2 then 10
+    else if punch >= 3 then 12 else 6
+
+unarmedAttacks (char) =
+    if hasFocus (char, "Unarmed Combatant") then
+        [weaponAttack ("Unarmed (lethal)",
+            char.Combat.'Attack Bonus' + combatSkill (char, "Punch") + max (modOf (char, "STR"), modOf (char, "DEX")),
+            damageTextOf (1, unarmedDie (trained (char, "Punch")), unarmedBonus (char) + (if skillLevel (char, "Punch") >= 4 then 1 else 0)),
+            1, unarmedDie (trained (char, "Punch")), unarmedBonus (char) + (if skillLevel (char, "Punch") >= 4 then 1 else 0),
+            if char.Character.'Unarmed Combatant 2' then 8 else 6, traumaBonus (char), 2, true,
+            if skillLevel (char, "Punch") >= 1 then skillLevel (char, "Punch") else 0, 15,
+            hasLuck (char), "melee", 2, 0)]
+    else
+        [weaponAttack ("Unarmed",
+            char.Combat.'Attack Bonus' + combatSkill (char, "Punch") + max (modOf (char, "STR"), modOf (char, "DEX")),
+            damageTextOf (1, 2, unarmedBonus (char)),
+            1, 2, unarmedBonus (char), 6, 0, 1, false, 0, 0, hasLuck (char), "melee", 2, 0)]
+
+bladeAttacks (char) =
+    if hasCyber (char, "Body Blades II") then
+        [weaponAttack ("Body Blades II", char.Combat.'Attack Bonus' + combatSkill (char, "Punch") + max (modOf (char, "STR"), modOf (char, "DEX")),
+            damageTextOf (2, 6, max (modOf (char, "STR"), modOf (char, "DEX")) + killingBlow (char)),
+            2, 6, max (modOf (char, "STR"), modOf (char, "DEX")) + killingBlow (char), 10, traumaBonus (char), 3, true,
+            4 + max (modOf (char, "STR"), modOf (char, "DEX")), 15, hasLuck (char), "melee", 2, 0)]
+    else if hasCyber (char, "Body Blades I") then
+        [weaponAttack ("Body Blades I", char.Combat.'Attack Bonus' + combatSkill (char, "Punch") + max (modOf (char, "STR"), modOf (char, "DEX")),
+            damageTextOf (1, 8, max (modOf (char, "STR"), modOf (char, "DEX")) + killingBlow (char)),
+            1, 8, max (modOf (char, "STR"), modOf (char, "DEX")) + killingBlow (char), 8, traumaBonus (char), 3, true,
+            2 + max (modOf (char, "STR"), modOf (char, "DEX")), 15, hasLuck (char), "melee", 2, 0)]
+    else []
+
+isBurst (weapon) = contains (weaponStat (weapon, "Traits"), "Burst")
+
+isThrowable (weapon) = weaponStat (weapon, "Skill") == "Stab" and weaponStat (weapon, "Range") != ""
+
+attacksFor (char) =
+    concat (concat (unarmedAttacks (char), bladeAttacks (char)),
+        concat (map ((w)->weaponRow (char, w, "", false, false), char.Weapons),
+            concat (map ((w)->weaponRow (char, w, " (burst)", true, false), filter ((w)->isBurst (w), char.Weapons)),
+                map ((w)->weaponRow (char, w, " (thrown)", false, true), filter ((w)->isThrowable (w), char.Weapons)))))
+
+programStat (program, field, fallback) = valueOr (program.data.cwnProgram.Stats, field, fallback)
+
+programRow (name, access, check, duration, targets) = custom
+{
+    Name = name
+    Access = access
+    Run = modifier { value = check  valuedice = securityDice  action = ranged  range = 30 }
+    Duration = duration
+    Subjects = targets
+}
+
+programRows (char) = map ((p)->programRow (p.Name, programStat (p, "Access", 1), trained (char, "Program") + modOf (char, "INT") + programStat (p, "Mod", 0), programStat (p, "Duration", ""), programStat (p, "Targets", "")), filter ((p)->programStat (p, "Element", "Verb") == "Verb", char.Programs))
+
+nextLevel (level) = if level >= 10 then "-" else item (max (0, level - 1), ["3 / 6", "6 / 15", "12 / 24", "18 / 36", "27 / 51", "39 / 69", "54 / 87", "72 / 105", "93 / 139"])
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Combat, 'Saving Throws', Attacks, Strain, Hacking, Scene] }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Background = string { description = "The life before the street, which gave the first skills." }
+        Level = integer { description = "Character level, from 1 to 10." default = 1  minvalue = 1  maxvalue = 10 }
+        XP = integer { description = "Experience points. Missions and goals earn them." default = 0  editable = live }
+        'Next Level' = string { description = "Total XP for the next level, on the fast and slow tracks." value = nextLevel (Level)  editable = none }
+        Goal = string { description = "Why the character takes dangerous jobs with this crew." multiline = true }
+        'Unarmed Combatant 2' = bool { description = "Has the second level of Unarmed Combatant: lethal Trauma Die 1d8." default = false  visible = shownIf (hasFocus (characterTable, "Unarmed Combatant")) }
+    }
+
+    Attributes = table
+    {
+        description = "The six attributes: roll 3d6 in order, and one score can become 14."
+        tableLayout = layout { columns = 3  size = wide }
+        STR = attribute { description = "Strength: melee, carrying, brute force." }
+        DEX = attribute { description = "Dexterity: guns, speed, evasion, initiative." }
+        CON = attribute { description = "Constitution: toughness, and the most System Strain you can carry." }
+        INT = attribute { description = "Intelligence: knowledge, tech, hacking Access." }
+        WIS = attribute { description = "Wisdom: noticing things, judgement, nerve." }
+        CHA = attribute { description = "Charisma: persuasion, leadership, presence." }
+    }
+
+    'Saving Throws' = table
+    {
+        description = "Roll d20 equal to or over the save. A natural 1 always fails, a natural 20 always succeeds."
+        tableLayout = layout { columns = 4 }
+        Physical = integer { description = "Poisons, disease, exhaustion, Major Injury: 16 minus level minus the better of STR and CON modifiers." value = 16 - Character.Level - max (Attributes.STR.Modifier, Attributes.CON.Modifier)  valuedice = saveDice  editable = none }
+        Evasion = integer { description = "Explosions, traps, sudden peril: 16 minus level minus the better of DEX and INT modifiers." value = 16 - Character.Level - max (Attributes.DEX.Modifier, Attributes.INT.Modifier)  valuedice = saveDice  editable = none }
+        Mental = integer { description = "Mental hacks, psychotropics, terror: 16 minus level minus the better of WIS and CHA modifiers." value = 16 - Character.Level - max (Attributes.WIS.Modifier, Attributes.CHA.Modifier)  valuedice = saveDice  editable = none }
+        Luck = integer { description = "Blind chance: 16 minus level." value = 16 - Character.Level  valuedice = saveDice  editable = none }
+    }
+
+    Strain = table
+    {
+        description = "System Strain from drugs, healing and cyber. The total can't go over your CON."
+        tableLayout = layout { columns = 4 }
+        'System Strain' = integer { description = "Strain from drugs, first aid and cyber activations. Drops by one each night's rest." default = 0  minvalue = 0  maxvalue = max (0, Attributes.CON.Score - (cyberStrain (characterTable) + 99) / 100)  editable = live  indicator = "#3fa34d" }
+        'Cyber Strain' = string { description = "Permanent strain from installed cyberware." value = centiText (cyberStrain (characterTable))  editable = none }
+        'Total Strain' = string { value = centiText (cyberStrain (characterTable) + 100 * 'System Strain')  editable = none }
+        'Max Strain' = integer { description = "Most System Strain you can carry: your CON score." value = Attributes.CON.Score  editable = none }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4 }
+        'Max HP' = integer { description = "Hit points when unhurt: 1d6 plus CON modifier per level (1d6+2 with Hard To Kill)." default = 6  minvalue = 1 }
+        HP = integer { description = "Current hit points. A lethal attack to 0 leaves you Mortally Injured: dead at the end of the sixth round unless stabilised." default = 'Max HP'  minvalue = 0  editable = live }
+        Down = string { value = downState (HP, Frail)  visible = none  indicator = "#d64545" }
+        Frail = bool { description = "Stabilised after a mortal injury. Back to 0 HP while Frail and you die. A week of rest and care removes it." default = false  editable = live  indicator = "#555555" }
+        'Traumatic Hit' = bool { description = "Took a Traumatic Hit this scene: falling to 0 HP risks a Major Injury." default = false  editable = live  indicator = "#d64545" }
+        'Major Injury' = integer { description = "Failed the Physical save at 0 HP after a Traumatic Hit: roll d12 on the Major Injury table." default = 0  valuedice = majorInjuryDice  editable = none }
+        'Ranged AC' = integer { description = "AC against guns and thrown weapons: the best armor or dermal armor, accessories, and the DEX modifier." value = armorAC (characterTable, "Ranged AC") + Attributes.DEX.Modifier + 'AC Bonus'  editable = none }
+        'Melee AC' = integer { description = "AC against melee attacks: the best armor or dermal armor, accessories, and the DEX modifier. Shock reads this AC." value = armorAC (characterTable, "Melee AC") + Attributes.DEX.Modifier + 'AC Bonus'  editable = none }
+        'AC Bonus' = modifier { description = "Extra AC from foci or gear not listed." default = 0 }
+        'Trauma Target' = integer { description = "A lethal hit whose Trauma Die meets this is a Traumatic Hit: 6, +1 for Hard To Kill, plus armor and cyber." value = traumaTarget (characterTable) + 'Trauma Bonus'  editable = none }
+        'Trauma Bonus' = modifier { description = "Extra Trauma Target from things not listed." default = 0 }
+        'Damage Soak' = integer { description = "Damage your armor soaks before HP each fight." value = armorSoak (characterTable)  editable = none }
+        'Soak Used' = integer { description = "Soak spent this fight. It refreshes when the fight ends." default = 0  minvalue = 0  maxvalue = 'Damage Soak'  editable = live }
+        'Attack Bonus' = modifier { description = "Half your level, or your level with On Target." value = attackBonusFor (characterTable)  editable = none }
+        Initiative = integer { description = "Initiative: d8 plus DEX modifier, +2 with Reaction Booster I. Alert rolls twice and keeps the better." value = Attributes.DEX.Modifier + (if hasCyber (characterTable, "Reaction Booster I") then 2 else 0)  valuedice = initiativeDice (hasFocus (characterTable, "Alert"))  editable = none }
+    }
+
+    Skills = table
+    {
+        description = "Skills: roll 2d6 plus skill level and attribute modifier. Untrained is -1."
+        tableLayout = layout { columns = 2  size = wide }
+        Administer = skill ("INT")
+        Connect = skill ("CHA")
+        Drive = skill ("DEX")
+        Exert = skill ("STR")
+        Fix = skill ("INT")
+        Heal = skill ("INT")
+        Know = skill ("INT")
+        Lead = skill ("CHA")
+        Notice = skill ("WIS")
+        Perform = skill ("CHA")
+        Program = skill ("INT")
+        Punch = skill ("STR")
+        Shoot = skill ("DEX")
+        Sneak = skill ("DEX")
+        Stab = skill ("STR")
+        Survive = skill ("WIS")
+        Talk = skill ("CHA")
+        Trade = skill ("CHA")
+        Work = skill ("INT")
+    }
+
+    Edges = list
+    {
+        description = "Edges: two at creation and a third at level 5."
+        source = secondary.Edges
+        singular = "Edge"
+        editable = character
+    }
+
+    Foci = list
+    {
+        description = "Foci: one at creation, more at levels 2, 5, 7 and 10."
+        source = secondary.Foci
+        singular = "Focus"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "d20 plus attack bonus, combat skill and attribute against the target's Ranged or Melee AC. The roll asks for the AC and Trauma Target, and rolls damage and the Trauma Die with it."
+        tableLayout = layout { size = wide }
+        source = attacksFor (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list
+    {
+        description = "Weapons carried. Each adds a row to Attacks; burst-fire guns and throwable blades get a second row."
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        description = "Armor worn. The best body armor counts, plus accessories."
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Cyberware = list
+    {
+        description = "Installed cyber. Its strain is permanent System Strain."
+        tableLayout = layout { size = wide }
+        source = secondary.Cyberware
+        singular = "Cyberware"
+        editable = character
+    }
+
+    Hacking = table
+    {
+        description = "Access is spent to run programs; it comes back when you reprogram the deck, once a day."
+        tableLayout = layout { columns = 4 }
+        'Max Access' = integer { description = "INT modifier plus Program skill plus the deck's Bonus Access." value = max (0, modOf (characterTable, "INT") + trained (characterTable, "Program") + deckStat (characterTable, "Bonus Access"))  editable = none }
+        'Access Used' = integer { default = 0  minvalue = 0  maxvalue = 'Max Access'  editable = live }
+        Memory = integer { description = "Program elements and datafiles the deck holds." value = deckStat (characterTable, "Memory")  editable = none }
+        CPU = integer { description = "Programs the deck runs at once." value = deckStat (characterTable, "CPU")  editable = none }
+        Running = integer { description = "Ongoing programs running now." default = 0  minvalue = 0  maxvalue = CPU  editable = live }
+        Shielding = integer { description = "Damage from Stun and Kill the deck soaks before HP. It comes back after fifteen calm minutes." value = deckStat (characterTable, "Shielding")  editable = none }
+        'Shielding Lost' = integer { default = 0  minvalue = 0  maxvalue = Shielding  editable = live }
+        'Hack Check' = modifier { description = "Int/Program against the target's Security. Wireless is -2." value = skillLevel (characterTable, "Program") + modOf (characterTable, "INT")  valuedice = securityDice  editable = none }
+        'Reprogram Deck' = button { description = "An hour of reprogramming, once a day: Access back to full."  editable = live  onClick = updates
+            {
+                (root.Hacking.'Access Used') = 0
+            }
+        }
+    }
+
+    Cyberdecks = list
+    {
+        source = secondary.Cyberdecks
+        singular = "Cyberdeck"
+        editable = character
+    }
+
+    Programs = list
+    {
+        description = "Program elements in the deck: a Verb and a Subject make a program."
+        source = secondary.Programs
+        singular = "Program"
+        editable = character
+    }
+
+    'Program Runs' = list
+    {
+        description = "Each Verb as a hack: Int/Program plus the verb's modifier against Security."
+        tableLayout = layout { size = wide }
+        source = programRows (characterTable)
+        singular = "Program"
+        editable = none
+        valueType = programRow
+    }
+
+    Drones = table
+    {
+        description = "Drone control. Make each drone a Drones entity and give it this attack bonus."
+        tableLayout = layout { columns = 3 }
+        'Drone Attack' = modifier { description = "Your attack bonus plus the better of Drive or Program and of INT or DEX; -2 on a control board without a Cranial Jack." value = Combat.'Attack Bonus' + max (combatSkill (characterTable, "Drive"), combatSkill (characterTable, "Program")) + max (modOf (characterTable, "INT"), modOf (characterTable, "DEX")) + (if 'Control Board' and not (hasCyber (characterTable, "Cranial Jack")) then -2 else 0)  editable = none }
+        'Control Board' = bool { description = "Controlling drones by a board rather than a Remote Control Unit." default = true }
+        'Max Drones' = integer { description = "With a Remote Control Unit, 1 plus Drive; otherwise one." value = if hasCyber (characterTable, "Remote Control Unit") then 1 + trained (characterTable, "Drive") else 1  editable = none }
+    }
+
+    Scene = table
+    {
+        description = "Once-per-scene Edges, and the rest buttons."
+        tableLayout = layout { columns = 3 }
+        'Expertise used' = bool { description = "Masterful Expertise: once a scene reroll a failed non-combat skill check." default = false  editable = live  visible = shownIf (hasEdge (characterTable, "Masterful Expertise")) }
+        'Veterans Luck used' = bool { description = "Veteran's Luck: once a scene turn your miss into a hit, or a hit on you into a miss." default = false  editable = live  visible = shownIf (hasEdge (characterTable, "Veteran's Luck")) }
+        'End of Fight' = button { description = "Armor soak and deck shielding refresh, and once-per-scene Edges come back."  editable = live  onClick = updates
+            {
+                (root.Combat.'Soak Used') = 0
+                (root.Combat.'Traumatic Hit') = false
+                (root.Hacking.'Shielding Lost') = 0
+                (root.Scene.'Expertise used') = false
+                (root.Scene.'Veterans Luck used') = false
+            }
+        }
+        'Night of Rest' = button { description = "Eight warm, fed hours: HP back equal to level (not while Frail), one less System Strain."  editable = live  onClick = updates
+            {
+                (root.Combat.HP) = if Combat.Frail then Combat.HP else min (Combat.'Max HP', Combat.HP + Character.Level)
+                (root.Strain.'System Strain') = max (0, Strain.'System Strain' - 1)
+                (root.Combat.'Soak Used') = 0
+                (root.Combat.'Traumatic Hit') = false
+                (root.Hacking.'Shielding Lost') = 0
+                (root.Scene.'Expertise used') = false
+                (root.Scene.'Veterans Luck used') = false
+            }
+        }
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Contacts = list
+    {
+        description = "People who know you: Acquaintances help for a price, Friends take risks for you."
+        tableLayout = layout { size = wide }
+        singular = "Contact"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Bond = string { default = "Acquaintance"  keys = ["Acquaintance", "Friend"] }
+            Notes = string {}
+        }
+    }
+
+    Encumbrance = table
+    {
+        description = "Readied gear is at hand; Stowed gear takes a Main Action to pull out."
+        tableLayout = layout { columns = 3 }
+        Readied = integer { description = "Encumbrance of the gear you keep ready, armor included." default = 0  minvalue = 0  editable = live }
+        'Readied Limit' = integer { description = "Half STR, rounded down." value = Attributes.STR.Score / 2  editable = none }
+        Stowed = integer { description = "Encumbrance of the gear packed away." default = 0  minvalue = 0  editable = live }
+        'Stowed Limit' = integer { description = "Your STR score." value = Attributes.STR.Score  editable = none }
+        Overloaded = string { value = if Readied > 'Readied Limit' or Stowed > 'Stowed Limit' then "Overloaded" else ""  visible = none  indicator = "#e8913a" }
+        Cash = integer { description = "Dollars on hand." default = 0  editable = live }
+        Lifestyle = string { description = "The lifestyle you pay for each month." default = "Middle class" }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Level 2 Foci' = string { description = "Foci taken a second time." }
+        Languages = string {}
+        Notes = string { multiline = true }
+    }
+}
+
+npcAttack (atk, dmg, traumaDie, rating, shock) = attackDice (diceCount (dmg), diceSize (dmg), diceBonus (dmg), diceSize (traumaDie), diceBonus (traumaDie), ratingOf (rating), isLethal (traumaDie, ""), shockPoints (shock), shockArmor (shock), false)
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats]
+        filters = [filter { name = "Hit dice" prefix = "HD " filter = Stats.HD }]
+        sortedBy = sort { prefix = "HD " sort = Stats.HD }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        HD = integer { description = "Hit dice: d8s of hit points, and usually the attack bonus." default = 1  minvalue = 0 }
+        'Max HP' = integer { default = 4  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        Down = string { value = if HP < 1 then "Down" else ""  visible = none  indicator = "#d64545" }
+        AC = integer { description = "Ranged and melee AC." default = 10 }
+        'Trauma Target' = integer { description = "Trauma Die rolls equal or over this are Traumatic Hits." default = 6 }
+        Atk = modifier { description = "Total attack bonus. d20 plus this against the target's AC." default = 1  valuedice = npcAttack (Atk, Dmg, TD, TR, Shock)  action = melee  reach = 2 }
+        Dmg = string { description = "Damage on a hit." default = "1d6" }
+        TD = string { description = "Trauma Die of the attack, - for none." default = "1d6" }
+        TR = string { description = "Trauma Rating: the damage multiplier on a Traumatic Hit." default = "x2" }
+        Shock = string { description = "Shock on a miss and the highest AC it reaches, such as 2/AC 13." default = "-" }
+        Move = string { default = "10 m" }
+        ML = integer { description = "Morale: roll 2d6; above ML it breaks and flees." default = 8  valuedice = moraleDice }
+        Skill = modifier { description = "Bonus for skill checks in its line." default = 1  valuedice = plainSkillDice }
+        Save = integer { description = "One save target for everything: 15 minus half HD." default = 15  valuedice = saveDice }
+        Initiative = integer { description = "d8, usually with no bonus." default = 0  valuedice = initiativeDice (false) }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+droneModels = ["Mouse", "Roach", "Hummingbird", "Sunfish", "Pitbull", "Javelin", "Kerberos", "Kraken", "Shrike", "Custom"]
+
+droneStat (model, values) = item (max (0, min (9, intValueFromEnumString (droneModels, model))), values)
+
+droneWeapon = custom
+{
+    Name = string {}
+    Attack = modifier { value = 'Hit Mod' + droneTable.Drone.'Attack Bonus'  valuedice = npcAttack (0, Damage, 'Trauma Die', 'Trauma Rating', "-")  action = ranged  range = longRange (Distance) }
+    'Hit Mod' = modifier { description = "Extra hit bonus of this weapon." default = 0 }
+    Damage = string { default = "1d8" }
+    'Trauma Die' = string { default = "1d6" }
+    'Trauma Rating' = string { default = "x2" }
+    Distance = string { description = "Normal and long range in metres, such as 30/100." default = "30/100" }
+}
+
+vehicleWeapon = custom
+{
+    Name = string {}
+    Attack = modifier { value = 'Hit Mod'  valuedice = npcAttack (0, Damage, 'Trauma Die', 'Trauma Rating', "-")  action = ranged  range = longRange (Distance) }
+    'Hit Mod' = modifier { description = "Extra hit bonus of this weapon." default = 0 }
+    Damage = string { default = "1d8" }
+    'Trauma Die' = string { default = "1d6" }
+    'Trauma Rating' = string { default = "x2" }
+    Distance = string { description = "Normal and long range in metres, such as 30/100." default = "30/100" }
+}
+
+droneTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/cwn/drone-entity.svg"  important = [Drone, Weapons] }
+    Drone = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { description = "The drone model, which sets the starting numbers." default = "Roach"  keys = droneModels }
+        'Attack Bonus' = modifier { description = "The operator's Drone Attack, or +2 for weapons it fires on its own." default = 2 }
+        HP = integer { description = "At 0 the drone is destroyed beyond repair." default = 'Max HP'  minvalue = 0  editable = live }
+        'Max HP' = integer { default = droneStat (Model, [1, 8, 5, 8, 15, 12, 25, 20, 20, 10]) }
+        Destroyed = string { value = if HP < 1 then "Destroyed" else ""  visible = none  indicator = "#d64545" }
+        AC = integer { description = "AC against ranged and melee attacks." default = droneStat (Model, [13, 13, 15, 15, 15, 16, 18, 16, 18, 13]) }
+        'Trauma Target' = integer { default = droneStat (Model, [6, 6, 6, 6, 8, 6, 8, 8, 8, 6]) }
+        Move = string { default = droneStat (Model, ["5 m ground", "10 m ground", "10 m fly", "10 m swim", "20 m ground", "20 m fly", "20 m ground", "15 m swim", "30 m fly", "10 m ground"]) }
+        Fittings = integer { description = "Drone fittings it can mount." default = droneStat (Model, [0, 3, 2, 3, 5, 5, 6, 5, 6, 3]) }
+        Hardpoints = integer { description = "Ranged weapons it can mount." default = droneStat (Model, [0, 0, 0, 0, 1, 1, 3, 2, 2, 0]) }
+        Enc = string { description = "Encumbrance when carried; - for drones too big to carry." default = droneStat (Model, ["1", "3", "3", "3", "5", "6", "-", "-", "-", "3"]) }
+        Autonomous = bool { description = "Running on its own: one Main and one Move action a round." default = false  editable = live  indicator = "#3a7bd5" }
+        Initiative = integer { default = 0  valuedice = initiativeDice (false) }
+    }
+    Weapons = list
+    {
+        description = "Weapons on the hardpoints. Attack adds the drone's Attack Bonus."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = droneWeapon
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Fitted' = string { description = "Drone fittings installed." multiline = true }
+        Operator = string {}
+    }
+}
+
+vehicleModels = ["Motorcycle", "Micro Flyer", "Car", "Truck", "Helicopter", "Tank", "APC", "GEV", "CASRA", "Dropcraft", "Custom"]
+
+vehicleStat (model, values) = item (max (0, min (10, intValueFromEnumString (vehicleModels, model))), values)
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/cwn/vehicle-entity.svg"  important = [Vehicle, Weapons] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { description = "The vehicle type, which sets the starting numbers." default = "Car"  keys = vehicleModels }
+        Speed = modifier { description = "Speed and handling, added to the driver's vehicle checks." default = vehicleStat (Model, [1, 0, 0, 0, 3, 0, -1, 1, 2, 3, 0]) }
+        HP = integer { description = "At 0 the vehicle is totalled." default = 'Max HP'  minvalue = 0  editable = live }
+        'Max HP' = integer { default = vehicleStat (Model, [10, 10, 30, 35, 20, 40, 30, 30, 35, 40, 20]) }
+        Totalled = string { value = if HP < 1 then "Totalled" else ""  visible = none  indicator = "#d64545" }
+        AC = integer { default = vehicleStat (Model, [13, 13, 11, 11, 14, 18, 16, 16, 18, 16, 11]) }
+        Armor = string { description = "Taken off each hit after any Trauma multiplier. * and ** only fear heavy or vehicle-wrecking weapons." default = vehicleStat (Model, ["4", "0", "6", "6", "6", "**", "*", "*", "10", "12", "0"]) }
+        'Trauma Target' = integer { default = vehicleStat (Model, [10, 6, 12, 12, 10, 12, 10, 10, 10, 12, 10]) }
+        Crew = integer { description = "Seats, driver included." default = vehicleStat (Model, [1, 1, 5, 2, 6, 3, 16, 3, 2, 13, 2]) }
+        Power = integer { default = vehicleStat (Model, [1, 1, 3, 3, 4, 8, 5, 6, 7, 8, 3]) }
+        Mass = integer { default = vehicleStat (Model, [3, 4, 7, 14, 9, 15, 14, 10, 10, 12, 7]) }
+        Size = string { default = vehicleStat (Model, ["S", "S", "M", "L", "M", "L", "L", "L", "L", "L", "M"])  keys = ["S", "M", "L"] }
+        Hardpoints = integer { default = vehicleStat (Model, [0, 0, 1, 1, 1, 3, 1, 2, 2, 2, 0]) }
+        'Driver Bonus' = modifier { description = "The driver's Drive skill and DEX modifier." default = 0 }
+        'Drive Check' = modifier { description = "2d6 plus the driver's bonus and the vehicle's Speed against the difficulty." value = 'Driver Bonus' + Speed  valuedice = plainSkillDice  editable = none }
+    }
+    Weapons = list
+    {
+        description = "Mounted heavy weapons; each needs its own gunner. Put the gunner's bonus in Hit Mod."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = vehicleWeapon
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Fittings = string { multiline = true }
+        Mods = string { multiline = true }
+    }
+}
+
+cwnWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { default = "Shoot"  keys = ["Shoot", "Stab", "Punch"] }
+        Attribute = string { default = "DEX"  keys = ["STR", "DEX", "STR/DEX"] }
+        Damage = string { default = "1d6" }
+        Range = string { description = "Normal and long range in metres." }
+        'Trauma Die' = string { description = "Rolled with a lethal hit; equal or over the Trauma Target is a Traumatic Hit." default = "1d6" }
+        'Trauma Rating' = string { description = "Damage multiplier on a Traumatic Hit." default = "x2" }
+        Shock = string { description = "Damage on a miss against a Melee AC up to the number, such as 2/AC 13." default = "-" }
+        Mag = string {}
+        Cost = string {}
+        Enc = string {}
+        Traits = string { description = "Burst for burst fire; Non-lethal for weapons that never make Traumatic Hits." }
+    }
+}
+
+cwnArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+        sortedBy = sort { prefix = "Ranged AC " sort = Stats.'Ranged AC' }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Category = string { default = "Armor"  keys = ["Armor", "Suit", "Accessory"] }
+        'Ranged AC' = integer { description = "For an accessory, the bonus it adds." default = 10 }
+        'Melee AC' = integer { default = 10 }
+        Soak = integer { description = "Damage Soak each fight." default = 0 }
+        'Trauma Mod' = integer { description = "Added to the Trauma Target." default = 0 }
+        Enc = string {}
+        Cost = string {}
+        Subtle = string { default = "Subtle"  keys = ["Subtle", "Obvious"] }
+    }
+}
+
+cwnCyber = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "System" prefix = "" filter = Stats.Type }, filter { name = "Concealment" prefix = "" filter = Stats.Concealment }]
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { default = "Body"  keys = ["Body", "Head", "Skin", "Limb", "Sensory", "Medical", "Nerve"] }
+        Cost = string {}
+        Strain = string { description = "Permanent System Strain, such as 0.25." default = "1" }
+        Concealment = string { description = "What it takes to notice it: Sight, Touch or Medical." default = "Medical"  keys = ["Sight", "Touch", "Medical", "Obvious", "None"] }
+        'Base AC' = integer { description = "Dermal armor's base AC, used when better than worn armor." default = 0 }
+        'Trauma Mod' = integer { description = "Added to the Trauma Target." default = 0 }
+    }
+}
+
+cwnDeck = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg"  sortedBy = sort { prefix = "Access " sort = Stats.'Bonus Access' } }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Cost = string {}
+        'Bonus Access' = integer { default = 1 }
+        Memory = integer { default = 8 }
+        Shielding = integer { default = 5 }
+        CPU = integer { default = 2 }
+        Enc = string {}
+    }
+}
+
+cwnProgram = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Element" prefix = "" filter = Stats.Element }]
+        sortedBy = sort { prefix = "" sort = Stats.Element }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Element = string { default = "Verb"  keys = ["Verb", "Subject"] }
+        Access = integer { description = "Access spent to run it." default = 1 }
+        Mod = modifier { description = "Modifier on the hacking check." default = 0 }
+        Duration = string { description = "Immediate programs end at once; Ongoing ones hold a CPU slot." keys = ["Immediate", "Ongoing", ""] }
+        Targets = string { description = "The kinds of Subject a Verb works on, or the kind a Subject is." }
+    }
+}
+
+cwnEdge = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/spell.svg" }
+    Stats = table { Source = string {} }
+}
+
+cwnFocus = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/spell.svg"  filters = [filter { name = "Levels" prefix = "Levels " filter = Stats.Levels }] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Bonus Skill' = string {}
+        Levels = integer { default = 2 }
+    }
+}
+
+cwnGear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Cost = string {}
+        Enc = string {}
+    }
+}
+
+cityNameSetting = nameSetting
+{
+    name = "The City"
+    characters = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Exec" }]
+    creatures = [generator { library = "Neon streets" variant = "Gang" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Runner" }]
+    Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Club" }, generator { library = "Neon streets" variant = "Corporation" }]
+}
+
+CitiesWithoutNumber = system
+{
+    hints = [
+        hint
+        {
+            title = "Skill checks"
+            topic = "Play"
+            text = ["Roll 2d6 + skill + attribute modifier against a difficulty: 6 easy, 8 a pro's challenge, 10 expert, 12 master, 14 nearly impossible. Untrained is -1."]
+        },
+        hint
+        {
+            title = "Attacks and Trauma"
+            topic = "Combat"
+            text = ["Roll d20 + attack bonus + combat skill + attribute modifier against the target's Ranged or Melee AC. The roll asks for the AC and Trauma Target and rolls damage and the Trauma Die with it.", "A lethal hit whose Trauma Die meets the Trauma Target (6 for most people) is a Traumatic Hit: damage times the Trauma Rating. Melee weapons deal Shock on a miss against low Melee AC."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Each side rolls 1d8 + its best DEX modifier; highest acts first and PCs win ties."]
+        },
+        hint
+        {
+            title = "Cyber, decks and drones"
+            topic = "Getting started"
+            text = ["Cyberware adds permanent System Strain; the total can't pass CON. A hacker's Access is INT + Program + the deck's bonus, spent on Verb + Subject programs against a network's Security (7 to 12).", "Make each drone or car a Drones or Vehicles entity; pick its model to fill in the numbers."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Drones = droneTable
+    Vehicles = vehicleTable
+    Weapons = cwnWeapon
+    Armor = cwnArmor
+    Cyberware = cwnCyber
+    Cyberdecks = cwnDeck
+    Programs = cwnProgram
+    Edges = cwnEdge
+    Foci = cwnFocus
+    Gear = cwnGear
+    secondaryTypes = ["Weapons", "Armor", "Cyberware", "Cyberdecks", "Programs", "Edges", "Foci", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Drones", "drone", true, "/systems/cwn/drone-entity.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/cwn/vehicle-entity.svg", [])]
+    description = "Cities Without Number: old-school cyberpunk with Traumatic Hits, cyberware, hacking and drones"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d20, 2d6, 1d4, 1d6, 1d8, 1d10, 1d12]
+    cssFiles = ["/systems/cwn/cwn.css"]
+    libraries = ["/systems/cwn/cwn.json", "/systems/names/cyberpunk.json", "/systems/tables/modern.json"]
+    nameSettings = [cityNameSetting]
+}
