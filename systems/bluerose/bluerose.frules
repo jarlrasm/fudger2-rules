@@ -1,0 +1,684 @@
+#include "/systems/common.frules"
+#include "/systems/age/age.frules"
+
+brResult (rolls, drama, start, tn, answered, conviction) = {
+    Text = ageText (start + sum (rolls) + drama, tn, answered, if hasDoubles (rolls, drama) then drama else 0)
+    Value = start + sum (rolls) + drama
+    Outcome = ageOutcome (start + sum (rolls) + drama, tn, answered)
+    Push = if conviction > 0 then brReroll (start) else 0
+    PushLabel = "Spend Conviction to reroll"
+    PushSets = if conviction > 0 then [{ Field = "characterTable.Vitals.Conviction"  Value = conviction - 1 }] else []
+}
+
+brReroll (start) = ([dice { number = 2  sides = 6 }, dice { number = 1  sides = 6  color = "blue"  label = "Drama" }],
+    ((baseline, throws)->brResult (first (throws).rolls, first (item (1, throws).rolls), start, asked, answered, 0)))
+
+brThrow (offset, conviction) = ([dice { number = 2  sides = 6 }, dice { number = 1  sides = 6  color = "blue"  label = "Drama" }],
+    ((baseline, throws)->brResult (first (throws).rolls, first (item (1, throws).rolls), baseline + offset, asked, answered, conviction)))
+
+brCheck (offset, conviction, prompt) = ask ("Bonus or penalty", 0, (n)->ask (prompt, brThrow (offset + n, conviction)))
+
+brTest (offset, conviction) = brCheck (offset, conviction, "Target number")
+
+brAttack (offset, conviction) = brCheck (offset, conviction, "Target's Defense")
+
+initiativeRoll = ([dice { number = 2  sides = 6 }, dice { number = 1  sides = 6  color = "blue"  label = "Drama" }],
+    ((baseline, throws)->baseline + sum (first (throws).rolls) + first (item (1, throws).rolls)))
+
+brHeal (heal, health, maxHealth, conviction) = ([dice { number = 1  sides = 6 }],
+    ((baseline, throws)->{
+        Text = "+" + toString (baseline + sum (first (throws).rolls)) + " Health" + (if conviction > 0 then "" else " (no Conviction left)")
+        Value = baseline + sum (first (throws).rolls)
+        Push = if conviction > 0 then ([dice { number = 0  sides = 6 }], ((b, t)->"Conviction spent, Health restored")) else 0
+        PushLabel = "Spend 1 Conviction and heal"
+        PushSets = if conviction > 0 then [{ Field = "characterTable.Vitals.Conviction"  Value = conviction - 1 }, { Field = "characterTable.Vitals.Health"  Value = min (maxHealth, health + baseline + sum (first (throws).rolls)) }] else []
+    }))
+
+abilityNames = ["Accuracy", "Communication", "Constitution", "Dexterity", "Fighting", "Intelligence", "Perception", "Strength", "Willpower"]
+
+abilityValue (char, name) =
+    switch name
+        case "Accuracy" then char.Abilities.Accuracy
+        case "Communication" then char.Abilities.Communication
+        case "Constitution" then char.Abilities.Constitution
+        case "Dexterity" then char.Abilities.Dexterity
+        case "Fighting" then char.Abilities.Fighting
+        case "Intelligence" then char.Abilities.Intelligence
+        case "Perception" then char.Abilities.Perception
+        case "Strength" then char.Abilities.Strength
+        else char.Abilities.Willpower
+
+focusRowBonus (row, name) =
+    if name != "" and toLower (valueOr (row, "Focus", "")) == toLower (name) then (if valueOr (row, "Improved", false) then 3 else 2) else 0
+
+focusBonus (char, name) = max (map ((f)->focusRowBonus (f, name), char.Focuses))
+
+classBaseHealth (className) =
+    switch className
+        case "Adept" then 20
+        case "Warrior" then 30
+        else 25
+
+startingHealth (className, level, con) = classBaseHealth (className) + level * con + (min (level, 10) * 7) / 2
+
+startingConviction (level) = 3 + min (level, 10) / 2 + (if level >= 12 then 1 else 0) + (if level >= 16 then 1 else 0) + (if level >= 20 then 1 else 0)
+
+primaryAbilities (className) =
+    switch className
+        case "Adept" then "Accuracy, Intelligence, Perception, Willpower"
+        case "Expert" then "Accuracy, Communication, Dexterity, Perception"
+        case "Warrior" then "Constitution, Dexterity, Fighting, Strength"
+        else ""
+
+fatigueNames = ["Fresh", "Winded", "Fatigued", "Exhausted", "Dying"]
+
+fatigueName (level) = item (max (0, min (4, level)), fatigueNames)
+
+fatigueState (level) = if level > 0 then fatigueName (level) else ""
+
+expertOnly (className) = if className == "Expert" then visible else editor
+
+rhydanOnly (race) = if race == "Rhydan" then visible else editor
+
+noStats = { Stats = { Unset = 0 } }
+
+weaponStat (weapon, field, fallback) = valueOr (valueOr (valueOr (weapon.data, "brWeaponStats", noStats), "Stats", noStats.Stats), field, fallback)
+
+weaponGroup (weapon) = weaponStat (weapon, "Group", "Heavy Blades")
+
+weaponDamage (weapon) = weaponStat (weapon, "Damage", "2d6")
+
+armorStat (item, field) = valueOr (valueOr (valueOr (item.data, "brArmorStats", noStats), "Stats", noStats.Stats), field, "0")
+
+armorRating (char) = sum (map ((a)->firstNumber (armorStat (a, "Rating")), char.Armor))
+
+armorPenalty (char) = sum (map ((a)->firstNumber (armorStat (a, "Penalty")), char.Armor))
+
+shieldBonus (char) = sum (map ((a)->firstNumber (armorStat (a, "Defense")), char.Armor))
+
+groupAbility (group) =
+    switch group
+        case "Bows" then "Accuracy"
+        case "Brawling" then "Accuracy"
+        case "Light Blades" then "Accuracy"
+        case "Staves" then "Accuracy"
+        case "Throwing" then "Accuracy"
+        else "Fighting"
+
+isRangedGroup (group) = group == "Bows" or group == "Throwing"
+
+trainedIn (char, group) = group == "" or group == "Brawling" or count (filter ((g)->toLower (g) == toLower (group), char.'Weapon Groups')) > 0
+
+untrained (char, group) = if trainedIn (char, group) then 0 else -2
+
+brHalved (total, half) = if half then max (0, total) / 2 else max (0, total)
+
+brDamageRoll (n, dieSides, half) = ([dice { number = n  sides = dieSides }], ((baseline, throws)->{ Text = toString (brHalved (baseline + sum (first (throws).rolls), half)) + " damage" + (if half then " (halved, untrained)" else "")  Value = brHalved (baseline + sum (first (throws).rolls), half) }))
+
+weaponAttack (name, bonus, damageText, damageExtra, kind, rangeYards, conviction, half) = custom
+{
+    Name = name
+    Attack = modifier { value = bonus  valuedice = brAttack (0, conviction)  action = kind  reach = 2  range = rangeYards  editable = none }
+    Damage = integer { value = damageBonus (damageText) + damageExtra  valuedice = brDamageRoll (diceCount (damageText), dieSize (damageText), half)  render = damageLabel (diceCount (damageText), dieSize (damageText), damageBonus (damageText) + damageExtra) + (if half then ", halved" else "")  editable = none }
+}
+
+attackName (char, weapon) = weapon.Name + (if trainedIn (char, weaponGroup (weapon)) then "" else " (untrained, half damage)")
+
+attackFor (char, weapon) =
+    if isRangedGroup (weaponGroup (weapon)) then
+        weaponAttack (attackName (char, weapon), abilityValue (char, groupAbility (weaponGroup (weapon))) + focusBonus (char, weaponGroup (weapon)) + untrained (char, weaponGroup (weapon)), weaponDamage (weapon), char.Abilities.Perception, "ranged", firstNumber (weaponStat (weapon, "Long Range", "")), char.Vitals.Conviction, not (trainedIn (char, weaponGroup (weapon))))
+    else
+        weaponAttack (attackName (char, weapon), abilityValue (char, groupAbility (weaponGroup (weapon))) + focusBonus (char, weaponGroup (weapon)) + untrained (char, weaponGroup (weapon)), weaponDamage (weapon), char.Abilities.Strength, "melee", 0, char.Vitals.Conviction, not (trainedIn (char, weaponGroup (weapon))))
+
+unarmedAttack (char) =
+    if char.Character.Race == "Rhydan" then
+        weaponAttack (char.Rhydan.'Natural Weapon', char.Abilities.Accuracy + focusBonus (char, "Brawling") + focusBonus (char, char.Rhydan.'Natural Weapon'), char.Rhydan.'Natural Damage', char.Abilities.Strength, "melee", 0, char.Vitals.Conviction, false)
+    else
+        weaponAttack ("Unarmed", char.Abilities.Accuracy + focusBonus (char, "Brawling"), "1d3", char.Abilities.Strength, "melee", 0, char.Vitals.Conviction, false)
+
+arcanaStat (arcanum, field, fallback) = valueOr (valueOr (valueOr (arcanum.data, "brArcanumStats", noStats), "Stats", noStats.Stats), field, fallback)
+
+arcanaRoll (name, bonus, fatigueTn, damageText, damageExtra, rangeYards, conviction) = custom
+{
+    Name = name
+    Test = modifier { value = bonus  valuedice = brTest (0, conviction)  action = if damageText == "" then "" else "ranged"  range = rangeYards  editable = none }
+    'Fatigue TN' = string { value = fatigueTn  editable = none }
+    Damage = integer { value = damageBonus (damageText) + damageExtra  valuedice = damageRoll (diceCount (damageText), dieSize (damageText))  render = if damageText == "" then "" else damageLabel (diceCount (damageText), dieSize (damageText), damageBonus (damageText) + damageExtra)  editable = none }
+}
+
+arcanaFor (char, arcanum) =
+    arcanaRoll (arcanum.Name,
+        abilityValue (char, arcanaStat (arcanum, "Ability", "Willpower")) + focusBonus (char, arcanaStat (arcanum, "Focus", "")),
+        arcanaStat (arcanum, "Fatigue TN", ""),
+        arcanaStat (arcanum, "Damage", ""),
+        if arcanaStat (arcanum, "Damage", "") == "" then 0 else char.Abilities.Willpower,
+        firstNumber (arcanaStat (arcanum, "Range", "")),
+        char.Vitals.Conviction)
+
+downState (health) = if health < 1 then "Dying" else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Vitals, Combat, Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "Human, night person, rhydan (an awakened animal), sea-folk or vata." keys = ["Human", "Night People", "Rhydan", "Sea-Folk", "Vata"] }
+        Background = string { description = "Where and how the hero grew up; it gave an ability point, a focus and a language or two." }
+        Class = string { description = "Adept (arcane powers), expert (skills and cunning) or warrior (arms and endurance)." keys = ["Adept", "Expert", "Warrior"] }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 20 }
+        'Primary Abilities' = string { description = "The class's primary abilities; a level-up raises one of them every other level." value = primaryAbilities (Class)  editable = none }
+        Experience = integer { default = 0  editable = live }
+        Languages = string {}
+        Concept = string {}
+    }
+
+    Vitals = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max Health' = integer { description = "Class base (adept 20, expert 25, warrior 30) plus Constitution and 1d6 at level 1; each level adds Constitution, and 1d6 more up to level 10." default = startingHealth (Character.Class, Character.Level, Abilities.Constitution) }
+        Health = integer { description = "Damage less armor comes off Health. At 0 the hero is dying." default = 'Max Health'  minvalue = 0  editable = live }
+        'Max Conviction' = integer { description = "Conviction rises as the hero gains levels." default = startingConviction (Character.Level) }
+        Conviction = integer { description = "Spend a point to reroll a test, to heal 1d6 + Constitution + level as a free action, or for other heroic efforts. Living up to Calling and Destiny earns it back." default = 'Max Conviction'  minvalue = 0  editable = live }
+        Fatigue = integer { description = "Winded, Fatigued, Exhausted, Dying. Taxing arcana, hard travel and lack of rest add levels; rest takes them away." default = 0  minvalue = 0  maxvalue = 4  editable = live }
+        'Fatigue Level' = string { description = "Winded: no running. Fatigued: no charging or running. Exhausted: half Speed as well. Dying: helpless." value = fatigueName (Fatigue)  editable = none }
+        'Fatigue Test' = modifier { description = "Willpower (Self-Discipline) against the Fatigue TN of an arcanum or a hardship; a failure adds a level of fatigue." value = Abilities.Willpower + focusBonus (characterTable, "Self-Discipline")  valuedice = brCheck (0, Conviction, "Fatigue TN")  editable = none }
+        'Conviction Heal' = modifier { description = "Roll 1d6 + Constitution + level; the push button spends 1 Conviction and adds it to Health." value = Abilities.Constitution + Character.Level  valuedice = brHeal (0, Health, 'Max Health', Conviction)  editable = none }
+        Tired = string { value = fatigueState (Fatigue)  visible = none  indicator = "#d4b106" }
+        State = string { value = downState (Health)  visible = none  indicator = "#d64545" }
+        Breather = button
+        {
+            description = "A short rest after a fight: heal 5 + Constitution + level, and shake off being Winded."
+            editable = live
+            onClick = updates
+            {
+                (root.Vitals.Health) = min ('Max Health', Health + 5 + Abilities.Constitution + Character.Level)
+                (root.Vitals.Fatigue) = if Fatigue == 1 then 0 else Fatigue
+            }
+        }
+        'Night of rest' = button
+        {
+            description = "A full night's rest restores all Health and clears fatigue."
+            editable = live
+            onClick = updates
+            {
+                (root.Vitals.Health) = 'Max Health'
+                (root.Vitals.Fatigue) = 0
+            }
+        }
+        'Restore Conviction' = button
+        {
+            description = "Back to full Conviction, at the start of a new adventure or when the Narrator rewards the hero's Calling or Destiny."
+            editable = live
+            onClick = updates
+            {
+                (root.Vitals.Conviction) = 'Max Conviction'
+            }
+        }
+    }
+
+    Abilities = table
+    {
+        description = "Nine abilities, about -2 to 4 at the start, 1 being average. A test is 3d6 (one of them the Drama die) plus the ability, plus 2 for a focus."
+        tableLayout = layout { columns = 1 }
+        Accuracy = integer { description = "Precision: bows, light blades, thrown weapons and arcane attacks." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Communication = integer { description = "Dealing with people: persuasion, deception, etiquette, animal handling." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Constitution = integer { description = "Health, stamina and toughness; adds to Health each level." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Dexterity = integer { description = "Agility and grace: Defense, Speed, Initiative, stealth. Armor penalty comes off its tests." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0 - armorPenalty (characterTable), Vitals.Conviction) }
+        Fighting = integer { description = "Skill with heavy and hafted weapons: axes, bludgeons, heavy blades, lances, polearms, spears." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Intelligence = integer { description = "Reasoning, learning and lore; many arcana use it." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Perception = integer { description = "The senses and intuition; adds to ranged damage." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Strength = integer { description = "Muscle; adds to melee and unarmed damage." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+        Willpower = integer { description = "Resolve, faith and self-discipline; resists fatigue, fear and sorcery." default = 0  minvalue = -3  maxvalue = 12  valuedice = brTest (0, Vitals.Conviction) }
+    }
+
+    Focuses = list
+    {
+        description = "Areas of expertise inside an ability. A focus adds 2 to its tests, an improved focus 3."
+        singular = "Focus"
+        editable = character
+        valueType = custom
+        {
+            Ability = string { default = "Dexterity"  keys = abilityNames }
+            Focus = string {}
+            Improved = bool { default = false }
+            Test = modifier { value = abilityValue (characterTable, Ability) + (if Improved then 3 else 2) - (if Ability == "Dexterity" then armorPenalty (characterTable) else 0)  valuedice = brTest (0, characterTable.Vitals.Conviction)  editable = none }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Base Speed' = integer { description = "10 for most heroes; rhydan differ by kind." default = 10 }
+        Speed = integer { description = "Base Speed plus Dexterity less the armor penalty, in yards a move; halved when exhausted." value = max (0, 'Base Speed' + Abilities.Dexterity - armorPenalty (characterTable)) / (if Vitals.Fatigue >= 3 then 2 else 1)  editable = none }
+        Charge = integer { description = "Half Speed, then an attack with +1." value = Speed / 2  editable = none }
+        Run = integer { description = "Double Speed, and nothing else." value = Speed * 2  editable = none }
+        Defense = integer { description = "10 plus Dexterity plus a shield: the target number to hit the hero." value = 10 + Abilities.Dexterity + shieldBonus (characterTable)  editable = none }
+        'Armor Rating' = integer { description = "Taken off the damage of each hit, unless the damage is penetrating." value = armorRating (characterTable)  editable = none }
+        'Armor Penalty' = integer { description = "Taken off Speed and Dexterity tests." value = armorPenalty (characterTable)  editable = none }
+        Initiative = modifier { description = "A Dexterity (Initiative) test at the start of combat, less the armor penalty; highest acts first." value = Abilities.Dexterity + focusBonus (characterTable, "Initiative") - armorPenalty (characterTable)  valuedice = initiativeRoll  editable = none }
+        'Pinpoint Attack' = integer { description = "Experts: once a round, +1d6 damage on a hit against a foe whose Dexterity is lower than yours." value = 0  valuedice = damageRoll (1, 6)  render = "+1d6"  editable = none  visible = expertOnly (Character.Class) }
+    }
+
+    Rhydan = table
+    {
+        description = "Rhydan are awakened animals with psychic gifts: no hands, natural weapons, and often a rhy-bond with a person."
+        tableLayout = layout { columns = 4  size = wide }
+        visible = rhydanOnly (Character.Race)
+        Kind = string { keys = ["Rhy-bear", "Rhy-cat", "Rhy-dolphin", "Rhy-horse", "Rhy-wolf", "Other"] }
+        'Rhy Bond' = string { description = "The person the rhydan is psychically bonded to, if any." }
+        'Natural Weapon' = string { description = "Bite, claws, hooves: rolled with Accuracy (Brawling)." default = "Bite" }
+        'Natural Damage' = string { default = "1d6" }
+    }
+
+    'Class Powers' = list
+    {
+        description = "Powers the class gives at each level, such as an expert's Pinpoint Attack or a warrior's weapon training."
+        singular = "Power"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Specializations = list
+    {
+        source = secondary.Specializations
+        singular = "Specialization"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Each attack asks for a bonus or penalty and the target's Defense. Doubles on a hit give stunt points equal to the Drama die."
+        tableLayout = layout { size = wide }
+        source = concat ([unarmedAttack (characterTable)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    'Weapon Groups' = list
+    {
+        description = "Weapon groups the hero is trained in. Untrained, attacks take -2 and damage is halved. Everyone can brawl."
+        singular = "Weapon group"
+        editable = character
+        valueType = string
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Arcana = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Arcana
+        singular = "Arcanum"
+        editable = character
+    }
+
+    'Arcana Tests' = list
+    {
+        description = "The test for each arcanum (its ability plus its focus), the Fatigue TN to resist tiring, and damage for arcane attacks (plus Willpower)."
+        tableLayout = layout { size = wide }
+        source = map ((arcanum)->arcanaFor (characterTable, arcanum), characterTable.Arcana)
+        singular = "Arcana test"
+        editable = none
+        valueType = arcanaRoll
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    'Special and Arcane Items' = list
+    {
+        singular = "Item"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Persona = table
+    {
+        description = "Who the hero is: Calling, Destiny and Fate come from the major and minor arcana of the tarot."
+        tableLayout = layout { columns = 2  size = wide }
+        Calling = string { description = "The hero's deepest drive, a major arcanum such as The Sun (championing everyday folk). Following it restores Conviction." }
+        Destiny = string { description = "The hero's best trait, a minor arcanum with a virtue, such as Queen of Rods, Curious." }
+        Fate = string { description = "The trait that may lead the hero astray, such as Stubborn or Jaded. Giving in to it risks Corruption." }
+        Corruption = integer { description = "Points of Shadow taken from sorcery and cruel deeds; atonement removes them." default = 0  minvalue = 0  editable = live }
+        Goals = string { multiline = true }
+    }
+
+    Relationships = list
+    {
+        description = "Bonds to people, places and causes. Intensity 1 to 5 gives that many extra stunt points once a session on a test that serves the relationship."
+        singular = "Relationship"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Intensity = integer { default = 1  minvalue = 1  maxvalue = 5 }
+            Bond = string {}
+        }
+    }
+
+    'Honorifics Titles and Memberships' = list
+    {
+        singular = "Title"
+        editable = character
+        valueType = string
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Appearance = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+npcAbilities = table
+{
+    tableLayout = layout { columns = 5  size = wide }
+    Accuracy = integer { default = 1  valuedice = brTest (0, 0) }
+    Communication = integer { default = 0  valuedice = brTest (0, 0) }
+    Constitution = integer { default = 1  valuedice = brTest (0, 0) }
+    Dexterity = integer { default = 1  valuedice = brTest (0, 0) }
+    Fighting = integer { default = 1  valuedice = brTest (0, 0) }
+    Intelligence = integer { default = 0  valuedice = brTest (0, 0) }
+    Perception = integer { default = 1  valuedice = brTest (0, 0) }
+    Strength = integer { default = 1  valuedice = brTest (0, 0) }
+    Willpower = integer { default = 1  valuedice = brTest (0, 0) }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attacks] }
+    Abilities = npcAbilities {}
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Threat = string { keys = ["Minor", "Moderate", "Major", "Dire", "Legendary"] }
+        Kind = string { keys = ["Person", "Beast", "Rhydan", "Nature Spirit", "Shadowspawn", "Unliving", "Darkfiend"] }
+        'Max Health' = integer { default = 20 }
+        Health = integer { default = 'Max Health'  minvalue = 0  editable = live }
+        Defense = integer { default = 11 }
+        'Armor Rating' = integer { default = 0 }
+        Speed = integer { default = 11 }
+        Initiative = modifier { default = 1  valuedice = initiativeRoll }
+        Down = string { value = if Health < 1 then "Down" else ""  visible = none  indicator = "#555555" }
+    }
+    Attacks = keyvalues
+    {
+        description = "Attack bonus against the target's Defense, and damage."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Sword", "Crossbow"]
+        valueType = custom
+        {
+            Attack = modifier { default = 3  valuedice = brAttack (0, 0)  action = if 'Long Range' > 0 then "ranged" else "melee"  reach = 2  range = 'Long Range' }
+            Damage = string { default = "1d6+2" }
+            'Long Range' = integer { description = "Yards; 0 for melee." default = 0 }
+            'Roll damage' = integer { value = damageBonus (Damage)  valuedice = damageRoll (diceCount (Damage), dieSize (Damage))  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Focuses = string { multiline = true }
+        Powers = string { description = "Special qualities, arcana and talents." multiline = true }
+        'Favored Stunts' = string { multiline = true }
+        Equipment = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+companionTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/bluerose/companion-entity.svg"  important = [Companion, Stats, Attacks] }
+    Companion = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "A mount, an animal companion, a retainer or a rhydan friend that follows a hero." keys = ["Mount", "Animal Companion", "Retainer", "Rhydan Friend"] }
+        'Bonded To' = string { description = "The hero the companion follows or carries." }
+        Loyalty = string { description = "How far the companion will go for the hero." keys = ["Wary", "Willing", "Devoted"] }
+    }
+    Abilities = npcAbilities {}
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max Health' = integer { default = 20 }
+        Health = integer { default = 'Max Health'  minvalue = 0  editable = live }
+        Defense = integer { default = 11 }
+        'Armor Rating' = integer { default = 0 }
+        Speed = integer { description = "Yards a move; a horse runs far faster than a hero." default = 16 }
+        Initiative = modifier { default = 1  valuedice = initiativeRoll }
+        Down = string { value = if Health < 1 then "Down" else ""  visible = none  indicator = "#555555" }
+    }
+    Attacks = keyvalues
+    {
+        description = "Attack bonus against the target's Defense, and damage."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Hooves"]
+        valueType = custom
+        {
+            Attack = modifier { default = 3  valuedice = brAttack (0, 0)  action = if 'Long Range' > 0 then "ranged" else "melee"  reach = 2  range = 'Long Range' }
+            Damage = string { default = "1d6+2" }
+            'Long Range' = integer { description = "Yards; 0 for melee." default = 0 }
+            'Roll damage' = integer { value = damageBonus (Damage)  valuedice = damageRoll (diceCount (Damage), dieSize (Damage))  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Focuses = string { multiline = true }
+        Tricks = string { description = "What the companion is trained to do, or its talents." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+brWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Group }
+        filters = [filter { name = "Group" prefix = "" filter = Stats.Group }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Group = string { default = "Heavy Blades"  keys = ["Axes", "Bludgeons", "Bows", "Brawling", "Heavy Blades", "Lances", "Light Blades", "Polearms", "Spears", "Staves", "Throwing"] }
+        Damage = string { description = "Damage dice; melee adds Strength, ranged Perception." default = "2d6" }
+        'Min Strength' = string {}
+        'Short Range' = string { description = "Yards." }
+        'Long Range' = string { description = "Yards." }
+        Reload = string { keys = ["", "Free", "Minor", "Major"] }
+        Cost = string {}
+    }
+}
+
+brArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { keys = ["Light Armor", "Heavy Armor", "Shield"] default = "Light Armor" }
+        Rating = string { description = "Armor rating, taken off damage." default = "0" }
+        Penalty = string { description = "Penalty to Speed and Dexterity tests." default = "0" }
+        Defense = string { description = "A shield's bonus to Defense." default = "0" }
+        Cost = string {}
+    }
+}
+
+brTalentStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Degree" prefix = "" filter = Stats.Degree }, filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["General", "Arcane", "Weapon Style"] default = "General" }
+        Degree = string { keys = ["Novice", "Journeyman", "Master"] default = "Novice" }
+        Classes = string {}
+        Requirement = string {}
+    }
+}
+
+brSpecializationStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Degree" prefix = "" filter = Stats.Degree }]
+    }
+    Stats = table
+    {
+        Degree = string { keys = ["Novice", "Journeyman", "Master"] default = "Novice" }
+        Classes = string {}
+        Requirement = string {}
+    }
+}
+
+brArcanumStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Talent }
+        filters = [filter { name = "Talent" prefix = "" filter = Stats.Talent }, filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Talent = string { description = "The arcane talent that grants it." keys = ["Animism", "Healing", "Meditative", "Psychic", "Shaping", "Visionary", "Sorcery"] }
+        Ability = string { description = "The ability its test uses." default = "Willpower"  keys = abilityNames }
+        Focus = string { description = "The focus that adds to its test." default = "" }
+        Time = string { keys = ["Free", "Minor", "Major", "Varies"] }
+        'Target Number' = string {}
+        Resistance = string { description = "The test a target makes against it, if any." }
+        'Fatigue TN' = string { description = "Willpower (Self-Discipline) against this or gain a level of fatigue; empty if it doesn't tire." default = "" }
+        Damage = string { description = "Damage dice for an arcane attack, plus Willpower; empty if it does no damage." default = "" }
+        Range = string { description = "Yards." default = "" }
+    }
+}
+
+brGearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Cost = string {}
+    }
+}
+
+brStuntStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/battle.svg"
+        sortedBy = sort { prefix = "SP" sort = Stats.Cost }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Cost" prefix = "SP" filter = Stats.Cost }]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Combat", "Arcane", "Roleplaying", "Exploration"] default = "Combat" }
+        Cost = integer { description = "Stunt points." default = 1 }
+    }
+}
+
+aldeaNameSetting = nameSetting
+{
+    name = "Aldea"
+    characters = [generator { library = "Aldea folk" variant = Character.Race }, generator { library = "Aldea folk" variant = "Rhydan" }]
+    creatures = [generator { library = "Aldea folk" variant = "Human" }, generator { library = "Aldea folk" variant = "Shadow" }]
+    Companions = [generator { library = "Aldea folk" variant = "Beast" }, generator { library = "Aldea folk" variant = "Rhydan" }]
+    Location = [generator { library = "Aldea places" variant = "Village" }, generator { library = "Aldea places" variant = "Town" }, generator { library = "Aldea places" variant = "Wilds" }, generator { library = "Aldea places" variant = "Inn" }]
+}
+
+BlueRose = system
+{
+    hints = [
+        hint
+        {
+            title = "Ability tests"
+            topic = "Play"
+            text = ["Roll 3d6, one of them the blue Drama die, plus the ability and 2 for a focus. The roll asks for a bonus or penalty and then the target number; leave the target empty for the Narrator to judge. Doubles on a success give stunt points equal to the Drama die."]
+        },
+        hint
+        {
+            title = "Conviction"
+            topic = "Play"
+            text = ["After a roll, the push button spends a point of Conviction to roll the test again. Conviction Heal rolls 1d6 + Constitution + level and its button spends a point to add it to Health. Restore Conviction refills it when the Narrator says so."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Attacks ask for the target's Defense. Damage is the weapon's dice plus Strength (melee) or Perception (ranged), less the target's armor rating. Spend stunt points on combat stunts such as Mighty Blow or Lightning Attack."]
+        },
+        hint
+        {
+            title = "Arcana and fatigue"
+            topic = "Play"
+            text = ["Arcana Tests rolls each arcanum's ability and focus. Taxing arcana then call for a Fatigue Test against their Fatigue TN; failing adds a level of fatigue, from Winded to Dying. A breather clears Winded, a night's rest clears it all."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative, a Dexterity test. Highest goes first and the order stays for the fight."]
+        }
+    ]
+    distanceUnit = "yd"
+    characters = characterTable
+    creatures = creatureTable
+    Companions = companionTable
+    Weapons = brWeaponStats
+    Armor = brArmorStats
+    Talents = brTalentStats
+    Specializations = brSpecializationStats
+    Arcana = brArcanumStats
+    Gear = brGearStats
+    Stunts = brStuntStats
+    secondaryTypes = ["Weapons", "Armor", "Talents", "Specializations", "Arcana", "Gear"]
+    otherLibararyTypes = ["Stunts"]
+    extraEntityTypes = [entityTypeDescription ("Companions", "companion", true, "/systems/bluerose/companion-entity.svg", [])]
+    description = "Blue Rose: romantic fantasy in Aldea with the AGE system, 3d6 tests with a Drama die, stunts, Conviction, arcana and rhydan"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [3d6, 1d6]
+    cssFiles = ["/systems/bluerose/bluerose.css"]
+    libraries = ["/systems/names/aldea.json"]
+    nameSettings = [aldeaNameSetting]
+}
