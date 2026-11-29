@@ -1,0 +1,39 @@
+# Beast: the Primordial: play guide
+
+The players are the Begotten: people whose souls were devoured by a Horror, a living nightmare from the Primordial Dream, and who woke knowing the monster was always their true self. Their soul now lives as a Lair in the Dream. They feed on fear through their Hunger, teach humanity what to be afraid of, claim other monsters as kin, and are hunted by Heroes. Use Chronicles of Darkness rules with the changes below.
+
+## Rolls
+
+- A pool is attribute + skill d10s. Each die showing 8, 9 or 10 is a success; 10s roll again. Five successes are an exceptional success.
+- Unskilled: -1 die, or -3 for Mental skills. A pool of 0 or less rolls one chance die: only a 10 succeeds, a 1 is a dramatic failure.
+- Every roll asks for a dice bonus or penalty. Melee attacks also ask the target's Defense.
+- Damage is successes + the weapon's rating. Wound penalties (-1 to -3 in the last three health boxes) come off every pool.
+- Initiative is Dexterity + Composure + 1d10, highest first.
+
+## Family, Hunger, Legend and Life
+
+- Family is the kind of fear the Horror stands for: Anakim (Giants, powerlessness), Eshmaki (Lurkers, darkness), Makara (Leviathans, the depths), Namtaru (Gorgons, the grotesque), Ugallu (Raptors, exposure), Inguma (Outsiders, the Other) and Talassii (Captors, confinement). It gives a Birthright and the Atavisms that come most easily.
+- Hunger is how the Beast feeds: Tyrant (power over others), Collector (a hoard), Predator (hunting prey), Nemesis (punishing the guilty) and Ravager (ruin). Feeding raises Satiety.
+- Legend and Life replace Virtue and Vice. Acting on the Legend gives 1 Willpower once a scene; holding on to the Life at a cost gives all of it once a chapter (the two Willpower buttons).
+
+## Lair and Satiety
+
+- Lair (1 to 10, start 1) is the Beast's power: trait maximum, Supernatural Tolerance (added when resisting other monsters' powers), the number of Lair Traits, and how fast Satiety is digested. Lair Traits are Conditions or Tilts the Lair imposes on visitors; the Beast can push them into the real world, more easily where the place already resembles the Lair. Chambers are dream reflections of places of great fear; the Heart is the centre, and if it collapses the Beast dies.
+- Satiety (0 to 10, start 7) is how well fed the Horror is. Feeding by the Hunger raises it (the Feed button, more for a feast); time drains it (Digest). Satiety 3 or less gives Atavisms their Low Satiety effect; 7 or more gives Nightmares their High Satiety effect. Any power's expenditure effect costs 1 Satiety (Spend Satiety). At 0 the Beast takes starvation damage, can't use Nightmares, and the Horror roams the Dream giving people nightmares, which draws Heroes. At 10 the Horror slumbers and its powers go dull until roused.
+- In the Lair, 1 Satiety heals two bashing or one lethal damage (heal buttons). Aggravated damage heals normally.
+
+## Atavisms and Nightmares
+
+- Atavisms are the Horror's body acting through the human one: claws that cut, wings, venom, great strength. The normal effect needs Satiety 4 or more and usually no roll; when one is rolled, it is attribute + skill, sometimes + Lair, as written on the item. Set Claws on the sheet while a claw Atavism is up to make unarmed attacks lethal at that rating.
+- Nightmares need a touch or eye contact and a few words. Roll the Nightmare's attribute + Satiety against the victim's resistance attribute + Supernatural Tolerance (0 for mortals). Type the victim's successes as the second number: more successes than the victim wins. A dramatic failure costs 1 Satiety. A Nightmare lasts a scene.
+- Using a Nightmare in a place can make it a Chamber the Beast can add to the Lair.
+
+## Kinship and Heroes
+
+- Beasts see other monsters as family. Giving another creature the Family Ties Condition opens Kinship Nightmares for that kind of creature. Note kin in Kinship.
+- Heroes are mortals the Dream calls to kill Beasts. They sense Beasts nearby, track where Beasts used their powers or where a starving Horror roamed, heal fast, and gain a Gift for every Beast slain. Create Anathema lays a Ban or Bane on a Beast; the Bane deals aggravated damage. Use the Heroes entity for them.
+
+## Willpower and Beats
+
+- Willpower max is Resolve + Composure. Spend 1 for +3 dice or +2 Defense.
+- Beats come from Conditions resolved, Aspirations and dramatic failures; five make an Experience.
