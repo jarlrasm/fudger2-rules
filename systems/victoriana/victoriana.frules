@@ -1,0 +1,641 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+vicSucc (rolls) = count (filter ((x)->x == 1 or x == 6, rolls))
+
+vicMisses (rolls) = count (filter ((x)->x > 1 and x < 6, rolls))
+
+vicNoun (n) = if n == 1 then " success" else " successes"
+
+vicNet (white, black, auto) = max (0, vicSucc (white) + auto - vicSucc (black))
+
+vicBlackCount (pool, black) = max (0, black) + (if pool < 1 then 1 - pool else 0)
+
+vicOutcome (net, needed) =
+    if needed > 0 then (if net >= needed then "Success" else "Failure")
+    else if net > 0 then "Success"
+    else "Failure"
+
+vicText (net, cancelled, needed) =
+    toString (net) + vicNoun (net)
+    + (if cancelled > 0 then " (" + toString (cancelled) + " cancelled)" else "")
+    + (if needed > 0 then " vs " + toString (needed) else "")
+    + ": " + vicOutcome (net, needed)
+    + (if needed > 0 and net > needed then ", " + toString (net - needed) + " extra" else "")
+
+vicJudged (net, cancelled, needed) =
+{
+    Text = vicText (net, cancelled, needed)
+    Value = net
+    Outcome = vicOutcome (net, needed)
+}
+
+vicReroll (kept, misses, cancelled) = ([dice { number = misses  sides = 6  explode = 6 }],
+    ((baseline, throws)->vicJudged (max (0, kept + vicSucc (first (throws).rolls) - cancelled), cancelled, asked)))
+
+vicResult (white, black, auto, needed, fate) =
+{
+    Text = vicText (vicNet (white, black, auto), vicSucc (black), needed)
+    Value = vicNet (white, black, auto)
+    Outcome = vicOutcome (vicNet (white, black, auto), needed)
+    Push = if fate > 0 and vicMisses (white) > 0 and vicNet (white, black, auto) < max (1, needed) then vicReroll (vicSucc (white) + auto, vicMisses (white), vicSucc (black)) else 0
+    PushLabel = "Fate: reroll the misses"
+    PushSets = [{ Field = "characterTable.Condition.Fate"  Value = fate - 1 }]
+}
+
+vicPool (pool, black, auto, fate) = ([dice { number = max (1, pool)  sides = 6  explode = 6 }, dice { number = vicBlackCount (pool, black)  sides = 6  color = "black"  label = if vicBlackCount (pool, black) > 0 then "Black dice" else "" }],
+    ((baseline, throws)->vicResult (first (throws).rolls, item (1, throws).rolls, auto, asked, fate)))
+
+vicDamage (n) = ([dice { number = max (1, n)  sides = 6  explode = 6  label = "Damage" }],
+    ((baseline, throws)->{ Text = toString (vicSucc (first (throws).rolls)) + " damage before armour"  Value = vicSucc (first (throws).rolls) }))
+
+vicDamageText (net, cancelled, defence, dv) =
+    toString (net) + vicNoun (net)
+    + (if cancelled > 0 then " (" + toString (cancelled) + " cancelled)" else "")
+    + " vs " + toString (defence) + ": "
+    + (if net > defence then "Hit, roll " + toString (max (1, dv + net - defence - 1)) + " damage dice" else "Miss")
+
+vicHit (net, cancelled, defence, dv) =
+{
+    Text = vicDamageText (net, cancelled, defence, dv)
+    Value = net
+    Outcome = if net > defence then "Hit" else "Miss"
+    Push = if net > defence then vicDamage (dv + net - defence - 1) else 0
+    PushLabel = "Roll damage"
+}
+
+vicAttackDice (pool, black, auto, dv) = ([dice { number = max (1, pool)  sides = 6  explode = 6 }, dice { number = vicBlackCount (pool, black)  sides = 6  color = "black"  label = if vicBlackCount (pool, black) > 0 then "Black dice" else "" }],
+    ((baseline, throws)->vicHit (vicNet (first (throws).rolls, item (1, throws).rolls, auto), vicSucc (item (1, throws).rolls), asked, dv)))
+
+vicAttackAsk (pool, black, auto, dv) = ask ("Black dice", 0, (b)->ask ("Defender's successes", vicAttackDice (pool, b + black, auto, dv)))
+
+vicAsk (pool, black, auto, fate) = ask ("Black dice", 0, (b)->ask ("Successes needed", vicPool (pool, b + black, auto, fate)))
+
+vicNeededAsk (pool, black, auto, fate, needed) = ask ("Black dice", 0, (b)->ask ("Successes needed", needed, vicPool (pool, b + black, auto, fate)))
+
+vicInitRoll (pool) = ([dice { number = max (1, pool)  sides = 6  explode = 6 }], ((baseline, throws)->vicSucc (first (throws).rolls)))
+
+vicWoundBlack (health, lost) = if lost >= health then 2 else if lost * 2 >= health then 1 else 0
+
+vicState (health, lost, vitality, tired) =
+    if lost >= health + 5 then "Dead"
+    else if lost >= health then "Dying"
+    else if tired >= vitality then "Knocked out"
+    else if lost * 2 >= health then "Wounded"
+    else ""
+
+vicCharWound (char) = vicWoundBlack (char.Condition.Health, char.Condition.'Health lost')
+
+vicFateOf (char) = char.Condition.Fate
+
+vicEntropyDice (char) = max (0, char.Condition.'Celestial Engine') / 2
+
+vicOrderSuccesses (char) = max (0, 0 - char.Condition.'Celestial Engine') / 2
+
+vicAlignment (n) =
+    if n <= -10 then "Lost to Order"
+    else if n >= 10 then "Lost to Entropy"
+    else if n < 0 then "Order " + toString (0 - n)
+    else if n > 0 then "Entropy " + toString (n)
+    else "Balanced"
+
+vicDice (char, pool) = vicAsk (pool, vicCharWound (char), 0, vicFateOf (char))
+
+vicAttributeNames = ["Strength", "Dexterity", "Fortitude", "Presence", "Wits", "Resolve"]
+
+vicAttr (char, name) =
+    switch name
+        case "Strength" then char.Attributes.Strength
+        case "Dexterity" then char.Attributes.Dexterity
+        case "Fortitude" then char.Attributes.Fortitude
+        case "Presence" then char.Attributes.Presence
+        case "Wits" then char.Attributes.Wits
+        else char.Attributes.Resolve
+
+vicUsual (name) =
+    switch name
+        case "Athletics" then "Strength"
+        case "Brawling" then "Strength"
+        case "Melee" then "Dexterity"
+        case "Firearms" then "Dexterity"
+        case "Archery" then "Dexterity"
+        case "Throwing" then "Dexterity"
+        case "Dodge" then "Dexterity"
+        case "Riding" then "Dexterity"
+        case "Driving" then "Dexterity"
+        case "Stealth" then "Dexterity"
+        case "Sleight of Hand" then "Dexterity"
+        case "Lockpicking" then "Dexterity"
+        case "Endurance" then "Fortitude"
+        case "Carousing" then "Fortitude"
+        case "Etiquette" then "Presence"
+        case "Persuasion" then "Presence"
+        case "Intimidation" then "Presence"
+        case "Deception" then "Presence"
+        case "Leadership" then "Presence"
+        case "Performance" then "Presence"
+        case "Animal Handling" then "Presence"
+        case "Divine Magic" then "Presence"
+        case "Composure" then "Resolve"
+        case "Thaumaturgy" then "Resolve"
+        case "Hedge Magic" then "Resolve"
+        case "Necromancy" then "Resolve"
+        case "Diabolism" then "Resolve"
+        case "Sigil Magic" then "Wits"
+        else "Wits"
+
+vicNoSkill = { Unset = 0 }
+
+vicSkillRow (char, name) = valueOr (valueOr (char.Skills, name, vicNoSkill), "Rank", 0)
+
+vicMagicRow (char, name) = valueOr (valueOr (char.Magic, name, vicNoSkill), "Rank", 0)
+
+vicEffective (with, name) = if with == "Strength" or with == "Dexterity" or with == "Fortitude" or with == "Presence" or with == "Wits" or with == "Resolve" then with else vicUsual (name)
+
+vicSkillWith (char, name) = vicEffective (valueOr (valueOr (char.Skills, name, vicNoSkill), "With", "Usual"), name)
+
+vicMagicWith (char, name) = vicEffective (valueOr (valueOr (char.Magic, name, vicNoSkill), "With", "Usual"), name)
+
+vicSkillPool (char, name) = vicAttr (char, vicSkillWith (char, name)) + vicSkillRow (char, name)
+
+vicMagicPool (char, name) = vicAttr (char, vicMagicWith (char, name)) + vicMagicRow (char, name) + vicEntropyDice (char)
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+
+
+vicNoStats = { Unset = 0 }
+
+vicWeaponStat (weapon, field, fallback) = valueOr (valueOr (valueOr (weapon.data, "vicWeapon", vicNoStats), "Stats", vicNoStats), field, fallback)
+
+vicArmourValue (item) = valueOr (valueOr (valueOr (item.data, "vicArmour", vicNoStats), "Stats", vicNoStats), "Armour", 1)
+
+vicSpellStat (spell, field, fallback) = valueOr (valueOr (valueOr (spell.data, "vicSpell", vicNoStats), "Stats", vicNoStats), field, fallback)
+
+vicAttackRow (attackName, pool, black, auto, dv, kind, rangeYards) = custom
+{
+    Name = attackName
+    Pool = integer { value = pool  valuedice = vicAttackAsk (pool, black, auto, dv)  action = kind  reach = 2  range = rangeYards  editable = none }
+    Damage = dv
+}
+
+vicWeaponRange (weapon) = if firstNumber (vicWeaponStat (weapon, "Range", "")) > 0 then firstNumber (vicWeaponStat (weapon, "Range", "")) else 100
+
+vicAttackFor (char, weapon) =
+    if vicWeaponStat (weapon, "Kind", "Melee") == "Melee" then
+        vicAttackRow (weapon.Name, vicSkillPool (char, vicWeaponStat (weapon, "Skill", "Melee")), vicCharWound (char), 0, vicWeaponStat (weapon, "Damage", 2), "melee", 0)
+    else
+        vicAttackRow (weapon.Name, vicSkillPool (char, vicWeaponStat (weapon, "Skill", "Firearms")), vicCharWound (char), if vicWeaponStat (weapon, "Skill", "Firearms") == "Firearms" then vicOrderSuccesses (char) else 0, vicWeaponStat (weapon, "Damage", 2), "ranged", vicWeaponRange (weapon))
+
+vicCastRow (spellName, magic, pool, black, fate, needed, kind, rangeYards) = custom
+{
+    Name = spellName
+    Art = magic
+    Pool = integer { value = pool  valuedice = vicNeededAsk (pool, black, 0, fate, needed)  action = kind  reach = 2  range = rangeYards  editable = none }
+    Needed = needed
+}
+
+vicSpellKind (spell) = if contains (toLower (vicSpellStat (spell, "Range", "Touch")), "touch") then "melee" else "ranged"
+
+vicSpellRange (spell) = if firstNumber (vicSpellStat (spell, "Range", "Touch")) > 0 then firstNumber (vicSpellStat (spell, "Range", "Touch")) else 1000
+
+vicCastFor (char, spell) =
+    vicCastRow (spell.Name, vicSpellStat (spell, "Magic", "Thaumaturgy"), vicMagicPool (char, vicSpellStat (spell, "Magic", "Thaumaturgy")), vicCharWound (char), vicFateOf (char), vicSpellStat (spell, "Difficulty", 1), vicSpellKind (spell), vicSpellRange (spell))
+
+vicRaceNote (race) =
+    switch race
+        case "Dwarf" then "Stout, long-lived folk of the forges and mines; hardy and stubborn."
+        case "Eldren" then "Tall, graceful and long-lived, often of old and declining lineages."
+        case "Gnome" then "Small, clever folk with a gift for tinkering and the Engine."
+        case "Halfling" then "Small, nimble folk, at home below stairs and on the road."
+        case "Ogre" then "Huge and strong, often shunned by polite society."
+        case "Beastfolk" then "Animal-featured folk, many of them in the travelling shows and the rookeries."
+        else "The most numerous race, found in every walk of life."
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Condition, Attacks, Castings] }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "One of the human subspecies of the Victoriana world." default = "Human"  keys = ["Human", "Dwarf", "Eldren", "Gnome", "Halfling", "Ogre", "Beastfolk"] }
+        'Social class' = string { description = "Lower, Middle or Upper class: it sets careers, money and how society treats you." default = "Middle"  keys = ["Lower", "Middle", "Upper"] }
+        Career = string { default = "" }
+        Association = string { description = "The group the whole party belongs to and works for." default = "" }
+        Vocation = string { default = "" }
+        Childhood = string { description = "The childhood experience that shaped the character." default = "" }
+        Nationality = string { default = "British" }
+        Age = integer { default = 30 }
+        Propriety = integer { description = "Good reputation: how respectable society thinks you are." default = 0  minvalue = 0  editable = live }
+        Notoriety = integer { description = "Bad reputation: the scandal and infamy that follow you." default = 0  minvalue = 0  editable = live }
+        Experience = integer { default = 0  minvalue = 0  editable = live }
+        'About the race' = string { value = vicRaceNote (Race)  editable = none }
+    }
+
+    Attributes = table
+    {
+        description = "Six attributes, centred on 0 for an ordinary person. Rolled alone, or added to a skill rank."
+        tableLayout = layout { columns = 3  size = wide }
+        Strength = integer { description = "Muscle and brawn." default = 1  minvalue = -3  maxvalue = 6  valuedice = vicDice (characterTable, Strength) }
+        Dexterity = integer { description = "Agility, quickness and a steady hand." default = 1  minvalue = -3  maxvalue = 6  valuedice = vicDice (characterTable, Dexterity) }
+        Fortitude = integer { description = "Health, stamina and the will to keep breathing." default = 1  minvalue = -3  maxvalue = 6  valuedice = vicDice (characterTable, Fortitude) }
+        Presence = integer { description = "Charm, bearing and force of personality." default = 1  minvalue = -3  maxvalue = 6  valuedice = vicDice (characterTable, Presence) }
+        Wits = integer { description = "Intellect, learning and quick thinking." default = 1  minvalue = -3  maxvalue = 6  valuedice = vicDice (characterTable, Wits) }
+        Resolve = integer { description = "Willpower and nerve, and the strength of a magician's soul." default = 1  minvalue = -3  maxvalue = 6  valuedice = vicDice (characterTable, Resolve) }
+    }
+
+    Condition = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Health = integer { description = "Health pips: Fortitude twice plus Strength plus 5. Wounds come off these." value = max (1, 2 * Attributes.Fortitude + Attributes.Strength + 5)  editable = none }
+        'Health lost' = integer { description = "Pips of lethal damage taken." default = 0  minvalue = 0  editable = live }
+        Vitality = integer { description = "Fortitude plus Resolve plus 3: how much bruising and exhaustion you can take before you drop." value = max (1, Attributes.Fortitude + Attributes.Resolve + 3)  editable = none }
+        'Vitality lost' = integer { description = "Bruising, fatigue and non-lethal damage." default = 0  minvalue = 0  editable = live }
+        State = string { value = vicState (Health, 'Health lost', Vitality, 'Vitality lost')  visible = none  indicator = "#d64545" }
+        'Wound dice' = integer { description = "Black dice added to every roll: 1 at half Health lost, 2 at none left." value = vicWoundBlack (Health, 'Health lost')  editable = none }
+        'Armour value' = integer { description = "Armour value of the armour worn: taken off the damage successes." value = sum (map ((a)->vicArmourValue (a), characterTable.Armour))  editable = none }
+        Defence = integer { description = "Dexterity plus Dodge: the pool rolled to avoid an attack." value = Attributes.Dexterity + vicSkillRow (characterTable, "Dodge")  valuedice = vicDice (characterTable, Attributes.Dexterity + vicSkillRow (characterTable, "Dodge"))  editable = none }
+        Initiative = integer { description = "Dexterity plus Wits; the most successes act first." value = Attributes.Dexterity + Attributes.Wits  valuedice = vicInitRoll (Attributes.Dexterity + Attributes.Wits)  editable = none }
+        'Max Fate' = integer { description = "The Fate points the pool holds at the start of an adventure." default = 3  minvalue = 0 }
+        Fate = integer { description = "Spend one to reroll the dice that missed. Earn more by playing up your Complications." default = 'Max Fate'  minvalue = 0  editable = live }
+        'Celestial Engine' = integer { description = "Where you stand between Order (negative) and Entropy (positive). Order adds a success to Firearms for every 2 steps; Entropy adds a die to magic." default = 0  minvalue = -10  maxvalue = 10  editable = live }
+        Alignment = string { value = vicAlignment ('Celestial Engine')  editable = none }
+        'Catch your breath' = button
+        {
+            description = "A few minutes' rest after a fight clears bruising and fatigue."
+            editable = live
+            onClick = updates
+            {
+                (root.Condition.'Vitality lost') = 0
+            }
+        }
+        'Day of rest' = button
+        {
+            description = "A day of rest and care heals one pip of Health."
+            editable = live
+            onClick = updates
+            {
+                (root.Condition.'Health lost') = max (0, 'Health lost' - 1)
+            }
+        }
+        'New adventure' = button
+        {
+            description = "The Fate pool fills up again at the start of each adventure."
+            editable = live
+            onClick = updates
+            {
+                (root.Condition.Fate) = 'Max Fate'
+            }
+        }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Rank plus the attribute in d6s. Common skills can be rolled untrained; a pool under 1 rolls one die and adds black dice."
+        singular = "Skill"
+        editablekeys = character
+        tableLayout = layout { columns = 2  size = wide }
+        keys = ["Athletics", "Brawling", "Melee", "Firearms", "Archery", "Throwing", "Dodge", "Riding", "Driving", "Stealth", "Sleight of Hand", "Lockpicking", "Endurance", "Carousing", "Perception", "Search", "Streetwise", "Survival", "Medicine", "Science", "Engineering", "Academics", "Linguistics", "Occult", "Law", "Gambling", "Etiquette", "Persuasion", "Intimidation", "Deception", "Leadership", "Performance", "Animal Handling", "Composure"]
+        valueType = custom
+        {
+            Rank = integer { description = "Skill rank, 0 for untrained." default = 0  minvalue = 0  maxvalue = 6 }
+            With = string { description = "The attribute added to the rank. Usual takes the one the skill normally uses." default = "Usual"  keys = ["Usual", "Strength", "Dexterity", "Fortitude", "Presence", "Wits", "Resolve"]  editable = live }
+            Pool = integer { description = "Attribute plus rank in d6s. Each 1 and 6 is a success, and 6s roll again." value = vicAttr (characterTable, vicEffective (With, Key)) + Rank  valuedice = vicDice (characterTable, vicAttr (characterTable, vicEffective (With, Key)) + Rank)  editable = none }
+            Speciality = string { default = "" }
+        }
+    }
+
+    Magic = keyvalues
+    {
+        description = "The magical arts. Only the trained may cast; a step towards Entropy adds dice."
+        singular = "Magic skill"
+        editablekeys = character
+        tableLayout = layout { columns = 2  size = wide }
+        keys = ["Thaumaturgy", "Divine Magic", "Hedge Magic", "Sigil Magic", "Necromancy", "Diabolism"]
+        valueType = custom
+        {
+            Rank = integer { description = "Rank in this kind of magic." default = 0  minvalue = 0  maxvalue = 6 }
+            With = string { description = "The attribute the magic draws on. Usual takes the one this art normally uses." default = "Usual"  keys = ["Usual", "Strength", "Dexterity", "Fortitude", "Presence", "Wits", "Resolve"]  editable = live }
+            Pool = integer { description = "Attribute plus rank, plus a die for every 2 steps towards Entropy." value = vicAttr (characterTable, vicEffective (With, Key)) + Rank + vicEntropyDice (characterTable)  valuedice = vicDice (characterTable, vicAttr (characterTable, vicEffective (With, Key)) + Rank + vicEntropyDice (characterTable))  editable = none }
+            Speciality = string { default = "" }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "The attack rolls of the weapons carried. A hit offers the damage roll."
+        tableLayout = layout { size = wide }
+        source = concat ([vicAttackRow ("Unarmed", vicSkillPool (characterTable, "Brawling"), vicCharWound (characterTable), 0, 1, "melee", 0)], map ((weapon)->vicAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = vicAttackRow
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Castings = list
+    {
+        description = "The spells known, rolled with their magic skill."
+        tableLayout = layout { size = wide }
+        source = map ((spell)->vicCastFor (characterTable, spell), characterTable.Spells)
+        singular = "Casting"
+        editable = none
+        valueType = vicCastRow
+    }
+
+    Spells = list
+    {
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Marvels = list
+    {
+        source = secondary.Marvels
+        singular = "Marvel"
+        editable = character
+    }
+
+    Assets = list
+    {
+        source = secondary.Assets
+        singular = "Asset"
+        editable = character
+    }
+
+    Complications = list
+    {
+        source = secondary.Complications
+        singular = "Complication"
+        editable = character
+    }
+
+    Privileges = list
+    {
+        description = "The rights and favours your class and connections give you."
+        singular = "Privilege"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Equipment = list
+    {
+        singular = "Item"
+        editable = character
+        valueType = string
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Money = string { default = "" }
+        Lodgings = string { default = "" }
+        Background = string { multiline = true }
+        Contacts = string { multiline = true }
+    }
+}
+
+vicFoeWound (stats) = vicWoundBlack (stats.Health, stats.'Health lost')
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attacks, Pools] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Human"  keys = ["Human", "Dwarf", "Eldren", "Gnome", "Halfling", "Ogre", "Beastfolk", "Beast", "Construct", "Spirit", "Undead", "Demon", "Other"] }
+        Health = integer { default = 8  minvalue = 1 }
+        'Health lost' = integer { default = 0  minvalue = 0  editable = live }
+        Down = string { value = if 'Health lost' >= Health then "Down" else if 'Health lost' * 2 >= Health then "Wounded" else ""  visible = none  indicator = "#d64545" }
+        Armour = integer { default = 0  minvalue = 0 }
+        Defence = integer { default = 3  valuedice = vicAsk (Defence, vicWoundBlack (Health, 'Health lost'), 0, 0) }
+        Initiative = integer { default = 3  valuedice = vicInitRoll (Initiative) }
+    }
+    Attacks = keyvalues
+    {
+        description = "Each attack's pool and damage value. A range in yards makes it a ranged attack."
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Strike"]
+        valueType = custom
+        {
+            Dice = integer { default = 4  valuedice = vicAttackAsk (Dice, vicFoeWound (creatureTable.Stats), 0, Damage)  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range }
+            Damage = integer { default = 2 }
+            Range = integer { default = 0  minvalue = 0 }
+        }
+    }
+    Pools = keyvalues
+    {
+        description = "Other pools the NPC rolls."
+        singular = "Pool"
+        editablekeys = character
+        keys = ["Notice", "Resist", "Sneak"]
+        valueType = custom
+        {
+            Dice = integer { default = 3  valuedice = vicAsk (Dice, vicFoeWound (creatureTable.Stats), 0, 0) }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+associationTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/victoriana/association-entity.svg"  important = [Association, Standing] }
+    Association = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { description = "What sort of body it is: a club, a society, a secret order, a firm, a ministry." default = "" }
+        Patron = string { default = "" }
+        Headquarters = string { default = "" }
+        Founded = string { default = "" }
+        Aims = string { multiline = true }
+        Rules = string { multiline = true }
+    }
+    Standing = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Resources = integer { description = "Money and means the association can bring to bear." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Influence = integer { description = "Pull with the powers that be." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Propriety = integer { description = "How respectable the association is thought to be." default = 0  minvalue = 0  editable = live }
+        Notoriety = integer { description = "The scandal attached to its name." default = 0  minvalue = 0  editable = live }
+    }
+    Members = list { singular = "Member"  editable = character  valueType = string }
+    Allies = list { singular = "Ally"  editable = character  valueType = nameAndDescription }
+    Enemies = list { singular = "Enemy"  editable = character  valueType = nameAndDescription }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Secrets = string { multiline = true }
+        History = string { multiline = true }
+    }
+}
+
+vicWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Melee"  keys = ["Melee", "Ranged", "Thrown"] }
+        Skill = string { default = "Melee"  keys = ["Melee", "Brawling", "Firearms", "Archery", "Throwing"] }
+        Damage = integer { description = "Damage dice rolled on a hit, before the extra successes." default = 2  minvalue = 0 }
+        Range = string { description = "Range in yards." default = "" }
+        Ammunition = string { default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+vicArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "AV" sort = Stats.Armour }
+        filters = [filter { name = "Armour" prefix = "AV" filter = Stats.Armour }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Armour = integer { description = "Armour value: taken off the damage successes." default = 1  minvalue = 0 }
+        Covers = string { default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+vicMarvel = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/victoriana/marvel.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Gadget"  keys = ["Gadget", "Weapon", "Construct", "Implant", "Vehicle"] }
+        Bonus = string { description = "What it adds to a roll, such as +2 dice." default = "" }
+        Power = string { description = "What drives it: clockwork, steam, galvanic cells, aether." default = "" }
+        Reliability = string { default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+vicSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Difficulty" sort = Stats.Difficulty }
+        filters = [filter { name = "Magic" prefix = "" filter = Stats.Magic }, filter { name = "Difficulty" prefix = "Difficulty" filter = Stats.Difficulty }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Magic = string { default = "Thaumaturgy"  keys = ["Thaumaturgy", "Divine Magic", "Hedge Magic", "Sigil Magic", "Necromancy", "Diabolism"] }
+        Difficulty = integer { description = "Successes needed to cast it." default = 1  minvalue = 1 }
+        Range = string { description = "Touch, or a range in yards." default = "Touch" }
+        Duration = string { default = "" }
+        'Casting time' = string { default = "" }
+    }
+}
+
+vicTrait = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/victoriana/trait.svg"
+        sortedBy = sort { prefix = "Points" sort = Stats.Points }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Points" prefix = "Points" filter = Stats.Points }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Social"  keys = ["Physical", "Mental", "Social", "Supernatural"] }
+        Points = integer { default = 1  minvalue = 0 }
+    }
+}
+
+victorianaNameSetting = nameSetting
+{
+    name = "Victoriana Europe"
+    characters = [generator { library = "Gaslight" variant = "Gentleman" }, generator { library = "Gaslight" variant = "Lady" }, generator { library = "Gaslight" variant = "Urchin" }, generator { library = "Fantasy folk" variant = "Dwarf" }, generator { library = "Fantasy folk" variant = "Gnome" }, generator { library = "Fantasy folk" variant = "Halfling" }]
+    creatures = [generator { library = "Gaslight" variant = "Urchin" }, generator { library = "Gaslight" variant = "Gentleman" }, generator { library = "Gothic horror" variant = "Villager" }]
+    Associations = generator { library = "Gaslight" variant = "Club" }
+    Location = [generator { library = "Gaslight" variant = "Street" }, generator { library = "Gaslight" variant = "Club" }]
+    Marvels = generator { library = "Gaslight" variant = "Invention" }
+}
+
+Victoriana = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Agree an Association for the whole party. Then pick a social class, a race, a career, the six attributes and skill ranks, and add Assets, Complications, weapons, Marvels and spells from the library."]
+        },
+        hint
+        {
+            title = "The Heresy dice"
+            topic = "Play"
+            text = ["Roll attribute plus skill in d6s. Every 1 and every 6 is a success, and each 6 rolls again. The GM adds black dice for a hard task: each 1 or 6 on a black die cancels a success, and they don't roll again. The roll first asks for the black dice and then for the successes needed. Wounds add black dice on their own. A Fate point rerolls the dice that missed."]
+        },
+        hint
+        {
+            title = "Fighting"
+            topic = "Combat"
+            text = ["The defender rolls Defence. The attack asks for the black dice and the defender's successes; more successes than that is a hit, and the roll window offers the damage roll: the weapon's damage dice plus one for each extra success. Damage successes minus the Armour come off Health. Fists bruise Vitality instead."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["The tracker rolls Dexterity plus Wits; the most successes act first."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Weapons = vicWeapon
+    Armour = vicArmour
+    Marvels = vicMarvel
+    Spells = vicSpell
+    Assets = vicTrait
+    Complications = vicTrait
+    Associations = associationTable
+    secondaryTypes = ["Weapons", "Armour", "Marvels", "Spells", "Assets", "Complications"]
+    extraEntityTypes = [entityTypeDescription ("Associations", "association", false, "/systems/victoriana/association-entity.svg", [])]
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    description = "Victoriana third edition: gaslight fantasy in 1867, Heresy engine d6 pools where 1s and 6s succeed and black dice cancel"
+    quickdice = [1d6, 3d6, 5d6]
+    cssFiles = ["/systems/victoriana/victoriana.css"]
+    libraries = ["/systems/names/victorian.json", "/systems/names/fantasy.json", "/systems/names/gothic.json"]
+    nameSettings = [victorianaNameSetting, gaslightNameSetting, gothicHorrorNameSetting]
+}
