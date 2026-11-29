@@ -1,0 +1,418 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+cbOutcome (natural, total, dr) =
+    if natural == 20 then "Crit"
+    else if natural == 1 then "Fumble"
+    else if dr < 1 then ""
+    else if total >= dr then "Success"
+    else "Failure"
+
+cbWord (natural, total, dr, critText, fumbleText, failText) =
+    if natural == 20 then ": crit" + critText
+    else if natural == 1 then ": fumble" + fumbleText
+    else if dr < 1 then ""
+    else if total >= dr then ": success"
+    else ": failure" + failText
+
+cbText (natural, total, dr, critText, fumbleText, failText) =
+    toString (total)
+    + (if dr > 0 then " vs DR" + toString (dr) else "")
+    + cbWord (natural, total, dr, critText, fumbleText, failText)
+
+cbResult (natural, total, dr, reroll, glitches, critText, fumbleText, failText) =
+{
+    Text = cbText (natural, total, dr, critText, fumbleText, failText)
+    Value = total
+    Outcome = cbOutcome (natural, total, dr)
+    Push = reroll
+    PushLabel = "Spend a Glitch"
+    PushSets = [{ Field = "characterTable.Status.Glitches"  Value = glitches - 1 }]
+}
+
+cbReroll (mod, dr, critText, fumbleText, failText) = ([1d20], ((baseline, throws)->cbResult (first (first (throws).rolls), mod + first (first (throws).rolls), dr, 0, 0, critText, fumbleText, failText)))
+
+cbGlitchTest (dr, glitches, critText, fumbleText, failText) = ([1d20], ((baseline, throws)->cbResult (first (first (throws).rolls), baseline + first (first (throws).rolls), if dr > 0 then dr else asked, if glitches > 0 then cbReroll (baseline, if dr > 0 then dr else asked, critText, fumbleText, failText) else 0, glitches, critText, fumbleText, failText)))
+
+cbTest (dr) = cbGlitchTest (dr, 0, "", "", "")
+
+cbDice = ask ("DR", 12, cbTest (0))
+
+cbGlitchDice (glitches) = ask ("DR", 12, cbGlitchTest (0, glitches, "", "", ""))
+
+cbAttackDice (glitches) = ask ("DR", 12, cbGlitchTest (0, glitches, ", double damage and the target's armour drops a tier", ", roll d6: 1-3 out of ammo or dropped, 4-5 it breaks, 6 it blows up for d6 damage", ""))
+
+cbDefenceDice (glitches) = ask ("DR", 12, cbGlitchTest (0, glitches, ", a free attack back", ", double damage and your armour drops a tier", ", take the damage"))
+
+cbAppDice (glitches) = ask ("DR", 12, cbGlitchTest (0, glitches, "", ", the app burns for the day and you trigger a Backlash", ""))
+
+cbNanoDice (glitches) = ask ("DR", 12, cbGlitchTest (0, glitches, "", ", the infestation is triggered and you take d2 damage", ", take d2 damage"))
+
+cbRage (cybertech) = ([1d20], ((baseline, throws)->cbResult (first (first (throws).rolls), baseline + first (first (throws).rolls), 10 + cybertech, 0, 0, "", "", ", CY-RAGE: +d8 temporary HP, attack random targets twice a round, attacks DR10, Defence DR14")))
+
+diceCount (text) = max (1, bonusWithValue ([[text]], "^([0-9]+)d"))
+
+dieSides (text) = max (2, bonusWithValue ([[text]], "d([0-9]+)"))
+
+dieAdd (text) = bonusWithValue ([[text]], "\+([0-9]+)") - bonusWithValue ([[text]], "d[0-9]+\s*-\s*([0-9]+)")
+
+cbDamage (text) = ([dice { number = diceCount (text)  sides = dieSides (text)  bonus = dieAdd (text) }], ((baseline, throws)->sum (first (throws).rolls) + first (throws).bonus))
+
+weaponDefault (field) = switch field
+    case "Kind" then "Melee"
+    case "Damage" then "d4"
+    else ""
+
+weaponStat (weapon, field) = valueOr (weapon.data.weaponStats.Stats, field, weaponDefault (field))
+
+weaponFlag (weapon, field) = valueOr (weapon.data.weaponStats.Stats, field, false)
+
+weaponAttack (name, attackBonus, damage, kind, distance, glitches, special) = custom
+{
+    Name = name
+    Attack = modifier { value = attackBonus  valuedice = cbAttackDice (glitches)  action = kind  reach = distance }
+    Damage = integer { value = 0  valuedice = cbDamage (damage)  render = damage  editable = none }
+    Special = special
+}
+
+weaponNote (weapon) =
+    (if weaponFlag (weapon, "Autofire") then "Autofire: a hit lets you attack again, up to 3. " else "")
+    + (if weaponStat (weapon, "Vehicle Damage") == "" then "" else "Vehicles " + weaponStat (weapon, "Vehicle Damage") + ". ")
+    + weaponStat (weapon, "Notes")
+
+attackFor (char, weapon) =
+    if weaponStat (weapon, "Kind") == "Melee" then
+        weaponAttack (weapon.Name, char.Abilities.Strength, weaponStat (weapon, "Damage"), "melee", 2, char.Status.Glitches, weaponNote (weapon))
+    else
+        weaponAttack (weapon.Name, char.Abilities.Presence, weaponStat (weapon, "Damage"), "ranged", 50, char.Status.Glitches, weaponNote (weapon))
+
+armourText (tier) =
+    if tier == 1 then "light: -d2 damage"
+    else if tier == 2 then "medium: -d4 damage"
+    else if tier == 3 then "heavy: -d6 damage, Agility DR+2, Defence DR+2"
+    else if tier == 4 then "exo-suit: -d8 damage, Agility DR+4, Defence DR+2, Strength and Toughness DR-2"
+    else "none"
+
+cbDownState (hp) = if hp < 0 then "Dead" else if hp < 1 then "Battered" else ""
+
+batteredText (roll, rounds, hp, hours) =
+    if roll <= 2 then "unconscious for " + toString (rounds) + " rounds, wake with " + toString (hp) + " HP"
+    else if roll <= 4 then "test Cy-rage: Presence DR10 plus one per cybertech"
+    else if roll <= 6 then "critical injury: a body part is destroyed and must be replaced or regrown; out for " + toString (rounds) + " rounds, then " + toString (hp) + " HP"
+    else if roll == 7 then "hemorrhage: dead in " + toString (hours) + (if hours == 1 then " hour" else " hours") + " unless treated, " + (if hours == 1 then "all tests DR+6" else "tests DR+4 the first hour, DR+6 the last")
+    else "dead, unless you can pay"
+
+cbBattered = ([1d8, 1d4, 1d4, 1d2], ((baseline, throws)->{  Text = toString (first (first (throws).rolls)) + ": " + batteredText (first (first (throws).rolls), first (item (1, throws).rolls), first (item (2, throws).rolls), first (item (3, throws).rolls))  Value = first (first (throws).rolls)  Outcome = if first (first (throws).rolls) == 8 then "Failure" else "" }))
+
+cbHeal (hp, maxHp, label) = ([1d1], ((baseline, throws)->{ Text = label  Value = hp }))
+
+cbRest (hp, maxHp) = ([1d4], ((baseline, throws)->{  Text = "heal " + toString (first (first (throws).rolls)) + " HP"  Value = first (first (throws).rolls)  Push = cbHeal (hp, maxHp, "Healed")  PushLabel = "Heal"  PushSets = [{ Field = "characterTable.Status.HP"  Value = min (maxHp, hp + first (first (throws).rolls)) }] }))
+
+cbSleep (hp, maxHp) = ([1d6], ((baseline, throws)->{  Text = "heal " + toString (first (first (throws).rolls)) + " HP"  Value = first (first (throws).rolls)  Push = cbHeal (hp, maxHp, "Healed")  PushLabel = "Heal"  PushSets = [{ Field = "characterTable.Status.HP"  Value = min (maxHp, hp + first (first (throws).rolls)) }] }))
+
+cbGlitchRoll (dieSize) = ([dice { number = 1  sides = max (2, dieSize) }], ((baseline, throws)->{  Text = toString (first (first (throws).rolls)) + " Glitches today"  Value = first (first (throws).rolls)  Push = cbHeal (0, 0, "Glitches set")  PushLabel = "Set Glitches"  PushSets = [{ Field = "characterTable.Status.Glitches"  Value = first (first (throws).rolls) }] }))
+
+cbInitiative = ([1d6], ((baseline, throws)->{ Text = toString (baseline + first (first (throws).rolls))  Value = baseline + first (first (throws).rolls) }))
+
+cbSide = ([1d6], ((baseline, throws)->if first (first (throws).rolls) <= 3 then { Text = toString (first (first (throws).rolls)) + ": the enemies act first"  Outcome = "Failure" } else { Text = toString (first (first (throws).rolls)) + ": the punks act first"  Outcome = "Success" }))
+
+cbMorale = ([2d6, 1d6], ((baseline, throws)->
+    if baseline < 1 then { Text = "No morale: fights to the end"  Outcome = "Success" }
+    else if sum (first (throws).rolls) > baseline then
+        { Text = toString (sum (first (throws).rolls)) + " vs " + toString (baseline) + (if first (item (1, throws).rolls) <= 3 then ": flees" else ": surrenders")  Outcome = "Failure" }
+    else { Text = toString (sum (first (throws).rolls)) + " vs " + toString (baseline) + ": stands strong"  Outcome = "Success" }))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Abilities, Status, Attacks] }
+    Punk = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Class = string { description = "Your class. A Classless Punk rolls 3d6 for each ability and has no class feature."  keys = ["Classless Punk", "Burned Hacker", "Discharged Corpkiller", "Forsaken Gang-Goon", "Orphaned Gearhead", "Renegade Cyberslasher", "Shunned Nanomancer"]  default = "Classless Punk" }
+        Style = string { description = "How you look and dress." }
+        Feature = string { description = "A feature others notice." }
+        Obsession = string { description = "What you are obsessed with." }
+        Quirk = string { description = "A strange habit or tic." }
+        'Class Feature' = string { description = "What your class gives you at the start." multiline = true }
+        Background = string { multiline = true }
+    }
+
+    Abilities = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Agility = modifier { description = "Agility: dodging, driving, sneaking and balance. Also your defence and initiative." default = 0  minvalue = -3  maxvalue = 6  valuedice = cbGlitchDice (Status.Glitches) }
+        Knowledge = modifier { description = "Knowledge: hacking, apps, tech, medicine and knowing things." default = 0  minvalue = -3  maxvalue = 6  valuedice = cbGlitchDice (Status.Glitches) }
+        Presence = modifier { description = "Presence: ranged attacks, perception, charm, nano powers and resisting Cy-rage." default = 0  minvalue = -3  maxvalue = 6  valuedice = cbGlitchDice (Status.Glitches) }
+        Strength = modifier { description = "Strength: melee attacks, lifting, climbing and grappling. Carry Strength plus 8 items." default = 0  minvalue = -3  maxvalue = 6  valuedice = cbGlitchDice (Status.Glitches) }
+        Toughness = modifier { description = "Toughness: resisting poison, drugs, cold and staying conscious." default = 0  minvalue = -3  maxvalue = 6  valuedice = cbGlitchDice (Status.Glitches) }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max HP' = integer { description = "Hit points when unhurt: Toughness plus your class's die, at least 1." default = 6  minvalue = 1 }
+        HP = integer { description = "Current hit points. At 0 you are Battered: roll on the Battered table. Below 0 you are dead, unless you can pay for a Trauma Team." default = 'Max HP'  editable = live }
+        Down = string { value = cbDownState (HP)  visible = none  indicator = "#d64545" }
+        Glitches = integer { description = "Glitches: spend one to deal maximum damage, reroll a die, lower damage taken by d6, cancel a crit or fumble, or lower a test's DR by 4 before rolling." default = 1  minvalue = 0  editable = live  indicator = "#19e6d4" }
+        'Glitch Die' = integer { description = "After a long rest with no Glitches left, roll d2 for new ones (some classes and features change the die)."  default = 0  valuedice = cbGlitchRoll (2)  editable = none }
+        Defence = modifier { description = "Agility test when attacked, DR12 plus armour penalties. On a failure take the damage minus armour." value = Abilities.Agility  valuedice = cbDefenceDice (Glitches)  editable = none }
+        Initiative = integer { description = "Your place in your side's turn: d6 plus Agility." value = Abilities.Agility  valuedice = cbInitiative  editable = none }
+        'Which Side' = integer { description = "Roll d6 each round: 1-3 the enemies act first, 4-6 the punks." default = 0  valuedice = cbSide  editable = none }
+        Battered = integer { description = "Roll d8 when you drop to 0 HP." default = 0  valuedice = cbBattered  editable = none }
+        'Short Rest' = integer { description = "A short break heals d4 HP."  default = 0  valuedice = cbRest (HP, 'Max HP')  editable = none }
+        'Long Rest' = integer { description = "Eat, drink and sleep: heals d6 HP. Then roll the Glitch Die if you have none, and press New Day. Starving heals nothing and costs d4 HP."  default = 0  valuedice = cbSleep (HP, 'Max HP')  editable = none }
+        'Cybertech Installed' = integer { description = "Pieces of cybertech in your body. Each raises the Cy-rage DR by one." default = 0  minvalue = 0  editable = live }
+        'Cy Rage' = modifier { description = "Presence test DR10 plus one per installed cybertech. A failure sends you into Cy-rage." value = Abilities.Presence  valuedice = cbRage ('Cybertech Installed')  editable = none }
+        'New Day' = button
+        {
+            description = "After a long rest: burned apps work again."
+            editable = live
+            onClick = updates
+            {
+                (root.Hacking.'Burned Apps') = ""
+            }
+        }
+    }
+
+    Money = table
+    {
+        tableLayout = layout { columns = 2 }
+        Credits = integer { description = "Credits (¤) on you or on credchips." default = 0  minvalue = 0  editable = live }
+        Debt = integer { description = "What you owe. Every punk starts in debt." default = 0  minvalue = 0  editable = live }
+        'Owed To' = string { description = "Who you owe, and how angry they are." }
+    }
+
+    Armour = table
+    {
+        description = "Armour tier 0 to 4 takes a die off each hit."
+        tableLayout = layout { columns = 2 }
+        Tier = integer { description = "Armour tier: 1 light, 2 medium, 3 heavy, 4 exo-suit." default = 0  minvalue = 0  maxvalue = 4  editable = live }
+        Effect = string { description = "What the armour tier does." value = armourText (Tier)  editable = none }
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat ([weaponAttack ("Unarmed", Abilities.Strength, "d2", "melee", 2, Status.Glitches, "")], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Hacking = table
+    {
+        description = "Apps run from a cyberdeck. Nano powers live in your body, each tied to an infestation."
+        tableLayout = layout { columns = 3  size = wide }
+        Cyberdeck = string { description = "Your cyberdeck and how many app slots it has." }
+        'App Test' = modifier { description = "Knowledge test DR12 to run an app. A fumble burns the app for the day and triggers a Backlash." value = Abilities.Knowledge  valuedice = cbAppDice (Status.Glitches)  editable = none  action = ranged  reach = 50 }
+        'Nano Test' = modifier { description = "Presence test DR12 to use a nano power. A failure costs d2 HP; a fumble also triggers its infestation." value = Abilities.Presence  valuedice = cbNanoDice (Status.Glitches)  editable = none  action = ranged  reach = 50 }
+        'Burned Apps' = string { description = "Apps burned for the day by a fumble." editable = live  indicator = "#ff2fa8"  indicatorLabel = "Apps burned" }
+        'Infestation Triggered' = bool { description = "An infestation is active." default = false  editable = live  indicator = "#8e5cc4" }
+    }
+
+    Apps = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Apps
+        singular = "App"
+        editable = character
+    }
+
+    'Nano Powers' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Nano
+        singular = "Nano Power"
+        editable = character
+    }
+
+    Cybertech = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Cybertech
+        singular = "Cybertech"
+        editable = character
+    }
+
+    Equipment = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Equipment = string { multiline = true }
+        'Carrying Capacity' = integer { description = "Items you can carry: Strength plus 8. More and Strength and Agility tests are DR+2." value = Abilities.Strength + 8  editable = none }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Creature] }
+    Creature = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max HP' = integer { description = "Hit points when unhurt." default = 6 }
+        HP = integer { description = "Current hit points." default = 'Max HP'  editable = live }
+        Down = string { value = if HP < 1 then "Dead" else ""  visible = none  indicator = "#d64545" }
+        Morale = integer { description = "Roll 2d6 when the leader falls or half the group is down. Above Morale it flees (1-3 on d6) or surrenders. 0 means it never breaks." default = 7  valuedice = cbMorale }
+        Armour = string { description = "Damage taken off each hit, such as -d4." default = "-d2" }
+        Attack = string { description = "The attack's damage dice, such as d8." default = "d6" }
+        'Damage Roll' = integer { default = 0  valuedice = cbDamage (Attack)  render = Attack  action = ranged  reach = 50  editable = none }
+        Special = string { multiline = true }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/cyborg/vehicle.svg"  important = [Vehicle] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "What it is." keys = ["Bike", "Car", "Van", "Truck", "AV", "Boat", "Drone"]  default = "Car" }
+        Owner = string { description = "Who owns it, or who it is registered to." }
+        'Max HP' = integer { description = "Hit points when undamaged." default = 15  minvalue = 1 }
+        HP = integer { description = "Current hit points. At 0 the vehicle is wrecked." default = 'Max HP'  editable = live }
+        Wrecked = string { value = if HP < 1 then "Wrecked" else ""  visible = none  indicator = "#d64545" }
+        Armour = integer { description = "Armour tier 0 to 4, like a punk's. Weapons deal their vehicle damage." default = 1  minvalue = 0  maxvalue = 4  editable = live }
+        'Armour Effect' = string { value = armourText (Armour)  editable = none }
+        Handling = modifier { description = "Added to the driver's Agility tests for chases, stunts and ramming." default = 0  minvalue = -3  maxvalue = 6  valuedice = cbDice }
+        Speed = string { description = "How fast it goes." }
+        Weapon = string { description = "Mounted weapon damage against vehicles, such as d10." default = "" }
+        'Weapon Roll' = integer { default = 0  valuedice = cbDamage (Weapon)  render = Weapon  action = ranged  reach = 50  editable = none }
+        Notes = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Melee", "Ranged"]  default = "Melee" }
+        Damage = string { default = "d4" }
+        'Vehicle Damage' = string { description = "Damage against vehicles, if it differs." }
+        Autofire = bool { default = false }
+        'Uses Ammo' = bool { default = false }
+        Price = integer { description = "Price in credits." default = 0 }
+        Notes = string {}
+    }
+}
+
+appStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cyborg/app.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["App", "Backlash", "Other"]  default = "App" }
+        Effect = string { multiline = true }
+    }
+}
+
+nanoStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cyborg/nano.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Nano Power", "Infestation"]  default = "Nano Power" }
+        Effect = string { multiline = true }
+        Infestation = string { description = "The infestation tied to this power, and what happens when it triggers." multiline = true }
+    }
+}
+
+cybertechStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cyborg/cybertech.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Cybertech", "Cyberdeck", "Gear"]  default = "Cybertech" }
+        Price = integer { description = "Price in credits." default = 0 }
+        Illegal = bool { default = false }
+        Effect = string { multiline = true }
+    }
+}
+
+CyBorg = system
+{
+    hints = [
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll d20 + ability against a DR, usually 12. A natural 20 is a crit and a natural 1 a fumble. While you have Glitches, a test offers Spend a Glitch to reroll it."]
+        },
+        hint
+        {
+            title = "Defence"
+            topic = "Combat"
+            text = ["Enemies do not roll to hit. A punk tests Agility DR12 to defend and takes the damage minus armour on a failure."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Which Side each round: 1-3 the enemies go first, 4-6 the punks. Inside a side, each rolls d6 + Agility."]
+        },
+        hint
+        {
+            title = "Apps and nano"
+            topic = "Combat"
+            text = ["Run an app with a Knowledge test DR12; a fumble burns it for the day. Use a nano power with a Presence test DR12; a failure costs d2 HP and a fumble triggers its infestation."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = vehicleTable
+    entityTypeNames = [entityTypeName ("Creature", "Threat", "Threats")]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/cyborg/vehicle.svg", [])]
+    Weapons = weaponStats
+    Apps = appStats
+    Nano = nanoStats
+    Cybertech = cybertechStats
+    secondaryTypes = ["Weapons", "Apps", "Nano", "Cybertech"]
+    description = "CY_BORG: a cyberpunk game of punks, nano and debt in Cy, the city at the end of everything"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d20, 1d2, 1d4, 1d6, 1d8, 1d10, 1d12, 2d6]
+    cssFiles = ["/systems/cyborg/cyborg.css"]
+    libraries = ["/systems/names/cyberpunk.json"]
+    nameSettings = [
+        nameSetting
+        {
+            name = "Cy"
+            characters = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }]
+            creatures = [generator { library = "Neon streets" variant = "Gang" }, generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Exec" }]
+            Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Club" }, generator { library = "Neon streets" variant = "Corporation" }]
+            Vehicles = generator { library = "Neon streets" variant = "Corporation" }
+        }
+    ]
+}
