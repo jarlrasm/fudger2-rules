@@ -1,0 +1,542 @@
+#include "/systems/common.frules"
+
+ogNoStats = { Stats = { Unset = 0 } }
+
+ogNoPool = { Unset = 0 }
+
+ogLevel (level, eases) = max (0, level - eases)
+
+ogEffortCost (effort, edge, impaired) = if effort < 1 then 0 else max (0, 2 * effort + 1 + (if impaired then effort else 0) - edge)
+
+ogEffortText (effort, cost, poolName, natural) =
+    if effort < 1 then ""
+    else if natural == 20 then ""
+    else ", Effort " + toString (effort) + " costs " + toString (cost) + " " + poolName
+
+ogSpecialRoll (natural, horror) =
+    if natural == 20 then ", major effect (or +4 damage), no pool cost"
+    else if natural == 19 then ", minor effect (or +3 damage)"
+    else if natural > 16 then ", +" + toString (natural - 16) + " damage in combat"
+    else if natural == 1 then ", GM intrusion"
+    else if natural <= horror then ", GM intrusion (horror mode)"
+    else ""
+
+ogSpecial (natural, impaired, horror) = if impaired and natural > 16 then "" else ogSpecialRoll (natural, horror)
+
+ogOutcome (natural, target) =
+    if natural == 1 then "Fumble"
+    else if natural > 18 and natural >= target then "Critical"
+    else if natural >= target then "Success"
+    else "Failure"
+
+ogVerdict (natural, level, eases) = if natural >= ogLevel (level, eases) * 3 then "Success" else "Failure"
+
+ogTaskText (level, eases, natural, known) =
+    if known then toString (natural) + " vs " + toString (ogLevel (level, eases) * 3) + " (level " + toString (ogLevel (level, eases)) + "): " + ogVerdict (natural, level, eases)
+    else toString (natural)
+
+ogFull (level, eases, natural, known, xp, impaired, horror, effort, cost, poolName) =
+{
+    Text = ogTaskText (level, eases, natural, known) + ogSpecial (natural, impaired, horror) + ogEffortText (effort, cost, poolName, natural)
+    Value = natural
+    Outcome = if known then ogOutcome (natural, ogLevel (level, eases) * 3) else if natural == 1 then "Fumble" else if natural > 18 then "Critical" else ""
+    Push = if xp > 0 then ogReroll (level, eases, natural, known, xp - 1, impaired, horror, effort, cost, poolName) else 0
+    PushLabel = "Spend 1 XP to reroll"
+    PushSets = [{ Field = "ogCharacter.Character.XP"  Value = xp - 1 }]
+}
+
+ogReroll (level, eases, natural, known, left, impaired, horror, effort, cost, poolName) = ([1d20], ((baseline, throws)->ogFull (level, eases, max (natural, first (first (throws).rolls)), known, left, impaired, horror, effort, cost, poolName)))
+
+ogTask (level, eases) = ([1d20], ((baseline, throws)->ogFull (level, baseline + eases, first (first (throws).rolls), true, 0, false, 1, 0, 0, "")))
+
+ogCharRoll (effort, cost, poolName, xp, impaired, horror) = ([1d20], ((baseline, throws)->ogFull (asked, baseline + effort, first (first (throws).rolls), answered, xp, impaired, horror, effort, cost, poolName)))
+
+ogStored (table, key, fallback) = valueOr (table, key, fallback)
+
+ogEdge (char, poolName) = ogStored (ogStored (char.Pools, poolName, ogNoPool), "Edge", 0)
+
+ogImpaired (char) = ogStored (char.'Damage Track', "Impaired", false)
+
+ogEffort (char) = ogStored (char.Character, "Effort", 0)
+
+ogDice (char, poolName) = ask ("Task level", ogCharRoll (ogEffort (char), ogEffortCost (ogEffort (char), ogEdge (char, poolName), ogImpaired (char)), poolName, ogStored (char.Character, "XP", 0), ogImpaired (char), ogStored (char.Character, "Horror Mode", 1)))
+
+ogInitiative = ([1d20], ((baseline, throws)->{ Text = toString (first (first (throws).rolls) + 3 * baseline)  Value = first (first (throws).rolls) + 3 * baseline }))
+
+ogFoeInitiative = ([dice { number = 0  sides = 20  label = "" }], ((baseline, throws)->{ Text = toString (baseline)  Value = baseline }))
+
+ogTrainingEases (training) =
+    switch training
+        case "Inability" then -1
+        case "Trained" then 1
+        case "Specialized" then 2
+        else 0
+
+ogBandFeet (band) =
+    switch band
+        case "Immediate" then 10
+        case "Short" then 50
+        case "Long" then 100
+        case "Very long" then 500
+        else 0
+
+ogFoeKind (band) = if band == "Melee" or band == "" then "melee" else "ranged"
+
+ogFoeAttack (level, damage) = ([dice { number = 0  sides = 20  label = "" }], ((baseline, throws)->{
+    Text = "Level " + toString (level) + " attack: defend against " + toString (level * 3) + ", " + toString (damage) + " damage on a failed defense"
+    Value = level * 3
+}))
+
+ogPool (start) = custom
+{
+    Pool = integer { description = "The pool's size when fully rested." default = start  minvalue = 0 }
+    Current = integer { description = "Points left. Effort is paid from here, and damage comes off it." default = Pool  minvalue = 0  editable = live }
+    Edge = integer { description = "Cuts the cost of every spend from this pool by one point per point of Edge." default = 0  minvalue = 0 }
+}
+
+ogGearStat (item, field, fallback) = valueOr (valueOr (valueOr (item.data, "ogGearStats", ogNoStats), "Stats", ogNoStats.Stats), field, fallback)
+
+ogIsWeapon (item) = contains (ogGearStat (item, "Kind", "Gear"), "weapon")
+
+ogRangedOnly (name) = bonusFrom ([[toLower (name)]], "bow|sling|gun|rifle|shotgun|dart|pistol|revolver", 1) > 0
+
+ogWeaponStat (item) = if ogRangedOnly (item.Name) or contains (ogGearStat (item, "Kind", "Gear"), "Light") then "Speed" else "Might"
+
+ogWeaponEases (item) = if contains (ogGearStat (item, "Kind", "Gear"), "Light") then 1 else 0
+
+ogWeaponAttack (rowName, eases, damageDone, kind, rangeFeet, poolName, effort, cost, xp, impaired, horror) = custom
+{
+    Name = rowName
+    Attack = integer { description = "Steps the attack is eased. Light weapons ease attacks one step." value = eases  valuedice = ask ("Task level", ogCharRoll (effort, cost, poolName, xp, impaired, horror))  action = kind  reach = 5  range = rangeFeet  editable = none }
+    Damage = integer { value = damageDone  editable = none }
+    Pool = poolName
+}
+
+ogWeaponRow (char, rowName, item, kind, rangeFeet, poolName) =
+    ogWeaponAttack (rowName, ogWeaponEases (item), toInt (ogGearStat (item, "Damage", "0")), kind, rangeFeet, poolName, ogEffort (char), ogEffortCost (ogEffort (char), ogEdge (char, poolName), ogImpaired (char)), ogStored (char.Character, "XP", 0), ogImpaired (char), ogStored (char.Character, "Horror Mode", 1))
+
+ogMeleeRows (char, item) = if ogRangedOnly (item.Name) then [] else [ogWeaponRow (char, item.Name, item, "melee", 0, ogWeaponStat (item))]
+
+ogRangedRows (char, item) =
+    if ogBandFeet (ogGearStat (item, "Range", "")) > 0 then
+        [ogWeaponRow (char, if ogRangedOnly (item.Name) then item.Name else item.Name + " (thrown)", item, "ranged", ogBandFeet (ogGearStat (item, "Range", "")), "Speed")]
+    else []
+
+ogWeaponRows (char) = fold ([], (rows, item)->concat (rows, concat (ogMeleeRows (char, item), ogRangedRows (char, item))), filter ((item)->ogIsWeapon (item), char.Equipment))
+
+ogGearArmor (char) = sum (map ((item)->toInt (replace ("*", "", ogGearStat (item, "Armor", "0"))), filter ((item)->contains (ogGearStat (item, "Kind", "Gear"), "armor"), char.Equipment)))
+
+ogOverLimit (carried, limit) = if carried > limit then "Too many workings" else ""
+
+ogArtifactCount (dep, regex) = bonusWithValue ([[dep]], regex)
+
+ogArtifactKind (dep) =
+    if bonusFrom ([[dep]], "^\s*[0-9]", 1) == 0 then
+        if bonusFrom ([[dep]], "^\s*[Aa]utomatic", 1) > 0 then "Automatic"
+        else if bonusFrom ([[dep]], "[0-9]+\s+in\s+[0-9]*d[0-9]", 1) > 0 then "Roll"
+        else "Never"
+    else if bonusFrom ([[dep]], "^\s*[0-9]+\s+[^0-9A-Za-z\s]\s+[A-Za-z]", 1) > 0 then "Multiplied"
+    else "Roll"
+
+ogArtifactThreshold (dep) =
+    if ogArtifactCount (dep, "^\s*[0-9]+\s*[^0-9A-Za-z\s]\s*([0-9]+)\s+in\b") > 0 then ogArtifactCount (dep, "^\s*[0-9]+\s*[^0-9A-Za-z\s]\s*([0-9]+)\s+in\b")
+    else ogArtifactCount (dep, "^[^0-9]*([0-9]+)")
+
+ogArtifactDie (dep) =
+    if ogArtifactCount (dep, "^.*?\bin\s+[0-9]*d([0-9]+)") > 0 then ogArtifactCount (dep, "^.*?\bin\s+[0-9]*d([0-9]+)") else 100
+
+ogArtifactAskLabel (dep) = if contains (toLower (dep), "previous uses") then "Previous uses" else "Task difficulty"
+
+ogArtifactTimes (threshold, dep) = (if threshold == 1 then "" else toString (threshold) + " times ") + (if contains (toLower (dep), "previous uses") then "the number of previous uses" else "the task difficulty")
+
+ogArtifactJudged (rolled, threshold, dieSize) =
+    if rolled <= threshold then
+        { Text = "Come due: " + toString (rolled) + " on d" + toString (dieSize) + ", at or under " + toString (threshold) + ". It works this once, then its power is spent."  Value = rolled  Outcome = "Depleted"  Color = "red" }
+    else
+        { Text = toString (rolled) + " on d" + toString (dieSize) + ", over " + toString (threshold) + ": it works and keeps its power"  Value = rolled  Outcome = "Works" }
+
+ogArtifactResult (kind, threshold, dieSize, rolled, factor, known, dep) =
+    if kind == "Never" then { Text = "Never comes due"  Outcome = "Works" }
+    else if kind == "Automatic" then { Text = "Come due: it works once, and this use is its last"  Outcome = "Depleted"  Color = "red" }
+    else if kind == "Multiplied" and not (known) then { Text = toString (rolled) + " on d" + toString (dieSize) + ": comes due if at or under " + ogArtifactTimes (threshold, dep)  Value = rolled }
+    else if kind == "Multiplied" then ogArtifactJudged (rolled, threshold * factor, dieSize)
+    else ogArtifactJudged (rolled, threshold, dieSize)
+
+ogArtifactRolls (kind) = if kind == "Roll" or kind == "Multiplied" then 1 else 0
+
+ogArtifactDice (dep) = ([dice { number = ogArtifactRolls (ogArtifactKind (dep))  sides = ogArtifactDie (dep)  label = "" }],
+    ((baseline, throws)->ogArtifactResult (ogArtifactKind (dep), ogArtifactThreshold (dep), ogArtifactDie (dep), if count (first (throws).rolls) > 0 then first (first (throws).rolls) else 0, asked, answered, dep)))
+
+ogDepletionRoll (dep) = if ogArtifactKind (dep) == "Multiplied" then ask (ogArtifactAskLabel (dep), ogArtifactDice (dep)) else ogArtifactDice (dep)
+
+ogArtifactStat (item, field) = valueOr (valueOr (valueOr (item.data, "ogArtifactStats", ogNoStats), "Stats", ogNoStats.Stats), field, "")
+
+ogArtifactUse (artifactName, artifactLevel, dep) = custom
+{
+    Name = artifactName
+    Level = artifactLevel
+    Depletion = integer
+    {
+        description = "Roll each time the artifact is used. At or under the number it comes due: it works this once, then its power is spent until it is woken again."
+        value = ogArtifactThreshold (dep)
+        render = dep
+        valuedice = ogDepletionRoll (dep)
+        editable = none
+    }
+}
+
+ogArtifactUses (char) = map ((artifact)->ogArtifactUse (artifact.Name, ogArtifactStat (artifact, "Level"), ogArtifactStat (artifact, "Depletion")), char.Artifacts)
+
+ogShownIf (n) = if n > 0 then visible else none
+
+ogCharacter = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Pools, 'Damage Track', Character.Effort, Character.Armor, Character.'Horror Mode', 'Weapon Attacks', Attacks, 'Depletion Rolls']
+    }
+
+    Character = table
+    {
+        description = "Your sentence: I am a descriptor type who focus."
+        tableLayout = layout { columns = 4  size = wide }
+        Descriptor = string { description = "The adjective in your sentence: how you go about things, and some of your pools, skills and gear." }
+        Type = string { description = "The noun in your sentence: your role, with most of your abilities and gifts." keys = ["Protector", "Sage", "Explorer", "Speaker"] }
+        Focus = string { description = "The verb in your sentence: what sets you apart, with an ability at each tier." }
+        Tier = integer { description = "How far you have come, from 1 to 6." default = 1  minvalue = 1  maxvalue = 6 }
+        Effort = integer { description = "Levels of Effort for the next roll. Each eases the task one step: 3 points for the first, 2 for each after, less the pool's Edge." default = 0  minvalue = 0  maxvalue = 'Max Effort'  editable = live }
+        'Max Effort' = integer { description = "The most Effort you can put into one task." default = 1  minvalue = 1  maxvalue = 6 }
+        XP = integer { description = "Experience. 4 buys an advancement; 1 rerolls a roll and keeps the better." default = 0  minvalue = 0  editable = live }
+        Armor = integer { description = "Taken off the damage of each hit. Starts at the armor you carry." default = ogGearArmor (ogCharacter)  minvalue = 0 }
+        'Working Limit' = integer { description = "How many workings and inspirations you can carry at once without trouble." default = 2  minvalue = 0 }
+        'Horror Mode' = integer { description = "A natural roll this low or lower is a GM intrusion. It is 1 until the GM turns up the dread." default = 1  minvalue = 1  maxvalue = 10  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Dread" }
+        Money = string { description = "Cash, scrip and what you could trade." editable = live }
+        Flavor = string { description = "Optional: a flavor that swaps some type abilities for others." }
+        'Too Many' = string { value = ogOverLimit (count (Workings), 'Working Limit')  visible = none  indicator = "#d64545"  indicatorLabel = "Too many workings" }
+    }
+
+    Pools = table
+    {
+        description = "Might, Speed and Intellect: your health, your stamina, and what you spend to try harder."
+        tableLayout = layout { columns = 3  size = wide }
+        Might = ogPool (10)
+        Speed = ogPool (10)
+        Intellect = ogPool (10)
+    }
+
+    'Recovery Rolls' = table
+    {
+        description = "Roll 1d6 plus your tier to put points back into your pools. Each one in a day takes longer."
+        tableLayout = layout { columns = 2 }
+        Recover = integer { description = "1d6 plus your tier, shared out among your pools as you like." value = Character.Tier  valuedice = 1d6  editable = none }
+        Used = slots { description = "Recovery rolls used since the last long rest." number = 4  editable = live  labels = ["1 action", "10 min", "1 hour", "10 hours"] }
+        'New day' = button { description = "After the ten-hour rest all four recovery rolls come back."  editable = live  onClick = updates { (root.'Recovery Rolls'.Used.realvalue) = 0 } }
+        'Dread passes' = button { description = "The scene ends and horror mode goes back to intrusions on a 1."  editable = live  onClick = updates { (root.Character.'Horror Mode') = 1 } }
+    }
+
+    'Damage Track' = table
+    {
+        description = "When a pool hits 0 you move one step down the track."
+        tableLayout = layout { columns = 2 }
+        Impaired = bool { description = "Impaired: each level of Effort costs 1 more, and rolls give no minor or major effects or extra damage." default = false  editable = live  indicator = "#d4b106" }
+        Debilitated = bool { description = "Debilitated: you can do nothing but crawl a short way." default = false  editable = live  indicator = "#d64545" }
+        Dead = bool { description = "Dead: the mountains keep you now." default = false  editable = live  indicator = "#555555" }
+        State = string { value = if Dead then "Dead" else if Debilitated then "Debilitated" else if Impaired then "Impaired" else "Hale" }
+    }
+
+    Tasks = table
+    {
+        description = "Steps each kind of task is eased by training and assets. Each roll asks the task's level."
+        tableLayout = layout { columns = 4  size = wide }
+        Might = integer { description = "Strength, endurance and holding on." default = 0  valuedice = ogDice (ogCharacter, "Might") }
+        Speed = integer { description = "Quickness, sneaking and aim." default = 0  valuedice = ogDice (ogCharacter, "Speed") }
+        Intellect = integer { description = "Wits, will, lore and the Old Ways." default = 0  valuedice = ogDice (ogCharacter, "Intellect") }
+        Initiative = integer { description = "A Speed task at the start of a fight; each step eased counts as 3 on the die. Beat the foes' target number to go first." default = 0  valuedice = ogInitiative }
+        'Might Defense' = integer { description = "Resisting poison, sickness and being shoved." default = 0  valuedice = ogDice (ogCharacter, "Might") }
+        'Speed Defense' = integer { description = "Getting out of the way of an attack." default = 0  valuedice = ogDice (ogCharacter, "Speed") }
+        'Intellect Defense' = integer { description = "Keeping your mind your own against haints and the Dark." default = 0  valuedice = ogDice (ogCharacter, "Intellect") }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Skills: trained eases a task one step, specialized two, and an inability hinders it one."
+        singular = "Skill"
+        editablekeys = character
+        keys = []
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Training = string { description = "Inability hinders by one step, trained eases by one, specialized by two." default = "Trained"  keys = ["Inability", "Practiced", "Trained", "Specialized"] }
+            Assets = integer { description = "Help, tools or luck: one step each, two at most." default = 0  minvalue = 0  maxvalue = 2 }
+            Stat = string { description = "The pool Effort for this skill is paid from." default = "Intellect"  keys = ["Might", "Speed", "Intellect"] }
+            Roll = integer { description = "Total steps the task is eased." value = ogTrainingEases (Training) + Assets  valuedice = ogDice (ogCharacter, Stat)  editable = none }
+        }
+    }
+
+    Abilities = list
+    {
+        description = "Type and focus abilities. Sages call theirs gifts; most need a free hand and spoken words."
+        tableLayout = layout { size = wide }
+        source = secondary.Abilities
+        singular = "Ability"
+        editable = character
+    }
+
+    'Weapon Attacks' = list
+    {
+        description = "One row for each weapon you carry. Light weapons ease the attack a step; thrown weapons get a ranged row too."
+        tableLayout = layout { size = wide }
+        source = ogWeaponRows (ogCharacter)
+        singular = "Weapon attack"
+        editable = none
+        valueType = ogWeaponAttack
+    }
+
+    Attacks = list
+    {
+        description = "Other attacks, with their own training and assets."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Eases = integer { default = 0  valuedice = ogDice (ogCharacter, Stat)  action = Kind  reach = 5  range = Range }
+            Damage = integer { default = 4 }
+            Kind = string { description = "Melee reaches the next square; ranged reaches out to Range." default = "melee"  keys = ["melee", "ranged"] }
+            Range = integer { description = "How far a ranged attack reaches, in feet: 10 immediate, 50 short, 100 long." default = 50  minvalue = 0 }
+            Stat = string { description = "The pool Effort is paid from." default = "Might"  keys = ["Might", "Speed", "Intellect"] }
+        }
+    }
+
+    Workings = list
+    {
+        description = "Folk magic and inspirations: each works once, then it is spent. Carry no more than your limit."
+        tableLayout = layout { size = wide }
+        source = secondary.Workings
+        singular = "Working"
+        editable = character
+    }
+
+    Artifacts = list
+    {
+        description = "Lasting charms and haunted things. Each can come due when used."
+        tableLayout = layout { size = wide }
+        source = secondary.Artifacts
+        singular = "Artifact"
+        editable = character
+    }
+
+    'Depletion Rolls' = list
+    {
+        description = "Roll an artifact's depletion each time it is used."
+        tableLayout = layout { size = wide }
+        visible = ogShownIf (count (Artifacts))
+        source = ogArtifactUses (ogCharacter)
+        singular = "Depletion roll"
+        editable = none
+        valueType = ogArtifactUse
+    }
+
+    Equipment = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Advancement = table
+    {
+        description = "Four advancements, at 4 XP each, move you up a tier."
+        tableLayout = layout { columns = 3 }
+        'Increase Capabilities' = bool { default = false }
+        'Move Toward Perfection' = bool { default = false }
+        'Extra Effort' = bool { default = false }
+        'Skill Training' = bool { default = false }
+        Other = bool { default = false }
+    }
+
+    Background = table
+    {
+        tableLayout = layout { size = wide }
+        'Kin and Home' = string { description = "Where you come from and who you owe." multiline = true }
+        Connection = string { description = "How you know the others in the group." multiline = true }
+        Superstitions = string { description = "What you believe keeps the Dark away." multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+ogCreatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats]
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Level = integer { description = "From 1 to 10. Everything about the creature uses this number." default = 3  minvalue = 1  maxvalue = 10 }
+        'Target Number' = integer { description = "What a character must roll to affect it: three times its level." value = Level * 3  editable = none }
+        Kind = string { description = "What sort of thing it is." default = "Haint"  keys = ["Haint", "Spirit", "Revenant", "Low Thing", "Middle Thing", "Deep Thing", "Inner Dark", "Beast", "Monster", "Folk"] }
+        Health = integer { description = "Health when unhurt." default = 9  minvalue = 0 }
+        'Current Health' = integer { description = "At 0 it is beaten, for now." default = Health  minvalue = 0  editable = live }
+        Armor = integer { description = "Taken off the damage of each hit." default = 0  minvalue = 0 }
+        Damage = integer { description = "Damage a hit deals." default = 3  minvalue = 0 }
+        Reach = string { description = "How far its attack reaches." default = "Melee"  keys = ["Melee", "Immediate", "Short", "Long", "Very long"] }
+        Movement = string { default = "Short" }
+        Attack = integer { description = "The creature never rolls: the target makes a defense task against its level." value = Damage  valuedice = ogFoeAttack (Level, Damage)  action = ogFoeKind (Reach)  reach = 5  range = ogBandFeet (Reach)  editable = none }
+        Initiative = integer { description = "Characters act first when their initiative beats this." value = Level * 3  valuedice = ogFoeInitiative  editable = none }
+        Down = string { value = if 'Current Health' < 1 then "Beaten" else ""  visible = none  indicator = "#d64545" }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Modifications = string { description = "Tasks it does at another level." multiline = true }
+        Combat = string { multiline = true }
+        Interaction = string { multiline = true }
+        Use = string { multiline = true }
+        Loot = string { multiline = true }
+        'GM Intrusion' = string { multiline = true }
+    }
+}
+
+ogAbilityStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+        filters = [filter { name = "Tier" prefix = "Tier" filter = Stats.Tier }, filter { name = "Pool" prefix = "" filter = Stats.Pool }]
+    }
+    Stats = table
+    {
+        Cost = string { description = "Points spent from a pool to use it." }
+        Pool = string { keys = ["Might", "Speed", "Intellect", ""] }
+        Tier = string {}
+        Enabler = bool { description = "Always on, rather than an action." default = false }
+    }
+}
+
+ogWorkingStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/oldgods/working.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Level = string { description = "Roll or set when it is made or found." }
+        Form = string { description = "What it is made from." }
+        Kind = string { description = "Folk magic is made by hand; an inspiration is a moment of grit or luck." default = "Folk Magic"  keys = ["Folk Magic", "Inspiration", "Magical Item"] }
+    }
+}
+
+ogArtifactStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/oldgods/artifact.svg" }
+    Stats = table
+    {
+        Level = string { description = "The artifact's level, often rolled when it is found." }
+        Form = string { description = "What it looks like." }
+        Depletion = string { description = "The die rolled each use, such as 1 in 1d20. At or under the number it comes due." }
+    }
+}
+
+ogGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { default = "Gear"  keys = ["Light weapon", "Medium weapon", "Heavy weapon", "Light armor", "Medium armor", "Heavy armor", "Gear"] }
+        Damage = string { description = "Damage a hit deals." }
+        Armor = string { description = "Armor it gives; a star means not against blunt blows." }
+        Range = string { description = "How far it shoots or can be thrown." keys = ["", "Immediate", "Short", "Long"] }
+        Price = string {}
+    }
+}
+
+ogOptionStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { default = "Descriptor"  keys = ["Descriptor", "Type", "Focus", "Flavor"] }
+        Pools = string {}
+        Edges = string {}
+    }
+}
+
+ogMountainSetting = nameSetting
+{
+    name = "Appalachian mountains"
+    characters = [generator { library = "Mountain folk" variant = "Man" }, generator { library = "Mountain folk" variant = "Woman" }]
+    creatures = [generator { library = "Mountain folk" variant = "Haint" }, generator { library = "Mountain folk" variant = "Man" }, generator { library = "Mountain folk" variant = "Woman" }]
+    Location = [generator { library = "Mountain folk" variant = "Holler" }, generator { library = "Mountain folk" variant = "Town" }]
+}
+
+OldGods = system
+{
+    hints = [
+        hint
+        {
+            title = "I am a..."
+            topic = "Getting started"
+            text = ["Each character is a sentence: a descriptor, a type (Protector, Sage, Explorer or Speaker) and a focus. Pick abilities from the library and put points into Might, Speed and Intellect."]
+        },
+        hint
+        {
+            title = "Task levels"
+            topic = "Play"
+            text = ["Every roll asks for the task's level, from 0 to 10. Skills, assets and Effort ease it, and the target is the level times 3. Leave it blank when only the GM knows it.", "Set Effort before rolling: the roll adds it as easing and says what it costs from the pool.", "The GM never rolls: players roll to attack and to defend. After a roll a player can spend 1 XP to reroll and keep the better."]
+        },
+        hint
+        {
+            title = "Horror mode"
+            topic = "Play"
+            text = ["As dread builds, raise Horror Mode: every natural roll at or under it becomes a GM intrusion. Dread passes sets it back to 1 when the scene ends."]
+        },
+        hint
+        {
+            title = "The Old Ways"
+            topic = "Magic"
+            text = ["Workings are folk magic made by hand and inspirations, used once and gone. Artifacts last but can come due when used: roll their depletion. Sage gifts are abilities that cost pool points."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Characters roll Initiative, a Speed task. Creatures go on their target number, and characters who beat it act first."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = ogCharacter
+    creatures = ogCreatureTable
+    Abilities = ogAbilityStats
+    Workings = ogWorkingStats
+    Artifacts = ogArtifactStats
+    Equipment = ogGearStats
+    'Character Options' = ogOptionStats
+    secondaryTypes = ["Abilities", "Workings", "Artifacts", "Equipment"]
+    otherLibararyTypes = ["Character Options"]
+    description = "Old Gods of Appalachia: Cypher System folk horror in the 1920s mountains"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d20, 1d6, 1d100]
+    cssFiles = ["/systems/oldgods/oldgods.css"]
+    libraries = ["/systems/oldgods/oldgods.json", "/systems/names/appalachia.json", "/systems/names/gothic.json"]
+    nameSettings = [ogMountainSetting]
+}
