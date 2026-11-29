@@ -1,0 +1,662 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+#include "/systems/age/age.frules"
+
+ageModes = []
+
+ageOptions = []
+
+hasMode (name) = count (filter ((m)->m == name, ageModes)) > 0
+
+gameMode = if hasMode ("Gritty") then "Gritty" else if hasMode ("Cinematic") then "Cinematic" else "Pulpy"
+
+modeDamageFor (mode) = if mode == "Gritty" then 0 else 2
+
+modeDamage = modeDamageFor (gameMode)
+
+toughnessRule (mode) =
+    switch mode
+        case "Gritty" then "Stun damage only, and never ballistic"
+        case "Cinematic" then "All damage except penetrating wounds"
+        else "Stun damage and impact wounds, never ballistic"
+
+zeroHealthRule (mode) =
+    switch mode
+        case "Gritty" then "Dying: 2 + Constitution rounds without first aid"
+        case "Cinematic" then "Knocked out for 2d6 minutes, or dying if the attacker wants"
+        else "Dying or knocked out, as the attacker chooses"
+
+usesFortune = count (filter ((o)->o == "Fortune", ageOptions)) > 0
+
+shownIf (flag) = if flag then visible else none
+
+mageDice (bonus) = ([dice { number = 2  sides = 6 }, dice { number = 1  sides = 6  color = "red"  label = "Stunt" }],
+    ((baseline, throws)->ageResult (first (throws).rolls, first (item (1, throws).rolls), baseline + bonus + sum (first (throws).rolls) + first (item (1, throws).rolls), asked, answered)))
+
+mageTest = ask ("Bonus or penalty", 0, (n)->ask ("Target number", mageDice (n)))
+
+powerTest (tn) = if tn > 0 then ask ("Bonus or penalty", 0, (n)->ask ("Target number", tn, mageDice (n))) else mageTest
+
+isAuto (rof) = rof == "SA" or rof == "A"
+
+autoText (sd, total, tn, answered, rof) =
+    if not (isAuto (rof)) then ""
+    else if not (answered) then ", +" + toString (sd) + " damage on a hit"
+    else if total >= tn then ", +" + toString (sd) + " damage"
+    else if sd <= 2 then ", out of ammunition: reload"
+    else ""
+
+attackOutcome (total, tn, answered) =
+    if not (answered) then ""
+    else if total >= tn then "Hit"
+    else "Miss"
+
+attackResult (rolls, sd, total, tn, answered, rof) =
+{
+    Text = ageText (total, tn, answered, if hasDoubles (rolls, sd) then sd else 0) + autoText (sd, total, tn, answered, rof)
+    Value = total
+    Outcome = attackOutcome (total, tn, answered)
+}
+
+attackDice (bonus, rof) = ([dice { number = 2  sides = 6 }, dice { number = 1  sides = 6  color = "red"  label = "Stunt" }],
+    ((baseline, throws)->attackResult (first (throws).rolls, first (item (1, throws).rolls), baseline + bonus + sum (first (throws).rolls) + first (item (1, throws).rolls), asked, answered, rof)))
+
+mageAttack (rof) = ask ("Bonus or penalty", 0, (n)->ask ("Target's Defense", attackDice (n, rof)))
+
+initiativeRoll = ([dice { number = 2  sides = 6 }, dice { number = 1  sides = 6  color = "red"  label = "Stunt" }],
+    ((baseline, throws)->baseline + sum (first (throws).rolls) + first (item (1, throws).rolls)))
+
+modeDamageRoll (n, dieSides) = ([dice { number = n  sides = dieSides }], ((baseline, throws)->{ Text = toString (max (0, baseline + sum (first (throws).rolls))) + " damage"  Value = max (0, baseline + sum (first (throws).rolls)) }))
+
+abilityNames = ["Accuracy", "Communication", "Constitution", "Dexterity", "Fighting", "Intelligence", "Perception", "Strength", "Willpower"]
+
+abilityValue (char, name) =
+    switch name
+        case "Accuracy" then char.Abilities.Accuracy
+        case "Communication" then char.Abilities.Communication
+        case "Constitution" then char.Abilities.Constitution
+        case "Dexterity" then char.Abilities.Dexterity
+        case "Fighting" then char.Abilities.Fighting
+        case "Intelligence" then char.Abilities.Intelligence
+        case "Perception" then char.Abilities.Perception
+        case "Strength" then char.Abilities.Strength
+        else char.Abilities.Willpower
+
+matchingFocuses (char, name) = filter ((f)->toLower (valueOr (f, "Focus", "")) == toLower (name), char.Focuses)
+
+focusBonus (char, name) =
+    if count (filter ((f)->valueOr (f, "Improved", false), matchingFocuses (char, name))) > 0 then 3
+    else if count (matchingFocuses (char, name)) > 0 then 2
+    else 0
+
+noStats = { Stats = { Unset = 0 } }
+
+itemStat (thing, rulesetName, field, dflt) = valueOr (valueOr (valueOr (thing.data, rulesetName, noStats), "Stats", noStats.Stats), field, dflt)
+
+wStat (weapon, field, dflt) = itemStat (weapon, "mageWeapon", field, dflt)
+
+armorNumber (thing, field) = firstNumber (itemStat (thing, "mageArmor", field, "0"))
+
+impactArmor (char) = sum (map ((a)->armorNumber (a, "Impact"), char.Armor))
+
+ballisticArmor (char) = sum (map ((a)->armorNumber (a, "Ballistic"), char.Armor))
+
+armorPenalty (char) = sum (map ((a)->armorNumber (a, "Penalty"), char.Armor))
+
+rangedGroups = ["Assault Rifles", "Black Powder", "Bows", "Grenades", "Longarms", "Pistols", "Shotguns", "SMGs", "Thrown"]
+
+firearmGroups = ["Assault Rifles", "Black Powder", "Longarms", "Pistols", "Shotguns", "SMGs"]
+
+inList (name, names) = count (filter ((x)->x == name, names)) > 0
+
+isRangedGroup (group) = inList (group, rangedGroups)
+
+damageSource (group, stored) =
+    if stored != "" then stored
+    else if inList (group, firearmGroups) then "Ballistic"
+    else "Impact"
+
+maxRange (base) = if base > 0 then base * 3 / 2 else 999
+
+weaponRange (char, weapon) = firstNumber (wStat (weapon, "Range", "")) + (if wStat (weapon, "Group", "Pistols") == "Thrown" then char.Abilities.Strength else 0)
+
+weaponAttack (name, bonus, damageText, damageExtra, kind, rangeYards, rof, source) = custom
+{
+    Name = name
+    Attack = modifier { value = bonus  valuedice = mageAttack (rof)  action = kind  reach = 2  range = rangeYards  editable = none }
+    Damage = integer { value = damageBonus (damageText) + damageExtra  valuedice = modeDamageRoll (diceCount (damageText), dieSize (damageText))  render = damageLabel (diceCount (damageText), dieSize (damageText), damageBonus (damageText) + damageExtra) + " " + toLower (source)  editable = none }
+}
+
+attackFor (char, weapon) =
+    if isRangedGroup (wStat (weapon, "Group", "Pistols")) then
+        weaponAttack (weapon.Name, char.Abilities.Accuracy + focusBonus (char, wStat (weapon, "Group", "Pistols")), wStat (weapon, "Damage", "2d6"), char.Abilities.Perception + modeDamage, "ranged", maxRange (weaponRange (char, weapon)), wStat (weapon, "RoF", "SS"), damageSource (wStat (weapon, "Group", "Pistols"), wStat (weapon, "Source", "")))
+    else
+        weaponAttack (weapon.Name, char.Abilities.Fighting + focusBonus (char, wStat (weapon, "Group", "Pistols")), wStat (weapon, "Damage", "2d6"), char.Abilities.Strength + modeDamage, "melee", 0, "", damageSource (wStat (weapon, "Group", "Pistols"), wStat (weapon, "Source", "")))
+
+unarmedAttack (char) = weaponAttack ("Unarmed", char.Abilities.Fighting + focusBonus (char, "Brawling"), "1d3", char.Abilities.Strength + modeDamage, "melee", 0, "", "Impact")
+
+pStat (power, field, dflt) = itemStat (power, "magePower", field, dflt)
+
+powerFocusBonus (char, power) = focusBonus (char, pStat (power, "Focus", ""))
+
+powerRoll (name, focusName, cost, testBonus, tn, force) = custom
+{
+    Name = name
+    Focus = string { value = focusName  editable = none }
+    Cost = string { value = cost  editable = none }
+    'Power Test' = modifier { value = testBonus  valuedice = powerTest (tn)  editable = none }
+    Force = integer { value = force  editable = none }
+}
+
+powerFor (char, power) =
+    powerRoll (power.Name, pStat (power, "Focus", ""), pStat (power, "Cost", ""), abilityValue (char, pStat (power, "Ability", "Intelligence")) + powerFocusBonus (char, power), firstNumber (pStat (power, "Target Number", "")), 10 + char.Abilities.Willpower + powerFocusBonus (char, power))
+
+healthState (health, dying) = if health < 1 and not (dying) then "Down" else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { important = [Combat, Vitals, Conditions, Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Level = integer { description = "From 1 to 20. Specializations open at level 4." default = 1  minvalue = 1  maxvalue = 20 }
+        Background = string { description = "The life the character grew up in. It gives an ability point, a focus and a talent." }
+        'Social Class' = string { keys = ["Outsider", "Lower Class", "Middle Class", "Upper Class"] }
+        Profession = string { description = "What the character does for a living. It gives a focus, a talent, starting Health and Resources." }
+        Drive = string { description = "What pushes the character into danger." keys = ["Achiever", "Ally", "Caregiver", "Explorer", "Hedonist", "Judge", "Leader", "Mercenary", "Networker", "Protector", "Rebel", "Survivor", "Visionary"] }
+        Age = string {}
+        Experience = integer { description = "Levels 2 to 6 cost 2,000 XP each, 7 to 12 cost 3,000 and 13 to 20 cost 4,000." default = 0  editable = live }
+    }
+
+    'Game Mode' = table
+    {
+        description = "The campaign's game mode, chosen with the campaign's extensions: Gritty, Pulpy (the default) or Cinematic."
+        tableLayout = layout { columns = 3  size = wide }
+        Mode = string { value = gameMode  editable = none }
+        'Toughness Stops' = string { value = toughnessRule (gameMode)  editable = none }
+        'At 0 Health' = string { value = zeroHealthRule (gameMode)  editable = none }
+    }
+
+    Abilities = table
+    {
+        description = "Nine abilities, usually -2 to 4. A test is 3d6 plus the ability, plus 2 for a matching focus, against a target number."
+        tableLayout = layout { columns = 3 }
+        Accuracy = integer { description = "Aim and finesse: guns, bows and thrown weapons."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Communication = integer { description = "Social skill, persuasion and leadership."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Constitution = integer { description = "Health, stamina and resistance to harm. Sets Toughness."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Dexterity = integer { description = "Agility, reflexes and fine work. Sets Defense and Speed."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Fighting = integer { description = "Close combat, armed and unarmed."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Intelligence = integer { description = "Reasoning, memory and education. Arcane powers use it."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Perception = integer { description = "The senses and intuition. Adds to ranged damage."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Strength = integer { description = "Muscle and athletics. Adds to melee damage."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+        Willpower = integer { description = "Self-control, courage and confidence. Sets the Force of powers."  default = 0  minvalue = -3  maxvalue = 8  valuedice = mageTest }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3 }
+        Speed = integer { description = "10 plus Dexterity, less the armor penalty: yards a Move. A Run is double." value = 10 + Abilities.Dexterity - armorPenalty (characterTable)  editable = none }
+        Defense = integer { description = "10 plus Dexterity, plus level bonuses, less the armor penalty: the target number to hit you." value = 10 + Abilities.Dexterity + 'Defense Bonus' - armorPenalty (characterTable)  editable = none }
+        Toughness = integer { description = "Constitution plus level bonuses, taken off damage. What it stops depends on the game mode." value = Abilities.Constitution + 'Toughness Bonus'  editable = none }
+        'Impact Armor' = integer { description = "Armor rating against impact damage, from the armor worn." value = impactArmor (characterTable)  editable = none }
+        'Ballistic Armor' = integer { description = "Armor rating against ballistic damage. Penetrating damage ignores armor." value = ballisticArmor (characterTable)  editable = none }
+        'Armor Penalty' = integer { description = "Taken off Speed and Defense." value = armorPenalty (characterTable)  editable = none }
+        Initiative = modifier { description = "A Dexterity (Initiative) test at the start of a fight; highest acts first." value = Abilities.Dexterity + focusBonus (characterTable, "Initiative")  valuedice = initiativeRoll  editable = none }
+        'Defense Bonus' = integer { description = "Defense gained from levels in your game mode, talents and specializations." default = 0 }
+        'Toughness Bonus' = integer { description = "Toughness gained from levels in your game mode, talents and specializations." default = 0 }
+    }
+
+    Focuses = list
+    {
+        description = "Areas of expertise inside an ability. A focus adds 2 to its tests, an improved focus 3."
+        singular = "Focus"
+        editable = character
+        valueType = custom
+        {
+            Ability = string { default = "Intelligence"  keys = abilityNames }
+            Focus = string {}
+            Improved = bool { default = false }
+            Test = modifier { value = abilityValue (characterTable, Ability) + (if Improved then 3 else 2)  valuedice = mageTest  editable = none }
+        }
+    }
+
+    Vitals = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Max Health' = integer { description = "Starting Health from the profession plus Constitution, raised each level by the game mode."  default = 15 + Abilities.Constitution  minvalue = 1  visible = shownIf (not (usesFortune)) }
+        Health = integer { description = "Damage after armor and Toughness comes off Health. It never goes below 0." default = 'Max Health'  minvalue = 0  editable = live  visible = shownIf (not (usesFortune)) }
+        'Max Fortune' = integer { description = "Optional rule: Fortune replaces Health, as luck and grit as much as body." default = 15 + Abilities.Constitution  minvalue = 1  visible = shownIf (usesFortune) }
+        Fortune = integer { description = "Lose Fortune to damage, or spend it to change the dice of a test. At 0 you are taken out." default = 'Max Fortune'  minvalue = 0  editable = live  visible = shownIf (usesFortune) }
+        Dying = bool { description = "At 0 Health and dying: first aid in 2 + Constitution rounds, or death." default = false  editable = live  indicator = "#555555" }
+        'Dying Rounds' = integer { value = max (0, 2 + Abilities.Constitution)  editable = none }
+        'Max Power Points' = integer { description = "Power points for extraordinary powers." default = 0  minvalue = 0 }
+        'Power Points' = integer { default = 'Max Power Points'  minvalue = 0  editable = live }
+        State = string { value = healthState (if usesFortune then Fortune else Health, Dying)  visible = none  indicator = "#d64545" }
+        Breather = button
+        {
+            description = "A five-minute breather after a fight restores 6 + Constitution Health (not at 0 Health)."
+            editable = live
+            onClick = updates
+            {
+                (root.Vitals.Health) = if Health < 1 then Health else min ('Max Health', Health + 6 + Abilities.Constitution)
+                (root.Vitals.Fortune) = if Fortune < 1 then Fortune else min ('Max Fortune', Fortune + 6 + Abilities.Constitution)
+            }
+        }
+        'Night of Rest' = button
+        {
+            description = "A full night's rest restores all Health, Fortune and power points and clears fatigue."
+            editable = live
+            onClick = updates
+            {
+                (root.Vitals.Health) = 'Max Health'
+                (root.Vitals.Fortune) = 'Max Fortune'
+                (root.Vitals.'Power Points') = 'Max Power Points'
+                (root.Vitals.Dying) = false
+                (root.Conditions.Fatigued) = false
+                (root.Conditions.Exhausted) = false
+            }
+        }
+    }
+
+    Conditions = table
+    {
+        description = "Conditions from fatigue, powers, stunts and circumstances."
+        tableLayout = layout { columns = 5  size = wide }
+        Fatigued = bool { description = "No Charge or Run. Another fatigue makes you exhausted." default = false  editable = live  indicator = "#d4b106" }
+        Exhausted = bool { description = "Half Speed, no Charge or Run. Another fatigue makes you helpless." default = false  editable = live  indicator = "#d4b106" }
+        Helpless = bool { description = "You can't act, and attacks against you are easy." default = false  editable = live  indicator = "#555555" }
+        Unconscious = bool { default = false  editable = live  indicator = "#555555" }
+        Prone = bool { description = "Melee attacks against you +1, ranged attacks -1." default = false  editable = live  indicator = "#e8913a" }
+        Restrained = bool { description = "Speed 0." default = false  editable = live  indicator = "#e8913a" }
+        Hindered = bool { description = "Half Speed, no Charge or Run." default = false  editable = live  indicator = "#e8913a" }
+        Blinded = bool { default = false  editable = live  indicator = "#555555" }
+        Deafened = bool { default = false  editable = live  indicator = "#8e5cc4" }
+        Frightened = bool { default = false  editable = live  indicator = "#8e5cc4" }
+    }
+
+    Attacks = list
+    {
+        description = "Each attack asks for a bonus or penalty and the target's Defense. Semi-automatic and automatic guns add the Stunt Die to damage on a hit."
+        tableLayout = layout { size = wide }
+        source = concat ([unarmedAttack (characterTable)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Talents = list
+    {
+        description = "Talents in novice, expert and master degrees."
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Specializations = list
+    {
+        description = "From level 4: a path with novice, expert and master degrees."
+        source = secondary.Specializations
+        singular = "Specialization"
+        editable = character
+    }
+
+    Powers = list
+    {
+        description = "Arcane or psychic powers, from power talents."
+        tableLayout = layout { size = wide }
+        source = secondary.Powers
+        singular = "Power"
+        editable = character
+    }
+
+    'Power Rolls' = list
+    {
+        description = "The power test for each power: its ability plus the power group's focus, against its target number. Force is 10 + Willpower + that focus."
+        tableLayout = layout { size = wide }
+        source = map ((power)->powerFor (characterTable, power), characterTable.Powers)
+        singular = "Power roll"
+        editable = none
+        valueType = powerRoll
+    }
+
+    'Favored Stunts' = list
+    {
+        source = secondary.Stunts
+        singular = "Stunt"
+        editable = character
+    }
+
+    Ties = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Relationships = string { description = "People and ideals you are bound to, each with an intensity. Once a session, gain stunt points equal to it." multiline = true }
+        Memberships = string { description = "Organisations and your rank in them." multiline = true }
+        Reputations = string { multiline = true }
+    }
+
+    Wealth = table
+    {
+        tableLayout = layout { columns = 2 }
+        Resources = modifier { description = "Money and credit. Buy something with a Resources test against its cost; a big purchase can lower it." default = 0  valuedice = mageTest  editable = live }
+        Lifestyle = string {}
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Goals = string { multiline = true }
+        'Distinctive Features' = string { multiline = true }
+        'Character Background' = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Stats, Attacks] }
+    'Ability Scores' = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Accuracy = integer { default = 1  valuedice = mageTest }
+        Communication = integer { default = 0  valuedice = mageTest }
+        Constitution = integer { default = 1  valuedice = mageTest }
+        Dexterity = integer { default = 1  valuedice = mageTest }
+        Fighting = integer { default = 1  valuedice = mageTest }
+        Intelligence = integer { default = 0  valuedice = mageTest }
+        Perception = integer { default = 1  valuedice = mageTest }
+        Strength = integer { default = 1  valuedice = mageTest }
+        Willpower = integer { default = 0  valuedice = mageTest }
+        Focuses = string { description = "As Ability (Focus, Focus); a focus adds 2." }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Threat = string { keys = ["Minor", "Moderate", "Major", "Dire", "Legendary"]  default = "Moderate" }
+        Speed = integer { default = 11 }
+        'Max Health' = integer { default = 15 }
+        Health = integer { default = 'Max Health'  minvalue = 0  editable = live }
+        Defense = integer { default = 11 }
+        'Armor Rating' = integer { description = "Armor and Toughness together, as stat blocks give them." default = 1 }
+        Initiative = modifier { default = 1  valuedice = initiativeRoll }
+        'Power Points' = integer { default = 0  minvalue = 0  editable = live }
+        'Power Test' = modifier { description = "Ability plus focus for its powers." default = 0  valuedice = mageTest }
+        Down = string { value = if Health < 1 then "Down" else ""  visible = none  indicator = "#555555" }
+    }
+    Attacks = keyvalues
+    {
+        description = "Attack bonus against the target's Defense, and damage. Give ranged attacks their range in yards."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Unarmed", "Handgun"]
+        valueType = custom
+        {
+            Attack = modifier { default = 3  valuedice = mageAttack (RoF)  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = maxRange (Range) }
+            Damage = string { default = "1d6+3" }
+            Range = integer { description = "Yards; 0 for melee." default = 0  minvalue = 0 }
+            RoF = string { default = ""  keys = ["", "SS", "SA", "A"] }
+            'Roll damage' = integer { value = damageBonus (Damage)  valuedice = modeDamageRoll (diceCount (Damage), dieSize (Damage))  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Favored Stunts' = string { multiline = true }
+        Talents = string { multiline = true }
+        Powers = string { multiline = true }
+        Equipment = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/modernage/vehicle-entity.svg"  important = [Vehicle, Damage, 'Vehicle Weapons'] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { keys = ["Bicycle", "Motorcycle", "Car", "Truck", "Boat", "Aircraft", "Helicopter", "Mount", "Other"]  default = "Car" }
+        Focus = string { description = "The focus the driver uses: Dexterity (Driving), (Piloting) or (Riding), or Constitution (Propelling)." keys = ["Driving", "Piloting", "Riding", "Propelling"]  default = "Driving" }
+        Handling = modifier { description = "Added to the driver's tests." default = 0 }
+        'Driver Test' = modifier { description = "The driver's Dexterity plus focus; set it for the current driver." default = 2 }
+        Maneuver = modifier { description = "A driving test: driver plus handling, against a target number or in a chase." value = 'Driver Test' + Handling  valuedice = mageTest  editable = none }
+        'Cruising Speed' = string { description = "Speed in yards a round when moving normally." }
+        'Top Speed' = string {}
+        Passengers = string {}
+        Cost = string { description = "Resources target number to buy it." }
+    }
+    Damage = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Armor Rating' = integer { default = 3  minvalue = 0 }
+        'Max Structure' = integer { description = "How much damage the vehicle takes before it stops working." default = 20  minvalue = 1 }
+        Structure = integer { default = 'Max Structure'  minvalue = 0  editable = live }
+        Wrecked = string { value = if Structure < 1 then "Wrecked" else ""  visible = none  indicator = "#555555" }
+        Repair = button
+        {
+            description = "Fully repaired in a garage."
+            editable = live
+            onClick = updates
+            {
+                (root.Damage.Structure) = 'Max Structure'
+            }
+        }
+    }
+    'Vehicle Weapons' = keyvalues
+    {
+        singular = "Weapon"
+        editablekeys = character
+        keys = []
+        valueType = custom
+        {
+            Attack = modifier { default = 2  valuedice = mageAttack (RoF)  action = "ranged"  range = maxRange (Range) }
+            Damage = string { default = "3d6" }
+            Range = integer { description = "Yards." default = 100  minvalue = 0 }
+            RoF = string { default = "A"  keys = ["", "SS", "SA", "A"] }
+            'Roll damage' = integer { value = damageBonus (Damage)  valuedice = modeDamageRoll (diceCount (Damage), dieSize (Damage))  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Features = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+mageWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Group" prefix = "" filter = Stats.Group }]
+        sortedBy = sort { prefix = "" sort = Stats.Group }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Group = string { description = "The weapon group, which is also the focus that adds 2. Accuracy groups are ranged, Fighting groups melee." default = "Pistols"  keys = ["Assault Rifles", "Black Powder", "Bows", "Grenades", "Longarms", "Pistols", "Shotguns", "SMGs", "Thrown", "Brawling", "Flexible Weapons", "Grappling", "Heavy Blades", "Light Blades", "Long Hafted", "Short Hafted"] }
+        Damage = string { description = "Damage dice; melee adds Strength, ranged Perception." default = "2d6" }
+        Source = string { description = "Impact, ballistic or penetrating. Blank: ballistic for firearms, impact for the rest." default = ""  keys = ["", "Impact", "Ballistic", "Penetrating"] }
+        'Min Str' = string {}
+        RoF = string { description = "Single shot, semi-automatic or automatic. SA and A add the Stunt Die to damage." default = "SS"  keys = ["SS", "SA", "A"] }
+        Range = string { description = "Yards without penalty; out to half again at -2." default = "" }
+        Reload = string { keys = ["Minor", "Major"] }
+        Cost = string { description = "Resources target number." }
+    }
+}
+
+mageArmor = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Impact = string { description = "Armor rating against impact damage." default = "0" }
+        Ballistic = string { description = "Armor rating against ballistic damage." default = "0" }
+        Penalty = string { description = "Taken off Speed and Defense." default = "0" }
+        Cost = string {}
+    }
+}
+
+mageTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Degree" prefix = "" filter = Stats.Degree }]
+        sortedBy = sort { prefix = "" sort = Stats.Degree }
+    }
+    Stats = table
+    {
+        Degree = string { keys = ["Novice", "Expert", "Master"]  default = "Novice" }
+        Requirement = string {}
+    }
+}
+
+mageSpecialization = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/modernage/specialization.svg"
+        filters = [filter { name = "Degree" prefix = "" filter = Stats.Degree }]
+    }
+    Stats = table
+    {
+        Degree = string { keys = ["Novice", "Expert", "Master"]  default = "Novice" }
+        Requirement = string {}
+    }
+}
+
+magePower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/modernage/power.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Focus" prefix = "" filter = Stats.Focus }]
+        sortedBy = sort { prefix = "" sort = Stats.Focus }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Arcana", "Psychic"]  default = "Arcana" }
+        Focus = string { description = "The power group's focus, such as Fire Arcana; it adds to the test and the Force." default = "" }
+        Ability = string { description = "The ability for the power test." keys = abilityNames  default = "Intelligence" }
+        Degree = string { keys = ["Novice", "Expert", "Master"]  default = "Novice" }
+        Cost = string { description = "Power points." default = "" }
+        Action = string { keys = ["Free", "Minor", "Major", "Activate", "1 minute"] }
+        'Target Number' = string { description = "TN of the power test." default = "" }
+        Resisted = string { description = "The test a target makes against your Force." }
+        'Fatigue TN' = string { description = "Willpower (Self-Discipline) test to avoid fatigue, if the power calls for one." }
+    }
+}
+
+mageStunt = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/modernage/stunt.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+        sortedBy = sort { prefix = "" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Category = string { keys = ["Combat", "Firearms", "Melee", "Grappling", "Vehicle", "Exploration", "Infiltration", "Investigation", "Social", "Power"]  default = "Combat" }
+        Cost = string { description = "Stunt points, such as 2 or 1-3." default = "" }
+    }
+}
+
+mageItem = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Cost = string { description = "Resources target number." }
+    }
+}
+
+modernAgeNameSetting = nameSetting
+{
+    name = "Modern day"
+    characters = [generator { library = "Superheroes" variant = "Civilian" }, generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Night world" variant = "Mortal" }]
+    creatures = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Superheroes" variant = "Civilian" }, generator { library = "Night world" variant = "Undying" }]
+    Location = [generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Night world" variant = "Club" }, generator { library = "Superheroes" variant = "Organisation" }]
+}
+
+ModernAGE = system
+{
+    hints = [
+        hint
+        {
+            title = "Game modes"
+            topic = "Getting started"
+            text = ["The campaign plays Pulpy unless you pick the Gritty or Cinematic extension. The mode sets what Toughness stops, what 0 Health means and whether attacks get +2 damage. Fortune is an optional extension that replaces Health."]
+        },
+        hint
+        {
+            title = "Building a character"
+            topic = "Getting started"
+            text = ["Pick a background, a social class, a profession and a drive. Abilities run from -2 to 4; focuses add 2. Attach talents, weapons, armor and powers from the library."]
+        },
+        hint
+        {
+            title = "Ability tests"
+            topic = "Play"
+            text = ["Roll 3d6, one of them the red Stunt Die, and add the ability. The roll asks for a bonus or penalty and the target number; leave the target blank for the GM to judge. Doubles on a success give stunt points equal to the Stunt Die."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Attacks ask for the target's Defense. Damage is the weapon's dice plus Strength (melee) or Perception (ranged), less armor and, as the mode allows, Toughness. Semi-automatic and automatic guns add the Stunt Die on a hit and run dry on a miss with a 1 or 2."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative, a Dexterity (Initiative) test, once at the start of a fight. Highest goes first and the order stays."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = vehicleTable
+    Weapons = mageWeapon
+    Armor = mageArmor
+    Talents = mageTalent
+    Specializations = mageSpecialization
+    Powers = magePower
+    Stunts = mageStunt
+    Equipment = mageItem
+    secondaryTypes = ["Weapons", "Armor", "Talents", "Specializations", "Powers", "Stunts", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/modernage/vehicle-entity.svg", [])]
+    description = "Modern AGE: action from the 18th century to today with the Adventure Game Engine, 3d6 tests with a Stunt Die, stunts, Gritty, Pulpy or Cinematic play and optional powers"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [3d6, 1d6]
+    cssFiles = ["/systems/modernage/modernage.css"]
+    libraries = ["/systems/names/spies.json", "/systems/names/heroes.json", "/systems/names/nightworld.json", "/systems/tables/modern.json"]
+    nameSettings = [modernAgeNameSetting, spyThrillerNameSetting, superheroesNameSetting]
+}
