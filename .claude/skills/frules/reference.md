@@ -567,7 +567,7 @@ rulesetConfiguration =
 
 ### Wizards
 
-`wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "New character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button on the sheet for as long as `available` is true, such as a level up wizard.
+`wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "Character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button in a bar above the sheet for as long as `available` is true, such as a level up wizard.
 
 Write each wizard as its own top-level `wizard { ... }` and list them by name. A top-level value without parameters is worked out once when the rules load, which would turn a list of wizards into plain data.
 

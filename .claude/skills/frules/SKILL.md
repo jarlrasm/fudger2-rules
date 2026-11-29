@@ -1,6 +1,6 @@
 ---
 name: frules
-description: Write, extend or fix Fudger game system rules in the .frules language (the files in fudger2-rules/systems that define character sheets, creatures, library item types, dice and calculations for a tabletop RPG system), and the name generators in systems/names. Use when the user asks to add a new game system, add or change fields on a character/creature sheet, add a secondary/library type, write formulas or dice rolls, add an extension, add or change name generators or name settings, or fix a .frules parse error.
+description: Write, extend or fix Fudger game system rules in the .frules language (the files in fudger2-rules/systems that define character sheets, creatures, library item types, dice and calculations for a tabletop RPG system), and the name generators in systems/names. Use when the user asks to add a new game system, add or change fields on a character/creature sheet, add a secondary/library type, write formulas or dice rolls, add an extension, add or change name generators or name settings, add a character creation, level up or other step-by-step wizard, or fix a .frules parse error.
 ---
 
 # Writing frules
@@ -11,7 +11,7 @@ Read [reference.md](reference.md) for the full language before writing anything 
 
 - `Fudge/fudge.frules` — small, complete; enums, slots with overflow, a heal button, secondary item lists, an extension
 - `edge/edge.frules` — minimal; custom dice roll, keyvalues with custom value types
-- `DND/` — split across many files; library lookups, computed values, regex bonuses, advantage/disadvantage rolls, conditional visibility
+- `DND/` — split across many files; library lookups, computed values, regex bonuses, advantage/disadvantage rolls, conditional visibility, and a creation and level up wizard in `Wizard.frules`
 - `starwars/sw.frules` — extra entity types (spaceships), custom CSS, one name setting
 - `names/*.json` and `names/settings.frules` — name generators (library items of type `Names`) and shared name settings
 
@@ -44,6 +44,7 @@ A system that only parses is a draft. Before calling it done, check each of thes
 - **`quickdice`** with the game's dice, **`hints`** for the create campaign dialog, and **`guide.md`**, kept in step with each other.
 - **Name settings** that fit the world.
 - **`description`** on main stats, and `reference` only to pages you have checked in a shipped PDF.
+- **Wizards** where the game has a set way to make or advance a character: a creation wizard, and a level up or advancement wizard (see [Wizards](#wizards)).
 - **A sheet image**: `sheet-sample.json` with a believable character, and the `sheet.webp` and `"sheetImage"` the app's `sheet-image.py` makes from it.
 
 ## Test rolls
@@ -68,6 +69,28 @@ describe "Vaesen"
 Test the edges the game cares about: a critical, a fumble, exactly the target, zero dice, an empty optional group, and a push after a partial success. The expression is added to the system as `testRoll` or `testValue`, so those names are taken. Add the system's location as a constant next to the others. Run it with `./test.sh tests/NewSystemsTests.elm`, with `RULES_DIR` from a worktree. The tests are app-repo commits, on their own branch.
 
 Give the main stats a `description` (hover text). Give them a `reference` only where you have checked the page in a PDF the system ships: `python3 -I tools/sheet_references.py <book>.pdf "Heading@first-last" ...` prints the pages where a heading stands on its own line. Don't write page numbers from memory. If many fields share one page, put the reference on their section only.
+
+## Wizards
+
+A wizard walks a player through filling in a sheet step by step: making a character, levelling up, buying an advance. The language is in [Wizards](reference.md#wizards); `DND/Wizard.frules` is the full example. Write one when the game has a fixed order of choices (class, background, species, abilities, skills, gear, spells), or a step that is easy to get wrong by hand (point buy, ability bonuses, feats owed at a level).
+
+1. **Follow the book's order.** One choice per step, in the order the rules give them, with a `text` in our own words that says what the choice decides. Put choices that change what comes later first, such as the class before skills and spells.
+2. **Choices come from the library.** Offer `options` built from `library.'Type'` items, so a gamemaster's own classes or backgrounds show up too. The options' `text` should help the player choose: hit die, abilities, skills, the item's size or speed.
+3. **Keep what the wizard needs in the library, not in text.** If the wizard has to know a class's skill list, starting gear or spells known by level, give the library type structured fields for them (as `classStats` has `Skill choices` and `Equipment A`). Fill them in the library's import script, not by parsing text in frules.
+4. **Check every step that can be wrong with `blocked`,** with a reason that says what to do: "Choose 2 more", "Use each of 15, 14, 13, 12, 10 and 8 once". A `pick` checks its count on its own.
+5. **Show sheet blocks for what the sheet already edits well** (`blocks = ['Ability scores']`, `blocks = [Skills]`), and use `choose` cards and `pick` for choices from a list.
+6. **Use `result` and `add` for what follows from a choice:** a bonus added to scores, gold, starting items. They run when the player leaves the step, and Back undoes them.
+7. **A creation wizard has `creation = true`.** Give every other wizard an `available` rule that is true only while there is something to do, such as the sheet's own "level up pending" rule, so its button doesn't sit on every sheet. The button shows in a bar above the sheet.
+8. **Values only the wizard needs**, such as the ability method or the equipment option picked, go in a table with `visible = none` on the character, each with `default = ""`.
+
+Test a wizard in the app repo like `Web/tests/DndWizardTests.elm` does. It loads the system from the corpus, builds a small library from JSON, sets the draft's values, and checks each step's options, `blocked` reason, picks, `result` and `add`, and when `available` holds. `Web/tests/WizardPageTests.elm` tests the wizard dialog itself. Then try it in minikube: run the creation wizard to the end, and open the other wizards from the bar above the sheet.
+
+Gotchas:
+- **Write each wizard as its own top-level `wizard { }`** and list them by name in `wizards = [...]`. A top-level list without parameters is worked out once when the rules load and loses its structure, so `myWizards = [wizard {...}]` finds no wizards.
+- **Give every field a rule reads a `default`.** A field with no value makes the rule fail, and a failing `blocked` doesn't block, so the player passes a step that should have stopped them. A string with `keys` defaults to its first key, not `""`.
+- **A record field shadows a parameter of the same name.** `option (name, text) = { name = name  text = text }` refers to its own fields and the sheet overflows the stack. Name the parameters `optionName` and `wording`.
+- **`visible` is checked as the player moves on.** A step whose rule hides it once it is done, such as "feats owed > 0", stays until the player leaves it, so write `blocked` for the step and `visible` for whether it is needed at all.
+- **Count what the player can't pick.** If `pick` asks for "feats owed" but the character can have feats the options don't list, subtract those from `count`, or the step can never be passed.
 
 ## Sheet image
 
