@@ -1,0 +1,651 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+#include "/systems/dragonwarriors/professions.frules"
+
+professionKeys = ["Knight", "Barbarian", "Assassin", "Hunter", "Knave", "Sorcerer", "Mystic", "Elementalist", "Warlock", "Demonologist", "Priest"]
+
+characteristicKeys = ["Strength", "Reflexes", "Intelligence", "Psychic Talent", "Looks"]
+
+factorKeys = ["Attack", "Defence", "Magical Attack", "Magical Defence", "Evasion", "Stealth", "Perception"]
+
+bypassDice = ["d2", "d3", "d4", "d6", "d8", "d10", "d12"]
+
+elementKeys = ["Fire", "Air", "Water", "Earth", "Darkness"]
+
+rankIndex (rank) = min (11, max (0, rank - 1))
+
+profList (prof, stat) = switch stat
+    case "Attack" then profAttack (prof)
+    case "Defence" then profDefence (prof)
+    case "Magical Attack" then profMagicalAttack (prof)
+    case "Magical Defence" then profMagicalDefence (prof)
+    case "Evasion" then profEvasion (prof)
+    case "Stealth" then profStealth (prof)
+    case "Perception" then profPerception (prof)
+    case "Health Points" then profHealth (prof)
+    else profMagic (prof)
+
+profValue (prof, stat, rank) = item (rankIndex (rank), profList (prof, stat))
+
+usesMagicPoints (prof) = prof == "Sorcerer" or prof == "Warlock" or prof == "Demonologist" or prof == "Elementalist"
+
+isCaster (prof) = usesMagicPoints (prof) or prof == "Mystic" or prof == "Priest"
+
+showIf (flag) = if flag then visible else none
+
+xpForRank (rank) =
+    if rank <= 1 then 0
+    else if rank <= 4 then 30 * (rank - 1)
+    else switch rank
+        case 5 then 130
+        case 6 then 200
+        case 7 then 300
+        case 8 then 450
+        case 9 then 650
+        else 650 + 250 * (rank - 9)
+
+noData = { Stats = { Unset = 0 } }
+
+scoreOf (char, key) = valueOr (valueOr (char.Characteristics, key, { Unset = 0 }), "Score", 10)
+
+adjustOf (char, key) = valueOr (valueOr (char.'Combat Factors', key, { Unset = 0 }), "Adjust", 0)
+
+factorOf (char, key) = profValue (char.Character.Profession, key, char.Character.Rank) + adjustOf (char, key)
+
+dieOf (text) = max (2, bonusWithValue ([[text]], "d([0-9]+)"))
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+signed (n) = if n > 0 then "+" + toString (n) else if n < 0 then toString (n) else ""
+
+bypassText (dieSize, bonus) = "d" + toString (dieSize) + signed (bonus)
+
+abilityResult (roll, score, difficulty, hasDifficulty) =
+    if hasDifficulty and score >= difficulty then
+    {
+        Text = toString (score) + " meets difficulty " + toString (difficulty) + ": Automatic success"
+        Outcome = "Success"
+    }
+    else
+    {
+        Text = toString (roll) + " vs " + toString (score) + ": " + (if roll <= score then "Success" else "Failure")
+        Outcome = if roll <= score then "Success" else "Failure"
+    }
+
+abilityDice = ([1d20], ((baseline, throws)->abilityResult (first (first (throws).rolls), baseline, asked, answered)))
+
+abilityCheck = ask ("Difficulty", abilityDice)
+
+bypassPart (bypass, af, hasAf, damage) =
+    if not (hasAf) then "bypass " + toString (bypass) + ": " + toString (damage) + " damage if over the Armour Factor"
+    else if bypass > af then "bypass " + toString (bypass) + " vs AF " + toString (af) + ": " + toString (damage) + " damage"
+    else "bypass " + toString (bypass) + " vs AF " + toString (af) + ": armour holds"
+
+hitText (roll, bypass, target, hasTarget, attack, af, hasAf, damage) =
+    if roll == 1 then "1: Critical hit, armour bypassed: " + toString (damage) + " damage (a shield still blocks on a 1)"
+    else if roll == 20 then "20: Miss"
+    else if not (hasTarget) then (if attack - roll < 0 then "Rolled " + toString (roll) + ": Miss" else "Rolled " + toString (roll) + ": hits Defence " + toString (attack - roll) + " or less, " + bypassPart (bypass, af, hasAf, damage))
+    else if roll <= target then toString (roll) + " vs " + toString (target) + ": Hit, " + bypassPart (bypass, af, hasAf, damage)
+    else toString (roll) + " vs " + toString (target) + ": Miss"
+
+hitOutcome (roll, bypass, target, hasTarget, attack, af, hasAf) =
+    if roll == 1 then "Critical hit"
+    else if roll == 20 then "Miss"
+    else if not (hasTarget) then (if attack - roll < 0 then "Miss" else "")
+    else if roll > target then "Miss"
+    else if hasAf and bypass <= af then "Armour holds"
+    else "Hit"
+
+hitResult (roll, bypass, target, hasTarget, attack, af, hasAf, damage) =
+{
+    Text = hitText (roll, bypass, target, hasTarget, attack, af, hasAf, damage)
+    Outcome = hitOutcome (roll, bypass, target, hasTarget, attack, af, hasAf)
+}
+
+meleeDice (defence, hasDefence, dieSize, bonus, damage) = ([1d20, dice { number = 1  sides = dieSize  label = "Bypass" }], ((baseline, throws)->
+    hitResult (first (first (throws).rolls), first (item (1, throws).rolls) + bonus, baseline - defence, hasDefence, baseline, asked, answered, damage)))
+
+dwMelee (dieSize, bonus, damage) = ask ("Target's Defence", (defence, hasDefence)->ask ("Target's Armour Factor", meleeDice (defence, hasDefence, dieSize, bonus, damage)))
+
+rangedDice (rangeMod, dieSize, bonus, damage) = ([1d20, dice { number = 1  sides = dieSize  label = "Bypass" }], ((baseline, throws)->
+    hitResult (first (first (throws).rolls), first (item (1, throws).rolls) + bonus, baseline + rangeMod, true, baseline, asked, answered, damage)))
+
+dwRanged (dieSize, bonus, damage) = ask ("Range, light and cover modifier", 0, (rangeMod)->ask ("Target's Armour Factor", rangedDice (rangeMod, dieSize, bonus, damage)))
+
+plainHitResult (roll, target, hasTarget, attack) =
+{
+    Text = if roll == 1 then "1: Critical hit, armour bypassed"
+        else if roll == 20 then "20: Miss"
+        else if not (hasTarget) then (if attack - roll < 0 then "Rolled " + toString (roll) + ": Miss" else "Rolled " + toString (roll) + ": hits Defence " + toString (attack - roll) + " or less")
+        else toString (roll) + " vs " + toString (target) + ": " + (if roll <= target then "Hit" else "Miss")
+    Outcome = if roll == 1 then "Critical hit" else if roll == 20 then "Miss" else if not (hasTarget) then (if attack - roll < 0 then "Miss" else "") else if roll <= target then "Hit" else "Miss"
+}
+
+attackDice = ([1d20], ((baseline, throws)->plainHitResult (first (first (throws).rolls), baseline - asked, answered, baseline)))
+
+defenceResult (roll, target, hasTarget, defence) =
+{
+    Text = if roll == 1 then "1: Critical hit against you, armour bypassed"
+        else if roll == 20 then "20: The blow misses"
+        else if not (hasTarget) then "Rolled " + toString (roll) + ": struck if the attacker's Attack is " + toString (roll + defence) + " or more"
+        else toString (roll) + " vs " + toString (target) + ": " + (if roll <= target then "Struck" else "The blow misses")
+    Outcome = if roll == 1 then "Critical hit taken" else if roll == 20 then "Defence holds" else if not (hasTarget) then "" else if roll <= target then "Defence failed" else "Defence holds"
+}
+
+defenceDice = ([1d20], ((baseline, throws)->defenceResult (first (first (throws).rolls), asked - baseline, answered, baseline)))
+
+twoDiceWin (roll, target) = roll == 2 or (roll != 20 and roll <= target)
+
+activeResult (roll, own, other, hasOther, otherName, winText, loseText) =
+{
+    Text = if not (hasOther) then "Rolled " + toString (roll) + ": " + winText + " against " + otherName + " " + toString (own - roll) + " or less"
+        else toString (roll) + " vs " + toString (own - other) + ": " + (if twoDiceWin (roll, own - other) then winText else loseText)
+    Outcome = if not (hasOther) then "" else if twoDiceWin (roll, own - other) then "Success" else "Failure"
+}
+
+passiveResult (roll, own, other, hasOther, otherName, struckText, safeText) =
+{
+    Text = if not (hasOther) then "Rolled " + toString (roll) + ": " + safeText + " unless the " + otherName + " is " + toString (roll + own) + " or more"
+        else toString (roll) + " vs " + toString (other - own) + ": " + (if twoDiceWin (roll, other - own) then struckText else safeText)
+    Outcome = if not (hasOther) then "" else if twoDiceWin (roll, other - own) then "Failure" else "Success"
+}
+
+twoDiceSum (throws) = sum (first (throws).rolls)
+
+magicAttackDice = ([2d10], ((baseline, throws)->activeResult (twoDiceSum (throws), baseline, asked, answered, "Magical Defence", "the spell takes hold", "resisted")))
+
+magicDefenceDice = ([2d10], ((baseline, throws)->passiveResult (twoDiceSum (throws), baseline, asked, answered, "spell's Magical Attack", "affected by the spell", "resisted")))
+
+evasionDice = ([2d10], ((baseline, throws)->passiveResult (twoDiceSum (throws), baseline, asked, answered, "Speed", "struck", "evaded")))
+
+stealthDice = ([2d10], ((baseline, throws)->activeResult (twoDiceSum (throws), baseline, asked, answered, "Perception", "unseen and unheard", "spotted")))
+
+perceptionDice = ([2d10], ((baseline, throws)->passiveResult (twoDiceSum (throws), baseline, asked, answered, "intruder's Stealth", "notices nothing", "spots the intruder")))
+
+factorDice (key) = switch key
+    case "Attack" then ask ("Target's Defence", attackDice)
+    case "Defence" then ask ("Attacker's Attack", defenceDice)
+    case "Magical Attack" then ask ("Target's Magical Defence", magicAttackDice)
+    case "Magical Defence" then ask ("Spell's Magical Attack", magicDefenceDice)
+    case "Evasion" then ask ("Speed of the attack", evasionDice)
+    case "Stealth" then ask ("Observer's Perception", stealthDice)
+    else ask ("Intruder's Stealth", perceptionDice)
+
+speedResult (roll, speed, evasion, hasEvasion, effect) =
+{
+    Text = (if not (hasEvasion) then "Rolled " + toString (roll) + ": strikes a target with Evasion " + toString (speed - roll) + " or less"
+        else toString (roll) + " vs " + toString (speed - evasion) + ": " + (if twoDiceWin (roll, speed - evasion) then "Strikes" else "Evaded"))
+        + (if effect == "" then "" else ", " + effect)
+    Outcome = if not (hasEvasion) then "" else if twoDiceWin (roll, speed - evasion) then "Hit" else "Miss"
+}
+
+speedDice (effect) = ([2d10], ((baseline, throws)->speedResult (twoDiceSum (throws), baseline, asked, answered, effect)))
+
+castIndirect (effect) = ask ("Target's Evasion", speedDice (effect))
+
+directResult (roll, attack, defence, hasDefence, effect) =
+{
+    Text = (if not (hasDefence) then "Rolled " + toString (roll) + ": takes hold against Magical Defence " + toString (attack - roll) + " or less"
+        else toString (roll) + " vs " + toString (attack - defence) + ": " + (if twoDiceWin (roll, attack - defence) then "The spell takes hold" else "Resisted"))
+        + (if effect == "" then "" else ", " + effect)
+    Outcome = if not (hasDefence) then "" else if twoDiceWin (roll, attack - defence) then "Success" else "Failure"
+}
+
+directDice (effect) = ([2d10], ((baseline, throws)->directResult (twoDiceSum (throws), baseline, asked, answered, effect)))
+
+castDirect (effect) = ask ("Target's Magical Defence", directDice (effect))
+
+fatigueResult (roll, base, level, hasLevel) =
+{
+    Text = if not (hasLevel) then "Rolled " + toString (roll) + (if roll == 20 then ": Fatigued, no more spells until dawn" else ": no fatigue for spells of level " + toString (base - roll) + " or lower")
+        else toString (roll) + " vs " + toString (base - level) + ": " + (if roll != 20 and roll <= base - level then "No fatigue" else "Fatigued, no more spells until dawn")
+    Outcome = if roll == 20 then "Failure" else if not (hasLevel) then "" else if roll <= base - level then "Success" else "Failure"
+}
+
+fatigueDice = ([1d20], ((baseline, throws)->fatigueResult (first (first (throws).rolls), baseline, asked, answered)))
+
+fatigueCheck = ask ("Spell level", fatigueDice)
+
+expiryResult (roll) =
+{
+    Text = toString (roll) + ": " + (if roll == 12 then "The spell expires" else "The spell lasts this round")
+    Outcome = if roll == 12 then "Failure" else "Success"
+}
+
+expiryRoll = ([2d6], ((baseline, throws)->expiryResult (twoDiceSum (throws))))
+
+shieldResult (roll) =
+{
+    Text = toString (roll) + ": " + (if roll == 1 then "Deflected by the shield" else "Not blocked")
+    Outcome = if roll == 1 then "Success" else "Failure"
+}
+
+shieldRoll = ([1d6], ((baseline, throws)->shieldResult (first (first (throws).rolls))))
+
+comeRoundResult (roll) =
+{
+    Text = toString (roll) + ": " + (if roll == 1 then "Comes round with 1 Health Point" else "Still unconscious, roll again in a minute")
+    Outcome = if roll == 1 then "Success" else "Failure"
+}
+
+comeRoundRoll = ([1d6], ((baseline, throws)->comeRoundResult (first (first (throws).rolls))))
+
+reflexesRoll = ([1d1], ((baseline, throws)->baseline))
+
+healthState (hp) = if hp <= -3 then "Dead" else if hp <= 0 then "Unconscious" else ""
+
+itemOf (item, rulesetName, field, fallback) = valueOr (valueOr (valueOr (item.data, rulesetName, noData), "Stats", noData.Stats), field, fallback)
+
+weaponStat (item, field, fallback) = itemOf (item, "dwWeapon", field, fallback)
+
+armourStat (item, field, fallback) = itemOf (item, "dwArmour", field, fallback)
+
+spellStat (item, field, fallback) = itemOf (item, "dwSpell", field, fallback)
+
+isBodyArmour (item) = armourStat (item, "Kind", "Body armour") == "Body armour"
+
+isShield (item) = armourStat (item, "Kind", "Body armour") == "Shield"
+
+armourFrom (items) = max (map ((i)->armourStat (i, "AF", 0) + armourStat (i, "Enchantment", 0), filter ((i)->isBodyArmour (i), items)))
+
+shieldFrom (items) = if count (filter ((i)->isShield (i), items)) > 0 then "Yes" else "No"
+
+strengthBypass (char) = if scoreOf (char, "Strength") >= 16 then 1 else 0
+
+attackRow (name, attack, dieSize, bonus, damage, kind, reachMetres, rangeMetres) = custom
+{
+    Name = name
+    Attack = integer { value = attack  valuedice = if kind == "ranged" then dwRanged (dieSize, bonus, damage) else dwMelee (dieSize, bonus, damage)  action = kind  reach = reachMetres  range = rangeMetres  editable = none }
+    Bypass = bypassText (dieSize, bonus)
+    Damage = damage
+}
+
+weaponRange (item) =
+    if weaponStat (item, "Range", 0) > 0 then weaponStat (item, "Range", 0)
+    else if weaponStat (item, "Kind", "Melee") == "Thrown" then 10
+    else 100
+
+meleeRow (char, item) =
+    attackRow (item.Name, factorOf (char, "Attack"), dieOf (weaponStat (item, "Bypass", "d6")),
+        weaponStat (item, "Bypass bonus", 0) + strengthBypass (char), weaponStat (item, "Damage", 3), "melee", 2, 0)
+
+rangedRow (char, item) =
+    attackRow (item.Name + (if weaponStat (item, "Kind", "Melee") == "Thrown" then " (thrown)" else ""), factorOf (char, "Attack"), dieOf (weaponStat (item, "Bypass", "d6")),
+        weaponStat (item, "Bypass bonus", 0), weaponStat (item, "Damage", 3), "ranged", 0, weaponRange (item))
+
+attacksOf (char) = concat (
+    map ((i)->meleeRow (char, i), filter ((i)->weaponStat (i, "Kind", "Melee") != "Missile", char.Weapons)),
+    map ((i)->rangedRow (char, i), filter ((i)->weaponStat (i, "Kind", "Melee") != "Melee", char.Weapons)))
+
+spellRow (name, attack, speed, kind, effect, reachMetres, rangeMetres) = custom
+{
+    Name = name
+    Cast = integer { value = if kind == "Indirect" then speed else attack  valuedice = if kind == "Indirect" then castIndirect (effect) else castDirect (effect)  action = if reachMetres > 0 then "melee" else "ranged"  reach = reachMetres  range = rangeMetres  editable = none }
+    Roll = if kind == "Indirect" then "Speed " + toString (speed) + " vs Evasion" else "Magical Attack vs Magical Defence"
+    Effect = effect
+}
+
+spellReach (item) = if contains (toLower (spellStat (item, "Range", "")), "touch") then 2 else 0
+
+spellRange (item) = if firstNumber (spellStat (item, "Range", "")) > 0 then firstNumber (spellStat (item, "Range", "")) else 1000
+
+spellUse (char, item) =
+    spellRow (item.Name, factorOf (char, "Magical Attack"), spellStat (item, "Speed", 0), spellStat (item, "Attack", "None"), spellStat (item, "Effect", ""), spellReach (item), spellRange (item))
+
+spellUsesOf (char) = map ((i)->spellUse (char, i), filter ((i)->spellStat (i, "Attack", "None") != "None", char.Spells))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = ['Combat Factors', Health, Combat, Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Profession = string { description = "Knight, Barbarian, Assassin, Hunter, Knave, Sorcerer, Mystic, Elementalist, Warlock, Demonologist or Priest. It sets the base combat factors for each Rank." keys = professionKeys  default = "Knight" }
+        Rank = integer { description = "Level of experience, from 1. Base combat factors, Health Points and Magic Points come from the profession's table for this Rank." default = 1  minvalue = 1  maxvalue = 20 }
+        Experience = integer { description = "Experience points: a few for each adventure survived, plus one per Rank of each foe overcome." default = 0  minvalue = 0  editable = live }
+        'Next Rank at' = xpForRank (Rank + 1)
+        Race = string { description = "Human, Elf or Dwarf." keys = ["Human", "Elf", "Dwarf"]  default = "Human" }
+        Gender = string { default = "" }
+        Age = integer { default = 20  minvalue = 1 }
+        Florins = integer { description = "Silver florins; a gold crown is worth ten." default = 0  minvalue = 0  editable = live }
+    }
+
+    Characteristics = keyvalues
+    {
+        description = "Rolled on 3d6. A check against a difficulty succeeds outright when the characteristic is at least the difficulty; otherwise roll d20 equal to or under it."
+        keys = characteristicKeys
+        descriptions = {
+            Strength = "Fitness and toughness. 16 or more adds 1 to melee armour bypass rolls."
+            Reflexes = "Agility, deftness and speed of reaction. Combatants act in order of Reflexes."
+            Intelligence = "Cleverness and learning. At the extremes it shifts Attack and Defence."
+            'Psychic Talent' = "The knack for magic and for resisting it; spellcasters need at least 9."
+            Looks = "Appearance and charm. It changes how people react, not how you fight."
+        }
+        valueType = custom
+        {
+            Score = integer { default = 10  minvalue = 1  maxvalue = 20 }
+            Check = integer { value = Score  valuedice = abilityCheck  editable = none }
+        }
+    }
+
+    'Combat Factors' = keyvalues
+    {
+        description = "Base from the profession's table for your Rank; put modifiers from characteristics, race, armour and magic in Adjust. Attack against Defence rolls d20; the others roll 2d10 under the difference."
+        keys = factorKeys
+        descriptions = {
+            Attack = "Skill at landing a blow. To hit, roll d20 equal to or under your Attack minus the target's Defence. A 1 is a critical hit, a 20 always misses."
+            Defence = "Skill at warding off melee blows. Split it between up to three attackers. Missiles ignore it."
+            'Magical Attack' = "Strength of your direct spells: roll 2d10 equal to or under it minus the target's Magical Defence."
+            'Magical Defence' = "Resistance to direct spells, curses and enchantments."
+            Evasion = "Dodging traps, missiles and indirect spells: they strike on 2d10 equal to or under their Speed minus your Evasion."
+            Stealth = "Moving silently and hiding: roll 2d10 equal to or under it minus the observer's Perception."
+            Perception = "Noticing hidden people, things and clues."
+        }
+        valueType = custom
+        {
+            Base = integer { value = profValue (Character.Profession, Key, Character.Rank)  editable = none }
+            Adjust = integer { default = 0 }
+            Total = integer { value = Base + Adjust  valuedice = factorDice (Key)  editable = none }
+        }
+    }
+
+    Health = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Health Points max' = integer { description = "Rolled for the profession at first Rank and raised as the table shows; the default is the table's average." default = profValue (Character.Profession, "Health Points", Character.Rank)  minvalue = 1 }
+        'Health Points' = integer { description = "At 0 you are unconscious; at -3 you are dead." default = 'Health Points max'  minvalue = -10  editable = live }
+        'Come round' = integer { description = "Unconscious: roll d6 each minute, a 1 wakes you with 1 Health Point." value = 0  valuedice = comeRoundRoll  render = "d6"  editable = none }
+        'Day of rest' = button
+        {
+            description = "Natural healing: after the first few days of bed rest, each further day restores Health Points equal to your Rank."
+            editable = live
+            onClick = updates
+            {
+                (root.Health.'Health Points') = min ('Health Points max', 'Health Points' + Character.Rank)
+            }
+        }
+        'Fully healed' = button { description = "Restore all Health Points, as after a long recovery or a Greater Healing." editable = live  onClick = updates { (root.Health.'Health Points') = 'Health Points max' } }
+        State = string { value = healthState ('Health Points')  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Armour Factor' = integer { description = "The best Armour Factor of the body armour you carry, plus AF adjust. A weapon's bypass roll must be greater than it to wound you." value = armourFrom (Armour) + 'AF adjust'  editable = none }
+        'AF adjust' = integer { description = "Magic and spells that change your Armour Factor, such as Stoneskin." default = 0 }
+        Shield = shieldFrom (Armour)
+        'Shield block' = integer { description = "Against a melee blow that got through, even a critical hit: a 1 on d6 deflects it. No use against missiles." value = 0  valuedice = shieldRoll  render = "d6"  editable = none }
+        Initiative = integer { description = "Combatants act in order of Reflexes, highest first." value = scoreOf (characterTable, "Reflexes")  valuedice = reflexesRoll  editable = none }
+        Movement = string { description = "Metres per round, normal pace (running)." default = "10 m (25 m)" }
+    }
+
+    Attacks = list
+    {
+        description = "Each weapon you carry. The roll asks the target's Defence and Armour Factor (missiles ask range, light and cover modifiers instead): d20 to hit, the bypass die must beat the AF."
+        tableLayout = layout { size = wide }
+        source = attacksOf (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = attackRow
+    }
+
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character }
+    Armour = list { source = secondary.Armour  singular = "Armour"  editable = character }
+    Equipment = list { source = secondary.Equipment  singular = "Item"  editable = character }
+
+    Magic = table
+    {
+        visible = showIf (isCaster (Character.Profession))
+        tableLayout = layout { columns = 4  size = wide }
+        'Magic Points max' = integer { visible = showIf (usesMagicPoints (Character.Profession))  description = "From the profession's table for your Rank. A spell costs as many points as its level." default = profValue (Character.Profession, "Magic", Character.Rank)  minvalue = 0 }
+        'Magic Points' = integer { visible = showIf (usesMagicPoints (Character.Profession))  description = "Points left. A Sorcerer's come back at midnight; an Elementalist's main pool by the Ritual of Recovery." default = 'Magic Points max'  minvalue = 0  editable = live }
+        Element = string { visible = showIf (Character.Profession == "Elementalist")  description = "The main element; Magic Points max is its pool." keys = elementKeys  default = "Fire" }
+        'Second element' = string { visible = showIf (Character.Profession == "Elementalist")  keys = elementKeys  default = "Earth" }
+        'Second pool max' = integer { visible = showIf (Character.Profession == "Elementalist")  default = Character.Rank  minvalue = 0 }
+        'Second pool' = integer { visible = showIf (Character.Profession == "Elementalist")  default = 'Second pool max'  minvalue = 0  editable = live }
+        'Third element' = string { visible = showIf (Character.Profession == "Elementalist")  keys = elementKeys  default = "Air" }
+        'Third pool max' = integer { visible = showIf (Character.Profession == "Elementalist")  default = Character.Rank  minvalue = 0 }
+        'Third pool' = integer { visible = showIf (Character.Profession == "Elementalist")  default = 'Third pool max'  minvalue = 0  editable = live }
+        'Psychic fatigue' = integer { visible = showIf (Character.Profession == "Mystic")  description = "After each spell roll d20 equal to or under 13 plus Rank minus the spell's level. Fail, or roll a 20, and you can cast no more until dawn." value = 13 + Character.Rank  valuedice = fatigueCheck  editable = none }
+        Fatigued = bool { visible = showIf (Character.Profession == "Mystic")  default = false  editable = live  indicator = "#8e5cc4" }
+        'Spell expiry' = integer { description = "At the start of each round roll 2d6 for each lasting spell; a 12 ends it." value = 0  valuedice = expiryRoll  render = "2d6"  editable = none }
+        Midnight = button
+        {
+            visible = showIf (usesMagicPoints (Character.Profession))
+            description = "Magic Points back to their maximum."
+            editable = live
+            onClick = updates { (root.Magic.'Magic Points') = 'Magic Points max' }
+        }
+        'Second ritual' = button { visible = showIf (Character.Profession == "Elementalist")  description = "Ritual of Recovery for the second element." editable = live  onClick = updates { (root.Magic.'Second pool') = 'Second pool max' } }
+        'Third ritual' = button { visible = showIf (Character.Profession == "Elementalist")  description = "Ritual of Recovery for the third element." editable = live  onClick = updates { (root.Magic.'Third pool') = 'Third pool max' } }
+        Dawn = button { visible = showIf (Character.Profession == "Mystic")  description = "Psychic fatigue passes at dawn." editable = live  onClick = updates { (root.Magic.Fatigued) = false } }
+    }
+
+    Spells = list { visible = showIf (isCaster (Character.Profession))  tableLayout = layout { size = wide }  source = secondary.Spells  singular = "Spell"  editable = character }
+
+    'Spell uses' = list
+    {
+        visible = showIf (isCaster (Character.Profession))
+        description = "Attack spells you know. Direct spells roll 2d10 against your Magical Attack minus the target's Magical Defence; indirect ones against their Speed minus the target's Evasion."
+        tableLayout = layout { size = wide }
+        source = spellUsesOf (characterTable)
+        singular = "Spell use"
+        editable = none
+        valueType = spellRow
+    }
+
+    Abilities = list
+    {
+        description = "Profession abilities, such as a Barbarian's berserk fury, an Assassin's shock attack or a Hunter's tracking."
+        tableLayout = layout { size = wide }
+        source = secondary.Abilities
+        singular = "Ability"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attack] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Rank equivalent' = integer { description = "How dangerous it is; worth that many experience points." default = 1  minvalue = 0 }
+        Attack = integer { default = 12  minvalue = 0 }
+        Defence = integer { default = 5  minvalue = 0 }
+        'Armour Factor' = integer { default = 0  minvalue = 0 }
+        'Magical Attack' = integer { default = 0  minvalue = 0 }
+        'Magical Defence' = integer { default = 3  minvalue = 0 }
+        Evasion = integer { default = 3  minvalue = 0 }
+        Stealth = integer { default = 13  minvalue = 0 }
+        Perception = integer { default = 5  minvalue = 0 }
+        'Health Points max' = integer { default = 10  minvalue = 1 }
+        'Health Points' = integer { default = 'Health Points max'  minvalue = -10  editable = live }
+        Reflexes = integer { description = "Its place in the order of action; roll 3d6 for a group without one." default = 10  minvalue = 0 }
+        Movement = string { default = "10 m (25 m)" }
+        Vision = string { keys = ["Normal", "Elfsight", "Darksight", "Gloomsight", "Panoptical"]  default = "Normal" }
+        Initiative = integer { value = Reflexes  valuedice = reflexesRoll  editable = none }
+        State = string { value = healthState ('Health Points')  visible = none  indicator = "#d64545" }
+    }
+    Attack = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Weapon = string { description = "Its main attack, as in the stat block." default = "Claws" }
+        Bypass = string { description = "Armour bypass die." keys = bypassDice  default = "d6" }
+        'Bypass bonus' = integer { default = 0 }
+        Damage = integer { default = 3  minvalue = 0 }
+        Strike = integer { description = "d20 against its Attack minus the target's Defence, then the bypass die against the target's Armour Factor." value = Stats.Attack  valuedice = dwMelee (dieOf (Bypass), 'Bypass bonus', Damage)  action = "melee"  reach = 2  editable = none }
+        'Other attacks' = string { default = "" }
+    }
+    Rolls = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Resist magic' = integer { value = Stats.'Magical Defence'  valuedice = ask ("Spell's Magical Attack", magicDefenceDice)  editable = none }
+        Evade = integer { value = Stats.Evasion  valuedice = ask ("Speed of the attack", evasionDice)  editable = none }
+        Sneak = integer { value = Stats.Stealth  valuedice = ask ("Observer's Perception", stealthDice)  editable = none }
+        Notice = integer { value = Stats.Perception  valuedice = ask ("Intruder's Stealth", perceptionDice)  editable = none }
+        Spell = integer { description = "Its own magic, Magical Attack against the target's Magical Defence." value = Stats.'Magical Attack'  valuedice = castDirect ("")  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { description = "Special powers, immunities, fright attacks and spells." multiline = true }
+        Treasure = string { default = "" }
+    }
+}
+
+dwWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { description = "Melee weapons strike next to you, missiles shoot, thrown weapons do both." keys = ["Melee", "Thrown", "Missile"]  default = "Melee" }
+        Bypass = string { description = "Armour bypass die: on a hit it must roll more than the target's Armour Factor." keys = bypassDice  default = "d6" }
+        'Bypass bonus' = integer { description = "Magic, or an Assassin's martial training, added to the bypass roll." default = 0 }
+        Damage = integer { description = "Health Points it takes off when it gets through armour." default = 3  minvalue = 0 }
+        Range = integer { description = "Metres, for missiles and thrown weapons." default = 0  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+dwArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "AF" sort = Stats.AF }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Body armour", "Shield"]  default = "Body armour" }
+        AF = integer { description = "Armour Factor, from 0 (none) to 5 (plate)." default = 0  minvalue = 0  maxvalue = 10 }
+        Enchantment = integer { description = "A magic bonus to the Armour Factor." default = 0  minvalue = 0 }
+        Penalty = string { description = "Attack and Defence penalties, and the miscast chance, for professions not trained in it." default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+dwGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Gear", "Potion", "Magic item", "Treasure"]  default = "Gear" }
+        Quantity = integer { default = 1  minvalue = 0  editable = live }
+        Cost = string { default = "" }
+    }
+}
+
+dwSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Level" prefix = "Level" filter = Stats.Level }, filter { name = "Profession" prefix = "" filter = Stats.Profession }]
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Level = integer { description = "No higher than the caster's Rank; costs that many Magic Points." default = 1  minvalue = 1  maxvalue = 12 }
+        Profession = string { keys = ["Sorcerer", "Mystic", "Elementalist", "Warlock", "Demonologist", "Priest"]  default = "Sorcerer" }
+        Element = string { description = "For Elementalist spells." keys = ["None", "Fire", "Air", "Water", "Earth", "Darkness"]  default = "None" }
+        Attack = string { description = "Direct spells pit Magical Attack against Magical Defence; indirect ones have a Speed the target must evade." keys = ["None", "Direct", "Indirect"]  default = "None" }
+        Speed = integer { description = "For indirect attack spells." default = 0  minvalue = 0 }
+        Range = string { default = "" }
+        Duration = string { description = "Instant, a fixed time, or until a spell expiry roll." default = "" }
+        Effect = string { description = "Damage or effect, such as 2d6+10 minus AF." default = "" }
+    }
+}
+
+dwAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/dragonwarriors/ability.svg"
+        filters = [filter { name = "Profession" prefix = "" filter = Stats.Profession }]
+        sortedBy = sort { prefix = "Rank" sort = Stats.Rank }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Profession = string { keys = professionKeys  default = "Knight" }
+        Rank = integer { description = "The Rank it is gained at." default = 1  minvalue = 1  maxvalue = 20 }
+    }
+}
+
+legendNameSetting = nameSetting
+{
+    name = "Legend"
+    characters = [generator { library = "Arthurian" variant = "Knight" }, generator { library = "Arthurian" variant = "Lady" }, generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }, generator { library = "Fantasy folk" variant = Character.Race }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Old world" variant = "Rogue" }]
+    Location = [generator { library = "Arthurian" variant = "Castle" }, generator { library = "Arthurian" variant = "Forest" }, generator { library = "Old world" variant = "Town" }, generator { library = "Old world" variant = "Inn" }, generator { library = "Fantasy places" variant = "Dungeon" }]
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+}
+
+'Dragon Warriors' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Roll 3d6 for Strength, Reflexes, Intelligence, Psychic Talent and Looks, then pick a profession and set Rank. The sheet fills in the base combat factors, Health Points and Magic Points from the profession's table; put your modifiers for high or low characteristics in Adjust. Weapons, armour, gear, spells and abilities are library items you add to the sheet."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Act in order of Reflexes. To hit, roll d20 equal to or under your Attack minus the target's Defence: a 1 is a critical hit that ignores armour, a 20 always misses. On a hit the weapon's bypass die must roll more than the target's Armour Factor, and then its damage comes off the Health Points. A shield deflects a melee blow on a 1 on d6. The attack roll asks the Defence and the AF; leave them empty and it tells you what it would hit."]
+        },
+        hint
+        {
+            title = "Magic, evasion and stealth"
+            topic = "Play"
+            text = ["Direct spells roll 2d10 equal to or under the caster's Magical Attack minus the target's Magical Defence. Indirect spells, traps and missiles that must be dodged roll their Speed minus the target's Evasion. Sneaking rolls Stealth minus the observer's Perception. A 2 always succeeds and a 20 always fails. Lasting spells end on a 12 on the 2d6 spell expiry roll."]
+        },
+        hint
+        {
+            title = "Wounds and rest"
+            topic = "Play"
+            text = ["At 0 Health Points a character falls unconscious and rolls d6 each minute to come round on a 1; at -3 they die. Natural healing restores Health Points equal to Rank for each day of rest after the first few. Sorcerers regain Magic Points at midnight, Mystics shake off psychic fatigue at dawn and Elementalists refill each element's pool with its ritual."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Weapons = dwWeapon
+    Armour = dwArmour
+    Equipment = dwGear
+    Spells = dwSpell
+    Abilities = dwAbility
+    secondaryTypes = ["Weapons", "Armour", "Equipment", "Spells", "Abilities"]
+    description = "Dragon Warriors: British fantasy roleplaying in the land of Legend, with Attack against Defence on d20, armour bypass dice and professions by Rank"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d20, 2d10, 1d6, 1d8, 1d10, 2d6, 3d6]
+    cssFiles = ["/systems/dragonwarriors/dragonwarriors.css"]
+    libraries = ["/systems/names/arthurian.json", "/systems/names/oldworld.json", "/systems/names/fantasy.json"]
+    nameSettings = [legendNameSetting, arthurianNameSetting, oldWorldNameSetting, fantasyNameSetting]
+}
