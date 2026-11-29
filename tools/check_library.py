@@ -109,7 +109,10 @@ def main(rules_path, library_path):
     types = set(re.findall(r'"([^"]+)"', " ".join(re.findall(r"(?:secondaryTypes|otherLibararyTypes)\s*=\s*\[([^\]]*)\]", system_body)))) | {"Creature", "Decks", "Names", "Tables"}
     types |= set(re.findall(r'"([^"]+)"', " ".join(re.findall(r"entityTypeDescription\s*\(([^)]*)\)", system_body))))
     library = json.load(open(library_path))
-    problems = []
+    url = "/" + str(Path(library_path).resolve().relative_to(ROOT))
+    problems = [f"library: {field} must be a string" for field in ("name", "description", "url", "gamemaster") if not isinstance(library.get(field), str)]
+    if isinstance(library.get("url"), str) and library["url"] != url:
+        problems.append(f"library: url is {library['url']}, not {url}")
     names = linkable_names(system_body, library)
     for item in library["entities"]:
         if item["type"] == "Tables":

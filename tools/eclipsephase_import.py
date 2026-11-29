@@ -219,6 +219,8 @@ for c in load("gear_creatures.json"):
 library = {
     "name": "Eclipse Phase Second Edition",
     "description": "Morphs, traits, psi sleights, weapons, armor, ware, gear, drugs and creatures from Eclipse Phase Second Edition by Posthuman Studios (https://eclipsephase.com), licensed CC BY-NC-SA 4.0. Taken from the EP2-Data transcription by Arokha and contributors (CC BY-NC-SA 4.0); HTML turned into text, page arrows removed. This library carries the same licence: noncommercial use only, attribute Posthuman Studios, share alike.",
+    "url": "/systems/eclipsephase/eclipsephase.json",
+    "gamemaster": "",
     "entities": entities,
 }
 with open(os.path.join(OUT, "eclipsephase.json"), "w", encoding="utf-8") as f:

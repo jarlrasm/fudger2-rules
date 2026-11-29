@@ -254,6 +254,8 @@ def creatures():
 library = {
     "name": "Worlds Without Number SRD",
     "description": "Weapons, armor, gear, foci, spells, arts, faction assets and example stat lines from the Worlds Without Number System Reference Document v1.0 by Kevin Crawford (Sine Nomine Publishing, 2024), which is dedicated to the public domain under CC0 1.0 Universal. Converted from the Markdown transcription at https://github.com/klrkdekira/wwn-system-json. Not an official Sine Nomine product.",
+    "url": "/systems/wwn/wwn.json",
+    "gamemaster": "",
     "entities": weapons() + armor() + gear() + foci() + spells() + arts() + assets() + creatures(),
 }
 Path(OUT).write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

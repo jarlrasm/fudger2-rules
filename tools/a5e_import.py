@@ -353,6 +353,8 @@ def main():
     library = {
         "name": "A5E System Reference Document",
         "description": "Combat maneuvers, spells, feats, backgrounds, weapons and armor from the A5E System Reference Document (A5ESRD) by EN Publishing, based on Level Up: Advanced 5th Edition, licensed under CC BY 4.0. Maneuvers, weapons and armor were read from the SRD PDFs at a5esrd.com; spells, feats and backgrounds from the Open5e conversion (github.com/open5e/open5e-api). Not an official EN Publishing product.",
+        "url": "/systems/a5e/a5e.json",
+        "gamemaster": "",
         "entities": entities,
     }
     OUT.mkdir(parents=True, exist_ok=True)

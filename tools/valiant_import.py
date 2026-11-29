@@ -403,6 +403,8 @@ def slots():
 library = {
     "name": "Black Flag Reference Document",
     "description": "Lineages, heritages, backgrounds, talents, spells and rituals, weapons, armor, gear, magic items, monsters, animals and NPCs from the Black Flag Roleplaying Reference Document 1.0 by Kobold Press, the open rules of Tales of the Valiant, licensed under CC BY 4.0. Converted from the Markdown edition at https://github.com/RealDeuce/bfrd-obsidian (CC BY 4.0, Stephen Hurd). Not an official Kobold Press product.",
+    "url": "/systems/valiant/valiant.json",
+    "gamemaster": "",
     "entities": lineages() + heritages() + backgrounds() + talents() + spells() + weapons() + armor() + gear() + magic_items() + creatures(),
 }
 (OUT / "valiant.json").write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -298,6 +298,8 @@ def main():
     library = {
         "name": "Cities Without Number SRD",
         "description": "Weapons, armor, cyberware, cyberdecks, program verbs and subjects, Edges and Foci from the Cities Without Number System Reference Document by Kevin Crawford (Sine Nomine Publishing, 2023), dedicated to the public domain under CC0 1.0 Universal. Tables transcribed from the SRD's HTML editions; effects summarised in our own words. Not an official Sine Nomine product.",
+        "url": "/systems/cwn/cwn.json",
+        "gamemaster": "",
         "entities": items,
     }
     with open(OUT, "w", encoding="utf-8") as f:
