@@ -1,0 +1,959 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+zhDifficulties = ["Arduous -30", "Hard -20", "Challenging -10", "Standard +0", "Routine +10", "Easy +20", "Trivial +30"]
+
+zhChance (c) = max (1, min (99, c))
+
+zhDigit (n) = mod (n, 10)
+
+zhScore (tens, units) = if zhDigit (tens) == 0 and zhDigit (units) == 0 then 100 else zhDigit (tens) * 10 + zhDigit (units)
+
+zhLevel (score, chance, match) =
+    if score == 100 or (score > chance and match) then 0
+    else if score == 1 or (score <= chance and match) then 3
+    else if score > chance then 1
+    else 2
+
+zhMatch (tens, units) = zhDigit (tens) == zhDigit (units)
+
+zhBothPass (a, b, chance) = zhLevel (a, chance, false) >= 2 and zhLevel (b, chance, false) >= 2
+
+zhPick (tens, units, chance, flip) =
+    if zhScore (tens, units) == 100 or zhScore (tens, units) == 1 or zhMatch (tens, units) then zhScore (tens, units)
+    else if flip > 0 then
+        (if zhBothPass (zhScore (tens, units), zhScore (units, tens), chance) then max (zhScore (tens, units), zhScore (units, tens))
+         else if zhLevel (zhScore (units, tens), chance, false) >= 2 then zhScore (units, tens)
+         else zhScore (tens, units))
+    else if flip < 0 then
+        (if zhBothPass (zhScore (tens, units), zhScore (units, tens), chance) then min (zhScore (tens, units), zhScore (units, tens))
+         else if zhLevel (zhScore (units, tens), chance, false) < 2 then zhScore (units, tens)
+         else zhScore (tens, units))
+    else zhScore (tens, units)
+
+zhOutcomeWords = ["Critical Failure", "Failure", "Success", "Critical Success"]
+
+zhTensDie (score) = if mod (score, 100) / 10 == 0 then 10 else mod (score, 100) / 10
+
+zhDegrees (score, attrBonus) = zhTensDie (score) + attrBonus
+
+zhFlipText (picked, normal) = if picked != normal then " (flipped from " + toString (normal) + ")" else ""
+
+zhTestText (picked, normal, chance, lvl, attrBonus) =
+    "Rolled " + toString (picked) + " vs " + toString (chance) + ": " + item (lvl, zhOutcomeWords) + zhFlipText (picked, normal)
+    + (if lvl >= 2 then ", " + toString (zhDegrees (picked, attrBonus)) + " Degrees of Success" else "")
+
+zhLevelOf (tens, units, chance, flip) = zhLevel (zhPick (tens, units, chance, flip), chance, zhMatch (tens, units) and zhPick (tens, units, chance, flip) == zhScore (tens, units))
+
+zhResult (tens, units, chance, flip, attrBonus, extra, reroll, spend) =
+{
+    Text = zhTestText (zhPick (tens, units, chance, flip), zhScore (tens, units), chance, zhLevelOf (tens, units, chance, flip), attrBonus) + extra
+    Value = zhPick (tens, units, chance, flip)
+    Outcome = item (zhLevelOf (tens, units, chance, flip), zhOutcomeWords)
+    Push = if count (spend) > 0 and zhLevelOf (tens, units, chance, flip) < 2 then reroll else 0
+    PushLabel = "Spend Fortune: reroll"
+    PushSets = spend
+}
+
+zhRollDice (modifier, flip, attrBonus, spend) = ([dice { number = 1  sides = 10  label = "Tens" }, dice { number = 1  sides = 10  label = "Units" }],
+    ((baseline, throws)->zhResult (first (first (throws).rolls), first (item (1, throws).rolls), zhChance (baseline + modifier + asked * 10), flip, attrBonus, "", zhRollDice (modifier, flip, attrBonus, []), spend)))
+
+zhFlip (char) =
+    switch char.'Fate and Fortune'.Flip
+        case "Flip to fail" then -1
+        case "Flip to succeed" then 1
+        else 0
+
+zhFortuneSpend (char) = if char.'Fate and Fortune'.'Fortune Points' > 0 then [{ Field = "characterTable.Fate and Fortune.Fortune Points"  Value = char.'Fate and Fortune'.'Fortune Points' - 1 }] else []
+
+zhUntrained (untrained) = if untrained then 1 else 0
+
+zhTest (char, attrBonus, untrained) = ask ("Difficulty", zhDifficulties, -3, zhRollDice (0, zhFlip (char) - zhUntrained (untrained), attrBonus, zhFortuneSpend (char)))
+
+zhPlainTest (attrBonus) = ask ("Difficulty", zhDifficulties, -3, zhRollDice (0, 0, attrBonus, []))
+
+zhRank (rankName) =
+    switch rankName
+        case "Apprentice" then 1
+        case "Journeyman" then 2
+        case "Master" then 3
+        else 0
+
+zhKeptRanks (rank, perilSteps) = max (0, rank - max (0, perilSteps - 1))
+
+zhSkillChance (base, rankName, bonus, perilSteps) = base + max (-30, min (30, 10 * zhKeptRanks (zhRank (rankName), perilSteps) + bonus))
+
+zhSkill (base, attrBonus, special) = custom
+{
+    Rank = string { description = "Apprentice +10, Journeyman +20, Master +30 to the Base Chance. Peril makes you ignore ranks." default = "Untrained"  keys = ["Untrained", "Apprentice", "Journeyman", "Master"] }
+    Bonus = integer { description = "Other bonuses or penalties to the Base Chance, from talents or traits." default = 0 }
+    Chance = integer { description = "Base Chance: the Primary Attribute plus 10 per rank still counted. Roll d100 at or under it after the Difficulty." value = zhSkillChance (base, Rank, Bonus, max (0, 'Condition Tracks'.Peril.realvalue))  valuedice = zhTest (characterTable, attrBonus, special and zhRank (Rank) == 0)  editable = none }
+}
+
+zhUp (ancestry) =
+    switch ancestry
+        case "Human" then "CB IB PB"
+        case "Dwarf" then "BB CB WB"
+        case "Elf" then "AB IB PB"
+        case "Gnome" then "AB IB WB"
+        case "Halfling" then "AB FB PB"
+        case "Ogre" then "BB BB CB"
+        else ""
+
+zhDown (ancestry) =
+    switch ancestry
+        case "Human" then "AB FB WB"
+        case "Dwarf" then "AB FB PB"
+        case "Elf" then "BB FB WB"
+        case "Gnome" then "BB CB FB"
+        case "Halfling" then "BB CB IB"
+        case "Ogre" then "AB AB PB"
+        else ""
+
+zhTimes (text, code) = count (filter ((x)->x == code, split (" ", text)))
+
+zhAncestryMod (ancestry, code) = zhTimes (zhUp (ancestry), code) - zhTimes (zhDown (ancestry), code)
+
+zhSteps (total, threshold) = if total < threshold then 0 else min (4, (total - threshold) / 6 + 1)
+
+zhDamageWords (steps) =
+    switch steps
+        case 0 then "below the Damage Threshold: no harm"
+        case 1 then "1 step down the Damage Condition Track"
+        case 2 then "2 steps down the Damage Condition Track"
+        case 3 then "3 steps down the Damage Condition Track"
+        else "Slain!"
+
+zhPerilWords (steps) =
+    switch steps
+        case 0 then "below the Peril Threshold: no Peril"
+        case 1 then "1 step down the Peril Condition Track"
+        case 2 then "2 steps down the Peril Condition Track"
+        case 3 then "3 steps down the Peril Condition Track"
+        else "Incapacitated!"
+
+zhSixes (rolls) = count (filter ((x)->x == 6, rolls))
+
+zhDamageResult (total, threshold, given, sixes) =
+{
+    Text = toString (total) + " damage" + (if sixes > 0 then " (Fury Dice exploded " + toString (sixes) + " times)" else "") + (if given then " vs Damage Threshold " + toString (threshold) + ": " + zhDamageWords (zhSteps (total, threshold)) else "")
+    Value = total
+    Outcome = if not (given) then "" else if zhSteps (total, threshold) >= 4 then "Critical" else if zhSteps (total, threshold) > 0 then "Hit" else "Failure"
+}
+
+zhFuryDice (furyCount) = ([dice { number = max (1, furyCount)  sides = 6  explode = 6  label = "Fury"  color = "red" }],
+    ((baseline, throws)->zhDamageResult (baseline + sum (first (throws).rolls), asked, answered, zhSixes (first (throws).rolls))))
+
+zhDamage (fury) = ask ("Extra Fury Dice", 0, (n)->ask ("Target's Damage Threshold", zhFuryDice (fury + n)))
+
+zhPerilNames = ["Stress", "Fear", "Terror"]
+
+zhPerilResult (total, threshold, lvl) =
+{
+    Text = if lvl == 0 then "Pick Stress, Fear or Terror" else item (lvl - 1, zhPerilNames) + ": " + toString (total) + " Peril vs Peril Threshold " + toString (threshold) + ": " + zhPerilWords (zhSteps (total, threshold))
+    Value = total
+    Outcome = if lvl == 0 then "" else if zhSteps (total, threshold) > 0 then "Failure" else "Success"
+}
+
+zhPerilDice (lvl, threshold) = ([dice { number = lvl  sides = 10  label = "Peril" }], ((baseline, throws)->zhPerilResult (sum (first (throws).rolls) + lvl, threshold, lvl)))
+
+zhPerilRoll (threshold) = ask ("Stress, Fear or Terror", zhPerilNames, 1, (lvl)->zhPerilDice (min (3, max (0, lvl)), threshold))
+
+zhInjuryNames = ["Moderate", "Serious", "Grievous"]
+
+zhInjuryResult (rolls, lvl) =
+{
+    Text = if lvl == 0 then "Pick how badly wounded: Moderate, Serious or Grievous" else if zhSixes (rolls) > 0 then "A 6 on the Chaos Dice: suffer a " + item (lvl - 1, zhInjuryNames) + " Injury" else "No 6 on the Chaos Dice: no " + item (lvl - 1, zhInjuryNames) + " Injury"
+    Value = zhSixes (rolls)
+    Outcome = if lvl == 0 then "" else if zhSixes (rolls) > 0 then "Failure" else "Success"
+}
+
+zhInjuryDice (lvl) = ([dice { number = lvl  sides = 6  label = "Chaos"  color = "purple" }], ((baseline, throws)->zhInjuryResult (first (throws).rolls, lvl)))
+
+zhInjuryCheck = ask ("Wounded", zhInjuryNames, 1, (lvl)->zhInjuryDice (min (3, max (0, lvl))))
+
+zhInitiative = ([1d10], ((baseline, throws)->baseline + first (first (throws).rolls)))
+
+zhChaosText (rolls, lvl) =
+    (if zhSixes (rolls) > 0 then ", a 6 on the Chaos Dice: Chaos Manifestation" else "")
+    + (if lvl == 0 then ", critical failure: read the spell's Critical Failure" else if lvl == 3 then ", critical success: read the spell's Critical Success" else "")
+
+zhCastResult (tens, units, chance, flip, attrBonus, chaos, reroll, spend) =
+{
+    Text = zhTestText (zhPick (tens, units, chance, flip), zhScore (tens, units), chance, zhLevelOf (tens, units, chance, flip), attrBonus) + zhChaosText (chaos, zhLevelOf (tens, units, chance, flip))
+    Value = zhPick (tens, units, chance, flip)
+    Outcome = item (zhLevelOf (tens, units, chance, flip), zhOutcomeWords)
+    Push = if count (spend) > 0 and zhLevelOf (tens, units, chance, flip) < 2 then reroll else 0
+    PushLabel = "Spend Fortune: reroll"
+    PushSets = spend
+}
+
+zhCastModifier (channel, principleMod, level, given) = min (30, (if given then level * 10 else principleMod) + channel * 10)
+
+zhCastDice (channel, principleMod, flip, attrBonus, spend) = ([dice { number = 1  sides = 10  label = "Tens" }, dice { number = 1  sides = 10  label = "Units" }, dice { number = channel  sides = 6  label = "Chaos"  color = "purple" }],
+    ((baseline, throws)->zhCastResult (first (first (throws).rolls), first (item (1, throws).rolls), zhChance (baseline + zhCastModifier (channel, principleMod, asked, answered)), flip, attrBonus, item (2, throws).rolls, zhCastDice (channel, principleMod, flip, attrBonus, []), spend)))
+
+zhCast (char, principleMod, untrained) = ask ("Channel Power, 0 to 3", 0, (c)->ask ("Difficulty", zhDifficulties, -3, zhCastDice (min (3, max (0, c)), principleMod, zhFlip (char) - zhUntrained (untrained), char.'Primary Attributes'.Willpower.Bonus, zhFortuneSpend (char))))
+
+zhPrincipleMod (principle) =
+    switch principle
+        case "Lesser" then 0
+        case "Greater" then -10
+        else 10
+
+zhNoStats = { Stats = { Unset = 0 } }
+
+zhItemDefaults =
+{
+    zhWeapon = { Skill = "Simple Melee"  Attribute = "CB"  'Damage Bonus' = 0  'Fury Dice' = 1  Distance = 0  Qualities = ""  Load = 0 }
+    zhArmour = { DTM = 0 }
+    zhSpell = { Principle = "Petty"  Tradition = "" }
+}
+
+zhItemDefault (rulesetName, field) = valueOr (valueOr (zhItemDefaults, rulesetName, zhNoStats.Stats), field, "")
+
+zhItemStat (item, rulesetName, field) = valueOr (valueOr (valueOr (item.data, rulesetName, zhNoStats), "Stats", zhNoStats.Stats), field, zhItemDefault (rulesetName, field))
+
+zhWeaponStat (weapon, field) = zhItemStat (weapon, "zhWeapon", field)
+
+zhArmourDtm (items) = max (map ((a)->zhItemStat (a, "zhArmour", "DTM"), items))
+
+zhSkillChanceOf (char, skillName) =
+    switch skillName
+        case "Martial Melee" then char.Skills.'Martial Melee'.Chance
+        case "Simple Ranged" then char.Skills.'Simple Ranged'.Chance
+        case "Martial Ranged" then char.Skills.'Martial Ranged'.Chance
+        else char.Skills.'Simple Melee'.Chance
+
+zhSkillRankOf (char, skillName) =
+    switch skillName
+        case "Martial Melee" then zhRank (char.Skills.'Martial Melee'.Rank)
+        case "Martial Ranged" then zhRank (char.Skills.'Martial Ranged'.Rank)
+        else 1
+
+zhAttrBonusOf (char, code) =
+    switch code
+        case "BB" then char.'Primary Attributes'.Brawn.Bonus
+        case "AB" then char.'Primary Attributes'.Agility.Bonus
+        case "PB" then char.'Primary Attributes'.Perception.Bonus
+        else char.'Primary Attributes'.Combat.Bonus
+
+zhIsRanged (skillName) = contains (skillName, "Ranged")
+
+zhAttack (name, chance, kind, reachYd, rangeYd, damage, fury, qualities, attrBonus, flip, spend) = custom
+{
+    Name = name
+    Test = integer { value = chance  valuedice = ask ("Difficulty", zhDifficulties, -3, zhRollDice (0, flip, attrBonus, spend))  action = kind  reach = reachYd  range = rangeYd  editable = none }
+    Damage = integer { value = damage  valuedice = zhDamage (fury)  editable = none }
+    Distance = if kind == "ranged" then toString (rangeYd) + " yd" else if reachYd > 1 then "Engaged or " + toString (reachYd) + " yd" else "Engaged"
+    Qualities = qualities
+}
+
+zhAttackFor (char, weapon) =
+    zhAttack (weapon.Name, zhSkillChanceOf (char, zhWeaponStat (weapon, "Skill")),
+        if zhIsRanged (zhWeaponStat (weapon, "Skill")) then "ranged" else "melee",
+        max (1, zhWeaponStat (weapon, "Distance")),
+        char.'Primary Attributes'.Perception.Bonus + zhWeaponStat (weapon, "Distance"),
+        zhAttrBonusOf (char, zhWeaponStat (weapon, "Attribute")) + zhWeaponStat (weapon, "Damage Bonus"),
+        zhWeaponStat (weapon, "Fury Dice"),
+        zhWeaponStat (weapon, "Qualities"),
+        char.'Primary Attributes'.Combat.Bonus,
+        zhFlip (char) - (if zhSkillRankOf (char, zhWeaponStat (weapon, "Skill")) == 0 then 1 else 0),
+        zhFortuneSpend (char))
+
+zhCastRow (name, principle, tradition, chance, char, untrained) = custom
+{
+    Name = name
+    Principle = principle
+    Tradition = tradition
+    Incantation = integer { value = chance  valuedice = zhCast (char, zhPrincipleMod (principle), untrained)  editable = none }
+}
+
+zhCastFor (char, spell) = zhCastRow (spell.Name, zhItemStat (spell, "zhSpell", "Principle"), zhItemStat (spell, "zhSpell", "Tradition"), char.Skills.Incantation.Chance, char, zhRank (char.Skills.Incantation.Rank) == 0)
+
+zhDamageNames = ["Unharmed", "Lightly Wounded", "Moderately Wounded", "Seriously Wounded", "Grievously Wounded", "Slain"]
+
+zhPerilStateNames = ["Unhindered", "Imperiled", "Ignore 1 Skill Rank", "Ignore 2 Skill Ranks", "Ignore 3 Skill Ranks", "Incapacitated"]
+
+zhTrackName (names, steps) = item (min (5, max (0, steps)), names)
+
+zhDownState (damageSteps, perilSteps) = if damageSteps >= 5 then "Slain" else if perilSteps >= 5 then "Incapacitated" else ""
+
+zhShown (flag) = if flag then visible else none
+
+zhConditionMod (on, n) = if on then n else 0
+
+zhTier (basic, intermediate, advanced) = if advanced != "" then "Advanced" else if intermediate != "" then "Intermediate" else if basic != "" then "Basic" else "None"
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = ['Primary Attributes', 'Secondary Attributes', 'Condition Tracks', 'Fate and Fortune', Conditions, Attacks] }
+    Persona = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Ancestry = string { description = "Human, Dwarf, Elf, Gnome, Halfling or Ogre. It raises three Primary Attribute Bonuses by 1 and lowers three by 1." keys = ["Human", "Dwarf", "Elf", "Gnome", "Halfling", "Ogre"] default = "Human" }
+        Archetype = string { description = "The kind of Basic Profession: Academic, Commoner, Knave, Ranger, Socialite or Warrior." keys = ["Academic", "Commoner", "Knave", "Ranger", "Socialite", "Warrior"] default = "Commoner" }
+        'Basic Profession' = string { description = "The first Profession, in the Basic Tier." default = "" }
+        'Intermediate Profession' = string { description = "The second Profession, after all ten advances of the first are bought." default = "" }
+        'Advanced Profession' = string { description = "The third and last Profession." default = "" }
+        'Social Class' = string { keys = ["Lowborn", "Burgher", "Aristocrat"] default = "Lowborn" }
+        'Age Group' = string { keys = ["Young", "Adult", "Middle Aged", "Elderly"] default = "Adult" }
+        'Season of Birth' = string { description = "Spring, Summer, Autumn or Winter, with its Dooming." }
+        Dooming = string { description = "The foretelling of how the character will die." }
+        Upbringing = string {}
+        Sex = string {}
+        Height = string {}
+        Weight = string {}
+        'Hair Color' = string {}
+        'Eye Color' = string {}
+        Complexion = string {}
+        'Build Type' = string {}
+        'Distinguishing Marks' = string {}
+        Languages = string {}
+        Tier = zhTier ('Basic Profession', 'Intermediate Profession', 'Advanced Profession')
+    }
+
+    'Primary Attributes' = table
+    {
+        description = "The seven Primary Attributes, as percentages, and their Bonuses: the tens digit with the Ancestry's modifiers and Bonus Advances."
+        tableLayout = layout { columns = 5  size = wide }
+        Combat = custom
+        {
+            description = "Combat: fighting with weapons and fists. Combat Bonus adds to most weapon damage."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "CB") + Advances)  editable = none }
+        }
+        Brawn = custom
+        {
+            description = "Brawn: strength and toughness. Brawn Bonus is the base of the Damage Threshold and Encumbrance."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "BB") + Advances)  editable = none }
+        }
+        Agility = custom
+        {
+            description = "Agility: speed, balance and deftness. Agility Bonus sets Movement."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "AB") + Advances)  editable = none }
+        }
+        Perception = custom
+        {
+            description = "Perception: senses and instinct. Perception Bonus sets Initiative and ranged distance."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "PB") + Advances)  editable = none }
+        }
+        Intelligence = custom
+        {
+            description = "Intelligence: learning, reason and memory."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "IB") + Advances)  editable = none }
+        }
+        Willpower = custom
+        {
+            description = "Willpower: grit, faith and magick. Willpower Bonus is the base of the Peril Threshold."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "WB") + Advances)  editable = none }
+        }
+        Fellowship = custom
+        {
+            description = "Fellowship: charm, presence and leadership."
+            Base = integer { description = "The Primary Attribute, rolled as 25 + 3d10 at creation. Test it by rolling d100 at or under." default = 40  minvalue = 0  maxvalue = 100  valuedice = zhTest (characterTable, Bonus, false) }
+            Advances = integer { description = "Bonus Advances bought in Professions, each +1 to the Bonus." default = 0  minvalue = 0 }
+            Bonus = integer { description = "The tens digit, plus or minus the Ancestry's modifier, plus Bonus Advances." value = max (0, Base / 10 + zhAncestryMod (Persona.Ancestry, "FB") + Advances)  editable = none }
+        }
+    }
+
+    'Secondary Attributes' = table
+    {
+        description = "Values worked out from the Primary Attribute Bonuses."
+        tableLayout = layout { columns = 5  size = wide }
+        'Damage Threshold' = integer { description = "Brawn Bonus plus the best armour's Damage Threshold Modifier. Damage at or over it moves you down the Damage Condition Track." value = 'Primary Attributes'.Brawn.Bonus + zhArmourDtm (secondary.Armour) + zhConditionMod (Conditions.Inspired, 1) - zhConditionMod (Conditions.Intimidated, 1) + zhConditionMod (Conditions.Intoxicated, 3)  editable = none }
+        'Peril Threshold' = integer { description = "Willpower Bonus + 3. Peril at or over it moves you down the Peril Condition Track." value = 'Primary Attributes'.Willpower.Bonus + 3 + zhConditionMod (Conditions.Inspired, 1) - zhConditionMod (Conditions.Intimidated, 1)  editable = none }
+        Initiative = modifier { description = "Perception Bonus + 3, less any Encumbrance over the limit. Roll 1d10 and add it; highest goes first." value = max (0, 'Primary Attributes'.Perception.Bonus + 3 - max (0, Encumbrance - 'Encumbrance Limit'))  valuedice = zhInitiative  editable = none }
+        Movement = integer { description = "Agility Bonus + 3 yards for each Movement action, less any Encumbrance over the limit." value = max (0, 'Primary Attributes'.Agility.Bonus + 3 - max (0, Encumbrance - 'Encumbrance Limit'))  render = distance (max (0, 'Primary Attributes'.Agility.Bonus + 3 - max (0, Encumbrance - 'Encumbrance Limit')))  editable = none }
+        'Encumbrance Limit' = integer { description = "Brawn Bonus + 3 Encumbrance Value carried before Initiative and Movement drop." value = 'Primary Attributes'.Brawn.Bonus + 3  editable = none }
+        Encumbrance = integer { description = "Encumbrance Value carried now. Each point over the limit takes 1 off Initiative and Movement." default = 0  minvalue = 0  editable = live }
+        'Parry Skill' = string { description = "The skill used to Parry: Simple Melee, or Martial Melee with a martial weapon." keys = ["Simple Melee", "Martial Melee"] default = "Simple Melee" }
+        Parry = integer { description = "Parry a melee attack as a Reaction: a test of the Parry skill." value = if 'Parry Skill' == "Martial Melee" then Skills.'Martial Melee'.Chance else Skills.'Simple Melee'.Chance  valuedice = zhTest (characterTable, 'Primary Attributes'.Combat.Bonus, false)  editable = none }
+        Dodge = integer { description = "Dodge an attack as a Reaction: a Coordination test." value = Skills.Coordination.Chance  valuedice = zhTest (characterTable, 'Primary Attributes'.Agility.Bonus, false)  editable = none }
+    }
+
+    'Condition Tracks' = table
+    {
+        description = "The Damage and Peril Condition Tracks. Tick a box for each step down."
+        tableLayout = layout { columns = 2  size = wide }
+        Damage = slots { description = "Steps down the Damage Condition Track. Moderately, Seriously and Grievously Wounded each call for an Injury check." number = 5  labels = ["Lightly", "Moderately", "Seriously", "Grievously", "Slain"]  editable = live  indicator = "#d64545" }
+        Peril = slots { description = "Steps down the Peril Condition Track. From the second step on you ignore your lowest skill ranks: 1, 2, then 3." number = 5  labels = ["Imperiled", "Ignore 1", "Ignore 2", "Ignore 3", "Incapacitated"]  editable = live  indicator = "#8e5cc4" }
+        'Damage Condition' = zhTrackName (zhDamageNames, Damage.realvalue)
+        'Peril Condition' = zhTrackName (zhPerilStateNames, Peril.realvalue)
+        Down = string { value = zhDownState (max (0, Damage.realvalue), max (0, Peril.realvalue))  visible = none  indicator = "#555555" }
+        'Injury check' = integer { description = "On falling to Moderately, Seriously or Grievously Wounded: roll 1, 2 or 3 Chaos Dice; any 6 means an Injury." value = 0  valuedice = zhInjuryCheck  editable = none }
+        'Peril roll' = integer { description = "After a failed Resolve test against Stress, Fear or Terror: 1d10+1, 2d10+2 or 3d10+3 against the Peril Threshold." value = 0  valuedice = zhPerilRoll ('Secondary Attributes'.'Peril Threshold')  editable = none }
+        Rest = button
+        {
+            description = "A good rest in a safe place: back to Unhindered on the Peril Condition Track."
+            editable = live
+            onClick = updates
+            {
+                (root.'Condition Tracks'.Peril.realvalue) = 0
+            }
+        }
+        'Rest unsafely' = button
+        {
+            description = "Resting somewhere unsafe recovers Peril only as far as Imperiled."
+            editable = live
+            onClick = updates
+            {
+                (root.'Condition Tracks'.Peril.realvalue) = min (1, max (0, Peril.realvalue))
+            }
+        }
+        'Recover a step' = button
+        {
+            description = "One step up the Damage Condition Track, after treatment or recuperation as the Game Master allows."
+            editable = live
+            onClick = updates
+            {
+                (root.'Condition Tracks'.Damage.realvalue) = max (0, Damage.realvalue - 1)
+            }
+        }
+    }
+
+    'Fate and Fortune' = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Flip = selector { description = "Flip the dice: swap tens and units if that turns a failure into a success (or the other way). Untrained Special skills flip to fail. Hold Shift or Ctrl while rolling." options = ["Flip to fail", "No flip", "Flip to succeed"]  labels = ["To fail", "None", "To succeed"]  colors = ["red", "white", "green"]  hold = ["Ctrl", "", "Shift"]  default = "No flip"  editable = live  save = nosave }
+        'Fortune Points' = integer { description = "Fortune Points this character can spend from the party's Fortune Pool. A failed test offers one for a reroll." default = 1  minvalue = 0  editable = live }
+        'Fate Points' = integer { description = "Spend one, for good, to cheat death." default = 1  minvalue = 0  editable = live }
+        'Action Points' = integer { description = "3 Action Points each turn, for Movement, attacks and Reactions such as Parry and Dodge." default = 3  minvalue = 0  editable = live }
+        'New turn' = button
+        {
+            description = "Action Points back to 3."
+            editable = live
+            onClick = updates
+            {
+                (root.'Fate and Fortune'.'Action Points') = 3
+            }
+        }
+    }
+
+    Conditions = table
+    {
+        description = "Conditions in force. Inspired, Intimidated and Intoxicated change the thresholds above."
+        tableLayout = layout { columns = 5  size = wide }
+        Bleeding = bool { default = false  editable = live  indicator = "#d64545" }
+        Blinded = bool { default = false  editable = live  indicator = "#555555" }
+        Choked = bool { default = false  editable = live  indicator = "#d64545" }
+        Defenseless = bool { default = false  editable = live  indicator = "#e8913a" }
+        Disarmed = bool { default = false  editable = live  indicator = "#e8913a" }
+        Helpless = bool { default = false  editable = live  indicator = "#555555" }
+        'Knocked Out' = bool { default = false  editable = live  indicator = "#555555" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        Surprised = bool { default = false  editable = live  indicator = "#d4b106" }
+        'On Fire' = bool { default = false  editable = live  indicator = "#d64545" }
+        Inspired = bool { description = "+1 to Damage and Peril Thresholds." default = false  editable = live  indicator = "#3a7bd5" }
+        Intimidated = bool { description = "-1 to Damage and Peril Thresholds." default = false  editable = live  indicator = "#8e5cc4" }
+        Intoxicated = bool { description = "+3 to Damage Threshold." default = false  editable = live  indicator = "#3fa34d" }
+        Poisoned = bool { default = false  editable = live  indicator = "#3fa34d" }
+    }
+
+    Skills = table
+    {
+        description = "The 36 skills. Common skills can be tried untrained; untrained Special skills flip to fail."
+        tableLayout = layout { columns = 3  size = wide }
+        Alchemy = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, true)
+        Athletics = zhSkill ('Primary Attributes'.Brawn.Base, 'Primary Attributes'.Brawn.Bonus, false)
+        Awareness = zhSkill ('Primary Attributes'.Perception.Base, 'Primary Attributes'.Perception.Bonus, false)
+        Bargain = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, false)
+        Charm = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, false)
+        Coordination = zhSkill ('Primary Attributes'.Agility.Base, 'Primary Attributes'.Agility.Bonus, false)
+        Counterfeit = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, true)
+        Disguise = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, true)
+        Drive = zhSkill ('Primary Attributes'.Brawn.Base, 'Primary Attributes'.Brawn.Bonus, true)
+        Eavesdrop = zhSkill ('Primary Attributes'.Perception.Base, 'Primary Attributes'.Perception.Bonus, false)
+        Education = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, true)
+        Folklore = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, false)
+        Gamble = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, false)
+        Guile = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, false)
+        'Handle Animal' = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, true)
+        Heal = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, true)
+        Incantation = zhSkill ('Primary Attributes'.Willpower.Base, 'Primary Attributes'.Willpower.Bonus, true)
+        Interrogation = zhSkill ('Primary Attributes'.Willpower.Base, 'Primary Attributes'.Willpower.Bonus, true)
+        Intimidate = zhSkill ('Primary Attributes'.Brawn.Base, 'Primary Attributes'.Brawn.Bonus, false)
+        Leadership = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, true)
+        'Martial Melee' = zhSkill ('Primary Attributes'.Combat.Base, 'Primary Attributes'.Combat.Bonus, true)
+        'Martial Ranged' = zhSkill ('Primary Attributes'.Combat.Base, 'Primary Attributes'.Combat.Bonus, true)
+        Navigation = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, true)
+        Pilot = zhSkill ('Primary Attributes'.Agility.Base, 'Primary Attributes'.Agility.Bonus, true)
+        Resolve = zhSkill ('Primary Attributes'.Willpower.Base, 'Primary Attributes'.Willpower.Bonus, false)
+        Ride = zhSkill ('Primary Attributes'.Agility.Base, 'Primary Attributes'.Agility.Bonus, true)
+        Rumor = zhSkill ('Primary Attributes'.Fellowship.Base, 'Primary Attributes'.Fellowship.Bonus, false)
+        Scrutinize = zhSkill ('Primary Attributes'.Perception.Base, 'Primary Attributes'.Perception.Bonus, false)
+        'Simple Melee' = zhSkill ('Primary Attributes'.Combat.Base, 'Primary Attributes'.Combat.Bonus, false)
+        'Simple Ranged' = zhSkill ('Primary Attributes'.Combat.Base, 'Primary Attributes'.Combat.Bonus, false)
+        Skulduggery = zhSkill ('Primary Attributes'.Agility.Base, 'Primary Attributes'.Agility.Bonus, true)
+        Stealth = zhSkill ('Primary Attributes'.Agility.Base, 'Primary Attributes'.Agility.Bonus, false)
+        Survival = zhSkill ('Primary Attributes'.Perception.Base, 'Primary Attributes'.Perception.Bonus, false)
+        Toughness = zhSkill ('Primary Attributes'.Brawn.Base, 'Primary Attributes'.Brawn.Bonus, false)
+        Tradecraft = zhSkill ('Primary Attributes'.Willpower.Base, 'Primary Attributes'.Willpower.Bonus, true)
+        Warfare = zhSkill ('Primary Attributes'.Intelligence.Base, 'Primary Attributes'.Intelligence.Bonus, true)
+    }
+
+    Attacks = list
+    {
+        description = "A test of each weapon's skill, and its damage: the attribute bonus plus the weapon's bonus plus Fury Dice (d6 that explode on a 6), against the target's Damage Threshold."
+        tableLayout = layout { size = wide }
+        source = map ((weapon)->zhAttackFor (characterTable, weapon), characterTable.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = zhAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        description = "Armour worn. The best Damage Threshold Modifier counts; they don't stack."
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Alignment = table
+    {
+        description = "Order and Chaos Alignments, their ranks, and Corruption."
+        tableLayout = layout { columns = 3 }
+        'Order Alignment' = string { description = "The virtue at the character's heart." }
+        'Order Ranks' = integer { default = 0  minvalue = 0  maxvalue = 9  editable = live }
+        'Chaos Alignment' = string { description = "The vice that can corrupt the character." }
+        'Chaos Ranks' = integer { default = 0  minvalue = 0  maxvalue = 9  editable = live }
+        Corruption = integer { description = "Corruption gained from dark deeds and horrors; the Game Master calls for tests as it grows." default = 0  minvalue = 0  editable = live }
+    }
+
+    'Reward Points' = table
+    {
+        description = "Reward Points buy Profession advances: 100 each in the Basic Tier, 200 in the Intermediate, 300 in the Advanced."
+        tableLayout = layout { columns = 3 }
+        Total = integer { default = 1000  minvalue = 0  editable = live }
+        Spent = integer { default = 0  minvalue = 0  editable = live }
+        Unspent = integer { value = Total - Spent  editable = none }
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Traits = list
+    {
+        description = "Ancestral, Professional and Special Traits, and Drawbacks."
+        source = secondary.Traits
+        singular = "Trait"
+        editable = character
+    }
+
+    Professions = list
+    {
+        source = secondary.Professions
+        singular = "Profession"
+        editable = character
+    }
+
+    Injuries = list
+    {
+        singular = "Injury"
+        editable = live
+        valueType = nameAndDescription
+    }
+
+    'Disorders and Diseases' = list
+    {
+        singular = "Disorder"
+        editable = live
+        valueType = nameAndDescription
+    }
+
+    Magick = table
+    {
+        description = "Casting is an Incantation test. Channel Power adds +10 a step and a Chaos Die each; any 6 brings a Chaos Manifestation."
+        tableLayout = layout { columns = 2 }
+        Tradition = string { description = "The Arcane Tradition or Divine order the character casts from." }
+        'Cast a spell' = integer { description = "An Incantation test for any spell: asks Channel Power and the Difficulty." value = Skills.Incantation.Chance  valuedice = zhCast (characterTable, 0, zhRank (Skills.Incantation.Rank) == 0)  editable = none }
+    }
+
+    Spells = list
+    {
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Casting = list
+    {
+        description = "An Incantation test for each spell: Petty spells default to Routine, Lesser to Standard and Greater to Challenging."
+        tableLayout = layout { size = wide }
+        visible = zhShown (count (secondary.Spells) > 0)
+        source = map ((spell)->zhCastFor (characterTable, spell), characterTable.Spells)
+        singular = "Spell"
+        editable = none
+        valueType = zhCastRow
+    }
+
+    Trappings = list
+    {
+        source = secondary.Trappings
+        singular = "Trapping"
+        editable = character
+    }
+
+    Purse = table
+    {
+        description = "1 gold crown is 10 silver shillings; 1 silver shilling is 10 brass pennies."
+        tableLayout = layout { columns = 3 }
+        'Gold Crowns' = integer { default = 0  minvalue = 0  editable = live }
+        'Silver Shillings' = integer { default = 0  minvalue = 0  editable = live }
+        'Brass Pennies' = integer { default = 0  minvalue = 0  editable = live }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Background = string { multiline = true }
+    }
+}
+
+zhCreatureAttribute = custom
+{
+    Value = integer { default = 40  minvalue = 0  maxvalue = 100  valuedice = zhPlainTest (Bonus) }
+    Advances = integer { default = 0  minvalue = 0 }
+    Bonus = integer { value = Value / 10 + Advances  editable = none }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Profile, Combat, Attacks]
+    }
+    Details = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Classification = string { description = "Humanoid, Animal, Beast, Supernatural, Abyssal and so on." }
+        'Risk Factor' = string { description = "How dangerous it is: Basic, Intermediate, Advanced or Elite." keys = ["Basic", "Intermediate", "Advanced", "Elite"] default = "Basic" }
+        Notch = string { keys = ["Low", "Medium", "High"] default = "Medium" }
+        Size = string { description = "Larger creatures roll more Fury Dice: Large one more, Huge two more." keys = ["Small", "Normal", "Large", "Huge"] default = "Normal" }
+    }
+    Profile = table
+    {
+        description = "Primary Attributes with their Bonuses (tens digit plus Bonus Advances)."
+        tableLayout = layout { columns = 5  size = wide }
+        Combat = zhCreatureAttribute {}
+        Brawn = zhCreatureAttribute {}
+        Agility = zhCreatureAttribute {}
+        Perception = zhCreatureAttribute {}
+        Intelligence = zhCreatureAttribute {}
+        Willpower = zhCreatureAttribute {}
+        Fellowship = zhCreatureAttribute {}
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Armour DTM' = integer { description = "Damage Threshold Modifier from armour or hide." default = 0  minvalue = 0 }
+        'Damage Threshold' = integer { value = Profile.Brawn.Bonus + 'Armour DTM'  editable = none }
+        'Peril Threshold' = integer { value = Profile.Willpower.Bonus + 3  editable = none }
+        Initiative = modifier { value = Profile.Perception.Bonus + 3  valuedice = zhInitiative  editable = none }
+        Movement = integer { value = Profile.Agility.Bonus + 3  render = distance (Profile.Agility.Bonus + 3)  editable = none }
+        Parry = integer { description = "Parry chance, with its skill ranks." default = 40  valuedice = zhPlainTest (Profile.Combat.Bonus) }
+        Dodge = integer { description = "Dodge chance, with its skill ranks." default = 40  valuedice = zhPlainTest (Profile.Agility.Bonus) }
+        'Action Points' = integer { default = 3  minvalue = 0  editable = live }
+        Damage = slots { number = 5  labels = ["Lightly", "Moderately", "Seriously", "Grievously", "Slain"]  editable = live  indicator = "#d64545" }
+        Peril = slots { number = 5  labels = ["Imperiled", "Ignore 1", "Ignore 2", "Ignore 3", "Incapacitated"]  editable = live  indicator = "#8e5cc4" }
+        Down = string { value = zhDownState (max (0, Damage.realvalue), max (0, Peril.realvalue))  visible = none  indicator = "#555555" }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Bleeding = bool { default = false  editable = live  indicator = "#d64545" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Chance = integer { description = "The attack's skill chance." default = 45  valuedice = zhPlainTest (0)  action = if 'Range yd' > 0 then "ranged" else "melee"  reach = 1  range = 'Range yd' }
+            Damage = integer { description = "Damage before the Fury Dice: the attribute bonus plus the weapon's." default = 4  valuedice = zhDamage ('Fury Dice') }
+            'Fury Dice' = integer { description = "1, plus 1 for a Large creature and 2 for a Huge one." default = 1  minvalue = 1 }
+            'Range yd' = integer { description = "Range in yards; 0 for melee." default = 0  minvalue = 0 }
+            Qualities = string {}
+        }
+    }
+    Skills = list
+    {
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Chance = integer { default = 40  valuedice = zhPlainTest (0) }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Traits = string { multiline = true }
+        Trappings = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/zweihander/vehicle-entity.svg"
+        important = [Vehicle, Hull]
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { description = "Cart, coach, wagon, riverboat, ship and so on." }
+        'Operate Skill' = string { description = "The skill tested to handle it." keys = ["Drive", "Pilot", "Ride"] default = "Drive" }
+        'Operate test' = integer { description = "The driver's or pilot's chance in that skill." default = 40  valuedice = zhPlainTest (0) }
+        Horsepower = string { description = "What pulls or drives it: horses, oxen, oars or sail." }
+        'Size Modifier' = integer { default = 0  minvalue = 0 }
+        'Encumbrance Limit' = integer { default = 10  minvalue = 0 }
+        Movement = integer { description = "Yards per Movement action." default = 12  minvalue = 0  render = distance (Movement) }
+        Occupants = string { description = "Crew and passengers it carries." }
+    }
+    Hull = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Damage Threshold' = integer { description = "Damage at or over it moves the vehicle down its Damage Condition Track." default = 10  minvalue = 0 }
+        Damage = slots { number = 5  labels = ["Lightly", "Moderately", "Seriously", "Grievously", "Wrecked"]  editable = live  indicator = "#d64545" }
+        Wrecked = string { value = if max (0, Damage.realvalue) >= 5 then "Wrecked" else ""  visible = none  indicator = "#555555" }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Weapons = string { multiline = true }
+        Cargo = string { multiline = true }
+    }
+}
+
+zhWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { description = "The skill tested to attack. Martial weapons need ranks in the Martial skill, or flip to fail." keys = ["Simple Melee", "Martial Melee", "Simple Ranged", "Martial Ranged"] default = "Simple Melee" }
+        Type = string { description = "Bladed, Bludgeoning, Brawling, Polearm, Bow, Crossbow, Blackpowder, Throwing and so on." }
+        Attribute = string { description = "The Primary Attribute Bonus added to damage, usually Combat Bonus." keys = ["CB", "BB", "AB", "PB"] default = "CB" }
+        'Damage Bonus' = integer { description = "Added to the attribute bonus, as in [CB]+2." default = 0 }
+        'Fury Dice' = integer { description = "d6 rolled for damage; each 6 explodes." default = 1  minvalue = 1 }
+        Distance = integer { description = "Ranged: yards added to Perception Bonus. Melee: reach in yards beyond Engaged, usually 0." default = 0  minvalue = 0 }
+        Load = integer { description = "Action Points to reload a ranged weapon." default = 0  minvalue = 0 }
+        Handling = string { keys = ["One-handed", "Two-handed"] default = "One-handed" }
+        Qualities = string { description = "Weapon Qualities, such as Fast, Finesse, Powerful, Punishing, Reach, Slow, Vicious." }
+        Encumbrance = integer { default = 1  minvalue = 0 }
+        Price = string {}
+    }
+}
+
+zhArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "DTM" sort = Stats.DTM }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        DTM = integer { description = "Damage Threshold Modifier, added to Brawn Bonus. Only the best piece worn counts." default = 0  minvalue = 0 }
+        Qualities = string {}
+        Encumbrance = integer { default = 1  minvalue = 0 }
+        Price = string {}
+    }
+}
+
+zhTrapping = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Category = string { keys = ["Clothing", "Containers", "Food and Drink", "Tools", "Lighting", "Remedies", "Animals and Transport", "Miscellany"] default = "Miscellany" }
+        Encumbrance = integer { default = 0  minvalue = 0 }
+        Price = string {}
+    }
+}
+
+zhTalent = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/zweihander/talent.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 1 }
+        Effect = string { multiline = true }
+    }
+}
+
+zhTrait = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/zweihander/talent.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 1 }
+        Kind = string { keys = ["Ancestral", "Professional", "Special", "Drawback", "Creature"] default = "Professional" }
+        Effect = string { multiline = true }
+    }
+}
+
+zhSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Principle" prefix = "" filter = Stats.Principle }, filter { name = "Tradition" prefix = "" filter = Stats.Tradition }]
+        sortedBy = sort { prefix = "" sort = Stats.Principle }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Principle = string { description = "Petty spells are cast at Routine (+10), Lesser at Standard, Greater at Challenging (-10)." keys = ["Petty", "Lesser", "Greater"] default = "Petty" }
+        Tradition = string { description = "Generalist, or the Arcane Tradition or Divine order it belongs to." }
+        Distance = string {}
+        Duration = string {}
+        'Casting Time' = string {}
+        Reagents = string { description = "Reagents that help the casting." }
+        'Critical Success' = string { multiline = true }
+        'Critical Failure' = string { multiline = true }
+    }
+}
+
+zhProfession = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        filters = [filter { name = "Tier" prefix = "" filter = Stats.Tier }, filter { name = "Archetype" prefix = "" filter = Stats.Archetype }]
+        sortedBy = sort { prefix = "" sort = Stats.Tier }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Tier = string { keys = ["Basic", "Intermediate", "Advanced"] default = "Basic" }
+        Archetype = string { keys = ["Academic", "Commoner", "Knave", "Ranger", "Socialite", "Warrior", "Expert"] default = "Commoner" }
+    }
+    Advances = table
+    {
+        description = "The ten advances of the Profession, and what comes with it."
+        tableLayout = layout { columns = 2  size = wide }
+        'Bonus Advances' = string { description = "The Primary Attribute Bonuses it can raise, such as CB, BB, WB." }
+        'Skill Ranks' = string { multiline = true }
+        Talents = string { multiline = true }
+        'Professional Trait' = string {}
+        'Special Trait' = string {}
+        Drawback = string {}
+        Trappings = string { multiline = true }
+    }
+}
+
+zweihanderNameSetting = nameSetting
+{
+    name = "Grim and Perilous"
+    characters = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }, generator { library = "Fantasy folk" variant = Persona.Ancestry }, generator { library = "Old world" variant = "Rogue" }]
+    creatures = [generator { library = "Old world" variant = "Rogue" }, generator { library = "Fantasy folk" variant = "Orc" }, generator { library = "Fantasy folk" variant = "Monster" }]
+    Location = [generator { library = "Old world" variant = "Town" }, generator { library = "Old world" variant = "Inn" }, generator { library = "Fantasy places" variant = "Village" }]
+    Vehicles = generator { library = "Fantasy things" variant = "Ship" }
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armour = generator { library = "Fantasy things" variant = "Armour" }
+}
+
+Zweihander = system
+{
+    lowRollsAreLucky = [100]
+    hints = [
+        hint
+        {
+            title = "Characters"
+            topic = "Getting started"
+            text = ["Roll each Primary Attribute as 25 + 3d10, pick an Ancestry (it raises three Bonuses and lowers three), and start in a Basic Profession of your Archetype.", "Each Profession has ten advances bought with Reward Points: Bonus Advances (+1 to an attribute's Bonus), skill ranks (Apprentice, Journeyman, Master, +10 each) and talents."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll d100 at or under the Base Chance after the Difficulty, from Trivial +30 to Arduous -30. Matching digits are a critical: a Critical Success under the chance, a Critical Failure over it. 01 always succeeds critically, 100 always fails critically.", "Use the Flip switch, or hold Shift or Ctrl, to flip to succeed or fail. A failed test offers a Fortune Point for a reroll."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Each turn has 3 Action Points. Attack with the weapon's skill; the foe may Parry or Dodge. Damage is the attribute bonus plus the weapon's, plus Fury Dice that explode on 6.", "Damage at or over the target's Damage Threshold moves it 1 step down the Damage Condition Track, 2 at +6, 3 at +12, and kills at +18. Moderately, Seriously and Grievously Wounded call for an Injury check."]
+        },
+        hint
+        {
+            title = "Peril and magick"
+            topic = "Play"
+            text = ["Stress, Fear and Terror call for Resolve tests; a failure rolls Peril against the Peril Threshold. Lower Peril makes you ignore skill ranks. Rest restores it.", "Spells are Incantation tests. Channel Power adds +10 a step and a Chaos Die each; any 6 brings a Chaos Manifestation."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative: 1d10 plus Perception Bonus + 3, highest first."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 1
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = vehicleTable
+    Weapons = zhWeapon
+    Armour = zhArmour
+    Trappings = zhTrapping
+    Talents = zhTalent
+    Traits = zhTrait
+    Spells = zhSpell
+    Professions = zhProfession
+    secondaryTypes = ["Weapons", "Armour", "Trappings", "Talents", "Traits", "Spells", "Professions"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/zweihander/vehicle-entity.svg", [])]
+    description = "Zweihänder Grim & Perilous RPG: percentile tests with flips and matching-digit criticals, Professions in three tiers, Damage and Peril Condition Tracks, Fury Dice, Injuries, and magick with Chaos Dice"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d100, 1d10, 1d6, 2d6, 3d6]
+    cssFiles = ["/systems/zweihander/zweihander.css"]
+    libraries = ["/systems/names/oldworld.json", "/systems/names/gothic.json", "/systems/names/fantasy.json", "/systems/tables/fantasy.json"]
+    nameSettings = [zweihanderNameSetting, gothicHorrorNameSetting, fantasyNameSetting]
+}

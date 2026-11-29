@@ -1,0 +1,646 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+#include "/systems/savage/core.frules"
+
+pfswAncestries = ["Human", "Dwarf", "Elf", "Gnome", "Half Elf", "Half Orc", "Halfling"]
+
+pfswClasses = ["None", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Wizard"]
+
+pfswBackgrounds = ["None", "Bard", "Cleric", "Druid", "Paladin", "Ranger", "Sorcerer", "Wizard"]
+
+pfswShowIf (flag) = if flag then visible else none
+
+pfswArcaneSkill (background) =
+    switch background
+        case "Bard" then "Performance"
+        case "Cleric" then "Faith"
+        case "Druid" then "Faith"
+        case "Paladin" then "Faith"
+        case "Ranger" then "Faith"
+        case "Sorcerer" then "Spellcasting"
+        case "Wizard" then "Spellcasting"
+        else ""
+
+pfswArcaneDie (char, background) = skillDie (char, pfswArcaneSkill (background))
+
+pfswAncestryPace (ancestry) =
+    switch ancestry
+        case "Dwarf" then 5
+        case "Gnome" then 5
+        case "Halfling" then 5
+        else 6
+
+pfswAncestrySize (ancestry) =
+    switch ancestry
+        case "Gnome" then -1
+        case "Halfling" then -1
+        else 0
+
+pfswNoStats = { Unset = 0 }
+
+pfswMinStrSides (text) =
+    switch text
+        case "d4" then 4
+        case "d6" then 6
+        case "d8" then 8
+        case "d10" then 10
+        case "d12" then 12
+        else 0
+
+pfswArmorDefault (field) =
+    switch field
+        case "Category" then "Light"
+        case "Armor" then 0
+        case "Parry" then 0
+        else ""
+
+pfswArmorStat (item, field) = valueOr (valueOr (valueOr (item.data, "pfswArmorStats", pfswNoStats), "Stats", pfswNoStats), field, pfswArmorDefault (field))
+
+pfswIsShield (item) = pfswArmorStat (item, "Category") == "Shield"
+
+pfswWornArmor (char) = max (map ((item)->if pfswIsShield (item) then 0 else pfswArmorStat (item, "Armor"), char.'Armor Worn'))
+
+pfswShieldParry (char) = max (map ((item)->if pfswIsShield (item) then pfswArmorStat (item, "Parry") else 0, char.'Armor Worn'))
+
+pfswMinStr (char) = max (map ((item)->pfswMinStrSides (pfswArmorStat (item, "Min Str")), char.'Armor Worn'))
+
+pfswArmorPenalty (char) = max (0, (pfswMinStr (char) - dieSides (char.Attributes.Strength.Die)) / 2)
+
+pfswTraitDice (char, die, extra) = ask ("Multi-action penalty", 0, (n)->ask ("Target number", swAskedRoll (dieSides (die), char.Character.'Wild Card', dieBonus (die) + char.Character.Modifier - penaltyOf (char) - extra - abs (n), char.Character.Bennies)))
+
+pfswRollFor (char, die, agility) = pfswTraitDice (char, die, if agility then pfswArmorPenalty (char) else 0)
+
+pfswAttribute (startDie, agility) = custom
+{
+    Die = string { description = "Attribute die from d4 to d12." default = startDie  keys = dieTypes }
+    Roll = integer { description = "Roll the attribute die and a d6 Wild Die, keep the best. 4 succeeds, each 4 over is a raise. Asks for a multi-action penalty and the target number." value = dieSides (Die)  valuedice = pfswRollFor (characterTable, Die, agility)  editable = none  render = Die }
+}
+
+pfswSkill (startDie, agility) = custom
+{
+    Die = string { description = "Skill die from d4 to d12. Unskilled rolls a d4 at -2." default = startDie  keys = skillDieTypes }
+    Roll = integer { description = "Roll the skill die and a d6 Wild Die, keep the best. Agility skills take the armor penalty when Strength is below the armor's Min Str." value = dieSides (Die)  valuedice = pfswRollFor (characterTable, Die, agility)  editable = none  render = Die }
+}
+
+pfswVerdict (total, target, crit) =
+    if crit then "Critical failure"
+    else if target == 0 then ""
+    else raisesText (total, target)
+
+pfswPowerShow (dieSize, wildCard, modifier, target, bennies, total, crit, keptEarlier) =
+{
+    Text = toString (total) + (if keptEarlier then " (earlier roll kept)" else "") + (if target > 0 then " vs " + toString (target) else "") + (if pfswVerdict (total, target, crit) == "" then "" else ": " + pfswVerdict (total, target, crit)) + (if crit then ", lose the Power Points and be Shaken" else "")
+    Value = total
+    Outcome = if crit then "Critical failure" else if target == 0 then "" else if total < target then "Failure" else if total < target + 4 then "Success" else "Raise"
+    Push = if bennies > 0 and not (crit) then pfswPowerDice (dieSize, wildCard, modifier, bennies - 1, total) else 0
+    PushLabel = "Spend a Benny"
+    PushSets = [{ Field = "characterTable.Character.Bennies"  Value = bennies - 1 }]
+}
+
+pfswPowerKept (dieSize, wildCard, modifier, target, bennies, best, trait, wild) =
+    pfswPowerShow (dieSize, wildCard, modifier, target, bennies, max (best, swTotal (trait, wild, wildCard, modifier)), swCrit (trait, wild) and swTotal (trait, wild, wildCard, modifier) >= best, best > swTotal (trait, wild, wildCard, modifier))
+
+pfswPowerDice (dieSize, wildCard, modifier, bennies, best) = ([dice { number = 1  sides = dieSize  explode = dieSize  label = "Arcane" }, dice { number = 1  sides = 6  explode = if wildCard then 6 else 0  label = if wildCard then "Wild" else "Fumble check"  color = if wildCard then "green" else "black" }],
+    ((baseline, throws)->pfswPowerKept (dieSize, wildCard, modifier, asked, bennies, best, first (throws).rolls, item (1, throws).rolls)))
+
+pfswPowerRoll (char, background) = ask ("Power modifiers", 0, (n)->ask ("Target number", pfswPowerDice (dieSides (pfswArcaneDie (char, background)), char.Character.'Wild Card', dieBonus (pfswArcaneDie (char, background)) + char.Character.Modifier - penaltyOf (char) - char.Powers.'Armor Interference' + n, char.Character.Bennies, -100)))
+
+pfswWeaponDefault (field) =
+    switch field
+        case "Damage" then "Str+d6"
+        case "Category" then "Melee"
+        case "AP" then 0
+        else ""
+
+pfswWeaponStat (weapon, field) = valueOr (valueOr (valueOr (weapon.data, "pfswWeaponStats", pfswNoStats), "Stats", pfswNoStats), field, pfswWeaponDefault (field))
+
+pfswThrown (weapon) = pfswWeaponStat (weapon, "Category") == "Thrown"
+
+pfswWeaponAttack (name, die, damage, kind, distance, ap) = custom
+{
+    Name = name
+    Attack = integer { description = "Roll the skill die and the Wild Die: asks for a multi-action or off-hand penalty and the target number, Parry in melee." value = dieSides (die)  valuedice = pfswRollFor (characterTable, die, true)  render = die  action = kind  reach = distance  range = distance }
+    Damage = integer { description = "Roll the damage: dice ace, and a raise on the attack adds a d6." value = 0  valuedice = swDamage (characterTable.Attributes.Strength.Die, damage)  render = damage  editable = none }
+    AP = ap
+}
+
+pfswAttackFor (char, weapon) =
+    if longRange (pfswWeaponStat (weapon, "Range")) > 0 then
+        pfswWeaponAttack (weapon.Name, skillDie (char, if pfswThrown (weapon) then "Athletics" else "Shooting"), pfswWeaponStat (weapon, "Damage"), "ranged", longRange (pfswWeaponStat (weapon, "Range")) * 2, pfswWeaponStat (weapon, "AP"))
+    else
+        pfswWeaponAttack (weapon.Name, skillDie (char, "Fighting"), pfswWeaponStat (weapon, "Damage"), "melee", if contains (toLower (pfswWeaponStat (weapon, "Notes")), "reach") then 4 else 2, pfswWeaponStat (weapon, "AP"))
+
+pfswExtraWounds (size) = if size >= 12 then 3 else if size >= 8 then 2 else if size >= 4 then 1 else 0
+
+pfswFoeState (wildCard, wounds, maxWounds) =
+    if wounds > maxWounds or (not (wildCard) and wounds > 0) then "Incapacitated"
+    else ""
+
+pfswRun (pace, die) = ([dice { number = 1  sides = dieSides (die)  label = "Running" }], ((baseline, throws)->{ Text = toString (pace + sum (first (throws).rolls)) + " inches this turn"  Value = pace + sum (first (throws).rolls) }))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Character.Bennies, Attributes, Derived, Status, Attacks, Powers] }
+
+    Character = table
+    {
+        description = "Who the hero is."
+        tableLayout = layout { columns = 4  size = wide }
+        Concept = string { description = "A short phrase for who the hero is: dwarven fighter, wandering bard, cleric of the sun goddess." }
+        Ancestry = string { description = "Human, dwarf, elf, gnome, half elf, half orc or halfling. Sets the base Pace and Size." default = "Human"  keys = pfswAncestries }
+        Class = string { description = "The class Edge taken at creation: it gives the class's abilities and opens its other Edges." default = "None"  keys = pfswClasses }
+        'Heroic Path' = string { description = "The Heroic Path the hero follows, with the benefits it gives as the hero rises in Rank." }
+        Rank = string { description = "Rank rises every four advances and opens up new Edges and powers." default = "Novice"  keys = ["Novice", "Seasoned", "Veteran", "Heroic", "Legendary"] }
+        Advances = integer { description = "Advances taken, earned at the end of sessions." default = 0  minvalue = 0  editable = live }
+        Deity = string { description = "The god the hero worships, if any. Clerics and paladins need one." }
+        'Wild Card' = bool { description = "Heroes and major villains are wild cards: they roll a Wild Die and take three wounds." default = true }
+        Bennies = integer { description = "Spend one to reroll a trait roll, soak wounds or recover from Shaken." default = 3  minvalue = 0  editable = live  indicator = "#d4b106" }
+        'New session' = button { description = "Each hero starts a session with three Bennies. Unspent ones are lost."  editable = live  onClick = updates { (root.Character.Bennies) = 3 } }
+        Modifier = modifier { description = "Bonus or penalty for the next trait roll, such as +2 on a Joker or for a gang up." default = 0  editable = live }
+    }
+
+    Attributes = table
+    {
+        description = "The five attributes, rated as dice from d4 to d12."
+        tableLayout = layout { columns = 5  size = wide }
+        Agility = pfswAttribute ("d4", true)
+        Smarts = pfswAttribute ("d4", false)
+        Spirit = pfswAttribute ("d4", false)
+        Strength = pfswAttribute ("d4", false)
+        Vigor = pfswAttribute ("d4", false)
+    }
+
+    Derived = table
+    {
+        description = "Pace, Parry, Toughness, armor and the action card."
+        tableLayout = layout { columns = 4  size = wide }
+        Pace = integer { description = "Movement in inches per turn: 6, or 5 for dwarves, gnomes and halflings, less 1 for each wound." value = max (1, pfswAncestryPace (Character.Ancestry) + 'Pace Bonus' - min (3, Status.Wounds))  editable = none }
+        'Pace Bonus' = integer { description = "From an Edge such as Fleet-Footed, or a Hindrance such as Slow." default = 0 }
+        Parry = integer { description = "What attackers must reach to hit you in melee: 2 plus half Fighting, plus a shield." value = 2 + (if skillDie (characterTable, "Fighting") == "Unskilled" then 0 else dieSides (skillDie (characterTable, "Fighting")) / 2 + dieBonus (skillDie (characterTable, "Fighting")) / 2) + pfswShieldParry (characterTable) + 'Parry Bonus'  editable = none }
+        'Parry Bonus' = integer { description = "From an Edge or a weapon." default = 0 }
+        Size = integer { description = "Size from ancestry: 0, or -1 for gnomes and halflings, plus this bonus. Size adds to Toughness." value = pfswAncestrySize (Character.Ancestry) + 'Size Bonus'  editable = none }
+        'Size Bonus' = integer { description = "Changes to Size, such as from an enlarge power." default = 0 }
+        Armor = integer { description = "The best armor worn (shields add Parry instead) plus any bonus." value = pfswWornArmor (characterTable) + 'Armor Bonus'  editable = none }
+        'Armor Bonus' = integer { description = "Natural armor or magic on top of the armor worn." default = 0 }
+        Toughness = integer { description = "Damage needed to shake you: 2 plus half Vigor, plus Size and armor." value = 2 + dieSides (Attributes.Vigor.Die) / 2 + dieBonus (Attributes.Vigor.Die) / 2 + Size + Armor + 'Toughness Bonus'  editable = none }
+        'Toughness Bonus' = integer { description = "From an Edge such as Brawny, or a dwarf's toughness." default = 0 }
+        'Armor Penalty' = integer { description = "Each die type of Strength below the heaviest armor's Min Str is -1 to Agility and Agility skills." value = pfswArmorPenalty (characterTable)  editable = none }
+        'Running Die' = string { description = "Rolled and added to Pace when running." default = "d6"  keys = ["d4", "d6", "d8", "d10", "d12"] }
+        Running = integer { description = "Pace plus the running die." value = Pace  valuedice = pfswRun (Pace, 'Running Die')  editable = none }
+        Initiative = integer { description = "Action card dealt each round. Highest card acts first; a Joker acts any time with +2." default = 0  valuedice = actionCard }
+    }
+
+    Status = table
+    {
+        description = "Shaken, wounds, fatigue and other states. Penalties stack."
+        tableLayout = layout { columns = 4  size = wide }
+        Shaken = bool { description = "Shaken: you can only move and must recover before acting fully." default = false  editable = live  indicator = "#d4b106" }
+        Wounds = integer { description = "Each wound gives -1 to rolls and Pace. A fourth wound leaves you Incapacitated." default = 0  minvalue = 0  maxvalue = 3  editable = live  indicator = "#d64545" }
+        Fatigue = integer { description = "Each level of fatigue gives -1 to rolls. Two is exhausted, three incapacitated." default = 0  minvalue = 0  maxvalue = 3  editable = live  indicator = "#e8913a" }
+        Incapacitated = bool { description = "Out of the fight, possibly bleeding out." default = false  editable = live  indicator = "#555555" }
+        Distracted = bool { description = "Distracted: -2 to all trait rolls until the end of your next turn." default = false  editable = live  indicator = "#8e5cc4" }
+        Vulnerable = bool { description = "Vulnerable: actions against you get +2." default = false  editable = live  indicator = "#e8913a" }
+        Stunned = bool { description = "Stunned: you are prone, can't act, and become distracted and vulnerable." default = false  editable = live  indicator = "#d4b106" }
+        Entangled = bool { description = "Entangled: you can't move and are distracted." default = false  editable = live  indicator = "#e8913a" }
+        Penalty = integer { description = "Total penalty to trait rolls from wounds, fatigue and being distracted." value = penaltyOf (characterTable)  editable = none }
+        'End of combat' = button
+        {
+            description = "When the fight is over: no longer shaken, distracted, vulnerable, stunned or entangled. Wounds and fatigue stay."
+            editable = live
+            onClick = updates
+            {
+                (root.Status.Shaken) = false
+                (root.Status.Distracted) = false
+                (root.Status.Vulnerable) = false
+                (root.Status.Stunned) = false
+                (root.Status.Entangled) = false
+            }
+        }
+        'Heal a wound' = button
+        {
+            description = "A wound healed by natural healing, a Healing roll or the healing power."
+            editable = live
+            onClick = updates
+            {
+                (root.Status.Wounds) = max (0, Status.Wounds - 1)
+            }
+        }
+    }
+
+    Powers = table
+    {
+        description = "Arcane Backgrounds: bards use Performance, clerics, druids, paladins and rangers Faith, sorcerers and wizards Spellcasting."
+        tableLayout = layout { columns = 3  size = wide }
+        'Arcane Background' = string { description = "Where the hero's spells come from, and which spell list they choose from." default = "None"  keys = pfswBackgrounds }
+        'Power Points' = integer { description = "Power points when rested, spent to cast spells. 10 to start, 5 more for each Power Points Edge." default = 10  minvalue = 0 }
+        'Current Power Points' = integer { description = "Power points left." default = 'Power Points'  minvalue = 0  editable = live }
+        'Armor Interference' = integer { description = "Penalty to the arcane skill for casting in armor the class doesn't allow, as the book's Arcane Background says." default = 0  minvalue = 0 }
+        'Cast a Spell' = integer { description = "Roll the arcane skill against 4. Asks for the power's modifiers and the target number. A critical failure loses the Power Points and leaves the caster Shaken." value = dieSides (pfswArcaneDie (characterTable, 'Arcane Background'))  valuedice = pfswPowerRoll (characterTable, 'Arcane Background')  render = pfswArcaneSkill ('Arcane Background') + " " + pfswArcaneDie (characterTable, 'Arcane Background')  editable = none  visible = pfswShowIf ('Arcane Background' != "None") }
+        'Rest an hour' = button { description = "Each hour of rest brings back 5 power points."  editable = live  onClick = updates { (root.Powers.'Current Power Points') = min (Powers.'Power Points', Powers.'Current Power Points' + 5) } }
+    }
+
+    Skills = table
+    {
+        description = "Skills, rated as dice. Core skills start at d4; others roll a d4 at -2 untrained."
+        tableLayout = layout { columns = 3  size = wide }
+        Athletics = pfswSkill ("d4", true)
+        'Common Knowledge' = pfswSkill ("d4", false)
+        Notice = pfswSkill ("d4", false)
+        Persuasion = pfswSkill ("d4", false)
+        Stealth = pfswSkill ("d4", true)
+        Academics = pfswSkill ("Unskilled", false)
+        Arcana = pfswSkill ("Unskilled", false)
+        Battle = pfswSkill ("Unskilled", false)
+        Boating = pfswSkill ("Unskilled", true)
+        Faith = pfswSkill ("Unskilled", false)
+        Fighting = pfswSkill ("Unskilled", true)
+        Gambling = pfswSkill ("Unskilled", false)
+        Healing = pfswSkill ("Unskilled", false)
+        Intimidation = pfswSkill ("Unskilled", false)
+        Language = pfswSkill ("Unskilled", false)
+        Performance = pfswSkill ("Unskilled", false)
+        Repair = pfswSkill ("Unskilled", false)
+        Research = pfswSkill ("Unskilled", false)
+        Riding = pfswSkill ("Unskilled", true)
+        Shooting = pfswSkill ("Unskilled", true)
+        Spellcasting = pfswSkill ("Unskilled", false)
+        Survival = pfswSkill ("Unskilled", false)
+        Taunt = pfswSkill ("Unskilled", false)
+        Thievery = pfswSkill ("Unskilled", true)
+    }
+
+    Hindrances = list
+    {
+        description = "Flaws that make life harder and earn extra points at creation."
+        source = secondary.Hindrances
+        singular = "Hindrance"
+        editable = character
+    }
+
+    Edges = list
+    {
+        description = "Ancestry abilities, the class Edge and its class abilities, and other Edges."
+        source = secondary.Edges
+        singular = "Edge"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Every weapon with its attack roll and damage. A second weapon in the off hand is -2 unless Ambidextrous: enter it as the multi-action penalty."
+        tableLayout = layout { size = wide }
+        source = concat ([pfswWeaponAttack ("Unarmed", skillDie (characterTable, "Fighting"), "Str", "melee", 2, 0)], map ((weapon)->pfswAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = pfswWeaponAttack
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    'Armor Worn' = list
+    {
+        description = "Armor and shields worn. The best armor counts for Toughness, a shield adds Parry, and the heaviest Min Str sets the armor penalty."
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Spells = list
+    {
+        description = "Spells known, chosen from the Arcane Background's spell list."
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Wealth = table
+    {
+        tableLayout = layout { columns = 2 }
+        Gold = integer { description = "Gold pieces on hand." default = 500  editable = live }
+        'Load Limit' = integer { description = "Pounds you can carry without penalty: from Strength." value = (dieSides (Attributes.Strength.Die) - 2) * 10 + dieBonus (Attributes.Strength.Die) * 20  editable = none }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Languages = string {}
+        Background = string { multiline = true }
+    }
+}
+
+pfswCreature = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Traits, Stats, Attacks] }
+    Traits = table
+    {
+        description = "The five attributes, rated as dice."
+        tableLayout = layout { columns = 5  size = wide }
+        Agility = creatureTrait ("d6")
+        Smarts = creatureTrait ("d6")
+        Spirit = creatureTrait ("d6")
+        Strength = creatureTrait ("d6")
+        Vigor = creatureTrait ("d6")
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { description = "The creature's type from the bestiary." default = "Animal"  keys = ["Aberration", "Animal", "Construct", "Dragon", "Fey", "Humanoid", "Magical beast", "Monstrous humanoid", "Ooze", "Outsider", "Plant", "Undead", "Vermin"] }
+        'Wild Card' = bool { description = "Wild cards roll a Wild Die and take three wounds before falling." default = false }
+        Pace = integer { description = "Movement in inches per turn." default = 6 }
+        Parry = integer { description = "What attackers must reach to hit in melee." default = 5 }
+        Toughness = integer { description = "Damage needed to shake it, armor included." default = 5 }
+        Armor = integer { description = "The armor part of Toughness." default = 0  minvalue = 0 }
+        Size = integer { description = "Large monsters take more wounds: one more at Size 4, two at 8, three at 12." default = 0 }
+        Shaken = bool { default = false  editable = live  indicator = "#d4b106" }
+        Wounds = integer { description = "Wounds taken. Extras are out at one." default = 0  minvalue = 0  maxvalue = 7  editable = live  indicator = "#d64545" }
+        'Max Wounds' = integer { description = "Wounds a wild card takes before going down." value = 3 + pfswExtraWounds (Size)  editable = none }
+        State = string { value = pfswFoeState ('Wild Card', Wounds, 'Max Wounds')  visible = none  indicator = "#555555" }
+        Initiative = integer { description = "Action card dealt each round." default = 0  valuedice = actionCard }
+    }
+    'Skill Dice' = keyvalues
+    {
+        description = "The creature's skill dice."
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Fighting", "Notice", "Intimidation"]
+        valueType = custom
+        {
+            Die = string { default = "d6"  keys = skillDieTypes }
+            Roll = integer { value = dieSides (Die)  valuedice = creatureRoll (Die, Stats.'Wild Card', Stats.Wounds)  editable = none  render = Die }
+        }
+    }
+    Attacks = list
+    {
+        description = "Claws, bites, breath and weapons: roll the skill, then the damage."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Die = string { description = "Fighting, Shooting or Athletics die." default = "d8"  keys = skillDieTypes }
+            Attack = integer { value = dieSides (Die)  valuedice = creatureRoll (Die, Stats.'Wild Card', Stats.Wounds)  editable = none  render = Die  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range }
+            Damage = string { default = "Str+d6" }
+            'Damage Roll' = integer { value = 0  valuedice = swDamage (Traits.Strength.Die, Damage)  render = Damage  editable = none }
+            AP = integer { default = 0  minvalue = 0 }
+            Range = integer { description = "Long range in yards; 0 for melee." default = 0  minvalue = 0 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { multiline = true }
+        Treasure = string { multiline = true }
+    }
+}
+
+pfswCompanion = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/pfsw/companion-entity.svg"  important = [Traits, Stats, Attacks] }
+    Traits = table
+    {
+        description = "The companion's five attributes, rated as dice."
+        tableLayout = layout { columns = 5  size = wide }
+        Agility = creatureTrait ("d8")
+        Smarts = creatureTrait ("d6")
+        Spirit = creatureTrait ("d6")
+        Strength = creatureTrait ("d6")
+        Vigor = creatureTrait ("d6")
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "A druid's or ranger's animal companion, a wizard's familiar, or a paladin's mount." default = "Animal companion"  keys = ["Animal companion", "Familiar", "Mount", "Hireling"] }
+        Animal = string { description = "Wolf, hawk, horse, cat, toad, raven." default = "Wolf" }
+        'Wild Card' = bool { description = "Companions are extras unless an Edge makes them wild cards." default = false }
+        Pace = integer { description = "Movement in inches per turn." default = 8 }
+        Parry = integer { default = 6 }
+        Toughness = integer { default = 5 }
+        Size = integer { default = 0 }
+        Shaken = bool { default = false  editable = live  indicator = "#d4b106" }
+        Wounds = integer { description = "Wounds taken. An extra is out at one." default = 0  minvalue = 0  maxvalue = 4  editable = live  indicator = "#d64545" }
+        State = string { value = pfswFoeState ('Wild Card', Wounds, 3)  visible = none  indicator = "#555555" }
+        Initiative = integer { description = "A companion acts on its master's card." default = 0  valuedice = actionCard }
+    }
+    'Skill Dice' = keyvalues
+    {
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Athletics", "Fighting", "Notice"]
+        valueType = custom
+        {
+            Die = string { default = "d6"  keys = skillDieTypes }
+            Roll = integer { value = dieSides (Die)  valuedice = creatureRoll (Die, Stats.'Wild Card', Stats.Wounds)  editable = none  render = Die }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Bite" }
+            Die = string { default = "d6"  keys = skillDieTypes }
+            Attack = integer { value = dieSides (Die)  valuedice = creatureRoll (Die, Stats.'Wild Card', Stats.Wounds)  editable = none  render = Die  action = "melee"  reach = 2 }
+            Damage = string { default = "Str+d4" }
+            'Damage Roll' = integer { value = 0  valuedice = swDamage (Traits.Strength.Die, Damage)  render = Damage  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Master = string {}
+        Abilities = string { description = "Tricks, the familiar's gift to its master, special senses." multiline = true }
+    }
+}
+
+pfswWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string { default = "Melee"  keys = ["Melee", "Bow", "Crossbow", "Thrown", "Sling", "Firearm", "Siege"] }
+        Damage = string { default = "Str+d6" }
+        Range = string { description = "Short, medium and long range in inches, such as 12/24/48." }
+        AP = integer { default = 0  minvalue = 0 }
+        ROF = integer { default = 1  minvalue = 0 }
+        'Min Str' = string {}
+        Weight = string {}
+        Cost = string {}
+        Notes = string { description = "Reach, Parry bonus, two hands, and the like." }
+    }
+}
+
+pfswArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string { default = "Light"  keys = ["Light", "Medium", "Heavy", "Shield"] }
+        Armor = integer { description = "Added to Toughness. Shields don't add armor here." default = 0  minvalue = 0 }
+        Parry = integer { description = "Parry bonus for a shield." default = 0  minvalue = 0 }
+        'Min Str' = string { description = "Strength die needed to wear it without penalty." default = "None"  keys = ["None", "d4", "d6", "d8", "d10", "d12"] }
+        Weight = string {}
+        Cost = string {}
+        Notes = string {}
+    }
+}
+
+pfswGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string { default = "Gear"  keys = ["Gear", "Tools", "Food", "Clothing", "Potion", "Scroll", "Wand", "Magic item", "Mount"] }
+        Weight = string {}
+        Cost = string {}
+        Notes = string {}
+    }
+}
+
+pfswEdgeStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }, filter { name = "Class" prefix = "" filter = Stats.Class }]
+    }
+    Stats = table
+    {
+        Category = string { keys = ["Ancestry", "Class", "Background", "Combat", "Leadership", "Power", "Professional", "Social", "Legendary"] }
+        Class = string { description = "The class whose Edge tree it belongs to, or Any." default = "Any"  keys = ["Any", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Wizard"] }
+        Requirements = string {}
+    }
+}
+
+pfswHindranceStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Severity }
+        filters = [filter { name = "Severity" prefix = "" filter = Stats.Severity }]
+    }
+    Stats = table
+    {
+        Severity = string { keys = ["Minor", "Major", "Minor or Major"] }
+    }
+}
+
+pfswSpellStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Rank }
+        filters = [filter { name = "Rank" prefix = "" filter = Stats.Rank }, filter { name = "Spell list" prefix = "" filter = Stats.'Spell List' }]
+    }
+    Stats = table
+    {
+        Rank = string { keys = ["Novice", "Seasoned", "Veteran", "Heroic", "Legendary"] }
+        'Spell List' = string { description = "The Arcane Background lists the spell is on." }
+        Power = string { description = "The power the spell is made from, for its rules." }
+        'Power Points' = string {}
+        Range = string {}
+        Duration = string {}
+        Trappings = string { description = "How it looks and feels." }
+    }
+}
+
+pfswNameSetting = nameSetting
+{
+    name = "Savage fantasy"
+    characters = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Fantasy folk" variant = "Elf" }, generator { library = "Fantasy folk" variant = "Dwarf" }, generator { library = "Fantasy folk" variant = "Halfling" }, generator { library = "Fantasy folk" variant = "Gnome" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    Location = [generator { library = "Fantasy places" variant = "Village" }, generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Tavern" }, generator { library = "Fantasy places" variant = "Castle" }, generator { library = "Fantasy places" variant = "Temple" }, generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Fantasy places" variant = "Wilds" }]
+    Companions = generator { library = "Fantasy folk" variant = "Monster" }
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armor = generator { library = "Fantasy things" variant = "Armour" }
+    Gear = [generator { library = "Fantasy things" variant = "Artifact" }, generator { library = "Fantasy things" variant = "Potion" }]
+}
+
+PathfinderSavageWorlds = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a hero"
+            topic = "Getting started"
+            text = ["Pick an ancestry, then a class Edge: barbarian, bard, cleric, druid, fighter, monk, paladin, ranger, rogue, sorcerer or wizard. Casters also set their Arcane Background, which picks the arcane skill and the spell list."]
+        },
+        hint
+        {
+            title = "Trait rolls"
+            topic = "Play"
+            text = ["Roll the trait die and the Wild Die, keep the best, and aim for 4, or Parry in melee. Each roll first asks for a multi-action penalty, then the target number. Dice ace and roll again; each 4 over is a raise. Both dice on 1 is a critical failure."]
+        },
+        hint
+        {
+            title = "Action cards"
+            topic = "Initiative"
+            text = ["Add the 54-card deck to the session and use Deal initiative each round. Ace acts first, ties go spades, hearts, diamonds, clubs, and a Joker acts any time with +2 to trait and damage rolls. Shuffle after a Joker."]
+            deck = "54-card deck"
+        },
+        hint
+        {
+            title = "Bennies"
+            topic = "Play"
+            text = ["Three per session, more for good play. Spend one in the roll window to reroll and keep the better total, or to soak wounds."]
+        },
+        hint
+        {
+            title = "Spells"
+            topic = "Powers"
+            text = ["Casting rolls the arcane skill and spends Power Points. Each hour of rest brings back 5. Spells come from the Arcane Background's spell list; record them in Spells."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 2
+    characters = characterTable
+    creatures = pfswCreature
+    Companions = pfswCompanion
+    Weapons = pfswWeaponStats
+    Armor = pfswArmorStats
+    Gear = pfswGearStats
+    Edges = pfswEdgeStats
+    Hindrances = pfswHindranceStats
+    Spells = pfswSpellStats
+    secondaryTypes = ["Weapons", "Armor", "Gear", "Edges", "Hindrances", "Spells"]
+    extraEntityTypes = [entityTypeDescription ("Companions", "companion", true, "/systems/pfsw/companion-entity.svg", [])]
+    description = "Pathfinder for Savage Worlds: Savage Worlds fantasy with ancestries, class Edges, Arcane Backgrounds with spell lists and Power Points, armor Min Str and action cards"
+    initiativeCompare (item1, item2) = compare (cardOrder (item1), cardOrder (item2))
+    initiativeDeck = "54-card deck"
+    quickdice = [1d4, 1d6, 1d8, 1d10, 1d12, 1d20]
+    cssFiles = ["/systems/pfsw/pfsw.css"]
+    libraries = ["/systems/cards/standard.json", "/systems/names/fantasy.json"]
+    nameSettings = [pfswNameSetting]
+}

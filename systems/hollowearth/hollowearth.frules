@@ -1,0 +1,558 @@
+#include "/systems/common.frules"
+
+hexSuccesses (rolls) = count (filter ((x)->mod (x, 2) == 0, rolls))
+
+hexPlural (n) = if n == 1 then " success" else " successes"
+
+hexCheckText (successes, difficulty) =
+    toString (successes) + hexPlural (successes)
+    + (if difficulty > 0 then " vs " + toString (difficulty) + ": " + (if successes >= difficulty then "Success" + (if successes > difficulty then ", " + toString (successes - difficulty) + " extra" else "") else "Failure") else "")
+
+hexCheckResult (successes, difficulty) =
+{
+    Text = hexCheckText (successes, difficulty)
+    Value = successes
+    Outcome = if difficulty > 0 then (if successes >= difficulty then "Success" else "Failure") else ""
+}
+
+hexPool (pool) = ([dice { number = max (0, pool)  sides = 6 }], ((baseline, throws)->hexCheckResult (hexSuccesses (first (throws).rolls), asked)))
+
+hexPlainPool (pool) = ([dice { number = max (0, pool)  sides = 6 }], ((baseline, throws)->hexCheckResult (hexSuccesses (first (throws).rolls), 0)))
+
+hexCheck (pool) = ask ("Bonus dice", 0, (n)->ask ("Difficulty", hexPool (pool + n)))
+
+hexDefenseRoll (pool) = ask ("Bonus dice", 0, (n)->hexPlainPool (pool + n))
+
+hexDamageWord (kind) = if kind == "N" then "nonlethal" else "lethal"
+
+hexAttackText (successes, defense, defended, kind) =
+    toString (successes) + hexPlural (successes)
+    + (if defended then " vs " + toString (defense) + " Defense: " + (if successes > defense then "Hit, " + toString (successes - defense) + " " + hexDamageWord (kind) + " damage" else "Miss") else ", " + hexDamageWord (kind))
+
+hexAttackResult (successes, defense, defended, kind) =
+{
+    Text = hexAttackText (successes, defense, defended, kind)
+    Value = successes
+    Outcome = if defended then (if successes > defense then "Hit" else "Miss") else ""
+}
+
+hexAttackDice (pool, kind) = ([dice { number = max (0, pool)  sides = 6 }], ((baseline, throws)->hexAttackResult (hexSuccesses (first (throws).rolls), asked, answered, kind)))
+
+hexAttack (pool, kind) = ask ("Bonus dice", 0, (n)->ask ("Defense successes", hexAttackDice (pool + n, kind)))
+
+hexInitiativeResult (successes, rating, dex) =
+{
+    Text = toString (successes) + hexPlural (successes) + " (Initiative " + toString (rating) + ", Dex " + toString (dex) + ")"
+    Value = successes
+}
+
+hexInitiative (rating, dex) = ([dice { number = max (0, rating)  sides = 6 }], ((baseline, throws)->hexInitiativeResult (hexSuccesses (first (throws).rolls), rating, dex)))
+
+hexInitiativeOrder (text) =
+    bonusWithValue ([[text]], "^([0-9]+)") * 10000
+    + bonusWithValue ([[text]], "Initiative ([0-9]+)") * 100
+    + bonusWithValue ([[text]], "Dex ([0-9]+)")
+
+hexAverage (rating) = toString (max (0, rating) / 2) + (if mod (max (0, rating), 2) == 1 then "+" else "")
+
+hexRating (base, levels, bonus) = if levels > 0 then base + levels + bonus else max (0, base - 2 + bonus)
+
+hexAttr (char, attrName) =
+    switch attrName
+        case "Body" then char.Attributes.Body
+        case "Dexterity" then char.Attributes.Dexterity
+        case "Strength" then char.Attributes.Strength
+        case "Charisma" then char.Attributes.Charisma
+        case "Intelligence" then char.Attributes.Intelligence
+        else char.Attributes.Willpower
+
+hexSkillAttr (skillName) =
+    switch skillName
+        case "Archery" then "Dexterity"
+        case "Firearms" then "Dexterity"
+        case "Drive" then "Dexterity"
+        case "Larceny" then "Dexterity"
+        case "Pilot" then "Dexterity"
+        case "Ride" then "Dexterity"
+        case "Stealth" then "Dexterity"
+        case "Athletics" then "Strength"
+        case "Brawl" then "Strength"
+        case "Melee" then "Strength"
+        case "Animal Handling" then "Charisma"
+        case "Bureaucracy" then "Charisma"
+        case "Con" then "Charisma"
+        case "Diplomacy" then "Charisma"
+        case "Intimidation" then "Charisma"
+        case "Performance" then "Charisma"
+        case "Streetwise" then "Charisma"
+        else "Intelligence"
+
+hexNoSkill = { Levels = 0 }
+
+hexSkillLevels (char, skillName) = valueOr (valueOr (char.Skills, skillName, hexNoSkill), "Levels", 0)
+
+hexSkillBonus (char, skillName) = valueOr (valueOr (char.Skills, skillName, hexNoSkill), "Bonus", 0)
+
+hexSkillRating (char, skillName) = hexRating (hexAttr (char, hexSkillAttr (skillName)), hexSkillLevels (char, skillName), hexSkillBonus (char, skillName))
+
+hexSkill (attrName) = custom
+{
+    Base = integer { description = "The skill's attribute." value = hexAttr (characterTable, attrName)  editable = none }
+    Levels = integer { description = "Skill levels bought, 0 to 5. Without levels the attribute rolls at -2." default = 0  minvalue = 0  maxvalue = 6 }
+    Bonus = integer { description = "Bonus from talents such as Skill Aptitude." default = 0 }
+    Rating = integer { description = "Base plus levels: roll this many dice, each even die is a success." value = hexRating (Base, Levels, Bonus)  valuedice = hexCheck (hexRating (Base, Levels, Bonus))  editable = none }
+    Average = string { description = "Half the rating, taken as successes instead of rolling when there is no pressure." value = hexAverage (hexRating (Base, Levels, Bonus))  editable = none }
+    Specialty = string { description = "A narrow field of the skill that rolls one more die." }
+    Spec = integer { description = "The rating with the specialty, one die more." value = hexRating (Base, Levels, Bonus) + 1  valuedice = hexCheck (hexRating (Base, Levels, Bonus) + 1)  editable = none }
+}
+
+hexNoStats = { Stats = { Unset = 0 } }
+
+hexWeaponStat (weapon, field, fallback) = valueOr (valueOr (valueOr (weapon.data, "hexWeapon", hexNoStats), "Stats", hexNoStats.Stats), field, fallback)
+
+hexFirstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+hexWeaponAttack (weaponName, pool, kind, damageKind, rangeFeet, rating) = custom
+{
+    Name = weaponName
+    Attack = integer { value = pool  valuedice = hexAttack (pool, damageKind)  action = kind  reach = 5  range = rangeFeet  editable = none }
+    Average = hexAverage (pool)
+    Damage = toString (rating) + damageKind
+}
+
+hexAttackFor (char, weapon) =
+    if hexWeaponStat (weapon, "Skill", "Melee") == "Firearms" or hexWeaponStat (weapon, "Skill", "Melee") == "Archery" or hexWeaponStat (weapon, "Skill", "Melee") == "Athletics" then
+        hexWeaponAttack (weapon.Name, hexSkillRating (char, hexWeaponStat (weapon, "Skill", "Melee")) + hexWeaponStat (weapon, "Damage", 1) - char.Secondary.Size, "ranged", hexWeaponStat (weapon, "Type", "L"), hexFirstNumber (hexWeaponStat (weapon, "Range", "")), hexWeaponStat (weapon, "Damage", 1))
+    else
+        hexWeaponAttack (weapon.Name, hexSkillRating (char, hexWeaponStat (weapon, "Skill", "Melee")) + hexWeaponStat (weapon, "Damage", 1) - char.Secondary.Size, "melee", hexWeaponStat (weapon, "Type", "L"), 0, hexWeaponStat (weapon, "Damage", 1))
+
+hexHealthState (health, lethal, nonlethal) =
+    if health - lethal <= -5 then "Dead"
+    else if health - lethal - nonlethal < 0 then "Unconscious"
+    else if lethal + nonlethal > 0 then "Hurt"
+    else ""
+
+hexArchetypes = ["Academic", "Adventurer", "Aristocrat", "Celebrity", "Criminal", "Dilettante", "Explorer", "Fortune Hunter", "Hunter", "Journalist", "Mystic", "Primitive", "Scientist", "Soldier", "Spy", "Other"]
+
+hexMotivations = ["Duty", "Faith", "Fame", "Greed", "Justice", "Love", "Power", "Redemption", "Revenge", "Survival", "Truth", "Other"]
+
+hexAttributeTotal (char) = char.Attributes.Body + char.Attributes.Dexterity + char.Attributes.Strength + char.Attributes.Charisma + char.Attributes.Intelligence + char.Attributes.Willpower
+
+hexCreation = wizard {
+    name = "Create character"
+    creation = true
+    steps = [
+        step {
+            title = "Concept"
+            text = "Pick an archetype, the kind of person the character is, and a motivation, what drives them. Acting on the motivation earns Style."
+            blocks = [Character]
+        },
+        step {
+            title = "Primary attributes"
+            text = "Spread 15 points over the six attributes. 1 is weak, 2 is average, 3 is good, 5 is the human peak."
+            blocks = [Attributes]
+            blocked = if hexAttributeTotal (characterTable) != 15 then "Use exactly 15 points; you have used " + toString (hexAttributeTotal (characterTable)) else ""
+        },
+        step {
+            title = "Skills"
+            text = "Spend 15 points on skill levels, at most 5 in a skill. A specialty costs a point and adds a die for its narrow field."
+            blocks = [Skills]
+        },
+        step {
+            title = "Talents, resources and flaws"
+            text = "Take one talent or resource, and one flaw. The flaw earns Style whenever it gets the character into trouble."
+            blocks = [Talents, Resources, Flaws]
+            result = [ set { field = Character.Style  value = 3 } ]
+        }
+    ]
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Secondary, Wounds, Attacks]  wizards = [hexCreation] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string {}
+        Archetype = string { description = "What kind of person the character is: explorer, scientist, soldier. It has no rules of its own." default = "Explorer"  keys = hexArchetypes }
+        Motivation = string { description = "What drives the character. Acting on it in play earns Style points." default = "Truth"  keys = hexMotivations }
+        Style = integer { description = "Style points: spend one per bonus die, two to raise a talent for one roll or to cut 1 damage from an attack. Earned by playing the motivation and flaws." default = 3  minvalue = 0  editable = live }
+        Age = integer { default = 30 }
+        Nationality = string {}
+        Experience = integer { description = "Experience points to spend on attributes, skills and talents." default = 0  minvalue = 0  editable = live }
+        Description = string { multiline = true }
+    }
+
+    Attributes = table
+    {
+        description = "Primary attributes, from 1 (weak) to 5 (exceptional) for humans."
+        tableLayout = layout { columns = 2 }
+        Body = integer { description = "Toughness and endurance. Gives Stun and Health." default = 2  minvalue = 1  maxvalue = 6  valuedice = hexCheck (Body) }
+        Charisma = integer { description = "Presence and charm, for social skills." default = 2  minvalue = 0  maxvalue = 6  valuedice = hexCheck (Charisma) }
+        Dexterity = integer { description = "Agility and reflexes, for shooting, stealth and Defense." default = 2  minvalue = 1  maxvalue = 6  valuedice = hexCheck (Dexterity) }
+        Intelligence = integer { description = "Knowledge, wits and reasoning. Adds to Initiative and Perception." default = 2  minvalue = 0  maxvalue = 6  valuedice = hexCheck (Intelligence) }
+        Strength = integer { description = "Muscle, for melee, brawling and Move." default = 2  minvalue = 1  maxvalue = 6  valuedice = hexCheck (Strength) }
+        Willpower = integer { description = "Courage and resolve. Adds to Perception and Health." default = 2  minvalue = 0  maxvalue = 6  valuedice = hexCheck (Willpower) }
+    }
+
+    Secondary = table
+    {
+        description = "Secondary attributes, worked out from the primary ones."
+        tableLayout = layout { columns = 2 }
+        Size = integer { description = "0 for a grown human, -1 for a child, up to 4 or more for a big dinosaur. Lowers attacks and Defense, raises Health." default = 0  minvalue = -4  maxvalue = 8 }
+        Move = integer { description = "Strength plus Dexterity: feet in fives a character can move in a turn." value = Attributes.Strength + Attributes.Dexterity + Modifiers.'Move bonus'  editable = none }
+        Perception = integer { description = "Intelligence plus Willpower: noticing things, and spotting hidden foes." value = Attributes.Intelligence + Attributes.Willpower + Modifiers.'Perception bonus'  valuedice = hexCheck (Attributes.Intelligence + Attributes.Willpower + Modifiers.'Perception bonus')  editable = none }
+        Initiative = integer { description = "Dexterity plus Intelligence: roll it, most successes act first; ties go to the higher rating, then Dexterity." value = Attributes.Dexterity + Attributes.Intelligence + Modifiers.'Initiative bonus'  valuedice = hexInitiative (Attributes.Dexterity + Attributes.Intelligence + Modifiers.'Initiative bonus', Attributes.Dexterity)  editable = none }
+        Defense = integer { description = "Body plus Dexterity minus Size, plus armour: roll it against each attack." value = Attributes.Body + Attributes.Dexterity - Size + Modifiers.Armor + Modifiers.'Defense bonus'  valuedice = hexDefenseRoll (Attributes.Body + Attributes.Dexterity - Size + Modifiers.Armor + Modifiers.'Defense bonus')  editable = none }
+        'Passive Defense' = integer { description = "Half Defense, used when the character can't or doesn't roll." value = max (0, Attributes.Body + Attributes.Dexterity - Size + Modifiers.Armor + Modifiers.'Defense bonus') / 2  editable = none }
+        Stun = integer { description = "Body: one attack doing more damage than this stuns for a turn; more than twice this knocks out." value = Attributes.Body + Modifiers.'Stun bonus'  editable = none }
+        Health = integer { description = "Body plus Willpower plus Size: damage the character can take before going down." value = Attributes.Body + Attributes.Willpower + Size + Modifiers.'Health bonus'  editable = none }
+    }
+
+    Wounds = table
+    {
+        description = "Lethal and nonlethal damage. Below 0 Health the character is out; at -5 from lethal damage, dead."
+        tableLayout = layout { columns = 2 }
+        Lethal = integer { description = "Damage from blades, bullets, teeth and claws. Heals slowly." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Nonlethal = integer { description = "Damage from fists, falls and exhaustion. Heals quickly." default = 0  minvalue = 0  editable = live  indicator = "#e8913a" }
+        Remaining = integer { description = "Health left after both kinds of damage." value = Secondary.Health - Lethal - Nonlethal  editable = none }
+        Stunned = bool { description = "Took more damage from one attack than Stun: loses the next action." default = false  editable = live  indicator = "#d4b106" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        State = string { value = hexHealthState (Secondary.Health, Lethal, Nonlethal)  visible = none  indicator = "#555555" }
+        'Day of rest' = button
+        {
+            description = "A day of rest clears nonlethal damage and heals one point of lethal damage."
+            editable = live
+            onClick = updates
+            {
+                (root.Wounds.Nonlethal) = 0
+                (root.Wounds.Lethal) = max (0, Lethal - 1)
+                (root.Wounds.Stunned) = false
+            }
+        }
+    }
+
+    Modifiers = table
+    {
+        description = "Bonuses from talents and armour to the secondary attributes."
+        tableLayout = layout { columns = 4  size = wide }
+        Armor = integer { description = "Armour rating, added to Defense." default = 0  minvalue = 0 }
+        'Defense bonus' = integer { default = 0 }
+        'Initiative bonus' = integer { default = 0 }
+        'Perception bonus' = integer { default = 0 }
+        'Move bonus' = integer { default = 0 }
+        'Stun bonus' = integer { default = 0 }
+        'Health bonus' = integer { default = 0 }
+    }
+
+    Skills = table
+    {
+        description = "Each skill rolls its attribute plus levels. A specialty rolls one die more."
+        tableLayout = layout { size = wide }
+        'Animal Handling' = hexSkill ("Charisma")
+        Archery = hexSkill ("Dexterity")
+        Athletics = hexSkill ("Strength")
+        Brawl = hexSkill ("Strength")
+        Bureaucracy = hexSkill ("Charisma")
+        Con = hexSkill ("Charisma")
+        Diplomacy = hexSkill ("Charisma")
+        Drive = hexSkill ("Dexterity")
+        Empathy = hexSkill ("Intelligence")
+        Firearms = hexSkill ("Dexterity")
+        Gambling = hexSkill ("Intelligence")
+        Intimidation = hexSkill ("Charisma")
+        Investigation = hexSkill ("Intelligence")
+        Larceny = hexSkill ("Dexterity")
+        Linguistics = hexSkill ("Intelligence")
+        Medicine = hexSkill ("Intelligence")
+        Melee = hexSkill ("Strength")
+        Performance = hexSkill ("Charisma")
+        Pilot = hexSkill ("Dexterity")
+        Ride = hexSkill ("Dexterity")
+        Science = hexSkill ("Intelligence")
+        Stealth = hexSkill ("Dexterity")
+        Streetwise = hexSkill ("Charisma")
+        Survival = hexSkill ("Intelligence")
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Resources = list
+    {
+        source = secondary.Resources
+        singular = "Resource"
+        editable = character
+    }
+
+    Flaws = list
+    {
+        source = secondary.Flaws
+        singular = "Flaw"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Skill plus the weapon's damage rating, minus Size. Enter the target's Defense successes to get the damage."
+        tableLayout = layout { size = wide }
+        source = concat ([hexWeaponAttack ("Punch", hexSkillRating (characterTable, "Brawl") - Secondary.Size, "melee", "N", 0, 0)], map ((weapon)->hexAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = hexWeaponAttack
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Languages = string { multiline = true }
+        History = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attacks, 'Dice pools'] }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Human"  keys = ["Human", "Animal", "Dinosaur", "Beastman", "Monster", "Other"] }
+        Archetype = string { default = "Soldier" }
+        Motivation = string { default = "Duty" }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Body = integer { default = 2  valuedice = hexCheck (Body) }
+        Dexterity = integer { default = 2  valuedice = hexCheck (Dexterity) }
+        Strength = integer { default = 2  valuedice = hexCheck (Strength) }
+        Charisma = integer { default = 1  valuedice = hexCheck (Charisma) }
+        Intelligence = integer { default = 1  valuedice = hexCheck (Intelligence) }
+        Willpower = integer { default = 2  valuedice = hexCheck (Willpower) }
+        Size = integer { description = "0 for a human, 4 for a tyrannosaur." default = 0 }
+        Move = integer { default = 4 }
+        Perception = integer { default = 4  valuedice = hexCheck (Perception) }
+        Initiative = integer { default = 4  valuedice = hexInitiative (Initiative, Dexterity) }
+        Defense = integer { default = 4  valuedice = hexDefenseRoll (Defense) }
+        Stun = integer { default = 2 }
+        Health = integer { default = 4 }
+        Lethal = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Nonlethal = integer { default = 0  minvalue = 0  editable = live  indicator = "#e8913a" }
+        Down = string { value = hexHealthState (Health, Lethal, Nonlethal)  visible = none  indicator = "#555555" }
+    }
+    Attacks = keyvalues
+    {
+        description = "Each attack's full pool, with the weapon and Size already counted."
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Bite", "Claw"]
+        valueType = custom
+        {
+            Attack = integer { default = 6  valuedice = hexAttack (Attack, Type)  action = if Range > 0 then "ranged" else "melee"  reach = 5  range = Range }
+            Type = string { default = "L"  keys = ["L", "N"] }
+            Range = integer { description = "Range in feet for a ranged attack, 0 for melee." default = 0 }
+        }
+    }
+    'Dice pools' = keyvalues
+    {
+        description = "Skill ratings the creature rolls."
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Stealth", "Survival"]
+        valueType = custom
+        {
+            Rating = integer { default = 4  valuedice = hexCheck (Rating) }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Talents = string { multiline = true }
+        Flaws = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+hexVehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/hollowearth/vehicle.svg"  important = [Vehicle, 'Vehicle weapons'] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Car"  keys = ["Car", "Truck", "Motorcycle", "Aircraft", "Airship", "Boat", "Ship", "Other"] }
+        Size = integer { description = "Vehicles are big: a car is about 2, an airship 8 or more." default = 2 }
+        Defense = integer { description = "Rolled against attacks; the driver's skill can stand in for it." default = 2  valuedice = hexDefenseRoll (Defense) }
+        Structure = integer { description = "Damage the vehicle can take before it is wrecked." default = 10 }
+        Damage = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Wrecked = string { value = if Damage >= Structure then "Wrecked" else ""  visible = none  indicator = "#555555" }
+        Speed = integer { description = "Top speed in miles per hour." default = 60 }
+        Handling = integer { description = "Bonus or penalty dice on Drive or Pilot rolls." default = 0 }
+        Crew = integer { default = 1 }
+        Passengers = integer { default = 3 }
+    }
+    'Vehicle weapons' = keyvalues
+    {
+        singular = "Weapon"
+        editablekeys = character
+        keys = []
+        valueType = custom
+        {
+            Attack = integer { default = 8  valuedice = hexAttack (Attack, "L")  action = "ranged"  range = Range }
+            Range = integer { description = "Range in feet." default = 300 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+hexWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The skill the weapon is used with." default = "Melee"  keys = ["Brawl", "Melee", "Firearms", "Archery", "Athletics"] }
+        Damage = integer { description = "Damage rating: dice added to the attack." default = 1 }
+        Type = string { description = "L for lethal, N for nonlethal." default = "L"  keys = ["L", "N"] }
+        Strength = string { description = "Strength needed to use it well." }
+        Range = string { description = "Range in feet, such as 100 ft." }
+        Capacity = string {}
+        Rate = string { description = "Shots per turn, or auto fire." }
+        Speed = string { description = "How fast it reloads." }
+    }
+}
+
+hexTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Combat"  keys = ["Combat", "Mental", "Physical", "Social", "Skill", "Supernatural"] }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 3 }
+        Prerequisites = string {}
+    }
+}
+
+hexResource = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/place.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Wealth"  keys = ["Allies", "Artifact", "Contacts", "Fame", "Followers", "Mentor", "Rank", "Refuge", "Status", "Wealth"] }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 5 }
+    }
+}
+
+hexFlaw = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/stop.svg" }
+    Stats = table
+    {
+        Style = string { description = "When the flaw earns a Style point." }
+    }
+}
+
+hexGear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Bonus = string { description = "Bonus dice it gives, such as +2 Medicine." }
+        Cost = string {}
+    }
+}
+
+hexPulpNameSetting = nameSetting
+{
+    name = "Pulp expedition"
+    characters = [generator { library = "Pulp adventure" variant = "Explorer" }, generator { library = "Pulp adventure" variant = "Adventuress" }]
+    creatures = [generator { library = "Pulp adventure" variant = "Villain" }, generator { library = "Pulp adventure" variant = "Native" }, generator { library = "Pulp adventure" variant = "Explorer" }]
+    Location = [generator { library = "Pulp adventure" variant = "Lost place" }, generator { library = "Pulp adventure" variant = "Expedition" }]
+    Vehicles = generator { library = "Pulp adventure" variant = "Airship" }
+}
+
+HollowEarthExpedition = system
+{
+    hints = [
+        hint
+        {
+            title = "Explorers of the hidden world"
+            topic = "Getting started"
+            text = ["Pick an archetype and a motivation, spread 15 points over six attributes and 15 over skills, and take a talent or resource and a flaw. Everyone starts with 3 Style points.", "The creation wizard walks through these steps."]
+        },
+        hint
+        {
+            title = "Rolling dice"
+            topic = "Play"
+            text = ["Roll as many d6 as the rating; every even die is a success. Meet the difficulty to succeed (2 is easy, 3 average, 4 hard). Before the roll, enter bonus dice (Style points buy one each) and the difficulty.", "When there is no pressure, take the average instead: half the rating in successes, no roll."]
+        },
+        hint
+        {
+            title = "Attack and Defense"
+            topic = "Combat"
+            text = ["The attacker rolls skill plus weapon damage, the target rolls Defense. Each attack success over the Defense successes is a point of damage, lethal or nonlethal by the weapon. Enter the Defense successes when attacking to see the damage.", "More damage than Stun from one attack stuns; more than twice Stun knocks out. Below 0 Health the character is out, at -5 from lethal damage dead."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative and count successes. Most goes first; ties go to the higher rating, then Dexterity."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = hexVehicleTable
+    Weapons = hexWeapon
+    Talents = hexTalent
+    Resources = hexResource
+    Flaws = hexFlaw
+    Gear = hexGear
+    secondaryTypes = ["Weapons", "Talents", "Resources", "Flaws", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/hollowearth/vehicle.svg", [])]
+    description = "Hollow Earth Expedition: 1930s pulp adventure in a lost world inside the Earth, Ubiquity d6 pools where even dice succeed"
+    initiativeCompare (item1, item2) = compare (hexInitiativeOrder (item1), hexInitiativeOrder (item2))
+    quickdice = [1d6, 2d6, 4d6, 6d6]
+    cssFiles = ["/systems/hollowearth/hollowearth.css"]
+    libraries = ["/systems/names/pulp.json", "/systems/names/spies.json", "/systems/tables/modern.json"]
+    nameSettings = [hexPulpNameSetting]
+}
