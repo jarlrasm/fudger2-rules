@@ -565,6 +565,54 @@ rulesetConfiguration =
 
 `important = [...]` in the same block lists the fields shown in the compact "important only" view (the session sidebar) for entities that have not marked their own. Name tables (`Combat`) or single rows (`Combat.HP`). Pick what matters most in combat, e.g. `rulesetConfiguration = { important = [Combat, Attributes, Conditions] }`. Fields among them that are `editable = live` can be edited in that view.
 
+### Wizards
+
+`wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "New character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button on the sheet for as long as `available` is true, such as a level up wizard.
+
+Write each wizard as its own top-level `wizard { ... }` and list them by name. A top-level value without parameters is worked out once when the rules load, which would turn a list of wizards into plain data.
+
+```
+makeCharacter = wizard {
+    name = "Create character"
+    creation = true
+    steps = [
+        step {
+            title = "Species"
+            text = "Your species gives your size and speed."
+            choose = choice { field = Class.Race  options = map ((r)->{ name = r.Name  text = r.Size }, libraryRaces) }
+            blocked = if Class.Race == "Unknown" then "Choose a species" else ""
+        },
+        step {
+            title = "Ability scores"
+            blocks = ['Ability scores']
+            blocked = if sum (scores (characterTable)) > 72 then "Too high" else ""
+            result = [ set { field = Basics.HP  value = 8 + 'Ability scores'.Con.Modifier } ]
+        },
+        step {
+            title = "Spells"
+            visible = Class.Caster
+            pick = pick { type = "Spells"  options = map ((s)->s.name, library.'Spells')  count = 2 }
+            add = [ items { type = "Other items"  names = ["Spellbook"] } ]
+        }
+    ]
+}
+levelUp = wizard { name = "Level up"  available = Basics.XP > 300  steps = [ ... ] }
+characterTable = ruleset { rulesetConfiguration = { wizards = [makeCharacter, levelUp] } ... }
+```
+
+Every part of a step is an expression on the entity the wizard is filling in, worked out like a field's `value`. A wizard never changes the sheet itself: it returns values, and the app builds a new draft from them. Back returns to the draft as it was. The draft is saved only at the end.
+
+- `title`, and `text` shown above the step.
+- `visible`: false leaves the step out.
+- `blocked`: a reason the step can't be left yet, or `""`. Give the fields it reads a `default`, since a field with no value makes the rule fail, and a failing rule doesn't block.
+- `choose = choice { field = Table.Field  options = [...] }` shows the options as cards and sets the field to the chosen one's name. An option is a text or `{ name = ...  text = ... }`.
+- `blocks = [Table, ...]` shows those blocks of the sheet, to edit as on the sheet.
+- `pick = pick { type = "Spells"  options = [...]  count = n }` lets the player tick `count` library items of that secondary type. They are added to the entity, and the step is blocked until exactly `count` of the options are ticked.
+- `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step.
+- `add = [ items { type = "Gear"  names = [...] }, ... ]` adds those library items when the player leaves the step, unless the entity has an item of that name already.
+
+Keep values the wizard needs but the sheet doesn't show in a table with `visible = none`. A record field shadows a parameter of the same name, so `{ text = text }` refers to itself; name the parameter something else.
+
 ## Section types
 
 ### table
