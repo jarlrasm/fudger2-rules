@@ -603,7 +603,7 @@ characterTable = ruleset { rulesetConfiguration = { wizards = [makeCharacter, le
 Every part of a step is an expression on the entity the wizard is filling in, worked out like a field's `value`. A wizard never changes the sheet itself: it returns values, and the app builds a new draft from them. Back returns to the draft as it was. The draft is saved only at the end.
 
 - `title`, and `text` shown above the step.
-- `visible`: false leaves the step out.
+- `visible`: false leaves the step out. It is checked when the player moves on, so a step the player is on stays until they leave it.
 - `blocked`: a reason the step can't be left yet, or `""`. Give the fields it reads a `default`, since a field with no value makes the rule fail, and a failing rule doesn't block.
 - `choose = choice { field = Table.Field  options = [...] }` shows the options as cards and sets the field to the chosen one's name. An option is a text or `{ name = ...  text = ... }`.
 - `blocks = [Table, ...]` shows those blocks of the sheet, to edit as on the sheet.

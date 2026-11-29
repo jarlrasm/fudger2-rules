@@ -1,9 +1,14 @@
+import importlib.util
 import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 
-from dnd_chargen import add_chargen
+chargen_spec = importlib.util.spec_from_file_location("dnd_chargen", Path(__file__).with_name("dnd_chargen.py"))
+dnd_chargen = importlib.util.module_from_spec(chargen_spec)
+chargen_spec.loader.exec_module(dnd_chargen)
+add_chargen = dnd_chargen.add_chargen
 
 RAW = sys.argv[1]
 OUT = sys.argv[2]
