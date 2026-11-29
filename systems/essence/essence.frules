@@ -1,0 +1,532 @@
+#include "/systems/common.frules"
+
+essSuccessesIn (rolls) = count (filter ((x)->x >= 7, rolls)) + count (filter ((x)->x == 10, rolls))
+
+essBotched (rolls) = essSuccessesIn (rolls) == 0 and count (filter ((x)->x == 1, rolls)) > 0
+
+essSuccessText (n) = toString (n) + (if n == 1 then " success" else " successes")
+
+essResult (rolls, difficulty, answered) =
+{
+    Text = essSuccessText (essSuccessesIn (rolls)) + (if answered then " vs Difficulty " + toString (difficulty) + (if essSuccessesIn (rolls) >= difficulty and not (essBotched (rolls)) then ": success, " + toString (essSuccessesIn (rolls) - difficulty) + " extra" else ": failure") else "") + (if essBotched (rolls) then ", botch" else "")
+    Value = essSuccessesIn (rolls)
+    Outcome = if essBotched (rolls) then "Botch" else if answered then (if essSuccessesIn (rolls) >= difficulty then "Success" else "Failure") else (if essSuccessesIn (rolls) > 0 then "Success" else "Failure")
+}
+
+essRoll (pool) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->essResult (first (throws).rolls, asked, answered)))
+
+essCheck (pool) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", essRoll (pool + n)))
+
+essAttackResult (rolls, defense, answered) =
+{
+    Text = essSuccessText (essSuccessesIn (rolls)) + (if answered then " vs Defense " + toString (defense) + (if essSuccessesIn (rolls) >= defense and not (essBotched (rolls)) then ": hit, " + toString (essSuccessesIn (rolls) - defense) + " extra" else ": miss") else "") + (if essBotched (rolls) then ", botch" else "")
+    Value = essSuccessesIn (rolls) - defense
+    Outcome = if essBotched (rolls) then "Botch" else if answered then (if essSuccessesIn (rolls) >= defense then "Hit" else "Miss") else ""
+}
+
+essAttackDice (pool) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->essAttackResult (first (throws).rolls, asked, answered)))
+
+essAttack (pool) = ask ("Dice bonus or penalty", 0, (n)->ask ("Target's Defense", essAttackDice (pool + n)))
+
+essJoinBattle (pool) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->{ Text = "Initiative " + toString (essSuccessesIn (first (throws).rolls))  Value = essSuccessesIn (first (throws).rolls) }))
+
+essDamageSuccesses (rolls) = count (filter ((x)->x >= 7, rolls))
+
+essDamageText (n) = toString (n) + (if n == 1 then " health level" else " health levels")
+
+essDamageDice (pool) = ([dice { number = max (1, pool)  sides = 10 }], ((baseline, throws)->{ Text = essDamageText (essDamageSuccesses (first (throws).rolls))  Value = essDamageSuccesses (first (throws).rolls)  Outcome = if essDamageSuccesses (first (throws).rolls) > 0 then "Hit" else "" }))
+
+essDecisive (weaponDamage) = ask ("Power spent plus extra successes", 0, (raw)->ask ("Target's Soak", 0, (soak)->essDamageDice (max (1, raw + weaponDamage - soak))))
+
+essLevels (extraOne, extraTwo) = 7 + extraOne + extraTwo
+
+essPenaltyFor (taken, extraOne, extraTwo) =
+    if taken <= 1 then 0
+    else if taken <= 3 + extraOne then 1
+    else if taken <= 5 + extraOne + extraTwo then 2
+    else 4
+
+essHealthState (taken, levels, penalty) =
+    if taken >= levels then "Incapacitated"
+    else if penalty > 0 then "Wounded -" + toString (penalty)
+    else ""
+
+essWoundPenalty (char) = essPenaltyFor (char.Health.Damage, char.Health.'Extra 1 levels', char.Health.'Extra 2 levels')
+
+essAnimaState (anima) = if anima == "Dim" or anima == "" then "" else anima
+
+essAttributeValue (char, name) =
+    switch name
+        case "Force" then char.Attributes.Force
+        case "Fortitude" then char.Attributes.Fortitude
+        else char.Attributes.Finesse
+
+essAttributeNames = ["Force", "Finesse", "Fortitude"]
+
+essNoAbility = { Unset = 0 }
+
+essDotsOf (char, name) = valueOr (valueOr (char.Abilities, name, essNoAbility), "Dots", 0)
+
+essAbility (usual) = custom
+{
+    Dots = integer { description = "Ability dots from 0 to 5." default = 0  minvalue = 0  maxvalue = 5 }
+    Caste = bool { description = "A caste or favored ability: Charms and Excellencies for it come easier." default = false }
+    With = string { description = "The attribute it rolls with: Force for power, Finesse for precision, Fortitude for endurance." default = usual  keys = essAttributeNames  editable = live }
+    Pool = integer { description = "Attribute plus ability, less the wound penalty. Each 7 or more is a success, a 10 counts twice. The roll asks for bonus dice and the Difficulty." value = essAttributeValue (characterTable, With) + Dots - essWoundPenalty (characterTable)  valuedice = essCheck (essAttributeValue (characterTable, With) + Dots - essWoundPenalty (characterTable))  editable = none }
+}
+
+essNoStats = { essWeapon = { Stats = { Unset = 0 } } }
+
+essWeaponStat (weapon, field, fallback) = valueOr (valueOr (valueOr (weapon.data, "essWeapon", essNoStats.essWeapon), "Stats", essNoStats.essWeapon.Stats), field, fallback)
+
+essRangeOf (band) =
+    switch band
+        case "Short" then 10
+        case "Medium" then 50
+        case "Long" then 150
+        case "Extreme" then 300
+        else 2
+
+essAttackRow (rowName, pool, damage, overwhelming, kind, distance) = custom
+{
+    Name = rowName
+    Attack = integer { description = "Withering or decisive: the roll asks for bonus dice and the target's Defense. A withering hit gains Power equal to the extra successes, at least the weapon's Overwhelming." value = pool  valuedice = essAttack (pool)  action = kind  reach = 2  range = distance  editable = none }
+    Overwhelming = overwhelming
+    Decisive = integer { description = "Decisive damage: the Power spent plus the attack's extra successes plus the weapon's damage, less the target's Soak, at least 1 die. Check the target's Hardness first. Each 7 or more is a health level." value = damage  valuedice = essDecisive (damage)  editable = none }
+}
+
+essIsRanged (weapon) = essWeaponStat (weapon, "Ability", "Close Combat") == "Ranged Combat"
+
+essAttackFor (char, weapon) =
+    essAttackRow (weapon.Name, char.Attributes.Finesse + essDotsOf (char, essWeaponStat (weapon, "Ability", "Close Combat")) + toInt (essWeaponStat (weapon, "Accuracy", "1")) - essWoundPenalty (char), toInt (essWeaponStat (weapon, "Damage", "1")), max (1, toInt (essWeaponStat (weapon, "Overwhelming", "1"))), if essIsRanged (weapon) then "ranged" else "melee", if essIsRanged (weapon) then essRangeOf (essWeaponStat (weapon, "Range", "Medium")) else 2)
+
+essNoArmor = { essArmor = { Stats = { Unset = 0 } } }
+
+essArmorStat (armor, field) = toInt (valueOr (valueOr (valueOr (armor.data, "essArmor", essNoArmor.essArmor), "Stats", essNoArmor.essArmor.Stats), field, "0"))
+
+essArmorTotal (armors, field) = sum (map ((a)->essArmorStat (a, field), armors))
+
+essWeaponDefense (weapons) = max (0, map ((w)->toInt (essWeaponStat (w, "Defense", "0")), weapons))
+
+essParry (char) = (char.Attributes.Finesse + essDotsOf (char, "Close Combat") + 1) / 2 + essWeaponDefense (char.Weapons)
+
+essEvasion (char) = (char.Attributes.Finesse + essDotsOf (char, "Athletics") + 1) / 2 - essArmorTotal (char.Armor, "Mobility penalty")
+
+essDefense (char) = max (0, max (essParry (char), essEvasion (char)) - essWoundPenalty (char))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Combat, Health, Essence, Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Exalt = string { default = "Solar"  keys = ["Solar", "Lunar", "Dragon Blooded", "Sidereal", "Abyssal", "Infernal", "Alchemical", "Liminal", "Getimian", "Exigent"] }
+        Caste = string { description = "Solars: Dawn, Zenith, Twilight, Night or Eclipse. Other Exalts have their own castes or aspects." }
+        'Supernal ability' = string { description = "The one ability the Exalt has mastered beyond the usual Essence limits." }
+        Concept = string {}
+        Anima = string { description = "The anima banner flares as motes are spent: Dim, Glowing, Burning, then Bonfire." default = "Dim"  keys = ["Dim", "Glowing", "Burning", "Bonfire"]  editable = live }
+        'Anima state' = string { value = essAnimaState (Anima)  visible = none  indicator = "#d4b106"  indicatorLabel = "Anima" }
+        'Limit trigger' = string { description = "What drives the Great Curse forward." }
+        Experience = integer { description = "Experience points to spend on advancement." default = 0  editable = live }
+    }
+
+    Attributes = table
+    {
+        description = "Three broad attributes, 1 to 5: Force, Finesse and Fortitude."
+        tableLayout = layout { columns = 3  size = wide }
+        Force = integer { description = "Raw power, strength of will and the force of personality." default = 1  minvalue = 1  maxvalue = 5 }
+        Finesse = integer { description = "Precision, grace and deftness of hand and word." default = 1  minvalue = 1  maxvalue = 5 }
+        Fortitude = integer { description = "Endurance, resilience and patience." default = 1  minvalue = 1  maxvalue = 5 }
+    }
+
+    Abilities = table
+    {
+        description = "Fourteen abilities, 0 to 5. A roll is attribute plus ability d10s; the roll asks for bonus dice from stunts and Excellencies, and the Difficulty."
+        tableLayout = layout { columns = 2  size = wide }
+        Athletics = essAbility ("Force")
+        Awareness = essAbility ("Finesse")
+        'Close Combat' = essAbility ("Finesse")
+        Craft = essAbility ("Finesse")
+        Embassy = essAbility ("Finesse")
+        Integrity = essAbility ("Fortitude")
+        Navigate = essAbility ("Finesse")
+        Performance = essAbility ("Force")
+        Physique = essAbility ("Force")
+        Presence = essAbility ("Force")
+        'Ranged Combat' = essAbility ("Finesse")
+        Sagacity = essAbility ("Finesse")
+        Stealth = essAbility ("Finesse")
+        War = essAbility ("Force")
+    }
+
+    Essence = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Essence rating' = integer { description = "The Exalt's power, 1 to 5. It caps Charms and adds to Hardness." default = 1  minvalue = 1  maxvalue = 5 }
+        'Max motes' = integer { description = "The size of the single mote pool; set it from the book for the Exalt type and Essence." default = 'Essence rating' * 2 + 3  minvalue = 0 }
+        Motes = integer { description = "Motes left to spend on Charms. Spending many in a turn flares the anima." default = 'Max motes'  minvalue = 0  editable = live }
+        'Committed motes' = integer { description = "Motes kept in lasting Charms and attuned artifacts." default = 0  minvalue = 0  editable = live }
+        'Max willpower' = integer { default = 5  minvalue = 1  maxvalue = 10 }
+        Willpower = integer { description = "Spend one for an automatic success, or to resist influence." default = 'Max willpower'  minvalue = 0  editable = live }
+        Limit = integer { description = "The Great Curse: at the top of the track, a Limit Break." default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#8e5cc4" }
+    }
+
+    Health = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Health levels' = integer { description = "-0, -1, -1, -2, -2, -4 and Incapacitated, plus any extra -1 and -2 levels." value = essLevels (Health.'Extra 1 levels', Health.'Extra 2 levels')  editable = none }
+        'Extra 1 levels' = integer { description = "Extra -1 health levels from Charms or merits." default = 0  minvalue = 0 }
+        'Extra 2 levels' = integer { description = "Extra -2 health levels from Charms or merits." default = 0  minvalue = 0 }
+        Damage = integer { description = "Health levels of damage taken." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Wound penalty' = integer { description = "Taken off every dice pool and Defense." value = essPenaltyFor (Damage, 'Extra 1 levels', 'Extra 2 levels')  editable = none }
+        State = string { value = essHealthState (Damage, essLevels ('Extra 1 levels', 'Extra 2 levels'), essPenaltyFor (Damage, 'Extra 1 levels', 'Extra 2 levels'))  visible = none  indicator = "#555555" }
+        'Night of rest' = button
+        {
+            description = "A night's rest: one health level heals, Willpower +1, and the motes not committed come back."
+            editable = live
+            onClick = updates
+            {
+                (root.Health.Damage) = max (0, Health.Damage - 1)
+                (root.Essence.Willpower) = min (Essence.'Max willpower', Essence.Willpower + 1)
+                (root.Essence.Motes) = max (0, Essence.'Max motes' - Essence.'Committed motes')
+                (root.Character.Anima) = "Dim"
+            }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Initiative = integer { description = "Join battle: Finesse plus Awareness; the successes set the turn order." value = Attributes.Finesse + essDotsOf (characterTable, "Awareness")  valuedice = essJoinBattle (Attributes.Finesse + essDotsOf (characterTable, "Awareness") - essWoundPenalty (characterTable))  editable = none }
+        Power = integer { description = "Power, 0 to 10: gained by withering attacks, spent on decisive attacks and gambits." default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#3a7bd5" }
+        Defense = integer { description = "The higher of Parry and Evasion, less the wound penalty. Attacks need this many successes." value = essDefense (characterTable)  editable = none }
+        Parry = integer { description = "Half of Finesse plus Close Combat, rounded up, plus the best weapon's Defense." value = essParry (characterTable)  editable = none }
+        Evasion = integer { description = "Half of Finesse plus Athletics, rounded up, less armor's mobility penalty." value = essEvasion (characterTable)  editable = none }
+        Soak = integer { description = "Fortitude plus armor: taken off decisive damage dice." value = Attributes.Fortitude + essArmorTotal (characterTable.Armor, "Soak")  editable = none }
+        Hardness = integer { description = "Essence plus armor: a decisive attack needs more Power than this to do damage." value = Essence.'Essence rating' + essArmorTotal (characterTable.Armor, "Hardness")  editable = none }
+        'Rush or disengage' = integer { description = "Finesse plus Athletics, to close or open distance." value = Attributes.Finesse + essDotsOf (characterTable, "Athletics")  valuedice = essCheck (Attributes.Finesse + essDotsOf (characterTable, "Athletics") - essWoundPenalty (characterTable))  editable = none }
+        'End of scene' = button
+        {
+            description = "When the fight or scene ends: Power goes back to 0 and the anima fades to Dim."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.Power) = 0
+                (root.Character.Anima) = "Dim"
+            }
+        }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat ([essAttackRow ("Unarmed", Attributes.Finesse + essDotsOf (characterTable, "Close Combat") + 1 - essWoundPenalty (characterTable), 0, 1, "melee", 2)], map ((weapon)->essAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = essAttackRow
+    }
+
+    Charms = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Charms
+        singular = "Charm"
+        editable = character
+    }
+
+    Merits = list
+    {
+        singular = "Merit"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Dots = integer { default = 1  minvalue = 0  maxvalue = 5 }
+        }
+    }
+
+    Intimacies = list
+    {
+        description = "Ties and principles that drive the character, Defining, Major or Minor."
+        singular = "Intimacy"
+        editable = character
+        valueType = custom
+        {
+            Intimacy = string {}
+            Intensity = string { default = "Minor"  keys = ["Minor", "Major", "Defining"] }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Specialties = string { description = "Specialties add a die when they apply." multiline = true }
+        History = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, 'Attack pools'] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Mortal"  keys = ["Mortal", "Exalt", "God", "Elemental", "Demon", "Fair Folk", "Undead", "Beast", "Other"] }
+        Essence = integer { default = 1  minvalue = 0  maxvalue = 5 }
+        'Primary pool' = integer { description = "Dice for what the antagonist is built to do." default = 7  valuedice = essCheck ('Primary pool') }
+        'Secondary pool' = integer { description = "Dice for things it does well enough." default = 5  valuedice = essCheck ('Secondary pool') }
+        'Desperate pool' = integer { description = "Dice for everything else." default = 3  valuedice = essCheck ('Desperate pool') }
+        'Join battle' = integer { description = "The Join battle pool; the successes set the turn order." default = 4 }
+        Initiative = integer { description = "Rolls Join battle." value = 'Join battle'  valuedice = essJoinBattle ('Join battle')  editable = none }
+        Power = integer { default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#3a7bd5" }
+        Defense = integer { default = 3 }
+        Soak = integer { default = 2 }
+        Hardness = integer { default = 1 }
+        'Health levels' = integer { default = 7 }
+        Damage = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Motes = integer { default = 0  minvalue = 0  editable = live }
+        Willpower = integer { default = 3  minvalue = 0  editable = live }
+        Down = string { value = if Damage >= 'Health levels' then "Incapacitated" else ""  visible = none  indicator = "#555555" }
+    }
+    'Attack pools' = keyvalues
+    {
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Strike"]
+        valueType = custom
+        {
+            Pool = integer { default = 6  valuedice = essAttack (Pool)  action = if Ranged then "ranged" else "melee"  reach = 2  range = 50 }
+            Damage = integer { description = "Added to decisive damage." default = 1  valuedice = essDecisive (Damage) }
+            Overwhelming = integer { default = 1  minvalue = 1 }
+            Ranged = bool { default = false }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Charms = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+essDrillBonus (drill) =
+    switch drill
+        case "Elite" then 2
+        case "Average" then 1
+        else 0
+
+battlegroupTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/essence/battlegroup.svg"  important = [Battlegroup] }
+    Battlegroup = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "What the soldiers are, such as levies, legionnaires or walking dead." }
+        Size = integer { description = "1 for a squad to 5 for a host: added to its attack pool." default = 1  minvalue = 1  maxvalue = 5 }
+        Drill = string { description = "Poor, Average or Elite: better drill raises Defense." default = "Average"  keys = ["Poor", "Average", "Elite"] }
+        'Base pool' = integer { description = "The soldiers' own attack pool." default = 5 }
+        'Attack pool' = integer { description = "Base pool plus Size. The roll asks for bonus dice and the target's Defense." value = 'Base pool' + Size  valuedice = essAttack ('Base pool' + Size)  action = melee  reach = 2  editable = none }
+        'Base defense' = integer { default = 2 }
+        Defense = integer { description = "Base defense plus drill: Average +1, Elite +2." value = 'Base defense' + essDrillBonus (Drill)  editable = none }
+        Soak = integer { default = 3 }
+        Damage = integer { description = "Added to decisive damage." default = 1  valuedice = essDecisive (Damage) }
+        'Join battle' = integer { description = "The Join battle pool." default = 4 }
+        Initiative = integer { value = 'Join battle'  valuedice = essJoinBattle ('Join battle')  editable = none  visible = none }
+        Power = integer { default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#3a7bd5" }
+        'Health levels' = integer { description = "The whole group's track; at the end it breaks or is destroyed." default = 15  minvalue = 1 }
+        Wounds = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Commander = string { description = "Who leads it; a commander adds to its pool." }
+        Broken = string { value = if Wounds >= 'Health levels' then "Broken" else ""  visible = none  indicator = "#555555" }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Equipment = string { multiline = true }
+        Orders = string { multiline = true }
+    }
+}
+
+circleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/essence/circle.svg"  important = [Circle, Members] }
+    Circle = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Purpose = string { description = "What brings these Exalts together." multiline = true }
+        Base = string { description = "A manse, a ship, a hidden valley." }
+        Patron = string {}
+        Reputation = string {}
+    }
+    Members = list
+    {
+        singular = "Member"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Exalt = string {}
+            Role = string {}
+        }
+    }
+    'Shared intimacies' = list
+    {
+        singular = "Intimacy"
+        editable = character
+        valueType = custom
+        {
+            Intimacy = string {}
+            Intensity = string { default = "Minor"  keys = ["Minor", "Major", "Defining"] }
+        }
+    }
+    Holdings = list
+    {
+        description = "Manses, hearthstones, followers, territory and treasure the circle holds in common."
+        singular = "Holding"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kind = string { default = "Manse"  keys = ["Manse", "Hearthstone", "Followers", "Territory", "Artifact", "Wealth", "Other"] }
+            Dots = integer { default = 1  minvalue = 0  maxvalue = 5 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Enemies = string { multiline = true }
+        Chronicle = string { multiline = true }
+    }
+}
+
+essWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }, filter { name = "Weight" prefix = "" filter = Stats.Weight }]
+        sortedBy = sort { prefix = "Ability" sort = Stats.Ability }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Ability = string { default = "Close Combat"  keys = ["Close Combat", "Ranged Combat"] }
+        Weight = string { default = "Medium"  keys = ["Light", "Medium", "Heavy"] }
+        Accuracy = string { description = "Dice added to the attack." default = "1" }
+        Damage = string { description = "Dice added to decisive damage." default = "1" }
+        Defense = string { description = "Added to Parry." default = "0" }
+        Overwhelming = string { description = "The least Power a withering hit gains." default = "1" }
+        Range = string { description = "The farthest range band for Ranged Combat." default = "Medium"  keys = ["Close", "Short", "Medium", "Long", "Extreme"] }
+        Tags = string {}
+    }
+}
+
+essArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Weight" prefix = "" filter = Stats.Weight }]
+        sortedBy = sort { prefix = "Weight" sort = Stats.Weight }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Weight = string { default = "Light"  keys = ["Light", "Medium", "Heavy"] }
+        Soak = string { description = "Added to Soak." default = "0" }
+        Hardness = string { description = "Added to Hardness." default = "0" }
+        'Mobility penalty' = string { description = "Taken off Evasion." default = "0" }
+        Tags = string {}
+    }
+}
+
+essCharm = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+        sortedBy = sort { prefix = "Ability" sort = Stats.Ability }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Ability = string { description = "The ability or attribute the Charm belongs to." }
+        Cost = string { description = "Motes, willpower, Power or anima, such as 2m or 1wp." }
+        Type = string { default = "Simple"  keys = ["Simple", "Supplemental", "Reflexive", "Permanent"] }
+        Keywords = string {}
+        Duration = string { default = "Instant" }
+        Prerequisites = string { description = "Minimum ability and Essence, and earlier Charms." }
+    }
+}
+
+essenceNameSetting = nameSetting
+{
+    name = "Creation"
+    characters = [generator { library = "Chinese" variant = "Male" }, generator { library = "Chinese" variant = "Female" }, generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }]
+    creatures = [generator { library = "Chinese" variant = "Male" }, generator { library = "Chinese" variant = "Female" }, generator { library = "Fantasy folk" variant = "Monster" }]
+    Location = [generator { library = "Chinese" variant = "Place" }, generator { library = "Chinese" variant = "Temple" }, generator { library = "Desert realms" variant = "City-state" }]
+    Circles = generator { library = "Chinese" variant = "Sect" }
+    Battlegroups = generator { library = "Chinese" variant = "Sect" }
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armor = generator { library = "Fantasy things" variant = "Armour" }
+}
+
+'Exalted Essence' = system
+{
+    hints = [
+        hint
+        {
+            title = "The Chosen"
+            topic = "Getting started"
+            text = ["Pick an Exalt type and caste, set Force, Finesse and Fortitude, spread dots over the fourteen abilities and mark the caste ones, then choose Charms, merits and intimacies. Set Max motes from the book for your Exalt and Essence."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Roll attribute plus ability d10s. Each 7 or more is a success and a 10 counts twice. The roll asks for bonus dice (stunts, Excellencies, specialties) and the Difficulty. No successes with any 1 is a botch. Wound penalties are already off the pool."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Attacks ask for the target's Defense. A withering hit gains Power equal to the extra successes, at least the weapon's Overwhelming. A decisive attack spends Power: if the Power is above the target's Hardness, the Decisive roll asks for the Power spent plus extra successes and the target's Soak, and each 7 or more is a health level of damage. Gambits cost Power too."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["Call for initiative rolls Join battle (Finesse plus Awareness); the most successes act first. Power starts at 0 and End of scene clears it."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Battlegroups = battlegroupTable
+    Circles = circleTable
+    Weapons = essWeapon
+    Armor = essArmor
+    Charms = essCharm
+    secondaryTypes = ["Weapons", "Armor", "Charms"]
+    extraEntityTypes = [entityTypeDescription ("Battlegroups", "battlegroup", true, "/systems/essence/battlegroup.svg", []), entityTypeDescription ("Circles", "circle", false, "/systems/essence/circle.svg", [])]
+    description = "Exalted Essence: the streamlined Exalted, with Force, Finesse and Fortitude, fourteen abilities, one mote pool and Power for withering and decisive attacks"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d10, 5d10, 10d10]
+    cssFiles = ["/systems/essence/essence.css"]
+    libraries = ["/systems/names/chinese.json", "/systems/names/desert.json", "/systems/names/fantasy.json"]
+    nameSettings = [essenceNameSetting]
+}
