@@ -1,0 +1,580 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+attrMod (score) =
+    if score >= 19 then 4
+    else if score >= 17 then 3
+    else if score >= 15 then 2
+    else if score >= 13 then 1
+    else if score >= 9 then 0
+    else if score >= 7 then -1
+    else if score >= 5 then -2
+    else if score >= 3 then -3
+    else -4
+
+attrKeys = ["STR", "DEX", "CON", "INT", "PER", "WIL", "CHA"]
+
+scoreOf (char, key) = valueOr (valueOr (char.Attributes, key, { Unset = 0 }), "Score", 10)
+
+modOf (char, key) = attrMod (scoreOf (char, key))
+
+skillAttr (key) =
+    switch key
+    case "Acrobatics" then "DEX"
+    case "Athletics STR" then "STR"
+    case "Athletics CON" then "CON"
+    case "Deception" then "CHA"
+    case "Detection" then "PER"
+    case "Gather Information CHA" then "CHA"
+    case "Insight PER" then "PER"
+    case "Leadership" then "CHA"
+    case "Persuasion" then "CHA"
+    case "Sleight of Hand" then "DEX"
+    case "Stealth" then "DEX"
+    case "Traps and Locks" then "DEX"
+    else "INT"
+
+advText (adv) = if adv > 0 then " (advantage)" else if adv < 0 then " (disadvantage)" else ""
+
+diceFor (adv) = if adv != 0 then 2 else 1
+
+keptLow (rolls, adv) = if adv > 0 then min (rolls) else if adv < 0 then max (rolls) else first (rolls)
+
+keptHigh (rolls, adv) = if adv > 0 then max (rolls) else if adv < 0 then min (rolls) else first (rolls)
+
+terribleFrom (target) = min (20, target * 3 / 2)
+
+checkOutcome (roll, target) =
+    if roll == 20 then "Terrible failure"
+    else if roll == 1 then (if target >= 2 then "Greater success" else "Success")
+    else if roll > target and roll >= terribleFrom (target) then "Terrible failure"
+    else if roll > target then "Failure"
+    else if roll <= target / 2 then "Greater success"
+    else "Success"
+
+failed (outcome) = outcome == "Failure" or outcome == "Terrible failure"
+
+checkResult (roll, target, adv, pushable, pool) =
+{
+    Text = toString (roll) + advText (adv) + " vs " + toString (target) + ": " + checkOutcome (roll, target)
+    Value = roll
+    Outcome = checkOutcome (roll, target)
+    Push = if pushable and pool > 0 and failed (checkOutcome (roll, target)) then checkDice (adv, false, pool - 1) else 0
+    PushLabel = "Reroll (" + toString (pool) + " left)"
+    PushSets = [{ Field = "characterTable.Status.Rerolls"  Value = pool - 1 }]
+}
+
+checkDice (adv, pushable, pool) = ([dice { number = diceFor (adv)  sides = 20 }], ((baseline, throws)->checkResult (keptLow (first (throws).rolls, adv), baseline + asked, adv, pushable, pool)))
+
+lfgCheck (pushable, pool) = ask ("Advantage (+1) or disadvantage (-1)", 0, (adv)->ask ("Bonus (+) or penalty (-) to the target", 0, checkDice (adv, pushable, pool)))
+
+luckOutcome (roll, target) =
+    if failed (checkOutcome (roll, target)) then checkOutcome (roll, target)
+    else checkOutcome (roll, target) + ": Luck drops by 1"
+
+luckResult (roll, target, adv) =
+{
+    Text = toString (roll) + advText (adv) + " vs Luck " + toString (target) + ": " + luckOutcome (roll, target)
+    Value = roll
+    Outcome = checkOutcome (roll, target)
+}
+
+luckDice (adv) = ([dice { number = diceFor (adv)  sides = 20 }], ((baseline, throws)->luckResult (keptLow (first (throws).rolls, adv), baseline + asked, adv)))
+
+lfgLuck = ask ("Advantage (+1) or disadvantage (-1)", 0, (adv)->ask ("Attribute modifier, bonus or penalty", 0, luckDice (adv)))
+
+monsterLuckResult (roll, target, adv) =
+{
+    Text = toString (roll) + advText (adv) + " vs Luck " + toString (target) + ": " + checkOutcome (roll, target)
+    Value = roll
+    Outcome = checkOutcome (roll, target)
+}
+
+monsterLuckDice (adv) = ([dice { number = diceFor (adv)  sides = 20 }], ((baseline, throws)->monsterLuckResult (keptLow (first (throws).rolls, adv), baseline + asked, adv)))
+
+monsterLuck = ask ("Advantage (+1) or disadvantage (-1)", 0, (adv)->ask ("Bonus (+) or penalty (-) to the target", 0, monsterLuckDice (adv)))
+
+joinText (a, b) = if a == "" then b else if b == "" then a else a + ", " + b
+
+nineteenText (roll, nat19) = if roll == 19 and nat19 != "" and nat19 != "None" then "natural 19: " + nat19 else ""
+
+hitText (roll, total, ac, answered, critFrom) =
+    if roll == 1 then "Fumble"
+    else if roll >= critFrom then "Critical hit: maximum damage"
+    else if not (answered) then ""
+    else if total >= ac then "Hit"
+    else "Miss"
+
+attackOutcome (roll, total, ac, answered, critFrom, nat19) =
+    joinText (hitText (roll, total, ac, answered, critFrom), if roll == 1 then "" else nineteenText (roll, nat19))
+
+attackResult (roll, total, ac, answered, critFrom, nat19, adv) =
+{
+    Text = toString (total) + advText (adv) + (if answered then " vs AC " + toString (ac) else "")
+        + (if attackOutcome (roll, total, ac, answered, critFrom, nat19) == "" then "" else ": " + attackOutcome (roll, total, ac, answered, critFrom, nat19))
+    Value = total
+    Outcome = hitText (roll, total, ac, answered, critFrom)
+}
+
+attackDice (adv, critFrom, nat19) = ([dice { number = diceFor (adv)  sides = 20 }], ((baseline, throws)->
+    attackResult (keptHigh (first (throws).rolls, adv), keptHigh (first (throws).rolls, adv) + baseline, asked, answered, critFrom, nat19, adv)))
+
+lfgAttack (critFrom, nat19) = ask ("Advantage (+1) or disadvantage (-1)", 0, (adv)->ask ("Target's AC", attackDice (adv, critFrom, nat19)))
+
+diceCount (text) = max (1, bonusWithValue ([[text]], "^[^0-9d]*([0-9]+)d"))
+
+dieOf (text) = max (2, bonusWithValue ([[text]], "d([0-9]+)"))
+
+plusOf (text) = bonusWithValue ([[text]], "\+([0-9]+)") - bonusWithValue ([[text]], "d[0-9]+ *-([0-9]+)")
+
+damageResult (total, crit) =
+{
+    Text = toString (total) + (if crit then " damage (critical, maximum)" else " damage")
+    Value = total
+}
+
+damageDice (count, dieSize, plus) = ([dice { number = count  sides = dieSize }], ((baseline, throws)->
+    damageResult (max (0, (if asked == 1 then count * dieSize else sum (first (throws).rolls)) + plus + baseline), asked == 1)))
+
+lfgDamage (text) = ask ("Damage", ["Normal", "Critical (maximum)"], 0, damageDice (diceCount (text), dieOf (text), plusOf (text)))
+
+damageRender (text, bonusValue) =
+    text + (if bonusValue > 0 then " +" + toString (bonusValue) else if bonusValue < 0 then " " + toString (bonusValue) else "")
+
+ddmOutcome (roll, range) = if roll <= range then "Dark and dangerous mishap" else "Cast"
+
+ddmResult (roll, range) =
+{
+    Text = toString (roll) + " vs dark magic range 1 to " + toString (range) + ": "
+        + (if roll <= range then "Dark and dangerous mishap, roll on the table and reset the range to 1" else "Cast, the range rises by 1")
+    Value = roll
+    Outcome = ddmOutcome (roll, range)
+}
+
+ddmRoll = ([1d20], ((baseline, throws)->ddmResult (first (first (throws).rolls), baseline)))
+
+noData = { Stats = { Unset = 0 } }
+
+itemStat (item, field, fallback) = valueOr (valueOr (valueOr (item.data, "lfgWeapon", noData), "Stats", noData.Stats), field, fallback)
+
+weaponsOf (char) = char.Weapons
+
+isRanged (item) = itemStat (item, "Type", "Melee") != "Melee"
+
+weaponAttack (name, bonusValue, critFrom, nat19, kind, reachFeet, rangeFeet, damageText, damageBonus) = custom
+{
+    Name = name
+    Attack = modifier { value = bonusValue  valuedice = lfgAttack (critFrom, nat19)  action = kind  reach = reachFeet  range = rangeFeet  editable = none }
+    Damage = integer { value = damageBonus  valuedice = lfgDamage (damageText)  render = damageRender (damageText, damageBonus)  editable = none }
+    'Natural 19' = nat19
+}
+
+attackBonusOf (char) = char.Combat.'Attack bonus'
+
+attackFor (char, item) =
+    weaponAttack (item.Name,
+        attackBonusOf (char) + itemStat (item, "Attack bonus", 0) + (if isRanged (item) then modOf (char, "DEX") else modOf (char, "STR")),
+        char.Combat.'Crit range',
+        itemStat (item, "Natural 19", ""),
+        if isRanged (item) then "ranged" else "melee",
+        itemStat (item, "Reach", 5),
+        if itemStat (item, "Range", 0) > 0 then itemStat (item, "Range", 0) else 150,
+        itemStat (item, "Damage", "1d6"),
+        if itemStat (item, "Type", "Melee") == "Ranged" then 0 else modOf (char, "STR"))
+
+downState (hp) = if hp <= 0 then "0 HP" else ""
+
+casterOnly (cls) = if cls == "Magic User" or cls == "Cultist" then visible else none
+
+luckState (luck) = if luck <= 0 then "Out of luck" else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Combat, Attributes, Status, Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Class = string { description = "Artificer, Barbarian, Bard, Cultist, Fighter, Monk, Ranger, Rogue or Magic User. Only Cultists and Magic Users cast spells." keys = ["Artificer", "Barbarian", "Bard", "Cultist", "Fighter", "Magic User", "Monk", "Ranger", "Rogue"] default = "Fighter" }
+        Level = integer { description = "1 to 12. A Unique Feature at every third level." default = 1  minvalue = 1  maxvalue = 12 }
+        Race = string { default = "Human" }
+        Background = string { default = "" }
+        XP = integer { default = 0  minvalue = 0  editable = live }
+        Gold = integer { default = 0  minvalue = 0  editable = live }
+        Rations = integer { default = 0  minvalue = 0  editable = live }
+        Alignment = string { default = "" }
+    }
+
+    Attributes = keyvalues
+    {
+        description = "Checks: roll d20 equal to or under the score. Half the score or less is a greater success; one and a half times the score or more (and any 20) a terrible failure. A 1 always succeeds."
+        keys = attrKeys
+        descriptions = {
+            STR = "Strength: melee attacks and damage, lifting, breaking, grappling."
+            DEX = "Dexterity: ranged attacks, balance, sneaking, quick hands."
+            CON = "Constitution: endurance, poison and disease, HP regained on a short rest."
+            INT = "Intelligence: lore, reasoning, arcane knowledge."
+            PER = "Perception: noticing, searching, reading people."
+            WIL = "Willpower: resisting fear and magic, short rest checks."
+            CHA = "Charisma: persuading, deceiving, leading."
+        }
+        valueType = custom
+        {
+            Score = integer { default = 10  minvalue = 1  maxvalue = 20 }
+            Mod = modifier { value = attrMod (Score)  editable = none }
+            Check = integer { value = Score  valuedice = lfgCheck (false, 0)  editable = none }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max HP' = integer { description = "From class and CON. Damage past 0 HP is not counted; roll on Injuries and Setbacks instead." default = 8  minvalue = 1 }
+        HP = integer { description = "At 0 HP roll on the Injuries and Setbacks table; no healing for 1d3 minutes." default = 'Max HP'  minvalue = 0  editable = live }
+        AC = integer { description = "Armour class: 10 plus DEX modifier plus armour and shield, as worked out from the armour you wear." default = 10  minvalue = 0 }
+        'Attack bonus' = integer { description = "From the class table for your level." default = 1  minvalue = 0 }
+        'Crit range' = integer { description = "The lowest natural roll that is a critical hit: 20, or 19 or 18 from class features." default = 20  minvalue = 2  maxvalue = 20 }
+        'Init bonus' = integer { description = "Extra initiative from features or weapons." default = 0 }
+        Initiative = modifier { description = "d20 plus DEX modifier plus bonus; highest acts first." value = modOf (characterTable, "DEX") + 'Init bonus'  valuedice = 1d20  editable = none }
+        Move = integer { description = "Feet per round." default = 30  minvalue = 0 }
+        State = string { value = downState (HP)  visible = none  indicator = "#d64545" }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Luck max' = integer { description = "Your Luck score, rolled 3d6 like the attributes." default = 10  minvalue = 1  maxvalue = 20 }
+        Luck = integer { description = "Luck saves replace saving throws. Each success lowers Luck by 1 until a long rest." default = 'Luck max'  minvalue = 0  editable = live }
+        'Luck save' = integer { description = "d20 equal to or under Luck, plus the named attribute's modifier, such as Luck (DEX)." value = Luck  valuedice = lfgLuck  editable = none }
+        'Spend Luck' = button { description = "Lower Luck by 1 after a successful Luck save." editable = live  onClick = updates { (root.Status.Luck) = max (0, Luck - 1) } }
+        'Reroll pool' = integer { description = "Reroll dice a day, from your level. Spend one to reroll a failed check in a skill you are skilled in." default = 1  minvalue = 0 }
+        Rerolls = integer { description = "Reroll dice left today." default = 'Reroll pool'  minvalue = 0  editable = live }
+        'Short rests' = slots { description = "Short rests taken today, at most three. Each is 5 minutes and a WIL check per benefit." number = 3  editable = live }
+        'Rest check' = integer { description = "WIL check on a short rest: each success regains half the missing HP plus CON modifier, one ability use, or one reroll die." value = scoreOf (characterTable, "WIL")  valuedice = lfgCheck (false, 0)  editable = none }
+        'Recover HP' = button
+        {
+            description = "One short rest benefit: regain half the missing HP plus your CON modifier."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.HP) = max (0, min (Combat.'Max HP', Combat.HP + (Combat.'Max HP' - Combat.HP) / 2 + modOf (characterTable, "CON")))
+            }
+        }
+        'Regain reroll' = button { description = "One short rest benefit: regain one reroll die." editable = live  onClick = updates { (root.Status.Rerolls) = min ('Reroll pool', Rerolls + 1) } }
+        'Short rest' = button { description = "Mark a short rest taken." editable = live  onClick = updates { (root.Status.'Short rests'.realvalue) = min (3, max (0, 'Short rests'.realvalue) + 1) } }
+        'Long rest' = button
+        {
+            description = "1d6 days of rest (1d4 somewhere safe and comfortable): all HP, Luck, reroll dice, abilities and short rests back."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.HP) = Combat.'Max HP'
+                (root.Status.Luck) = 'Luck max'
+                (root.Status.Rerolls) = 'Reroll pool'
+                (root.Status.'Short rests'.realvalue) = 0
+                (root.Magic.'Dark magic range') = 1
+            }
+        }
+        LuckState = string { value = luckState (Luck)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Skilled checks roll the attribute as usual, but a failed one can spend a reroll die from the pool."
+        keys = ["Acrobatics", "Animal Lore", "Apothecary", "Arcane Lore", "Athletics STR", "Athletics CON", "Deception", "Detection", "Gather Information INT", "Gather Information CHA", "General Lore", "Insight INT", "Insight PER", "Leadership", "Persuasion", "Sleight of Hand", "Stealth", "Traps and Locks", "Wilderness Lore"]
+        valueType = custom
+        {
+            Skilled = bool { default = false }
+            Attribute = skillAttr (Key)
+            Check = integer { value = scoreOf (characterTable, skillAttr (Key))  valuedice = lfgCheck (Skilled, Status.Rerolls)  editable = none }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Melee: d20 plus STR modifier and attack bonus; ranged: plus DEX modifier. A natural 1 fumbles, a natural 19 adds the weapon's effect, the crit range does maximum damage."
+        tableLayout = layout { size = wide }
+        source = concat ([weaponAttack ("Unarmed", Combat.'Attack bonus' + modOf (characterTable, "STR"), Combat.'Crit range', "", "melee", 5, 0, "1d3", modOf (characterTable, "STR"))], map ((item)->attackFor (characterTable, item), weaponsOf (characterTable)))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character }
+    Armour = list { source = secondary.Armour  singular = "Armour"  editable = character }
+    Equipment = list { source = secondary.Equipment  singular = "Item"  editable = character }
+
+    Features = list
+    {
+        description = "Class abilities, Exploits and the Unique Features gained at levels 3, 6, 9 and 12."
+        tableLayout = layout { size = wide }
+        source = secondary.Features
+        singular = "Feature"
+        editable = character
+    }
+
+    Magic = table
+    {
+        visible = casterOnly (Character.Class)
+        tableLayout = layout { columns = 4  size = wide }
+        'Dark magic range' = integer { description = "Each spell rolls d20: this number or under is a dark and dangerous mishap. It rises by 1 after each clean cast and drops back to 1 after a mishap or a long rest." default = 1  minvalue = 1  maxvalue = 20  editable = live }
+        'Cast spell' = integer { value = 'Dark magic range'  valuedice = ddmRoll  editable = none }
+        'Clean cast' = button { description = "Raise the dark magic range by 1." editable = live  onClick = updates { (root.Magic.'Dark magic range') = min (20, 'Dark magic range' + 1) } }
+        Mishap = button { description = "Reset the dark magic range to 1 after a mishap." editable = live  onClick = updates { (root.Magic.'Dark magic range') = 1 } }
+        'Slots 1' = integer { default = 0  minvalue = 0  editable = live }
+        'Slots 2' = integer { default = 0  minvalue = 0  editable = live }
+        'Slots 3' = integer { default = 0  minvalue = 0  editable = live }
+        'Slots 4' = integer { default = 0  minvalue = 0  editable = live }
+        'Slots 5' = integer { default = 0  minvalue = 0  editable = live }
+        'Slots 6' = integer { default = 0  minvalue = 0  editable = live }
+    }
+
+    Spells = list { visible = casterOnly (Character.Class)  tableLayout = layout { size = wide }  source = secondary.Spells  singular = "Spell"  editable = character }
+
+    Effects = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Injuries and Setbacks' = string { description = "What the table gave you at 0 HP, and how long it lasts." multiline = true  editable = live }
+        Madness = string { description = "Madness traits, how often they show and their penalty." multiline = true  editable = live }
+        'Dark magic effects' = string { description = "Lasting effects of dark and dangerous mishaps." multiline = true  editable = live }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Appearance = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attack] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        HD = integer { description = "Hit dice: d8 each for HP, and added to its attack rolls." default = 1  minvalue = 0 }
+        'Max HP' = integer { default = 5  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        AC = integer { default = 12  minvalue = 0 }
+        Luck = integer { description = "Its Luck save target." default = 10  minvalue = 0  maxvalue = 20 }
+        Move = integer { description = "Feet per round." default = 30  minvalue = 0 }
+        Appearing = string { default = "1d6" }
+        'Luck save' = integer { value = Luck  valuedice = monsterLuck  editable = none }
+        Initiative = modifier { value = 0  valuedice = 1d20  editable = none }
+        State = string { value = downState (HP)  visible = none  indicator = "#d64545" }
+    }
+    Attack = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Attacks = string { description = "As in its stat block, such as 2 claws (1d6)." default = "Weapon (1d6)" }
+        Damage = string { description = "The dice of its main attack." default = "1d6" }
+        'Natural 19' = string { description = "What its natural 19 does." default = "" }
+        Strike = modifier { description = "d20 plus HD against the target's AC." value = Stats.HD  valuedice = lfgAttack (20, 'Natural 19')  action = "melee"  reach = 5  editable = none }
+        'Damage roll' = integer { value = 0  valuedice = lfgDamage (Damage)  render = Damage  editable = none }
+    }
+    Attributes = keyvalues
+    {
+        keys = attrKeys
+        valueType = custom
+        {
+            Score = integer { default = 10  minvalue = 0  maxvalue = 25 }
+            Check = integer { value = Score  valuedice = lfgCheck (false, 0)  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Traits = string { description = "Special abilities, magic resistance, off-turn attacks." multiline = true }
+    }
+}
+
+hirelingTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/lfg/hireling.svg"  important = [Hireling, Attack] }
+    Hireling = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { keys = ["Porter", "Torchbearer", "Guide", "Man at arms", "Specialist"] default = "Man at arms" }
+        Wage = string { description = "Pay per day or per adventure." default = "" }
+        Employer = string { default = "" }
+        HD = integer { default = 1  minvalue = 0 }
+        'Max HP' = integer { default = 5  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        AC = integer { default = 12  minvalue = 0 }
+        Luck = integer { default = 8  minvalue = 0  maxvalue = 20 }
+        Loyalty = string { description = "How far they will follow before they balk." default = "Steady" keys = ["Shaky", "Steady", "Loyal"] }
+        'Luck save' = integer { value = Luck  valuedice = monsterLuck  editable = none }
+        State = string { value = downState (HP)  visible = none  indicator = "#d64545" }
+    }
+    Attack = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Damage = string { default = "1d6" }
+        Strike = modifier { value = Hireling.HD  valuedice = lfgAttack (20, "")  action = "melee"  reach = 5  editable = none }
+        'Damage roll' = integer { value = 0  valuedice = lfgDamage (Damage)  render = Damage  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Carrying = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+lfgWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { description = "Melee uses STR, Ranged DEX (no STR to damage), Thrown DEX to hit and STR to damage." keys = ["Melee", "Ranged", "Thrown"] default = "Melee" }
+        Damage = string { description = "Such as 1d8 or 2d4+1." default = "1d6" }
+        'Attack bonus' = integer { description = "Magic or masterwork bonus to hit." default = 0 }
+        Reach = integer { description = "In feet." default = 5  minvalue = 0 }
+        Range = integer { description = "In feet, for ranged and thrown weapons." default = 0  minvalue = 0 }
+        'Natural 19' = string { description = "What a natural 19 to hit does with this weapon." default = "" }
+        Cost = string { default = "" }
+        Properties = string { description = "Two handed, versatile, reload." default = "" }
+    }
+}
+
+lfgArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { keys = ["Light", "Medium", "Heavy", "Shield"] default = "Light" }
+        AC = string { description = "AC it gives, such as 12 + DEX or +1." default = "" }
+        Penalty = string { description = "Stealth or movement penalties." default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+lfgGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Rarity" prefix = "" filter = Stats.Rarity }]
+        sortedBy = sort { prefix = "" sort = Stats.Rarity }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rarity = string { keys = ["Common", "Uncommon", "Rare", "Magic"] default = "Common" }
+        Quantity = integer { default = 1  minvalue = 0  editable = live }
+        Cost = string { default = "" }
+    }
+}
+
+lfgSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Level" prefix = "Level" filter = Stats.Level }, filter { name = "Caster" prefix = "" filter = Stats.Caster }]
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 6 }
+        Caster = string { keys = ["Magic User", "Cultist"] default = "Magic User" }
+        Range = string { default = "Self" }
+        Duration = string { default = "Instant" }
+        Save = string { description = "Such as Luck (WIL) negates." default = "None" }
+    }
+}
+
+lfgFeature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/lfg/feature.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Kind = string { keys = ["Class ability", "Exploit", "Unique Feature", "Race"] default = "Class ability" }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 12 }
+        'Uses max' = integer { default = 0  minvalue = 0 }
+        Used = integer { description = "Uses spent; a short rest benefit or a long rest brings them back." default = 0  minvalue = 0  editable = live }
+    }
+}
+
+lfgNameSetting = nameSetting
+{
+    name = "Low fantasy"
+    characters = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }, generator { library = "Old world" variant = "Rogue" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    Hirelings = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }]
+    Location = [generator { library = "Old world" variant = "Town" }, generator { library = "Old world" variant = "Inn" }, generator { library = "Fantasy places" variant = "Dungeon" }]
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+}
+
+'Low Fantasy Gaming' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Roll 3d6 for STR, DEX, CON, INT, PER, WIL, CHA and Luck, pick one of the nine classes and fill in HP, attack bonus and reroll pool from its level table. Weapons, armour, spells and features are library items you add to the sheet."]
+        },
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["Roll d20 equal to or under the attribute. Half the score or less is a greater success, one and a half times it or more a terrible failure; a 1 always succeeds and a 20 always fails. The roll asks for advantage (roll two, keep the lower) and a bonus or penalty to the target. Skilled checks can spend a reroll die when they fail."]
+        },
+        hint
+        {
+            title = "Luck"
+            topic = "Play"
+            text = ["Luck saves replace saving throws: d20 under Luck plus the named attribute's modifier. Each success lowers Luck by 1 until a long rest, so luck runs out."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Initiative is d20 plus DEX modifier, highest first. Attacks roll d20 plus STR (melee) or DEX (ranged) modifier plus attack bonus against AC. The crit range does maximum damage, a natural 19 triggers the weapon's effect, a natural 1 fumbles. At 0 HP roll on the Injuries and Setbacks table."]
+        },
+        hint
+        {
+            title = "Rests and magic"
+            topic = "Play"
+            text = ["Up to three 5 minute short rests a day, each a WIL check per benefit: half the missing HP plus CON modifier, an ability use or a reroll die. Long rests take days. Every spell rolls d20 against the dark magic range; at or under it, roll on the Dark and Dangerous Magic table."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Hirelings = hirelingTable
+    Weapons = lfgWeapon
+    Armour = lfgArmour
+    Equipment = lfgGear
+    Spells = lfgSpell
+    Features = lfgFeature
+    secondaryTypes = ["Weapons", "Armour", "Equipment", "Spells", "Features"]
+    extraEntityTypes = [entityTypeDescription ("Hirelings", "hireling", true, "/systems/lfg/hireling.svg", [])]
+    description = "Low Fantasy Gaming: gritty old-school d20 fantasy with roll-under attribute checks, Luck saves, reroll pools, Exploits and dark and dangerous magic"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d20, 1d6, 1d8, 1d4, 1d3, 3d6]
+    cssFiles = ["/systems/lfg/lfg.css"]
+    libraries = ["/systems/names/oldworld.json", "/systems/names/fantasy.json"]
+    nameSettings = [lfgNameSetting, oldWorldNameSetting, fantasyNameSetting]
+}
