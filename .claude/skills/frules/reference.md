@@ -174,7 +174,7 @@ pf2Asked (fortune) = ([1d20], ((baseline, throws)->pf2Result (baseline, first (f
 Athletics = modifier { value = ...  valuedice = ask ("DC", pf2Asked ("Normal")) }
 ```
 
-Where 0 can't be a real number (a DC, a DV, a threshold), test `asked > 0`. Where it can (Fate's Mediocre +0, Cypher's level 0), pass `answered` to the result instead, as in `fateResult (..., asked, answered)`. `ask (label, levels, first, dice)` offers named levels in a dropdown instead, such as a ladder: `levels` is a list of names, the first is worth `first` and each one after it one more, and the roll gets the picked level's number as `asked`, as in `ask ("Opposition", ["Poor -1", "Mediocre +0", "Fair +1"], -1, fateAskedRoll)`. `ask (label, default, dice)` pre-fills the prompt with `default`, and an empty answer then uses it; keep that for numbers the roller always knows.
+Where 0 can't be a real number (a DC, a DV, a threshold), test `asked > 0`. Where it can (Fate's Mediocre +0, Cypher's level 0), pass `answered` to the result instead, as in `fateResult (..., asked, answered)`. `ask (label, levels, first, dice)` offers named levels in a dropdown instead, such as a ladder: `levels` is a list of names, the first is worth `first` and each one after it one more, and the roll gets the picked level's number as `asked`, as in `ask ("Opposition", ["Poor -1", "Mediocre +0", "Fair +1"], -1, fateAskedRoll)`. `ask (label, default, dice)` pre-fills the prompt with `default`, and an empty answer then uses it; keep that for numbers the roller always knows. `ask (label, numbers, dice)` with a list of numbers keeps the number field and adds a button for each, as in `ask ("DC", [5, 10, 15, 20, 25, 30], dnd5eRoll)`: picking a button on the last question rolls at once, and the field takes any other number. Give the common DCs, ACs or target numbers of the game, at most twelve; `ask (label, numbers, default, dice)` also pre-fills `default`.
 
 #### An answer that changes the pool
 
@@ -567,7 +567,7 @@ rulesetConfiguration =
 
 ### Wizards
 
-`wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "New character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button on the sheet for as long as `available` is true, such as a level up wizard.
+`wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "Character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button in a bar above the sheet for as long as `available` is true, such as a level up wizard.
 
 Write each wizard as its own top-level `wizard { ... }` and list them by name. A top-level value without parameters is worked out once when the rules load, which would turn a list of wizards into plain data.
 
