@@ -1,0 +1,910 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+targetOf (difficulty) = min (10, max (2, difficulty))
+
+hitsIn (rolls, difficulty) = count (filter ((x)->x >= targetOf (difficulty), rolls))
+
+onesIn (rolls) = count (filter ((x)->x == 1, rolls))
+
+tensIn (rolls) = count (filter ((x)->x == 10, rolls))
+
+extraTens (rolls, special) = if special then tensIn (rolls) else 0
+
+netSuccesses (rolls, difficulty, willpower, special) = max (0, hitsIn (rolls, difficulty) + extraTens (rolls, special) - onesIn (rolls)) + willpower
+
+isBotch (rolls, difficulty, willpower) = willpower == 0 and hitsIn (rolls, difficulty) == 0 and onesIn (rolls) > 0
+
+degreeOf (n) =
+    switch n
+        case 1 then "Marginal success"
+        case 2 then "Moderate success"
+        case 3 then "Complete success"
+        case 4 then "Exceptional success"
+        else "Phenomenal success"
+
+plural (n, word, words) = toString (n) + " " + (if n == 1 then word else words)
+
+dtfOutcome (rolls, difficulty, willpower, special) =
+    if isBotch (rolls, difficulty, willpower) then "Botch"
+    else if netSuccesses (rolls, difficulty, willpower, special) > 0 then "Success"
+    else "Failure"
+
+dtfText (rolls, difficulty, willpower, special) =
+    (if count (rolls) == 0 and willpower == 0 then "No dice to roll"
+     else if isBotch (rolls, difficulty, willpower) then "Botch at difficulty " + toString (targetOf (difficulty))
+     else if netSuccesses (rolls, difficulty, willpower, special) == 0 then "0 successes at difficulty " + toString (targetOf (difficulty)) + ": Failure"
+     else plural (netSuccesses (rolls, difficulty, willpower, special), "success", "successes") + " at difficulty " + toString (targetOf (difficulty)) + ": " + degreeOf (netSuccesses (rolls, difficulty, willpower, special)))
+    + (if extraTens (rolls, special) > 0 then " (specialty: 10s count twice)" else "")
+    + (if willpower > 0 then " (1 from Willpower)" else "")
+
+dtfResult (rolls, difficulty, willpower, special) =
+{
+    Text = dtfText (rolls, difficulty, willpower, special)
+    Value = netSuccesses (rolls, difficulty, willpower, special)
+    Outcome = dtfOutcome (rolls, difficulty, willpower, special)
+}
+
+dtfRoll (pool, difficulty, special) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->dtfResult (first (throws).rolls, difficulty, 0, special)))
+
+dtfAsked (pool, willpower, special, fallback) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->dtfResult (first (throws).rolls, if answered then asked else fallback, willpower, special)))
+
+willpowerSuccess (char) = if char.Willpower.'Spend Willpower' == "Spend" and char.Willpower.Pool > 0 then 1 else 0
+
+specialtyOn (char) = char.Willpower.Specialty == "Yes"
+
+woundPenaltyAt (levels) =
+    if levels >= 6 then 5
+    else if levels >= 4 then 2
+    else if levels >= 2 then 1
+    else 0
+
+formRevealed (char) = char.'Apocalyptic Form'.Revealed == true
+
+extraLevels (char) = if formRevealed (char) then max (0, char.'Apocalyptic Form'.'Extra health levels') else 0
+
+woundPenalty (char) = woundPenaltyAt (max (0, char.Health.Damage.realvalue - extraLevels (char)))
+
+dtfDiceAt (char, pool, difficulty) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", difficulty, dtfAsked (pool + n - woundPenalty (char), willpowerSuccess (char), specialtyOn (char), difficulty)))
+
+dtfDice (char, pool) = dtfDiceAt (char, pool, 6)
+
+dtfPlain (pool) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", 6, dtfAsked (pool + n, 0, false, 6)))
+
+traitRoll (pool) = ask ("Difficulty", 6, dtfAsked (pool, 0, false, 6))
+
+untrainedRoll = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = "Can't be rolled untrained"  Outcome = "Failure" }))
+
+successesIn (rolls, difficulty) = filter ((x)->x >= targetOf (difficulty), rolls)
+
+lowSuccesses (rolls, difficulty, torment) = count (filter ((x)->x <= torment, successesIn (rolls, difficulty)))
+
+highSuccesses (rolls, difficulty, torment) = count (successesIn (rolls, difficulty)) - lowSuccesses (rolls, difficulty, torment)
+
+highLeft (rolls, difficulty, torment) = max (0, highSuccesses (rolls, difficulty, torment) - onesIn (rolls))
+
+lowLeft (rolls, difficulty, torment) = max (0, lowSuccesses (rolls, difficulty, torment) - max (0, onesIn (rolls) - highSuccesses (rolls, difficulty, torment)))
+
+tormentShows (rolls, difficulty, torment) = lowLeft (rolls, difficulty, torment) > highLeft (rolls, difficulty, torment)
+
+tormentNote (rolls, difficulty, willpower, special, torment, declared) =
+    if netSuccesses (rolls, difficulty, willpower, special) == 0 then (if declared then " (declared high Torment: gain 1 temporary Torment)" else "")
+    else if declared then ": high-Torment effect (declared: gain 1 temporary Torment)"
+    else if tormentShows (rolls, difficulty, torment) then ": high-Torment effect (" + toString (lowLeft (rolls, difficulty, torment)) + " of " + toString (lowLeft (rolls, difficulty, torment) + highLeft (rolls, difficulty, torment)) + " successes at or under Torment " + toString (torment) + ")"
+    else ""
+
+evoResult (rolls, difficulty, willpower, special, torment, declared) =
+{
+    Text = dtfText (rolls, difficulty, willpower, special) + tormentNote (rolls, difficulty, willpower, special, torment, declared)
+    Value = netSuccesses (rolls, difficulty, willpower, special)
+    Outcome = dtfOutcome (rolls, difficulty, willpower, special)
+}
+
+evoRoll (pool, difficulty, torment, declared) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->evoResult (first (throws).rolls, difficulty, 0, false, torment, declared)))
+
+evoAsked (pool, willpower, special, torment, declared, fallback) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->evoResult (first (throws).rolls, if answered then asked else fallback, willpower, special, torment, declared)))
+
+declaredOn (char) = char.Torment.'Declare high Torment' == "Yes"
+
+evoDice (char, pool, difficulty) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", difficulty, evoAsked (pool + n - woundPenalty (char), willpowerSuccess (char), specialtyOn (char), char.Torment.Permanent, declaredOn (char), difficulty)))
+
+sinResult (rolls, difficulty) =
+{
+    Text = if count (rolls) == 0 then "No dice to roll: gain 1 temporary Torment"
+        else if netSuccesses (rolls, difficulty, 0, false) > 0 then plural (netSuccesses (rolls, difficulty, 0, false), "success", "successes") + " at difficulty " + toString (targetOf (difficulty)) + ": the Virtue holds, no Torment"
+        else "No successes at difficulty " + toString (targetOf (difficulty)) + ": gain 1 temporary Torment"
+    Value = netSuccesses (rolls, difficulty, 0, false)
+    Outcome = if netSuccesses (rolls, difficulty, 0, false) > 0 then "Success" else "Failure"
+}
+
+sinAsked (rating) = ([dice { number = max (0, rating)  sides = 10 }], ((baseline, throws)->sinResult (first (throws).rolls, if answered then asked else 8)))
+
+sinDice (rating) = ask ("Difficulty", 8, sinAsked (rating))
+
+damageResult (rolls, kind) =
+{
+    Text = plural (count (filter ((x)->x >= 6, rolls)), "health level", "health levels") + " of " + toLower (kind) + " damage"
+    Value = count (filter ((x)->x >= 6, rolls))
+}
+
+damageRoll (pool, kind) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->damageResult (first (throws).rolls, kind)))
+
+damageDice (pool, kind) = ask ("Extra successes on the attack", 0, (n)->damageRoll (pool + n, kind))
+
+soakResult (rolls, difficulty) =
+{
+    Text = plural (hitsIn (rolls, difficulty), "level", "levels") + " soaked at difficulty " + toString (targetOf (difficulty))
+    Value = hitsIn (rolls, difficulty)
+}
+
+soakAsked (pool) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->soakResult (first (throws).rolls, if answered then asked else 6)))
+
+soakDice (pool) = ask ("Difficulty", 6, soakAsked (pool))
+
+initiativeRoll = ([1d10], ((baseline, throws)->baseline + first (first (throws).rolls)))
+
+healthStateAt (levels, aggravated, extra) =
+    if aggravated >= 7 + extra then "Dead"
+    else if levels >= 7 + extra then "Incapacitated"
+    else if woundPenaltyAt (max (0, levels - extra)) > 0 then "Wounded -" + toString (woundPenaltyAt (max (0, levels - extra)))
+    else ""
+
+baseHealthLabels = ["Bruised", "Hurt", "Injured", "Wounded", "Mauled", "Crippled", "Incap."]
+
+healthLabels (extra) =
+    switch extra
+        case 1 then concat (["Bruised"], baseHealthLabels)
+        case 2 then concat (["Bruised", "Bruised"], baseHealthLabels)
+        case 3 then concat (["Bruised", "Bruised", "Bruised"], baseHealthLabels)
+        case 4 then concat (["Bruised", "Bruised", "Bruised", "Bruised"], baseHealthLabels)
+        case 5 then concat (["Bruised", "Bruised", "Bruised", "Bruised", "Bruised"], baseHealthLabels)
+        case 6 then concat (["Bruised", "Bruised", "Bruised", "Bruised", "Bruised", "Bruised"], baseHealthLabels)
+        else baseHealthLabels
+
+houseNames = ["Devils", "Scourges", "Malefactors", "Fiends", "Defilers", "Devourers", "Slayers"]
+
+houseTorment (house) = if house == "Devils" or house == "Devourers" or house == "Slayers" then 4 else 3
+
+celestialHouse (house) =
+    switch house
+        case "Devils" then "Namaru, heralds of the First House"
+        case "Scourges" then "Asharu, angels of the firmament"
+        case "Malefactors" then "Annunaki, angels of the earth"
+        case "Fiends" then "Neberu, angels of the stars"
+        case "Defilers" then "Lammasu, angels of the deep waters"
+        case "Devourers" then "Rabisu, angels of the wild"
+        case "Slayers" then "Halaku, angels of death"
+        else ""
+
+houseLores (house) =
+    switch house
+        case "Devils" then "Celestials, Flame, Radiance"
+        case "Scourges" then "Awakening, the Firmament, the Winds"
+        case "Malefactors" then "the Earth, the Forge, Paths"
+        case "Fiends" then "Light, Patterns, Portals"
+        case "Defilers" then "Longing, Storms, Transfiguration"
+        case "Devourers" then "the Beast, Flesh, the Wild"
+        case "Slayers" then "Death, the Realms, the Spirit"
+        else ""
+
+houseVisages (house) =
+    switch house
+        case "Devils" then "Bel, Nusku, Qingu"
+        case "Scourges" then "Dagan, Anshar, Ellil"
+        case "Malefactors" then "Kishar, Mummu, Antu"
+        case "Fiends" then "Shamash, Ninsun, Nedu"
+        case "Defilers" then "Ishhara, Adad, Mammetum"
+        case "Devourers" then "Zaltu, Aruru, Ninurtu"
+        case "Slayers" then "Namtar, Ereshkigal, Nergal"
+        else ""
+
+visageNames = ["Bel", "Nusku", "Qingu", "Dagan", "Anshar", "Ellil", "Kishar", "Mummu", "Antu", "Shamash", "Ninsun", "Nedu", "Ishhara", "Adad", "Mammetum", "Zaltu", "Aruru", "Ninurtu", "Namtar", "Ereshkigal", "Nergal", "Other"]
+
+visageLore (visage) =
+    switch visage
+        case "Bel" then "Lore of the Celestials"
+        case "Nusku" then "Lore of Flame"
+        case "Qingu" then "Lore of Radiance"
+        case "Dagan" then "Lore of Awakening"
+        case "Anshar" then "Lore of the Firmament"
+        case "Ellil" then "Lore of the Winds"
+        case "Kishar" then "Lore of the Earth"
+        case "Mummu" then "Lore of the Forge"
+        case "Antu" then "Lore of Paths"
+        case "Shamash" then "Lore of Light"
+        case "Ninsun" then "Lore of Patterns"
+        case "Nedu" then "Lore of Portals"
+        case "Ishhara" then "Lore of Longing"
+        case "Adad" then "Lore of Storms"
+        case "Mammetum" then "Lore of Transfiguration"
+        case "Zaltu" then "Lore of the Beast"
+        case "Aruru" then "Lore of Flesh"
+        case "Ninurtu" then "Lore of the Wild"
+        case "Namtar" then "Lore of Death"
+        case "Ereshkigal" then "Lore of the Realms"
+        case "Nergal" then "Lore of the Spirit"
+        else ""
+
+loreNames = ["Lore of the Celestials", "Lore of Flame", "Lore of Radiance", "Lore of Awakening", "Lore of the Firmament", "Lore of the Winds", "Lore of the Earth", "Lore of the Forge", "Lore of Paths", "Lore of Light", "Lore of Patterns", "Lore of Portals", "Lore of Longing", "Lore of Storms", "Lore of Transfiguration", "Lore of the Beast", "Lore of Flesh", "Lore of the Wild", "Lore of Death", "Lore of the Realms", "Lore of the Spirit", "Lore of the Fundament", "Lore of Humanity", "Other"]
+
+factionNames = ["Luciferans", "Faustians", "Cryptics", "Reconcilers", "Raveners", "None"]
+
+attributeNames = ["Strength", "Dexterity", "Stamina", "Charisma", "Manipulation", "Appearance", "Perception", "Intelligence", "Wits"]
+
+baseAttribute (char, name) =
+    switch name
+        case "Strength" then char.Attributes.Strength
+        case "Dexterity" then char.Attributes.Dexterity
+        case "Stamina" then char.Attributes.Stamina
+        case "Charisma" then char.Attributes.Charisma
+        case "Manipulation" then char.Attributes.Manipulation
+        case "Appearance" then char.Attributes.Appearance
+        case "Perception" then char.Attributes.Perception
+        case "Intelligence" then char.Attributes.Intelligence
+        else char.Attributes.Wits
+
+formBonus (char, name) = if formRevealed (char) then sum (map ((t)->valueOr (t, "Bonus", 1), filter ((t)->valueOr (t, "Attribute", "Strength") == name, char.'Form traits'))) else 0
+
+attributeValue (char, name) = max (0, baseAttribute (char, name) + formBonus (char, name))
+
+abilityDice (char, abilityKind, dots, pool) =
+    if abilityKind == "Knowledge" and dots == 0 then untrainedRoll
+    else if abilityKind == "Skill" and dots == 0 then dtfDiceAt (char, pool, 7)
+    else dtfDiceAt (char, pool, 6)
+
+ability (usual, abilityKind) = custom
+{
+    Dots = integer { description = "Ability dots from 0 to 5." default = 0  minvalue = 0  maxvalue = 5 }
+    Specialty = string { description = "A specialty, usually taken at 4 dots. Switch on Specialty when it fits the roll and each 10 counts twice." }
+    With = string { description = "The attribute it rolls with, picked to suit the task." default = usual  keys = attributeNames  editable = live }
+    Pool = integer { description = "Attribute plus ability, rolled against the difficulty, less wound penalties. Untrained, a Skill rolls at +1 difficulty and a Knowledge can't be rolled." value = if abilityKind == "Knowledge" and Dots == 0 then 0 else Dots + attributeValue (characterTable, With)  valuedice = abilityDice (characterTable, abilityKind, Dots, Dots + attributeValue (characterTable, With))  editable = none }
+}
+
+attribute (name) = integer { description = "An attribute from 1 to 5; the apocalyptic form can raise it." default = 1  minvalue = 1  maxvalue = 10  valuedice = dtfDice (characterTable, attributeValue (characterTable, name)) }
+
+noDots = { Dots = 0 }
+
+abilityDots (char, group, name) = valueOr (valueOr (group, name, noDots), "Dots", 0)
+
+anyAbilityDots (char, name) = abilityDots (char, char.Talents, name) + abilityDots (char, char.Skills, name) + abilityDots (char, char.Knowledges, name)
+
+loreDots (char, name) = max (0, max (map ((l)->valueOr (l, "Dots", 1), filter ((l)->valueOr (l, "Lore", "Lore of the Celestials") == name, char.Lores))))
+
+backgroundDots (char, name) = sum (map ((b)->valueOr (b, "Dots", 1), filter ((b)->valueOr (b, "Name", "") == name, char.Backgrounds)))
+
+willpowerStart (conscience, conviction, courage) = conscience + conviction + courage - min (conscience, conviction, courage)
+
+freeHighPowers (torment) = max (0, torment - 6)
+
+formLook (torment) =
+    if torment >= 7 then "Monstrous: high-Torment powers show without cost"
+    else if torment >= 4 then "Awesome and terrible"
+    else "Glorious"
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+noStats = { Stats = { Unset = 0 } }
+
+weaponDefault (field) = switch field
+    case "Difficulty" then "6"
+    case "Damage" then "Str+1"
+    case "Kind" then "Lethal"
+    else ""
+
+weaponStat (weapon, field) = valueOr (valueOr (valueOr (weapon.data, "dtfWeapon", noStats), "Stats", noStats.Stats), field, weaponDefault (field))
+
+weaponAttack (name, pool, difficulty, damagePool, damageKind, kind, distance) = custom
+{
+    Name = name
+    Attack = integer { value = pool  valuedice = dtfDiceAt (characterTable, pool, difficulty)  action = kind  reach = 2  range = distance  editable = none }
+    Damage = integer { value = damagePool  valuedice = damageDice (damagePool, damageKind)  editable = none }
+    Kind = damageKind
+}
+
+weaponDifficulty (weapon) = if toInt (weaponStat (weapon, "Difficulty")) > 0 then toInt (weaponStat (weapon, "Difficulty")) else 6
+
+meleeDamage (char, weapon) = if contains (weaponStat (weapon, "Damage"), "Str") then attributeValue (char, "Strength") + firstNumber (weaponStat (weapon, "Damage")) else firstNumber (weaponStat (weapon, "Damage"))
+
+brawlPool (char) = attributeValue (char, "Dexterity") + anyAbilityDots (char, "Brawl")
+
+attackFor (char, weapon) =
+    if firstNumber (weaponStat (weapon, "Range")) > 0 then
+        weaponAttack (weapon.Name, attributeValue (char, "Dexterity") + anyAbilityDots (char, "Firearms"), weaponDifficulty (weapon), firstNumber (weaponStat (weapon, "Damage")), weaponStat (weapon, "Kind"), "ranged", firstNumber (weaponStat (weapon, "Range")))
+    else
+        weaponAttack (weapon.Name, attributeValue (char, "Dexterity") + anyAbilityDots (char, "Melee"), weaponDifficulty (weapon), meleeDamage (char, weapon), weaponStat (weapon, "Kind"), "melee", 2)
+
+clawKind (char) = if formRevealed (char) and char.'Apocalyptic Form'.'Claws or teeth' == true then "Lethal" else "Bashing"
+
+unarmedAttacks (char) = [
+    weaponAttack (if clawKind (char) == "Lethal" then "Claws" else "Punch", brawlPool (char), 6, attributeValue (char, "Strength") + (if clawKind (char) == "Lethal" then 1 else 0), clawKind (char), "melee", 2),
+    weaponAttack ("Kick", brawlPool (char), 7, attributeValue (char, "Strength") + 1, "Bashing", "melee", 2)
+]
+
+evoDefault (field) = switch field
+    case "Level" then 1
+    case "Attribute" then "None"
+    case "Ability" then "None"
+    case "Difficulty" then "6"
+    case "Target" then "Self"
+    case "Lore" then ""
+    case "Faith" then "None"
+    else ""
+
+evoStat (evo, field) = valueOr (valueOr (valueOr (evo.data, "dtfEvocation", noStats), "Stats", noStats.Stats), field, evoDefault (field))
+
+evoAttribute (char, name) =
+    if name == "" or name == "None" then 0
+    else if name == "Faith" then char.Faith.Permanent
+    else if name == "Willpower" then char.Willpower.Permanent
+    else attributeValue (char, name)
+
+evoAbility (char, name) = if name == "" or name == "None" then 0 else anyAbilityDots (char, name)
+
+evoPool (char, evo) = evoAttribute (char, evoStat (evo, "Attribute")) + evoAbility (char, evoStat (evo, "Ability"))
+
+evoDifficulty (evo) = if toInt (evoStat (evo, "Difficulty")) > 0 then toInt (evoStat (evo, "Difficulty")) else 6
+
+evoKind (evo, pool) =
+    if pool == 0 then ""
+    else if evoStat (evo, "Target") == "Touch" then "melee"
+    else if evoStat (evo, "Target") == "Other" then "ranged"
+    else ""
+
+evoKnown (char, evo) = if evoStat (evo, "Lore") == "" then "" else if loreDots (char, evoStat (evo, "Lore")) >= evoStat (evo, "Level") then "" else " (lore too low)"
+
+evoUse (name, lore, pool, difficulty, cost, kind) = custom
+{
+    Name = name
+    Lore = lore
+    Roll = integer { value = pool  valuedice = evoDice (characterTable, pool, difficulty)  action = kind  reach = 2  editable = none }
+    Faith = cost
+}
+
+evoFor (char, evo) = evoUse (evo.Name, evoStat (evo, "Lore") + " " + toString (evoStat (evo, "Level")) + evoKnown (char, evo), evoPool (char, evo), evoDifficulty (evo), evoStat (evo, "Faith"), evoKind (evo, evoPool (char, evo)))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Faith, Torment, Willpower, Health, 'Apocalyptic Form', Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Player = string {}
+        Nature = string { description = "Who the demon really is; acting on it restores Willpower." }
+        House = string { description = "The demon's House among the Fallen, the choir it served before the Rebellion. It sets the starting Torment and the House lores." keys = houseNames  default = "Devils" }
+        Chronicle = string {}
+        Demeanor = string { description = "The face the demon shows the world." }
+        Faction = string { description = "The Fallen's answer to the Fall: Luciferans, Faustians, Cryptics, Reconcilers or Raveners." keys = factionNames }
+        Concept = string {}
+        'Celestial Name' = string { description = "The demon's true angelic name, a word of power in itself." }
+        Host = string { description = "The mortal whose empty body the demon took, and what they left behind." }
+        Celestial = string { description = "The House's name in the First Tongue." value = celestialHouse (House)  editable = none }
+        'House lores' = string { description = "The three lores of the House, learned at first in creation." value = houseLores (House)  editable = none }
+        Visages = string { description = "The House's three apocalyptic forms, one for each lore." value = houseVisages (House)  editable = none }
+    }
+
+    Attributes = table
+    {
+        description = "Physical, Social and Mental attributes from 1 to 5. In apocalyptic form the form's traits add to them."
+        tableLayout = layout { columns = 3  size = wide }
+        Strength = attribute ("Strength")
+        Charisma = attribute ("Charisma")
+        Perception = attribute ("Perception")
+        Dexterity = attribute ("Dexterity")
+        Manipulation = attribute ("Manipulation")
+        Intelligence = attribute ("Intelligence")
+        Stamina = attribute ("Stamina")
+        Appearance = attribute ("Appearance")
+        Wits = attribute ("Wits")
+    }
+
+    Talents = table
+    {
+        description = "Talents: an untrained Talent rolls the attribute alone."
+        tableLayout = layout { columns = 1 }
+        Alertness = ability ("Perception", "Talent")
+        Athletics = ability ("Dexterity", "Talent")
+        Awareness = ability ("Perception", "Talent")
+        Brawl = ability ("Dexterity", "Talent")
+        Dodge = ability ("Dexterity", "Talent")
+        Empathy = ability ("Perception", "Talent")
+        Expression = ability ("Charisma", "Talent")
+        Intimidation = ability ("Manipulation", "Talent")
+        Intuition = ability ("Perception", "Talent")
+        Leadership = ability ("Charisma", "Talent")
+        Streetwise = ability ("Charisma", "Talent")
+        Subterfuge = ability ("Manipulation", "Talent")
+    }
+
+    Skills = table
+    {
+        description = "Skills: an untrained Skill rolls the attribute at +1 difficulty."
+        tableLayout = layout { columns = 1 }
+        'Animal Ken' = ability ("Charisma", "Skill")
+        Crafts = ability ("Dexterity", "Skill")
+        Demolitions = ability ("Intelligence", "Skill")
+        Drive = ability ("Dexterity", "Skill")
+        Etiquette = ability ("Charisma", "Skill")
+        Firearms = ability ("Dexterity", "Skill")
+        Melee = ability ("Dexterity", "Skill")
+        Performance = ability ("Charisma", "Skill")
+        Security = ability ("Dexterity", "Skill")
+        Stealth = ability ("Dexterity", "Skill")
+        Survival = ability ("Perception", "Skill")
+    }
+
+    Knowledges = table
+    {
+        description = "Knowledges: an untrained Knowledge can't be rolled."
+        tableLayout = layout { columns = 1 }
+        Academics = ability ("Intelligence", "Knowledge")
+        Computer = ability ("Intelligence", "Knowledge")
+        Finance = ability ("Intelligence", "Knowledge")
+        Investigation = ability ("Perception", "Knowledge")
+        Law = ability ("Intelligence", "Knowledge")
+        Linguistics = ability ("Intelligence", "Knowledge")
+        Medicine = ability ("Intelligence", "Knowledge")
+        Occult = ability ("Intelligence", "Knowledge")
+        Politics = ability ("Intelligence", "Knowledge")
+        Religion = ability ("Intelligence", "Knowledge")
+        Science = ability ("Intelligence", "Knowledge")
+    }
+
+    Backgrounds = list
+    {
+        description = "Allies, Contacts, Eminence, Fame, Followers, Influence, Legacy, Mentor, Pacts, Paragon and Resources, each in dots. Pacts counts the thralls bound to the demon."
+        singular = "Background"
+        editable = character
+        valueType = custom
+        {
+            Name = string { autocomplete = ["Allies", "Contacts", "Eminence", "Fame", "Followers", "Influence", "Legacy", "Mentor", "Pacts", "Paragon", "Resources"] }
+            Dots = integer { default = 1  minvalue = 0  maxvalue = 5 }
+        }
+    }
+
+    Lores = list
+    {
+        description = "The demon's lores, the knowledge of creation it wields through evocations, each from 1 to 5. No lore may rise above the primary lore of the visage."
+        singular = "Lore"
+        editable = character
+        valueType = custom
+        {
+            Lore = string { keys = loreNames  default = "Lore of the Celestials" }
+            Dots = integer { default = 1  minvalue = 0  maxvalue = 5 }
+        }
+    }
+
+    Virtues = table
+    {
+        description = "Roll a Virtue at difficulty 8 when the demon sins against it: no successes and it gains a point of temporary Torment. Willpower can't help."
+        tableLayout = layout { columns = 1 }
+        Conscience = integer { description = "Telling right from wrong; rolled after selfish or cruel acts." default = 1  minvalue = 1  maxvalue = 5  valuedice = sinDice (Conscience) }
+        Conviction = integer { description = "Holding to beliefs; rolled when the demon betrays what it believes." default = 1  minvalue = 1  maxvalue = 5  valuedice = sinDice (Conviction) }
+        Courage = integer { description = "Facing fear; rolled when the demon saves itself at another's cost." default = 1  minvalue = 1  maxvalue = 5  valuedice = sinDice (Courage) }
+    }
+
+    Faith = table
+    {
+        tableLayout = layout { columns = 1 }
+        Permanent = integer { description = "Permanent Faith, the demon's divine power, from 1 to 10. It starts at 3." default = 3  minvalue = 1  maxvalue = 10  valuedice = traitRoll (Permanent) }
+        Points = integer { description = "Faith to spend on costly evocations, the apocalyptic form, healing and thralls. It comes back through worship and pacts." default = Permanent  minvalue = 0  maxvalue = 10  editable = live  indicator = "#d4b106"  indicatorLabel = "Faith" }
+        'Faith per day' = integer { description = "Faith the demon's thralls and worshippers give it each day." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        Empty = string { value = if Points == 0 then "No Faith" else ""  visible = none  indicator = "#555555" }
+        'New day' = button
+        {
+            description = "Each day the demon gains the Faith its thralls and worshippers give it, up to 10 points."
+            editable = live
+            onClick = updates
+            {
+                (root.Faith.Points) = min (10, Faith.Points + Faith.'Faith per day')
+            }
+        }
+    }
+
+    Torment = table
+    {
+        tableLayout = layout { columns = 1 }
+        Permanent = integer { description = "Permanent Torment, the bitterness of Hell, from 1 to 10. It starts by House. When more than half of an evocation's successes show this number or less, the high-Torment effect happens." default = houseTorment (Character.House)  minvalue = 1  maxvalue = 10  valuedice = traitRoll (Permanent) }
+        Temporary = integer { description = "Temporary Torment from sins, declared high-Torment evocations and high-Torment powers. At 10, permanent Torment rises by one." default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Torment" }
+        'Declare high Torment' = selector { description = "Hold Alt while rolling an evocation, or switch it on, to call for its high-Torment effect; it costs a point of temporary Torment." options = ["No", "Yes"]  labels = ["No", "Yes"]  colors = ["", "red"]  hold = ["", "Alt"]  default = "No"  editable = live  save = nosave }
+        'Free high powers' = integer { description = "At Torment 7 and up, one high-Torment power of the form shows for each dot above 6, without costing Torment." value = freeHighPowers (Permanent)  editable = none }
+        Monstrous = string { value = if Permanent >= 7 then "High Torment" else ""  visible = none  indicator = "#8e5cc4" }
+        'Gain Torment' = button
+        {
+            description = "A failed Virtue roll, a declared high-Torment evocation or a high-Torment power: one point of temporary Torment."
+            editable = live
+            onClick = updates
+            {
+                (root.Torment.Temporary) = min (10, Torment.Temporary + 1)
+            }
+        }
+        'Torment deepens' = button
+        {
+            description = "At 10 temporary Torment, permanent Torment goes up by one and temporary Torment starts over."
+            editable = live
+            onClick = updates
+            {
+                (root.Torment.Permanent) = if Torment.Temporary >= 10 then min (10, Torment.Permanent + 1) else Torment.Permanent
+                (root.Torment.Temporary) = if Torment.Temporary >= 10 then 0 else Torment.Temporary
+            }
+        }
+    }
+
+    Willpower = table
+    {
+        tableLayout = layout { columns = 1 }
+        Permanent = integer { description = "Permanent Willpower: it starts as the sum of the two highest Virtues." default = willpowerStart (Virtues.Conscience, Virtues.Conviction, Virtues.Courage)  minvalue = 1  maxvalue = 10  valuedice = traitRoll (Permanent) }
+        Pool = integer { description = "Willpower points to spend: one gives an automatic success." default = Permanent  minvalue = 0  maxvalue = 10  editable = live }
+        'Spend Willpower' = selector { description = "Hold Shift while rolling, or switch it on, for one automatic success; then lower the pool." options = ["No", "Spend"]  labels = ["No", "Spend"]  colors = ["", "purple"]  hold = ["", "Shift"]  default = "No"  editable = live  save = nosave }
+        Specialty = selector { description = "Hold Ctrl while rolling, or switch it on, when a specialty fits the roll: each 10 counts as two successes." options = ["No", "Yes"]  labels = ["No", "Yes"]  colors = ["", "green"]  hold = ["", "Ctrl"]  default = "No"  editable = live  save = nosave }
+        'End of story' = button
+        {
+            description = "The end of a story restores the Willpower pool. Acting on the Nature restores points as they are earned; add those by hand."
+            editable = live
+            onClick = updates
+            {
+                (root.Willpower.Pool) = Willpower.Permanent
+            }
+        }
+    }
+
+    'Apocalyptic Form' = table
+    {
+        description = "The demon's true shape, the visage of its primary lore. It shows for a point of Faith and lasts the scene. Low-Torment powers come with it; each high-Torment power costs a point of temporary Torment."
+        tableLayout = layout { columns = 3  size = wide }
+        Visage = string { description = "The form's name, after the lore it is bound to." keys = visageNames }
+        'Primary lore' = string { value = visageLore (Visage)  editable = none }
+        Look = string { description = "How the form looks to mortals: the higher the Torment, the more monstrous." value = formLook (Torment.Permanent)  editable = none }
+        Revealed = bool { description = "Ticked while the demon wears its apocalyptic form. The form's traits, armor, initiative and health levels count only then." default = false  editable = live  indicator = "#d4b106"  indicatorLabel = "Apocalyptic form" }
+        'Claws or teeth' = bool { description = "Ticked when the form has claws, teeth, blades or the like: unarmed attacks do lethal damage in form." default = false }
+        Armor = integer { description = "Soak the form adds, such as scales or a thick hide." default = 0  minvalue = 0  maxvalue = 10 }
+        'Initiative bonus' = integer { description = "Initiative the form adds." default = 0  minvalue = 0  maxvalue = 10 }
+        'Extra health levels' = integer { description = "Bruised levels the form adds on top of the usual seven." default = 0  minvalue = 0  maxvalue = 6 }
+        'Assume form' = button
+        {
+            description = "Spend a point of Faith to take the apocalyptic form for the scene."
+            editable = live
+            onClick = updates
+            {
+                (root.'Apocalyptic Form'.Revealed) = if Faith.Points > 0 or 'Apocalyptic Form'.Revealed then true else false
+                (root.Faith.Points) = if Faith.Points > 0 and not ('Apocalyptic Form'.Revealed) then Faith.Points - 1 else Faith.Points
+            }
+        }
+        'Mortal guise' = button
+        {
+            description = "Return to the host's mortal shape. Damage taken on the form's extra levels goes away with them."
+            editable = live
+            onClick = updates
+            {
+                (root.'Apocalyptic Form'.Revealed) = false
+                (root.Health.Damage.realvalue) = if 'Apocalyptic Form'.Revealed then max (0, Health.Damage.realvalue - max (0, 'Apocalyptic Form'.'Extra health levels')) else max (0, Health.Damage.realvalue)
+            }
+        }
+    }
+
+    'Form traits' = list
+    {
+        description = "Attributes the apocalyptic form raises, such as Charisma +2 for a lordly mien. They count while the form is revealed."
+        singular = "Trait"
+        editable = character
+        valueType = custom
+        {
+            Attribute = string { keys = attributeNames  default = "Strength" }
+            Bonus = integer { default = 1  minvalue = -5  maxvalue = 5 }
+        }
+    }
+
+    'Low Torment powers' = list
+    {
+        description = "The four powers of the form that come with it."
+        singular = "Power"
+        editable = character
+        valueType = custom
+        {
+            Power = string {}
+            Effect = string {}
+        }
+    }
+
+    'High Torment powers' = list
+    {
+        description = "The four darker powers of the form. Each costs a point of temporary Torment to show, unless the demon's Torment already brings it out."
+        singular = "Power"
+        editable = character
+        valueType = custom
+        {
+            Power = string {}
+            Effect = string {}
+        }
+    }
+
+    Health = table
+    {
+        tableLayout = layout { columns = 1 }
+        Damage = slots { description = "Health levels lost: Bruised, Hurt -1, Injured -1, Wounded -2, Mauled -2, Crippled -5, Incapacitated, with any extra Bruised levels of the form first." number = 7 + extraLevels (characterTable)  labels = healthLabels (extraLevels (characterTable))  editable = live  indicator = "#d64545"  indicatorLabel = "Damage" }
+        Aggravated = integer { description = "How many of those levels are aggravated, as from fire, claws or holy power." default = 0  minvalue = 0  maxvalue = 13  editable = live  indicator = "#555555" }
+        'Wound penalty' = integer { description = "Dice taken off every pool." value = woundPenalty (characterTable)  editable = none }
+        Armor = integer { description = "Worn armor's rating, added to soak." default = 0  minvalue = 0  maxvalue = 5 }
+        Soak = integer { description = "Stamina plus worn armor plus the form's armor while it shows, difficulty 6. Aggravated damage is soaked only with armor." value = attributeValue (characterTable, "Stamina") + Armor + (if formRevealed (characterTable) then 'Apocalyptic Form'.Armor else 0)  valuedice = soakDice (attributeValue (characterTable, "Stamina") + Armor + (if formRevealed (characterTable) then 'Apocalyptic Form'.Armor else 0))  editable = none }
+        State = string { value = healthStateAt (max (0, Damage.realvalue), Aggravated, extraLevels (characterTable))  visible = none  indicator = "#d64545" }
+        'Heal with Faith' = button
+        {
+            description = "Spend a point of Faith to heal a level of bashing or lethal damage. Aggravated levels heal more slowly; take those off by hand."
+            editable = live
+            onClick = updates
+            {
+                (root.Health.Damage.realvalue) = if max (0, Health.Damage.realvalue) > Health.Aggravated and Faith.Points > 0 then max (0, Health.Damage.realvalue) - 1 else max (0, Health.Damage.realvalue)
+                (root.Faith.Points) = if max (0, Health.Damage.realvalue) > Health.Aggravated and Faith.Points > 0 then Faith.Points - 1 else Faith.Points
+            }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 1 }
+        Initiative = modifier { description = "Dexterity plus Wits, plus the form's bonus while it shows, less wound penalties, plus a d10. Highest acts first." value = attributeValue (characterTable, "Dexterity") + attributeValue (characterTable, "Wits") + (if formRevealed (characterTable) then 'Apocalyptic Form'.'Initiative bonus' else 0) - woundPenalty (characterTable)  valuedice = initiativeRoll  editable = none }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat (unarmedAttacks (characterTable), map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Evocations = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Evocations
+        singular = "Evocation"
+        editable = character
+    }
+
+    'Evocation rolls' = list
+    {
+        description = "The dice pool each evocation rolls, from its attribute and ability. The result says when the high-Torment effect happens."
+        tableLayout = layout { size = wide }
+        source = map ((evo)->evoFor (characterTable, evo), characterTable.Evocations)
+        singular = "Evocation roll"
+        editable = none
+        valueType = evoUse
+    }
+
+    Thralls = list
+    {
+        description = "Mortals bound by pacts: what each was promised, and the Faith they give each day. Make a Thrall entity for the ones that matter."
+        tableLayout = layout { size = wide }
+        singular = "Thrall"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Pact = string {}
+            Faith = integer { default = 1  minvalue = 0  maxvalue = 10 }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Appearance = string { multiline = true }
+        'Host memories' = string { description = "What the demon keeps of the host's life, loves and debts." multiline = true }
+        'Celestial history' = string { description = "The demon's war, its fall and its long years in the Abyss." multiline = true }
+        Merits = string { multiline = true }
+        'Total Experience' = integer { default = 0 }
+        'Spent Experience' = integer { default = 0  editable = live }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, 'Dice pools'] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { keys = ["Demon", "Earthbound", "Thrall", "Mortal", "Hunter", "Other"]  default = "Demon" }
+        House = string { keys = houseNames }
+        Faith = integer { default = 3  minvalue = 0  maxvalue = 10  editable = live }
+        Torment = integer { description = "Permanent Torment: evocation successes at or under it bring the high-Torment effect." default = 4  minvalue = 0  maxvalue = 10 }
+        Willpower = integer { default = 5  minvalue = 0  maxvalue = 10  editable = live }
+        Soak = integer { description = "Stamina plus armor." default = 2  valuedice = soakDice (Soak) }
+        Initiative = modifier { description = "Dexterity plus Wits." default = 4  valuedice = initiativeRoll }
+        Revealed = bool { description = "In apocalyptic form." default = false  editable = live  indicator = "#d4b106"  indicatorLabel = "Apocalyptic form" }
+        Damage = slots { number = 7  labels = baseHealthLabels  editable = live  indicator = "#d64545" }
+        Aggravated = integer { default = 0  minvalue = 0  maxvalue = 7  editable = live  indicator = "#555555" }
+        State = string { value = healthStateAt (max (0, Damage.realvalue), Aggravated, 0)  visible = none  indicator = "#d64545" }
+    }
+    'Dice pools' = keyvalues
+    {
+        description = "Attribute plus ability pools, at difficulty 6 unless asked otherwise; wound penalties come off."
+        singular = "Pool"
+        editablekeys = character
+        keys = ["Brawl", "Melee", "Firearms", "Dodge", "Alertness", "Evocation"]
+        valueType = custom
+        {
+            Dice = integer { default = 5  valuedice = dtfPlain (Dice - woundPenaltyAt (max (0, creatureTable.Stats.Damage.realvalue)))  action = if Key == "Firearms" then "ranged" else if Key == "Brawl" or Key == "Melee" or Key == "Claws" or Key == "Bite" then "melee" else ""  reach = 2  range = 50 }
+            'Damage dice' = integer { default = 0  valuedice = damageDice ('Damage dice', "Lethal") }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Lores = string { description = "Lores and the evocations it favours." multiline = true }
+        'Apocalyptic form' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+thrallTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/demon/thrall-entity.svg"  important = [Pact, Stats, 'Dice pools'] }
+    Pact = table
+    {
+        description = "A mortal bound to a demon by a pact: the thrall gives Faith each day, and the demon pays in enhancements."
+        tableLayout = layout { columns = 3  size = wide }
+        Master = string { description = "The demon the thrall is bound to." }
+        'Faith given' = integer { description = "Faith the thrall gives its master each day." default = 1  minvalue = 0  maxvalue = 10 }
+        'Faith invested' = integer { description = "Faith the demon spent sealing the pact and its enhancements." default = 0  minvalue = 0 }
+        Terms = string { description = "What the thrall asked for and what it promised." multiline = true }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Willpower = integer { description = "The thrall's Willpower: a strong will gives more Faith." default = 4  minvalue = 1  maxvalue = 10  valuedice = traitRoll (Willpower) }
+        'Willpower pool' = integer { default = Willpower  minvalue = 0  maxvalue = 10  editable = live }
+        Faith = integer { description = "Faith points the master lent the thrall, if any." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        Soak = integer { description = "Stamina plus armor." default = 2  valuedice = soakDice (Soak) }
+        Initiative = modifier { description = "Dexterity plus Wits." default = 4  valuedice = initiativeRoll }
+        Damage = slots { number = 7  labels = baseHealthLabels  editable = live  indicator = "#d64545" }
+        Aggravated = integer { default = 0  minvalue = 0  maxvalue = 7  editable = live  indicator = "#555555" }
+        State = string { value = healthStateAt (max (0, Damage.realvalue), Aggravated, 0)  visible = none  indicator = "#d64545" }
+    }
+    Enhancements = list
+    {
+        description = "What the demon gave the thrall: raised attributes or abilities, health, Backgrounds, luck, a gift of lore or a longer life, each paid in Faith."
+        tableLayout = layout { size = wide }
+        singular = "Enhancement"
+        editable = character
+        valueType = custom
+        {
+            Enhancement = string { autocomplete = ["Attribute", "Ability", "Background", "Health", "Willpower", "Lore", "Youth", "Luck"] }
+            Effect = string {}
+            Faith = integer { default = 1  minvalue = 0  maxvalue = 10 }
+        }
+    }
+    'Dice pools' = keyvalues
+    {
+        description = "Attribute plus ability pools, at difficulty 6 unless asked otherwise; wound penalties come off."
+        singular = "Pool"
+        editablekeys = character
+        keys = ["Brawl", "Firearms", "Alertness", "Subterfuge"]
+        valueType = custom
+        {
+            Dice = integer { default = 4  valuedice = dtfPlain (Dice - woundPenaltyAt (max (0, thrallTable.Stats.Damage.realvalue)))  action = if Key == "Firearms" then "ranged" else if Key == "Brawl" or Key == "Melee" then "melee" else ""  reach = 2  range = 50 }
+            'Damage dice' = integer { default = 0  valuedice = damageDice ('Damage dice', "Bashing") }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Life = string { description = "Who the thrall is: job, family, what drove them to the pact." multiline = true }
+    }
+}
+
+dtfWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "Kind" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Range" prefix = "" filter = if firstNumber (Stats.Range) > 0 then "Ranged" else "Melee" }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Difficulty = string { default = "6" }
+        Damage = string { description = "Damage dice, such as Str+2 for a knife or 5 for a heavy pistol." default = "Str+1" }
+        Kind = string { keys = ["Bashing", "Lethal", "Aggravated"]  default = "Lethal" }
+        Range = string { description = "Range in metres; blank for melee." }
+        Rate = string {}
+        Clip = string {}
+        Conceal = string { keys = ["Pocket", "Jacket", "Trenchcoat", "None"] }
+    }
+}
+
+dtfEvocation = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/demon/evocation.svg"
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+        filters = [filter { name = "Lore" prefix = "" filter = Stats.Lore }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Lore = string { keys = loreNames }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 5 }
+        Attribute = string { description = "The attribute the evocation rolls, or Faith or Willpower, or None." keys = ["None", "Strength", "Dexterity", "Stamina", "Charisma", "Manipulation", "Appearance", "Perception", "Intelligence", "Wits", "Faith", "Willpower"]  default = "None" }
+        Ability = string { description = "The ability added to the pool." keys = ["None", "Alertness", "Athletics", "Awareness", "Brawl", "Dodge", "Empathy", "Expression", "Intimidation", "Intuition", "Leadership", "Streetwise", "Subterfuge", "Animal Ken", "Crafts", "Demolitions", "Drive", "Etiquette", "Firearms", "Melee", "Performance", "Security", "Stealth", "Survival", "Academics", "Computer", "Finance", "Investigation", "Law", "Linguistics", "Medicine", "Occult", "Politics", "Religion", "Science"]  default = "None" }
+        Difficulty = string { description = "A number, or a note such as the target's Willpower." default = "6" }
+        Faith = string { description = "The Faith it costs, if any." keys = ["None", "1 Faith", "Varies"]  default = "None" }
+        Target = string { description = "Who it works on: the demon, someone touched, or someone in sight." keys = ["Self", "Touch", "Other"]  default = "Self" }
+        Duration = string {}
+        'High Torment' = string { description = "What the evocation does when Torment shows through." multiline = true }
+    }
+}
+
+fallenNameSetting = nameSetting
+{
+    name = "The Fallen"
+    characters = [generator { library = "Night world" variant = "Mortal" }, generator { library = "The Fallen" variant = "Celestial" }]
+    creatures = [generator { library = "The Fallen" variant = "Celestial" }, generator { library = "The Fallen" variant = "Earthbound" }, generator { library = "Night world" variant = "Mortal" }]
+    Location = [generator { library = "Night world" variant = "Club" }, generator { library = "The Fallen" variant = "Cult" }, generator { library = "Gothic horror" variant = "Manor" }]
+    Thralls = [generator { library = "Night world" variant = "Mortal" }]
+}
+
+DemonTheFallen = system
+{
+    hints = [
+        hint
+        {
+            title = "The Fall"
+            topic = "Getting started"
+            text = ["Pick the demon's House (it sets starting Torment and the three House lores), faction, Nature and Demeanor, and write down the mortal host. Attributes get 7/5/3 dots and abilities 13/9/5, then three lore dots in House lores, five Backgrounds and three dots of Virtues. Faith starts at 3, Willpower at the two highest Virtues, and 15 freebie points finish the character.", "Choose the visage of the primary lore and note its powers in the Apocalyptic Form section, with any attribute it raises under Form traits."]
+        },
+        hint
+        {
+            title = "Rolls"
+            topic = "Play"
+            text = ["Roll attribute + ability d10s against a difficulty, usually 6. Each die at or above it is a success; each 1 takes one away. No successes with a 1 showing is a botch. The prompt asks for dice added or taken off and the difficulty.", "Hold Shift to spend Willpower for an automatic success and Ctrl when a specialty fits so 10s count twice. Wound penalties come off the pool."]
+        },
+        hint
+        {
+            title = "Evocations and Torment"
+            topic = "Play"
+            text = ["Add evocations as library items with their lore, level, attribute, ability and difficulty; Evocation rolls builds the pool. When more than half of the successes left after 1s cancel the highest dice show the demon's Torment or less, the result says the high-Torment effect happens. Hold Alt to call for it on purpose, for a point of temporary Torment.", "When the demon sins, roll the Virtue at difficulty 8: no successes is a point of temporary Torment. Ten temporary points become a dot of permanent Torment."]
+        },
+        hint
+        {
+            title = "Faith and the apocalyptic form"
+            topic = "Play"
+            text = ["Faith points pay for costly evocations, the apocalyptic form (Assume form) and healing (Heal with Faith). They come back through thralls and worship: set Faith per day and press New day.", "In form the demon gains its form's traits, armor, initiative and extra health levels, and its low-Torment powers. Each high-Torment power costs a point of temporary Torment, unless Torment 7 or more brings it out anyway."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Play"
+            text = ["Attack with Dexterity + Brawl, Melee or Firearms. Extra successes add damage dice, asked on the damage roll; each 6 or more is a health level. Soak with Stamina plus armor. Seven health levels from Bruised to Incapacitated, with penalties from Hurt on."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative: Dexterity + Wits + a d10, highest first."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Thralls = thrallTable
+    Weapons = dtfWeapon
+    Evocations = dtfEvocation
+    secondaryTypes = ["Weapons", "Evocations"]
+    extraEntityTypes = [entityTypeDescription ("Thralls", "thrall", true, "/systems/demon/thrall-entity.svg", [])]
+    description = "Demon: the Fallen: angels who rebelled against Heaven, back from the Abyss in mortal hosts; d10 pools against a difficulty, lores and evocations, Faith and Torment, the apocalyptic form and thralls"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d10]
+    cssFiles = ["/systems/demon/demon.css"]
+    libraries = ["/systems/names/fallen.json", "/systems/names/nightworld.json", "/systems/names/gothic.json"]
+    nameSettings = [fallenNameSetting, nightWorldNameSetting, gothicHorrorNameSetting]
+}

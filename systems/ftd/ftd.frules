@@ -1,0 +1,786 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+abilityMod (score) = max (-4, min (4, (score - 10 + 20) / 2 - 10))
+
+profBonus (level) = 2 + (max (1, level) - 1) / 4
+
+nextLevel (level) =
+    switch level
+    case 1 then 2500
+    case 2 then 5000
+    case 3 then 10000
+    case 4 then 20000
+    case 5 then 30000
+    case 6 then 50000
+    case 7 then 75000
+    case 8 then 100000
+    else 0
+
+archetypesFor (class) =
+    switch class
+    case "Warrior" then ["Barbarian", "Fighter", "Ranger"]
+    case "Thief" then ["Assassin", "Bard", "Rogue"]
+    case "Zealot" then ["Cleric", "Druid", "Paladin"]
+    case "Mage" then ["Sorcerer", "Warlock", "Wizard"]
+    else []
+
+hitDieFor (class) =
+    switch class
+    case "Warrior" then "d10"
+    case "Thief" then "d8"
+    case "Zealot" then "d8"
+    case "Mage" then "d6"
+    else ""
+
+castingFor (class, archetype) =
+    if class == "Mage" then "INT"
+    else if class == "Zealot" then "WIS"
+    else if archetype == "Bard" then "CHA"
+    else ""
+
+noRow = { Unset = 0 }
+
+numberOr (x, fallback) = if max (-1000, x) == -1000 then fallback else x
+
+scoreOf (char, key) = numberOr (valueOr (valueOr (char.Abilities, key, noRow), "Score", 10), 10)
+
+modOf (char, key) = if key == "" then 0 else abilityMod (scoreOf (char, key))
+
+profOf (char, key) = valueOr (valueOr (char.Abilities, key, noRow), "Proficient", false) == true
+
+checkBonus (char, key) = modOf (char, key) + (if profOf (char, key) then profBonus (char.Character.Level) else 0)
+
+pickD20 (mode, rolls) =
+    if count (rolls) == 0 then 0
+    else if mode == "Advantage" then max (rolls)
+    else if mode == "Disadvantage" then min (rolls)
+    else first (rolls)
+
+modeText (mode) =
+    if mode == "Advantage" then " (advantage)"
+    else if mode == "Disadvantage" then " (disadvantage)"
+    else ""
+
+d20Group (mode) = dice { number = if mode == "Advantage" or mode == "Disadvantage" then 2 else 1  sides = 20  color = if mode == "Advantage" then "green" else if mode == "Disadvantage" then "red" else "" }
+
+checkOutcome (total, dc) = if total >= dc then "Success" else "Failure"
+
+naturalNote (natural) =
+    if natural == 20 then ", natural 20"
+    else if natural == 1 then ", natural 1: damage you resist is doubled"
+    else ""
+
+checkResult (natural, bonus, dc, mode) =
+{
+    Text = toString (natural + bonus) + modeText (mode) + (if dc > 0 then " vs DC " + toString (dc) + ": " + checkOutcome (natural + bonus, dc) else "") + naturalNote (natural)
+    Value = natural + bonus
+    Outcome = if dc > 0 then checkOutcome (natural + bonus, dc) else ""
+}
+
+checkAt (mode, dc) = ([d20Group (mode)], ((baseline, throws)->checkResult (pickD20 (mode, first (throws).rolls), baseline, dc, mode)))
+
+checkAsked (mode) = ([d20Group (mode)], ((baseline, throws)->checkResult (pickD20 (mode, first (throws).rolls), baseline, asked, mode)))
+
+overLoad (used, limit) = max (0, used - limit)
+
+rollModeFor (picked, overloaded) =
+    if overloaded and picked == "Advantage" then "Normal"
+    else if overloaded then "Disadvantage"
+    else if picked == "Advantage" or picked == "Disadvantage" then picked
+    else "Normal"
+
+charMode (char) = rollModeFor (char.Character.Roll, overLoad (loadUsed (char, char.Survival.Supply, char.Survival.Coins), scoreOf (char, "STR")) > 0)
+
+ftdCheck (char) = ask ("DC", 11, checkAsked (charMode (char)))
+
+plainCheck = ask ("DC", 11, checkAsked ("Normal"))
+
+attackOutcome (natural, total, ac, answered) =
+    if natural == 20 then "Critical hit: double all the damage"
+    else if natural == 1 then "Miss"
+    else if not (answered) then ""
+    else if total >= ac then "Hit"
+    else "Miss"
+
+attackResult (natural, bonus, ac, answered, mode) =
+{
+    Text = toString (natural + bonus) + modeText (mode) + (if answered then " vs AC " + toString (ac) else "")
+        + (if attackOutcome (natural, natural + bonus, ac, answered) == "" then "" else ": " + attackOutcome (natural, natural + bonus, ac, answered))
+    Value = natural + bonus
+    Outcome = attackOutcome (natural, natural + bonus, ac, answered)
+}
+
+attackRoll (mode) = ([d20Group (mode)], ((baseline, throws)->attackResult (pickD20 (mode, first (throws).rolls), baseline, asked, answered, mode)))
+
+ftdAttack (char) = ask ("Target's AC", attackRoll (charMode (char)))
+
+plainAttack = ask ("Target's AC", attackRoll ("Normal"))
+
+diceCount (text) = if bonusWithValue ([[text]], "^\s*([0-9]+)d") > 0 then bonusWithValue ([[text]], "^\s*([0-9]+)d") else 1
+
+dieOf (text) = max (2, bonusWithValue ([[text]], "d([0-9]+)"))
+
+plusOf (text) = bonusWithValue ([[text]], "d[0-9]+\s*\+\s*([0-9]+)") - bonusWithValue ([[text]], "d[0-9]+\s*-\s*([0-9]+)")
+
+damageText (total, mode) =
+    if mode == 1 then toString (total) + " damage (critical, doubled)"
+    else if mode == 2 then toString (total) + " damage (two hands, best of two)"
+    else if mode == 3 then toString (total) + " damage (two hands, critical, doubled)"
+    else toString (total) + " damage"
+
+damageResult (total, mode) = { Text = damageText (total, mode)  Value = total }
+
+twoHands (mode) = mode == 2 or mode == 3
+
+damageTotal (one, two, plus, mode) =
+    max (0, (if twoHands (mode) then max (one, two) else one) + plus) * (if mode == 1 or mode == 3 then 2 else 1)
+
+damageDice (text, mode) = ([dice { number = diceCount (text)  sides = dieOf (text) }, dice { number = if twoHands (mode) then diceCount (text) else 0  sides = dieOf (text)  label = if twoHands (mode) then "Second grip" else "" }],
+    ((baseline, throws)->damageResult (damageTotal (sum (first (throws).rolls), sum (item (1, throws).rolls), plusOf (text) + baseline, asked), asked)))
+
+ftdDamage (text) = ask ("Damage", ["Normal", "Critical", "Two hands", "Two hands, critical"], 0, (mode)->damageDice (text, mode))
+
+spellLevelName (level) =
+    switch level
+    case 0 then "cantrip"
+    case 1 then "1st level"
+    case 2 then "2nd level"
+    case 3 then "3rd level"
+    else toString (level) + "th level"
+
+spellResult (natural, bonus, level, mode) =
+{
+    Text = toString (natural + bonus) + modeText (mode) + " vs DC " + toString (10 + level) + " (" + spellLevelName (level) + "): "
+        + (if natural + bonus >= 10 + level then "Success, the spell is cast" else "Failure: roll on the Magical Mishap table")
+    Value = natural + bonus
+    Outcome = if natural + bonus >= 10 + level then "Success" else "Mishap"
+}
+
+spellAt (mode, level) = ([d20Group (mode)], ((baseline, throws)->spellResult (pickD20 (mode, first (throws).rolls), baseline, level, mode)))
+
+spellAsked (mode) = ([d20Group (mode)], ((baseline, throws)->spellResult (pickD20 (mode, first (throws).rolls), baseline, asked, mode)))
+
+ftdSpell (char) = ask ("Spell level", ["Cantrip", "1st", "2nd", "3rd", "4th", "5th"], 0, spellAsked (charMode (char)))
+
+injuryText (roll, loss, heal) =
+    if roll == 1 then "1: the wounds are fatal, the character dies"
+    else if roll == 20 then "20: back on their feet, heal " + toString (heal) + " HP"
+    else toString (roll) + ": injured, lose " + toString (loss) + " from an ability (see the Injury table)"
+
+injuryRoll = ([1d20, 1d6, 1d8], ((baseline, throws)->{
+    Text = injuryText (first (first (throws).rolls), first (item (1, throws).rolls), first (item (2, throws).rolls))
+    Value = first (first (throws).rolls)
+    Outcome = if first (first (throws).rolls) == 1 then "Death" else if first (first (throws).rolls) == 20 then "Success" else "Injury"
+}))
+
+mishapRoll = ([1d20], ((baseline, throws)->{ Text = toString (first (first (throws).rolls)) + " on the Magical Mishap table"  Value = first (first (throws).rolls)  Outcome = "Mishap" }))
+
+returnDC (turns) = min (20, 10 + max (0, turns))
+
+returnResult (natural, bonus, dc) =
+{
+    Text = toString (natural + bonus) + " vs DC " + toString (dc) + ": "
+        + (if natural + bonus >= dc then "Success, back to safety" else "Failure by " + toString (dc - natural - bonus) + ": take " + toString (dc - natural - bonus) + "d6 damage or lose " + toString (dc - natural - bonus) + " Load of gear")
+    Value = natural + bonus
+    Outcome = if natural + bonus >= dc then "Success" else "Failure"
+}
+
+returnRoll (dc) = ([1d20], ((baseline, throws)->returnResult (first (first (throws).rolls), baseline, dc)))
+
+travelDC (hours, resilience) = 10 + max (1, hours - resilience)
+
+travelResult (natural, bonus, hours, resilience) =
+{
+    Text = toString (natural + bonus) + " vs DC " + toString (travelDC (hours, resilience)) + ": "
+        + (if hours <= resilience then "within Resilience, no check needed yet"
+        else if natural + bonus >= travelDC (hours, resilience) then "Success, keep going"
+        else "Failure: Exhausted, or lose HP if already Exhausted")
+    Value = natural + bonus
+    Outcome = if hours <= resilience then "" else if natural + bonus >= travelDC (hours, resilience) then "Success" else "Failure"
+}
+
+travelRoll (hours, resilience) = ([1d20], ((baseline, throws)->travelResult (first (first (throws).rolls), baseline, hours, resilience)))
+
+moraleResult (natural, bonus, dc) =
+{
+    Text = toString (natural + bonus) + " vs DC " + toString (dc) + ": " + (if natural + bonus >= dc then "Success: holds" else "Failure: breaks and flees")
+    Value = natural + bonus
+    Outcome = if natural + bonus >= dc then "Success" else "Failure"
+}
+
+moraleRoll = ask ("DC", 11, ([1d20], ((baseline, throws)->moraleResult (first (first (throws).rolls), baseline, asked))))
+
+initiativeRoll = ([dice { number = 0  sides = 20 }], ((baseline, throws)->{ Text = toString (baseline) + " DEX"  Value = baseline }))
+
+initOrder (text) = toInt (first (split (" ", toString (text))))
+
+noStats = { Stats = { Unset = 0 } }
+
+itemStat (item, field, fallback) = valueOr (valueOr (valueOr (item.data, "ftdItem", noStats), "Stats", noStats.Stats), field, fallback)
+
+itemLoad (item) = itemStat (item, "Load", 1)
+
+supplyLoad (supply) = (max (0, supply) + 4) / 5
+
+loadUsed (char, supply, coins) = sum (map ((i)->itemLoad (i), char.Inventory)) + supplyLoad (supply) + max (0, coins) / 500
+
+attuned (char) = count (filter ((i)->itemStat (i, "Attuned", false) == true, char.Inventory))
+
+isWeapon (item) = itemStat (item, "Kind", "Gear") == "Weapon"
+
+weaponsOf (char) = filter ((item)->isWeapon (item), char.Inventory)
+
+isRanged (item) = itemStat (item, "Ranged", false) == true
+
+baseDie (group, hands) =
+    if group == "Martial" then (if hands == "Two-handed" then "1d12" else "1d10")
+    else (if hands == "Two-handed" then "1d8" else "1d6")
+
+weaponDice (item) =
+    if itemStat (item, "Damage", "") == "" then baseDie (itemStat (item, "Group", "Simple"), itemStat (item, "Hands", "One-handed"))
+    else itemStat (item, "Damage", "")
+
+classProficient (class, group) = class == "Warrior" or class == "Thief" or group != "Martial"
+
+weaponMod (char, item) =
+    if isRanged (item) then modOf (char, "DEX")
+    else if itemStat (item, "Finesse", false) == true then max (modOf (char, "STR"), modOf (char, "DEX"))
+    else modOf (char, "STR")
+
+signed (n) = if n > 0 then "+" + toString (n) else if n < 0 then toString (n) else ""
+
+withPlus (text, mod) = toString (diceCount (text)) + "d" + toString (dieOf (text)) + signed (plusOf (text) + mod)
+
+rangeOf (item) = if itemStat (item, "Range", 0) > 0 then itemStat (item, "Range", 0) else 60
+
+reachOf (item) = max (5, itemStat (item, "Reach", 5))
+
+weaponAttack (name, bonusValue, damage, kind, reachFeet, rangeFeet) = custom
+{
+    Name = name
+    Attack = modifier { value = bonusValue  valuedice = ftdAttack (characterTable)  action = kind  reach = reachFeet  range = rangeFeet  editable = none }
+    Damage = integer { value = 0  valuedice = ftdDamage (damage)  render = damage  editable = none }
+}
+
+attackFor (char, item) =
+    weaponAttack (item.Name,
+        weaponMod (char, item) + (if classProficient (char.Character.Class, itemStat (item, "Group", "Simple")) then profBonus (char.Character.Level) else 0),
+        withPlus (weaponDice (item), weaponMod (char, item)),
+        if isRanged (item) then "ranged" else "melee",
+        reachOf (item),
+        rangeOf (item))
+
+downState (hp) = if hp <= 0 then "Dying" else ""
+
+hdWhole (hd) = if hd == "1/4" or hd == "1/2" then 0 else max (0, toInt (hd))
+
+hdHP (hd) =
+    if hd == "1/4" then 2
+    else if hd == "1/2" then 3
+    else (9 * hdWhole (hd) + 1) / 2
+
+hdDamage (hd) =
+    switch hd
+    case "1/4" then "1d4"
+    case "1/2" then "1d6"
+    case "1" then "1d8"
+    case "2" then "1d10"
+    case "3" then "1d12"
+    case "4" then "2d6"
+    case "5" then "2d8"
+    case "6" then "2d10"
+    case "7" then "2d12"
+    case "8" then "3d8"
+    case "9" then "3d8+1"
+    case "10" then "3d8+2"
+    case "11" then "3d10"
+    case "12" then "3d10+1"
+    case "13" then "3d10+2"
+    case "14" then "3d12"
+    case "15" then "3d12+1"
+    case "16" then "3d12+2"
+    case "17" then "4d10"
+    case "18" then "4d10+1"
+    case "19" then "4d10+2"
+    case "20" then "4d12"
+    else "1d8"
+
+hdKeys = ["1/4", "1/2", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"]
+
+weakMod (hd) = min (hdWhole (hd) / 2 - 2, 8)
+
+normalMod (hd) = min (hdWhole (hd) / 2 + 2, 10)
+
+strongMod (hd) = min (hdWhole (hd) + 2, 12)
+
+ratingMod (hd, rating) =
+    if rating == "Strong" then strongMod (hd)
+    else if rating == "Weak" then weakMod (hd)
+    else normalMod (hd)
+
+ratingCode (category, key) =
+    switch category
+    case "Brute" then (switch key case "STR" then 1 case "DEX" then -1 case "CON" then 1 case "INT" then -1 else 0)
+    case "Leader" then (switch key case "STR" then -1 case "CON" then -1 case "INT" then 1 case "CHA" then 1 else 0)
+    case "Predator" then (switch key case "CON" then -1 case "INT" then 1 else 0)
+    case "Shaper" then (switch key case "STR" then -1 case "DEX" then -1 case "INT" then 1 case "WIS" then 1 else 0)
+    case "Sniper" then (switch key case "STR" then -1 case "DEX" then 1 case "CON" then -1 case "WIS" then 1 else 0)
+    case "Soldier" then (switch key case "STR" then 1 case "DEX" then 1 else 0)
+    else 0
+
+categoryRating (category, key) =
+    if ratingCode (category, key) > 0 then "Strong"
+    else if ratingCode (category, key) < 0 then "Weak"
+    else "Normal"
+
+categoryMorale (category) =
+    switch category
+    case "Brute" then 1
+    case "Predator" then -1
+    case "Sniper" then -1
+    case "Soldier" then 1
+    else 0
+
+categoryStrong (category) =
+    switch category
+    case "Brute" then "Holding the line, resisting harm"
+    case "Leader" then "Magic, giving orders, fighting with minions"
+    case "Predator" then "Offence, stealth, patience, cunning"
+    case "Shaper" then "Forced movement, changing the battlefield"
+    case "Sniper" then "Ranged combat, perception"
+    case "Soldier" then "Combat, unit discipline"
+    else ""
+
+categoryWeak (category) =
+    switch category
+    case "Brute" then "Stealth, finesse, perception, tactics"
+    case "Leader" then "Combat, being alone, resisting harm"
+    case "Predator" then "Resisting harm, a straight fight"
+    case "Shaper" then "Melee, being pinned in one place"
+    case "Sniper" then "Melee, resisting harm"
+    case "Soldier" then "Without a leader, stealth"
+    else ""
+
+ratingNames = ["Weak", "Normal", "Strong"]
+
+ratingOf (abilities, category, key) =
+    if isOneOf (valueOr (valueOr (abilities, key, noRow), "Rating", ""), ratingNames) then valueOr (valueOr (abilities, key, noRow), "Rating", "")
+    else categoryRating (category, key)
+
+attackKind (rangeFeet) = if rangeFeet > 0 then "ranged" else "melee"
+
+shownIf (flag) = if flag then visible else none
+
+isOneOf (x, options) = count (filter ((o)->o == x, options)) > 0
+
+keyOr (x, fallback) = if isOneOf (x, abilityKeys) then x else fallback
+
+hdOr (x) = if isOneOf (x, hdKeys) then x else "1"
+
+categoryOr (x) = if isOneOf (x, monsterCategories) then x else "Brute"
+
+monsterCategories = ["Brute", "Leader", "Predator", "Shaper", "Sniper", "Soldier"]
+
+abilityKeys = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Combat, Abilities, Attacks, Fatigue] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "Humans roll 3d6 per ability and may swap two. Dwarves, elves and halflings start with 13 in two abilities and roll 2d6+3 for the rest." keys = ["Human", "Dwarf", "Elf", "Halfling"] }
+        Class = string { description = "Warrior, Thief, Zealot or Mage. Each picks one of three archetypes at level 3." keys = ["Warrior", "Thief", "Zealot", "Mage"] }
+        Archetype = string { description = "Chosen at level 3, with a second feature from it at level 7." keys = archetypesFor (Class) }
+        Level = integer { description = "Levels 1 to 9." default = 1  minvalue = 1  maxvalue = 9 }
+        XP = integer { description = "Mostly gold brought back to safety, one XP per gold piece." default = 0  minvalue = 0  editable = live }
+        'Next level' = integer { description = "XP needed for the next level." value = nextLevel (Level)  editable = none }
+        Proficiency = modifier { description = "Proficiency bonus: +2 at level 1, +3 at level 5, +4 at level 9. Added to proficient checks, attacks and spell checks." value = profBonus (Level)  editable = none }
+        Roll = selector
+        {
+            description = "Advantage rolls two d20s and keeps the better, disadvantage the worse. Carrying more Load than your STR gives disadvantage on every check."
+            options = ["Disadvantage", "Normal", "Advantage"]
+            labels = ["Dis", "Normal", "Adv"]
+            colors = ["red", "white", "green"]
+            hold = ["Ctrl", "", "Shift"]
+            default = "Normal"
+            editable = live
+            save = nosave
+        }
+    }
+
+    Abilities = keyvalues
+    {
+        description = "Checks and saves: d20 plus the modifier, and your proficiency bonus when proficient, against a DC (11 by default). Modifiers stop at -4 and +4. An ability at 0 means death."
+        keys = abilityKeys
+        descriptions = {
+            STR = "Strength: melee attacks, lifting, breaking things. Your Load limit is your STR score."
+            DEX = "Dexterity: ranged attacks, dodging, sneaking. Turn order goes by DEX score."
+            CON = "Constitution: toughness and endurance. Resilience, the hours you can go before travel checks, is your CON score."
+            INT = "Intelligence: knowledge, planning, Mage spells. The Supply you can carry is your INT score."
+            WIS = "Wisdom: senses, will, Zealot spells and morale."
+            CHA = "Charisma: persuasion and leadership. It limits the magic items you can attune and the retainers you can keep."
+        }
+        valueType = custom
+        {
+            Score = integer { default = 10  minvalue = 0  maxvalue = 20 }
+            Mod = modifier { value = abilityMod (Score)  editable = none }
+            Proficient = bool { default = false }
+            Check = modifier { value = abilityMod (Score) + (if Proficient then Character.Proficiency else 0)  valuedice = ftdCheck (characterTable)  editable = none }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Max HP' = integer { description = "Starting HP from your class table, more at each level. Hit points stay low in Five Torches Deep." default = 6  minvalue = 1 }
+        HP = integer { description = "At 0 HP you fall and die within a minute, or at the end of the fight, unless someone stabilises you. Then roll on the Injury table." default = 'Max HP'  minvalue = 0  editable = live }
+        AC = integer { description = "Armour class: 10 plus DEX without armour; set it from your armour and shield." default = 10 + abilityMod (Abilities.DEX.Score) }
+        Speed = integer { description = "30 feet, 5 less for each Load over your limit, and 0 while Exhausted." value = if Fatigue.Exhausted then 0 else max (0, 30 - 5 * overLoad (loadUsed (characterTable, Survival.Supply, Survival.Coins), Abilities.STR.Score))  editable = none }
+        Initiative = integer { description = "No roll: in a fight everyone acts in order of DEX score, highest first, unless someone is ambushed." value = Abilities.DEX.Score  valuedice = initiativeRoll  render = "DEX " + toString (Abilities.DEX.Score)  editable = none }
+        'Hit die' = string { description = "The die your class rolls for HP." value = hitDieFor (Character.Class)  editable = none }
+        Injury = integer { description = "Roll once a dying character is stabilised: 1 kills, 20 heals 1d8, anything else costs 1d6 from an ability." value = 0  valuedice = injuryRoll  render = "Injury roll"  editable = none }
+        State = string { value = downState (HP)  visible = none  indicator = "#d64545" }
+        'Safe rest' = button
+        {
+            description = "A night of rest in a safe place: heal HP equal to your level, lose Exhaustion, reset Resilience and spells."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.HP) = min ('Max HP', HP + Character.Level)
+                (root.Fatigue.'Hours active') = 0
+                (root.Fatigue.Exhausted) = false
+                (root.Spellcasting.'Spells cast') = 0
+            }
+        }
+        'Unsafe rest' = button
+        {
+            description = "Resting where it is not safe: heal 1 HP and reset Resilience. Exhaustion stays."
+            editable = live
+            onClick = updates
+            {
+                (root.Combat.HP) = min ('Max HP', HP + 1)
+                (root.Fatigue.'Hours active') = 0
+            }
+        }
+    }
+
+    Survival = table
+    {
+        tableLayout = layout { columns = 3 }
+        Supply = integer { description = "SUP: spent to restock arrows, torches, rations and tools on the way instead of tracking each one. Every 5 SUP is 1 Load." default = Abilities.INT.Score  minvalue = 0  editable = live }
+        'Max Supply' = integer { description = "Your INT score." value = Abilities.INT.Score  editable = none }
+        'Spend 1 SUP' = button { description = "Restock something used up." editable = live  onClick = updates { (root.Survival.Supply) = max (0, Supply - 1) } }
+        Load = integer { description = "Gear, Supply (5 SUP per Load) and coins (500 per Load). One Load is about 5 pounds." value = loadUsed (characterTable, Supply, Coins)  editable = none }
+        'Max Load' = integer { description = "Your STR score. Each Load over it costs 5 feet of speed and gives disadvantage on all checks." value = Abilities.STR.Score  editable = none }
+        Coins = integer { description = "Gold pieces carried." default = 0  minvalue = 0  editable = live }
+        'Magic items' = integer { description = "Items you can attune: your CHA modifier, at least 1." value = max (1, abilityMod (Abilities.CHA.Score))  editable = none }
+        Attuned = integer { description = "Attuned items in your inventory." value = attuned (characterTable)  editable = none }
+        'Retainer limit' = integer { description = "Retainers and henches you can keep, counted against your CHA score." value = Abilities.CHA.Score  editable = none }
+        Overloaded = string { value = if overLoad (Load, 'Max Load') > 0 then "Overloaded" else ""  visible = none  indicator = "#e8913a" }
+    }
+
+    Fatigue = table
+    {
+        tableLayout = layout { columns = 3 }
+        Resilience = integer { description = "Hours of travel or delving you can manage before checks start: your CON score." value = Abilities.CON.Score  editable = none }
+        'Hours active' = integer { description = "Hours of travel or exploration since your last rest." default = 0  minvalue = 0  editable = live }
+        Exhausted = bool { description = "Speed 0 and no significant actions: no fighting and no magic. Only a safe rest or magic ends it." default = false  editable = live  indicator = "#d4b106" }
+        'Travel check' = modifier { description = "Each hour past your Resilience: a CON check against a DC that rises by one each hour. Failing leaves you Exhausted; failing again costs HP." value = checkBonus (characterTable, "CON")  valuedice = travelRoll ('Hours active', Resilience)  editable = none }
+        'Travel turns' = integer { description = "Hours spent in the dungeon on this delve." default = 0  minvalue = 0  editable = live }
+        'Roll to return' = modifier { description = "Getting back to safety: DC 10 plus 1 per travel turn, at most 20. Each point you miss by is 1d6 damage or 1 Load of gear lost." value = checkBonus (characterTable, "WIS")  valuedice = returnRoll (returnDC ('Travel turns'))  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "d20 plus STR (DEX for ranged and finesse weapons), plus proficiency, against the target's AC. A natural 20 doubles all the damage. Ranged attacks in melee have disadvantage. A one-handed weapon held in two hands rolls its die twice and keeps the better."
+        tableLayout = layout { size = wide }
+        source = map ((item)->attackFor (characterTable, item), weaponsOf (characterTable))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    'Proficient checks' = list
+    {
+        description = "The checks your class and archetype make you proficient in, such as sneaking or tracking."
+        singular = "Proficient check"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Ability = string { keys = abilityKeys }
+            Check = modifier { value = modOf (characterTable, Ability) + Character.Proficiency  valuedice = ftdCheck (characterTable)  editable = none }
+        }
+    }
+
+    Features = list
+    {
+        description = "Class features at levels 1, 2, 5 and 9, and archetype features at 3 and 7. Levels 4, 6 and 8 give +1 to an ability."
+        singular = "Feature"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Inventory = list
+    {
+        description = "Everything carried, with its Load. Gear has Durability and breaks when it runs out."
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Spellcasting = table
+    {
+        visible = shownIf (castingFor (Character.Class, Character.Archetype) != "")
+        tableLayout = layout { columns = 3 }
+        'Casting ability' = string { description = "INT for Mages, WIS for Zealots, CHA for Bards." value = castingFor (Character.Class, Character.Archetype)  editable = none }
+        'Spell check' = modifier { description = "Every spell needs a check against DC 10 plus its level. On a failure roll on the Magical Mishap table. Rituals take an hour per level and need no check." value = modOf (characterTable, castingFor (Character.Class, Character.Archetype)) + Character.Proficiency  valuedice = ftdSpell (characterTable)  action = "ranged"  editable = none }
+        Mishap = integer { description = "A d20 on the Magical Mishap table." value = 0  valuedice = mishapRoll  render = "Mishap roll"  editable = none }
+        'Spells per day' = integer { description = "From your class table." default = 0  minvalue = 0 }
+        'Spells cast' = integer { description = "Spells cast since the last safe rest." default = 0  minvalue = 0  editable = live }
+        Concentrating = string { default = ""  description = "Any damage or distraction ends the spell." editable = live  indicator = "#3a7bd5"  indicatorLabel = "Concentrating" }
+    }
+
+    Spells = list
+    {
+        description = "Spells known, arcane for Mages and divine for Zealots, plus three cantrips."
+        visible = shownIf (castingFor (Character.Class, Character.Archetype) != "")
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Retainers = string { description = "Retainers are paid by the day; henches serve for free." multiline = true }
+        Appearance = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, Attack] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Category = string { description = "Its role in a fight, which sets its strong and weak abilities." keys = monsterCategories  default = "Brute" }
+        HD = string { description = "Hit dice: they set HP, damage, treasure and every modifier." keys = hdKeys  default = "1" }
+        'Max HP' = integer { description = "4.5 per hit die by default. Halve the HP of monsters taken from 5e." default = hdHP (hdOr (HD))  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        AC = integer { description = "10 plus the modifier it defends with." default = 10 + ratingMod (hdOr (HD), ratingOf (Ratings, categoryOr (Category), keyOr ('Defends with', "DEX"))) }
+        Speed = string { default = "30 ft" }
+        Initiative = integer { description = "Its DEX for turn order; 10 plus HD for monsters from older games." default = 10 + hdWhole (hdOr (HD))  valuedice = initiativeRoll }
+        'Morale bonus' = integer { description = "Added to its WIS for morale checks." default = categoryMorale (categoryOr (Category)) }
+        'Morale check' = modifier { value = ratingMod (hdOr (HD), ratingOf (Ratings, categoryOr (Category), "WIS")) + 'Morale bonus'  valuedice = moraleRoll  editable = none }
+        Weak = modifier { description = "For checks it is bad at." value = weakMod (hdOr (HD))  valuedice = plainCheck  editable = none }
+        Normal = modifier { value = normalMod (hdOr (HD))  valuedice = plainCheck  editable = none }
+        Strong = modifier { description = "For checks it is good at." value = strongMod (hdOr (HD))  valuedice = plainCheck  editable = none }
+        'Attacks with' = string { keys = abilityKeys  default = "STR" }
+        'Defends with' = string { keys = abilityKeys  default = "DEX" }
+        State = string { value = downState (HP)  visible = none  indicator = "#d64545" }
+    }
+    Attack = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Weapon = string { default = "Claws" }
+        Range = integer { description = "In feet; 0 for a melee attack." default = 0  minvalue = 0 }
+        Hit = modifier { description = "d20 plus the modifier it attacks with, against AC." value = ratingMod (hdOr (Stats.HD), ratingOf (Ratings, categoryOr (Stats.Category), keyOr (Stats.'Attacks with', "STR")))  valuedice = plainAttack  action = attackKind (Range)  reach = 5  range = Range  editable = none }
+        Damage = string { description = "Average damage for its hit dice." default = hdDamage (hdOr (Stats.HD)) }
+        'Damage roll' = integer { value = 0  valuedice = ftdDamage (Damage)  render = Damage  editable = none }
+    }
+    Ratings = keyvalues
+    {
+        description = "Each ability is weak, normal or strong, with the modifier its HD gives."
+        tableLayout = layout { columns = 3  size = wide }
+        keys = abilityKeys
+        valueType = custom
+        {
+            Rating = string { description = "By category, or set weak, normal or strong."  keys = concat (["By category"], ratingNames)  default = "By category" }
+            Is = string { value = if isOneOf (Rating, ratingNames) then Rating else categoryRating (categoryOr (Stats.Category), Key)  editable = none }
+            Check = modifier { value = ratingMod (hdOr (Stats.HD), if isOneOf (Rating, ratingNames) then Rating else categoryRating (categoryOr (Stats.Category), Key))  valuedice = plainCheck  editable = none }
+        }
+    }
+    Traits = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Strong at' = string { default = categoryStrong (categoryOr (Stats.Category))  multiline = true }
+        'Weak at' = string { default = categoryWeak (categoryOr (Stats.Category))  multiline = true }
+    }
+    Techniques = list
+    {
+        description = "Up to three special attacks, spells or tricks."
+        tableLayout = layout { size = wide }
+        singular = "Technique"
+        editable = character
+        valueType = nameAndDescription
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+retainerTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/ftd/retainer.svg"  important = [Retainer, Attack] }
+    Retainer = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Retainers are hired by the day; henches are rarer, tougher and serve for free." keys = ["Retainer", "Hench"]  default = "Retainer" }
+        Employer = string {}
+        HD = string { description = "Hit dice: they set HP, damage and modifiers." keys = hdKeys  default = "1" }
+        Wage = string { description = "10 gold per hit die per day for a retainer." value = if Kind == "Hench" then "Serves for free" else toString (10 * max (1, hdWhole (hdOr (HD)))) + " gp a day"  editable = none }
+        'Max HP' = integer { default = hdHP (hdOr (HD))  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        AC = integer { default = 10  minvalue = 0 }
+        Speed = string { default = "30 ft" }
+        Proficiency = integer { description = "Added to checks at their trade." default = 2  minvalue = 0 }
+        'Skilled at' = string { description = "Their trade, such as torch-bearing, porting, tracking or picking locks." }
+        'Skill check' = modifier { value = Proficiency  valuedice = plainCheck  editable = none }
+        Check = modifier { description = "Any other check." value = normalMod (hdOr (HD))  valuedice = plainCheck  editable = none }
+        'Morale bonus' = integer { default = 0 }
+        'Morale check' = modifier { description = "When things go badly, or an order is too dangerous." value = 'Morale bonus'  valuedice = moraleRoll  editable = none }
+        Initiative = integer { description = "Their DEX for turn order." default = 10  valuedice = initiativeRoll }
+        State = string { value = downState (HP)  visible = none  indicator = "#d64545" }
+    }
+    Attack = table
+    {
+        description = "An employer can spend their active action on an order: Charge (move and attack), Form Up (+2 AC until your next turn) or Focus Fire (all attack one target)."
+        tableLayout = layout { columns = 4  size = wide }
+        Weapon = string { default = "Spear" }
+        Range = integer { description = "In feet; 0 for melee." default = 0  minvalue = 0 }
+        Hit = modifier { value = normalMod (hdOr (Retainer.HD))  valuedice = plainAttack  action = attackKind (Range)  reach = 5  range = Range  editable = none }
+        Damage = string { default = "1d6" }
+        'Damage roll' = integer { value = 0  valuedice = ftdDamage (Damage)  render = Damage  editable = none }
+    }
+    Gear = list
+    {
+        description = "What they carry for their employer."
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Orders = string { description = "Standing orders and what they will and will not do." multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+ftdItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Weapon", "Armour", "Shield", "Gear", "Tool", "Consumable", "Magic item", "Treasure"]  default = "Gear" }
+        Load = integer { description = "About 5 pounds each; small things are 0." default = 1  minvalue = 0 }
+        Durability = integer { description = "1 to 5. Lost under stress or on a critical; at 0 the item breaks. A shield can spend 1 to block a hit." default = 1  minvalue = 0  maxvalue = 5 }
+        'SUP cost' = integer { description = "Supply spent to restock it on the way." default = 0  minvalue = 0 }
+        Cost = string { description = "In gold." }
+        Attuned = bool { description = "Attuned magic items count against your CHA." default = false }
+        Group = string { description = "Simple weapons have a d6 base die, martial ones d10." keys = ["Simple", "Martial"]  default = "Simple" }
+        Hands = string { description = "Two-handed weapons go one die size up." keys = ["One-handed", "Two-handed"]  default = "One-handed" }
+        Damage = string { description = "Leave empty to use the base die, or write dice such as 1d8." default = "" }
+        Ranged = bool { description = "Attacks with DEX; disadvantage in melee." default = false }
+        Finesse = bool { description = "May attack with DEX instead of STR." default = false }
+        Range = integer { description = "In feet, for ranged weapons." default = 0  minvalue = 0 }
+        Reach = integer { description = "In feet: 5, or 10 for reach weapons." default = 5  minvalue = 5 }
+        Armour = string { description = "What it does for AC, such as 13 + DEX or +2." default = "" }
+    }
+}
+
+ftdSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Level" prefix = "Level" filter = Stats.Level }, filter { name = "List" prefix = "" filter = Stats.List }]
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Level = integer { description = "0 for a cantrip, 1 to 5. The spell check DC is 10 plus the level." default = 1  minvalue = 0  maxvalue = 5 }
+        List = string { keys = ["Arcane", "Divine"]  default = "Arcane" }
+        Range = string {}
+        Duration = string {}
+        Concentration = bool { default = false }
+        Ritual = bool { description = "Can be cast as a ritual: an hour per level, no check." default = false }
+    }
+}
+
+ftdNameSetting = nameSetting
+{
+    name = "Five Torches Deep"
+    characters = [generator { library = "Fantasy folk" variant = Character.Race }, generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    Retainers = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }, generator { library = "Old world" variant = "Rogue" }]
+    Location = [generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Fantasy places" variant = "Village" }, generator { library = "Old world" variant = "Inn" }]
+    Equipment = generator { library = "Fantasy things" variant = "Weapon" }
+}
+
+'Five Torches Deep' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Pick a race and roll abilities: humans roll 3d6 for each and may swap two, the others start with 13 in two abilities and roll 2d6+3 for the rest. Pick Warrior, Thief, Zealot or Mage, tick the two abilities and the checks your class is proficient in, and add its starting HP and gear. Supply starts at your INT."]
+        },
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["Roll d20 plus the ability modifier, and your proficiency bonus when proficient, against a DC: 11 unless the GM says otherwise. The roll asks for the DC. Saves are checks too. Use the Roll slider for advantage or disadvantage; carrying too much Load gives disadvantage on everything."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["There is no initiative roll: everyone acts in order of DEX score. Each turn has one active, one quick and one move action. Attacks roll against AC; a natural 20 doubles all the damage. Damage asks if it is a critical or a one-handed weapon held in two hands (roll twice, keep the better). At 0 HP a character dies within a minute unless stabilised, then rolls on the Injury table."]
+        },
+        hint
+        {
+            title = "Supply, Load and Fatigue"
+            topic = "Play"
+            text = ["Supply (SUP, up to your INT) is spent to restock torches, ammunition and tools. Load (up to your STR) counts gear, every 5 SUP and every 500 coins. Past your Resilience (your CON in hours) each hour needs a CON check, and failing it leaves you Exhausted until a safe rest. A safe rest heals your level in HP, an unsafe rest 1 HP."]
+        },
+        hint
+        {
+            title = "Magic"
+            topic = "Play"
+            text = ["Every spell needs a spell check against DC 10 plus the spell's level; the roll asks for the level. A failure means a roll on the Magical Mishap table. Rituals take an hour per level and need no check."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Retainers = retainerTable
+    Equipment = ftdItem
+    Spells = ftdSpell
+    secondaryTypes = ["Equipment", "Spells"]
+    extraEntityTypes = [entityTypeDescription ("Retainers", "retainer", true, "/systems/ftd/retainer.svg", ["Equipment"])]
+    description = "Five Torches Deep: 5e stripped to its skeleton with old-school dungeon crawling, Supply, Load, Resilience and spell checks"
+    initiativeCompare (item1, item2) = compare (initOrder (item1), initOrder (item2))
+    quickdice = [1d20, 1d6, 1d8, 1d10, 1d12, 1d4]
+    cssFiles = ["/systems/ftd/ftd.css"]
+    libraries = ["/systems/names/fantasy.json", "/systems/names/oldworld.json"]
+    nameSettings = [ftdNameSetting, oldWorldNameSetting, fantasyNameSetting]
+}
