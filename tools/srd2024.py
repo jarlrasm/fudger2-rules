@@ -3,6 +3,8 @@ import re
 import subprocess
 import sys
 
+from dnd_chargen import add_chargen
+
 RAW = sys.argv[1]
 OUT = sys.argv[2]
 PDF = sys.argv[3] if len(sys.argv) > 3 else "systems/DND/SRD_CC_v5.2.1.pdf"
@@ -777,7 +779,7 @@ def main():
         "description": "D&D 2024 (5.5) System Reference Document 5.2. Converted from the Open5e API (https://open5e.com), with the magic items read from the SRD 5.2.1 PDF. This work includes material from the System Reference Document 5.2 by Wizards of the Coast LLC, licensed under CC-BY-4.0.",
         "url": "/systems/DND/dndsrd2024.json",
         "gamemaster": "",
-        "entities": entities,
+        "entities": add_chargen(entities),
     }
     json.dump(library, open(OUT, "w"), ensure_ascii=False)
 
