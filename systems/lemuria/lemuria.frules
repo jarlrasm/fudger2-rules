@@ -1,0 +1,397 @@
+#include "/systems/common.frules"
+
+difficulties = ["Heroic -8", "-7", "Formidable -6", "-5", "Demanding -4", "-3", "Tough -2", "-1", "Moderate +0", "Easy +1"]
+
+highFirst (rolls) = reverse (sort (rolls))
+
+keptPair (n, rolls) =
+    if n > 0 then [item (0, highFirst (rolls)), item (1, highFirst (rolls))]
+    else if n < 0 then [item (0, sort (rolls)), item (1, sort (rolls))]
+    else rolls
+
+isMighty (pair) = item (0, pair) == 6 and item (1, pair) == 6
+
+isCalamitous (pair) = item (0, pair) == 1 and item (1, pair) == 1
+
+bolLevel (pair, total) =
+    if isMighty (pair) then "Mighty success"
+    else if isCalamitous (pair) then "Calamitous failure"
+    else if total >= 9 then "Success"
+    else "Failure"
+
+bolSucceeded (pair, total) = bolLevel (pair, total) == "Success" or bolLevel (pair, total) == "Mighty success"
+
+bolResult (pair, total, against, reroll, spend, label) =
+{
+    Text = toString (total) + " vs 9" + against + ": " + bolLevel (pair, total)
+    Value = total
+    Outcome = bolLevel (pair, total)
+    Push = if count (spend) > 0 and not (bolSucceeded (pair, total)) then reroll else 0
+    PushLabel = label
+    PushSets = spend
+}
+
+heroSpend (char) = if char.Hero.'Hero Points' > 0 then [{ Field = "characterTable.Hero.Hero Points"  Value = char.Hero.'Hero Points' - 1 }] else []
+
+villainSpend (foe) = if foe.Foe.'Villain Points' > 0 then [{ Field = "creatureTable.Foe.Villain Points"  Value = foe.Foe.'Villain Points' - 1 }] else []
+
+bolCore (n, spend, label) = ([dice { number = 2 + abs (n)  sides = 6  color = if n > 0 then "green" else if n < 0 then "red" else ""  label = if n > 0 then "Bonus dice" else if n < 0 then "Penalty dice" else "" }],
+    ((baseline, throws)->bolResult (keptPair (n, first (throws).rolls), baseline + asked + sum (keptPair (n, first (throws).rolls)), "", bolCore (n, [], label), spend, label)))
+
+bolAttackCore (n, spend, label) = ([dice { number = 2 + abs (n)  sides = 6  color = if n > 0 then "green" else if n < 0 then "red" else ""  label = if n > 0 then "Bonus dice" else if n < 0 then "Penalty dice" else "" }],
+    ((baseline, throws)->bolResult (keptPair (n, first (throws).rolls), baseline - asked + sum (keptPair (n, first (throws).rolls)), if asked > 0 then ", Defence " + toString (asked) else "", bolAttackCore (n, [], label), spend, label)))
+
+bonusLabel = "Bonus dice + or penalty dice -"
+
+bolCheck (char) = ask (bonusLabel, 0, (n)->ask ("Difficulty", difficulties, -8, bolCore (n, heroSpend (char), "Hero Point: reroll")))
+
+bolAttack (char) = ask (bonusLabel, 0, (n)->ask ("Target's Defence", bolAttackCore (n, heroSpend (char), "Hero Point: reroll")))
+
+foeCheck (foe) = ask (bonusLabel, 0, (n)->ask ("Difficulty", difficulties, -8, bolCore (n, villainSpend (foe), "Villain Point: reroll")))
+
+foeAttack (foe) = ask (bonusLabel, 0, (n)->ask ("Target's Defence", bolAttackCore (n, villainSpend (foe), "Villain Point: reroll")))
+
+plainCheck (n) = bolCore (n, [], "")
+
+plainAttack (n) = bolAttackCore (n, [], "")
+
+bolInitiative = ([2d6], ((baseline, throws)->baseline + sum (first (throws).rolls)))
+
+damageDie (size) =
+    switch size
+        case "Unarmed" then "d3"
+        case "Small" then "d6L"
+        case "Large" then "d6H"
+        else "d6"
+
+signed (n) = if n < 0 then toString (n) else if n > 0 then "+" + toString (n) else ""
+
+damageText (size, extra) = damageDie (size) + signed (extra)
+
+keptDamage (size, rolls) =
+    if size == "Small" then min (rolls)
+    else if size == "Large" then max (rolls)
+    else sum (rolls)
+
+bolDamage (size) = ([dice { number = if size == "Small" or size == "Large" then 2 else 1  sides = if size == "Unarmed" then 3 else 6 }],
+    ((baseline, throws)->{ Text = toString (max (0, baseline + keptDamage (size, first (throws).rolls))) + " damage"  Value = max (0, baseline + keptDamage (size, first (throws).rolls)) }))
+
+protectionRoll = ([1d6], ((baseline, throws)->if baseline < -5 then { Text = "No armour"  Value = 0 } else { Text = toString (max (0, baseline + sum (first (throws).rolls))) + " protection"  Value = max (0, baseline + sum (first (throws).rolls)) }))
+
+armourValue (kind) =
+    switch kind
+        case "Light" then -3
+        case "Medium" then -2
+        case "Heavy" then -1
+        else -6
+
+protectionText (base) = if base < -5 then "None" else "d6" + signed (base)
+
+attrOf (char, name) =
+    switch name
+        case "Strength" then char.Attributes.Strength
+        case "Agility" then char.Attributes.Agility
+        case "Mind" then char.Attributes.Mind
+        case "Appeal" then char.Attributes.Appeal
+        else 0
+
+downState (current) = if current < 1 then "Out of action" else ""
+
+weaponStat (weapon, field, fallback) = valueOr (weapon.data.weaponStats.Stats, field, fallback)
+
+attackRow (name, attackValue, size, extra, kind, dist) = custom
+{
+    Name = name
+    Attack = modifier { description = "Roll 2d6 plus this, minus the target's Defence; 9 or more hits." value = attackValue  valuedice = bolAttack (characterTable)  action = kind  reach = 2  range = dist }
+    Damage = modifier { description = "Weapon die plus Strength for melee and thrown weapons. Armour is taken off." value = extra  render = damageText (size, extra)  valuedice = bolDamage (size) }
+}
+
+attackFor (char, weapon) =
+    if weaponStat (weapon, "Kind", "Melee") == "Ranged" then
+        attackRow (weapon.Name, char.Attributes.Agility + char.Combat.Ranged, weaponStat (weapon, "Size", "Medium"), weaponStat (weapon, "Damage bonus", 0), "ranged", weaponStat (weapon, "Range", 50))
+    else if weaponStat (weapon, "Kind", "Melee") == "Thrown" then
+        attackRow (weapon.Name, char.Attributes.Agility + char.Combat.Ranged, weaponStat (weapon, "Size", "Medium"), char.Attributes.Strength + weaponStat (weapon, "Damage bonus", 0), "ranged", weaponStat (weapon, "Range", 10))
+    else
+        attackRow (weapon.Name, char.Attributes.Agility + char.Combat.Melee, weaponStat (weapon, "Size", "Medium"), char.Attributes.Strength + weaponStat (weapon, "Damage bonus", 0), "melee", 2)
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Attributes, Combat, Lifeblood, Hero, Attacks] }
+
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Origin = string { description = "Where the hero comes from, which also gives a starting career and a language." }
+        Concept = string {}
+        Languages = string {}
+        'Hero Points' = integer { description = "Spend one to reroll, to turn a success into a mighty success, to shrug off a wound or to change the scene in your favour. Usually 5 at the start of each adventure." default = 5  minvalue = 0  editable = live }
+        'Advancement Points' = integer { description = "Earned between adventures and spent on careers, combat abilities and attributes." default = 0  editable = live }
+        Gold = integer { description = "Coin and treasure." default = 0  editable = live }
+        'New adventure' = button { description = "Hero Points back to 5."  editable = live  onClick = updates { (root.Hero.'Hero Points') = 5 } }
+    }
+
+    Attributes = table
+    {
+        description = "Roll 2d6 plus attribute plus career rank and the difficulty; 9 or more succeeds. Two sixes are a mighty success, two ones a calamitous failure."
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = modifier { description = "Strength: raw power, endurance and toughness. Adds to melee damage and Lifeblood." default = 0  minvalue = -1  maxvalue = 5  valuedice = bolCheck (characterTable) }
+        Agility = modifier { description = "Agility: speed, balance and aim. Added to every attack roll." default = 0  minvalue = -1  maxvalue = 5  valuedice = bolCheck (characterTable) }
+        Mind = modifier { description = "Mind: wits, will, perception and learning. Added to initiative and sorcery." default = 0  minvalue = -1  maxvalue = 5  valuedice = bolCheck (characterTable) }
+        Appeal = modifier { description = "Appeal: looks, charm and force of personality." default = 0  minvalue = -1  maxvalue = 5  valuedice = bolCheck (characterTable) }
+    }
+
+    Combat = table
+    {
+        description = "Combat abilities. Attacks roll 2d6 plus Agility plus Melee or Ranged, minus the target's Defence."
+        tableLayout = layout { columns = 4  size = wide }
+        Initiative = modifier { description = "Initiative: 2d6 plus Mind plus Initiative at the start of a fight; heroes on 9 or more act before the villains." default = 0  minvalue = -1  maxvalue = 5  valuedice = bolInitiative }
+        Melee = modifier { description = "Melee: skill with hand weapons and fists." default = 0  minvalue = -1  maxvalue = 5 }
+        Ranged = modifier { description = "Ranged: skill with bows, slings and thrown weapons." default = 0  minvalue = -1  maxvalue = 5 }
+        Defence = modifier { description = "Defence: taken off every attack made against you." default = 0  minvalue = -1  maxvalue = 5 }
+    }
+
+    Careers = keyvalues
+    {
+        description = "Four careers, ranked 0 to 3 at the start. Roll 2d6 plus the fitting attribute plus the career's rank."
+        singular = "Career"
+        editablekeys = character
+        keys = []
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Rank = integer { description = "Career rank, 0 to 3 at the start." default = 0  minvalue = 0  maxvalue = 5 }
+            Attribute = string { description = "The attribute that fits this use of the career." default = "Mind"  keys = ["Strength", "Agility", "Mind", "Appeal"]  editable = live }
+            Check = modifier { description = "Rank plus the attribute. Roll 2d6 plus this; 9 or more succeeds." value = Rank + attrOf (characterTable, Attribute)  valuedice = bolCheck (characterTable)  editable = none }
+        }
+    }
+
+    Lifeblood = table
+    {
+        description = "Lifeblood is 10 plus Strength. At 0 the hero is out of action and dying."
+        tableLayout = layout { columns = 3 }
+        Current = integer { description = "Lifeblood left." default = Max  editable = live }
+        Max = integer { description = "10 plus Strength." value = 10 + Attributes.Strength  editable = none }
+        State = string { value = downState (Current)  visible = none  indicator = "#d64545" }
+        Healed = button { description = "Lifeblood back to full, after rest and care heal the hero."  editable = live  onClick = updates { (root.Lifeblood.Current) = Lifeblood.Max } }
+    }
+
+    'Arcane Power' = table
+    {
+        description = "Sorcerers spend Arcane Power to cast spells, and get it back with rest."
+        tableLayout = layout { columns = 3 }
+        Current = integer { description = "Arcane Power left." default = Max  minvalue = 0  editable = live }
+        Max = integer { description = "Arcane Power when rested. Work it out from Mind and the sorcerer career as the book says." default = 0  minvalue = 0 }
+        Rest = button { description = "A night's rest brings Arcane Power back to full."  editable = live  onClick = updates { (root.'Arcane Power'.Current) = 'Arcane Power'.Max } }
+    }
+
+    Armour = table
+    {
+        description = "Armour rolls its protection die after each hit and takes it off the damage."
+        tableLayout = layout { columns = 4  size = wide }
+        Worn = string { description = "Light, medium or heavy armour." default = "None"  keys = ["None", "Light", "Medium", "Heavy"] }
+        Helmet = bool { description = "A helmet adds 1 to the protection roll." default = false }
+        Shield = bool { description = "A shield adds 1 to Defence while carried." default = false  editable = live }
+        Protection = modifier { description = "Roll after each hit and take it off the damage." value = armourValue (Worn) + (if Helmet and Worn != "None" then 1 else 0)  render = protectionText (armourValue (Worn) + (if Helmet and Worn != "None" then 1 else 0))  valuedice = protectionRoll  editable = none }
+        'Total Defence' = modifier { description = "Defence plus a carried shield." value = Combat.Defence + (if Shield then 1 else 0)  editable = none }
+    }
+
+    Boons = list
+    {
+        description = "Boons give a bonus die where they apply."
+        source = secondary.Boons
+        singular = "Boon"
+        editable = character
+    }
+
+    Flaws = list
+    {
+        description = "Flaws give a penalty die where they apply."
+        source = secondary.Flaws
+        singular = "Flaw"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat ([attackRow ("Unarmed", max (Attributes.Strength, Attributes.Agility) + Combat.Melee, "Unarmed", Attributes.Strength, "melee", 2)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = attackRow
+    }
+
+    Spells = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Possessions = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Foe, Attacks] }
+    Foe = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Rabble fall in droves, toughs are a match for a few blows, villains are as able as a hero." default = "Tough"  keys = ["Rabble", "Tough", "Villain", "Monster"] }
+        Strength = modifier { default = 0  valuedice = foeCheck (creatureTable) }
+        Agility = modifier { default = 0  valuedice = foeCheck (creatureTable) }
+        Mind = modifier { default = 0  valuedice = foeCheck (creatureTable) }
+        Appeal = modifier { default = 0  valuedice = foeCheck (creatureTable) }
+        Initiative = modifier { description = "Initiative: 2d6 plus this." default = 0  valuedice = bolInitiative }
+        Defence = modifier { description = "Taken off attacks against it." default = 0 }
+        Protection = modifier { description = "Armour as d6 plus this; -6 or less is no armour." default = -6  render = protectionText (Protection)  valuedice = protectionRoll }
+        Lifeblood = integer { description = "Lifeblood when unhurt." default = 10  minvalue = 1 }
+        Current = integer { description = "Lifeblood left. At 0 the foe is out of action." default = Lifeblood  editable = live }
+        'Villain Points' = integer { description = "Villains spend these like Hero Points." default = 0  minvalue = 0  editable = live }
+        State = string { value = downState (Current)  visible = none  indicator = "#d64545" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Attack = modifier { description = "Agility plus Melee or Ranged." default = 0  valuedice = foeAttack (creatureTable)  action = melee  reach = 2 }
+            Size = string { default = "Medium"  keys = ["Unarmed", "Small", "Medium", "Large"] }
+            Bonus = integer { description = "Strength and other damage bonus." default = 0 }
+            Damage = modifier { value = Bonus  render = damageText (Size, Bonus)  valuedice = bolDamage (Size) }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+weaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Size }
+        filters = [
+            filter { name = "Size" prefix = "" filter = Stats.Size },
+            filter { name = "Kind" prefix = "" filter = Stats.Kind }
+        ]
+    }
+    Stats = table
+    {
+        Size = string { description = "Small weapons roll d6L (two dice, keep the lower), medium d6, large d6H (keep the higher)." default = "Medium"  keys = ["Small", "Medium", "Large"] }
+        Kind = string { description = "Melee and thrown weapons add Strength to damage." default = "Melee"  keys = ["Melee", "Ranged", "Thrown"] }
+        'Damage bonus' = integer { default = 0 }
+        Range = integer { description = "Range in metres for ranged and thrown weapons." default = 0 }
+        Hands = string { default = "One"  keys = ["One", "Two"] }
+        Cost = string {}
+    }
+}
+
+spellStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Circle" sort = Stats.Circle }
+        filters = [ filter { name = "Circle" prefix = "Circle" filter = Stats.Circle } ]
+    }
+    Stats = table
+    {
+        Circle = integer { description = "The spell's circle, 1 to 4: higher circles cost more and are harder." default = 1  minvalue = 1  maxvalue = 4 }
+        'Arcane Power' = integer { description = "Arcane Power spent to cast it." default = 0 }
+        Difficulty = string {}
+        Range = string {}
+        Duration = string {}
+        Limitations = string { multiline = true }
+    }
+}
+
+equipmentStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Cost = string {}
+    }
+}
+
+lemuriaNameSetting = nameSetting
+{
+    name = "Lemuria"
+    characters = [generator { library = "Sword and sorcery" variant = "Barbarian" }, generator { library = "Sword and sorcery" variant = "Sorcerer" }, generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }]
+    creatures = [generator { library = "Sword and sorcery" variant = "Demon" }, generator { library = "Sword and sorcery" variant = "Sorcerer" }, generator { library = "Sword and sorcery" variant = "Barbarian" }]
+    Location = [generator { library = "Sword and sorcery" variant = "Kingdom" }, generator { library = "Desert realms" variant = "City-state" }, generator { library = "Sword and sorcery" variant = "Ruin" }]
+}
+
+'Barbarians of Lemuria' = system
+{
+    hints = [
+        hint
+        {
+            title = "Heroes"
+            topic = "Getting started"
+            text = ["Each hero has four attributes, four combat abilities and four careers, most between -1 and 3. Lifeblood is 10 plus Strength, and everyone starts an adventure with 5 Hero Points."]
+        },
+        hint
+        {
+            title = "Tasks"
+            topic = "Play"
+            text = ["Roll 2d6 plus an attribute plus a career rank and the difficulty; 9 or more succeeds. Two sixes are a mighty success, two ones a calamitous failure.", "Boons give bonus dice and flaws penalty dice: roll the extra dice and keep the best or worst two. Each roll asks for them and for the difficulty."]
+        },
+        hint
+        {
+            title = "Fighting"
+            topic = "Combat"
+            text = ["Roll Initiative (2d6 plus Mind plus Initiative) to join the list. Attacks roll 2d6 plus Agility plus Melee or Ranged, minus the target's Defence. Damage is the weapon die plus Strength, less a roll of the target's armour."]
+        },
+        hint
+        {
+            title = "Hero Points"
+            topic = "Play"
+            text = ["A failed roll offers a reroll for a Hero Point. Villains do the same with Villain Points. Hero Points come back with each new adventure."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    entityTypeNames = [entityTypeName ("Character", "Hero", "Heroes")]
+    Weapons = weaponStats
+    Spells = spellStats
+    Equipment = equipmentStats
+    secondaryTypes = ["Weapons", "Spells", "Equipment", "Boons", "Flaws"]
+    description = "Barbarians of Lemuria: sword and sorcery heroes, 2d6 against 9 with careers and Hero Points"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [2d6, 3d6, 1d6]
+    cssFiles = ["/systems/lemuria/lemuria.css"]
+    libraries = ["/systems/names/barbarian.json", "/systems/names/desert.json"]
+    nameSettings = [lemuriaNameSetting]
+}
