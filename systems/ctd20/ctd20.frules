@@ -1,0 +1,847 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+targetOf (difficulty) = min (10, max (2, difficulty))
+
+hitsIn (rolls, difficulty) = count (filter ((x)->x >= targetOf (difficulty), rolls))
+
+onesIn (rolls) = count (filter ((x)->x == 1, rolls))
+
+tensIn (rolls) = count (filter ((x)->x == 10, rolls))
+
+extraTens (rolls, special) = if special then tensIn (rolls) else 0
+
+netSuccesses (rolls, difficulty, willpower, special) = max (0, hitsIn (rolls, difficulty) + extraTens (rolls, special) - onesIn (rolls)) + willpower
+
+isBotch (rolls, difficulty, willpower) = willpower == 0 and hitsIn (rolls, difficulty) == 0 and onesIn (rolls) > 0
+
+degreeOf (n) =
+    switch n
+        case 1 then "Marginal success"
+        case 2 then "Moderate success"
+        case 3 then "Complete success"
+        case 4 then "Exceptional success"
+        else "Phenomenal success"
+
+plural (n, word, words) = toString (n) + " " + (if n == 1 then word else words)
+
+c20Outcome (rolls, difficulty, willpower, special) =
+    if isBotch (rolls, difficulty, willpower) then "Botch"
+    else if netSuccesses (rolls, difficulty, willpower, special) > 0 then "Success"
+    else "Failure"
+
+c20Text (rolls, difficulty, willpower, special) =
+    (if count (rolls) == 0 and willpower == 0 then "No dice to roll"
+     else if isBotch (rolls, difficulty, willpower) then "Botch at difficulty " + toString (targetOf (difficulty))
+     else if netSuccesses (rolls, difficulty, willpower, special) == 0 then "0 successes at difficulty " + toString (targetOf (difficulty)) + ": Failure"
+     else plural (netSuccesses (rolls, difficulty, willpower, special), "success", "successes") + " at difficulty " + toString (targetOf (difficulty)) + ": " + degreeOf (netSuccesses (rolls, difficulty, willpower, special)))
+    + (if extraTens (rolls, special) > 0 then " (specialty: 10s count twice)" else "")
+    + (if willpower > 0 then " (1 from Willpower)" else "")
+
+c20Result (rolls, difficulty, willpower, special) =
+{
+    Text = c20Text (rolls, difficulty, willpower, special)
+    Value = netSuccesses (rolls, difficulty, willpower, special)
+    Outcome = c20Outcome (rolls, difficulty, willpower, special)
+}
+
+c20Roll (pool, difficulty, special) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->c20Result (first (throws).rolls, difficulty, 0, special)))
+
+c20Asked (pool, willpower, special, fallback) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->c20Result (first (throws).rolls, if answered then asked else fallback, willpower, special)))
+
+willpowerSuccess (char) = if char.Willpower.'Spend Willpower' == "Spend" and char.Willpower.Pool > 0 then 1 else 0
+
+specialtyOn (char) = char.Willpower.Specialty == "Yes"
+
+woundPenaltyAt (levels) =
+    if levels >= 6 then 5
+    else if levels >= 4 then 2
+    else if levels >= 2 then 1
+    else 0
+
+woundPenalty (char) = woundPenaltyAt (max (0, char.Health.Real.realvalue, char.Health.Chimerical.realvalue))
+
+c20DiceAt (char, pool, difficulty) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", difficulty, c20Asked (pool + n - woundPenalty (char), willpowerSuccess (char), specialtyOn (char), difficulty)))
+
+c20Dice (char, pool) = c20DiceAt (char, pool, 6)
+
+c20Plain (pool) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", 6, c20Asked (pool + n, 0, false, 6)))
+
+traitRoll (pool) = ask ("Difficulty", 6, c20Asked (pool, 0, false, 6))
+
+untrainedRoll = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = "Can't be rolled untrained"  Outcome = "Failure" }))
+
+initiativeRoll = ([1d10], ((baseline, throws)->baseline + first (first (throws).rolls)))
+
+healthStateAt (levels, aggravated) =
+    if aggravated >= 7 then "Dead"
+    else if levels >= 7 then "Incapacitated"
+    else if woundPenaltyAt (levels) > 0 then "Wounded -" + toString (woundPenaltyAt (levels))
+    else ""
+
+noStats = { Stats = { Damage = "" } }
+
+firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+weaponDefault (field) = switch field
+    case "Difficulty" then "6"
+    case "Damage" then "Str+1"
+    case "Kind" then "Lethal"
+    case "Reality" then "Real"
+    else ""
+
+weaponStat (weapon, field) = valueOr (valueOr (valueOr (weapon.data, "c20Weapon", noStats), "Stats", noStats.Stats), field, weaponDefault (field))
+
+attributeNames = ["Strength", "Dexterity", "Stamina", "Charisma", "Manipulation", "Appearance", "Perception", "Intelligence", "Wits"]
+
+attributeValue (char, name) =
+    switch name
+        case "Strength" then char.Attributes.Strength
+        case "Dexterity" then char.Attributes.Dexterity
+        case "Stamina" then char.Attributes.Stamina
+        case "Charisma" then char.Attributes.Charisma
+        case "Manipulation" then char.Attributes.Manipulation
+        case "Appearance" then char.Attributes.Appearance
+        case "Perception" then char.Attributes.Perception
+        case "Intelligence" then char.Attributes.Intelligence
+        else char.Attributes.Wits
+
+abilityDice (char, abilityKind, dots, pool) =
+    if abilityKind == "Knowledge" and dots == 0 then untrainedRoll
+    else if abilityKind == "Skill" and dots == 0 then c20DiceAt (char, pool, 7)
+    else c20DiceAt (char, pool, 6)
+
+ability (usual, abilityKind) = custom
+{
+    Dots = integer { description = "Ability dots from 0 to 5." default = 0  minvalue = 0  maxvalue = 5 }
+    Specialty = string { description = "A specialty, usually taken at 4 dots. Switch on Specialty when it fits the roll and each 10 counts twice." }
+    With = string { description = "The attribute it rolls with, picked to suit the task." default = usual  keys = attributeNames  editable = live }
+    Pool = integer { description = "Attribute plus ability, rolled against the difficulty. Untrained, a Skill rolls at +1 difficulty and a Knowledge can't be rolled." value = if abilityKind == "Knowledge" and Dots == 0 then 0 else Dots + attributeValue (characterTable, With)  valuedice = abilityDice (characterTable, abilityKind, Dots, Dots + attributeValue (characterTable, With))  editable = none }
+}
+
+noDots = { Dots = 0 }
+
+abilityDots (group, name) = valueOr (valueOr (group, name, noDots), "Dots", 0)
+
+anyAbilityDots (char, name) = abilityDots (char.Talents, name) + abilityDots (char.Skills, name) + abilityDots (char.Knowledges, name)
+
+artNames = ["Autumn", "Chicanery", "Chronos", "Contract", "Dragons Ire", "Legerdemain", "Metamorphosis", "Naming", "Oneiromancy", "Primal", "Pyretics", "Soothsay", "Sovereign", "Wayfare"]
+
+realmNames = ["Actor", "Fae", "Nature", "Prop", "Scene", "Time"]
+
+artDots (char, name) = abilityDots (char.Arts, name)
+
+realmDots (char, name) = abilityDots (char.Realms, name)
+
+bunkNames = ["No bunk", "Bunk 1", "Bunk 2", "Bunk 3", "Bunk 4", "Bunk 5"]
+
+bunkShift (bunk) =
+    switch bunk
+        case "Bunk 1" then -1
+        case "Bunk 2" then -2
+        case "Bunk 3" then -3
+        case "Bunk 4" then -4
+        case "Bunk 5" then -5
+        else 1
+
+nightmareCount (pool, nightmare) = min (max (0, pool), max (0, nightmare))
+
+plainCount (pool, nightmare) = max (0, pool) - nightmareCount (pool, nightmare)
+
+cantripText (rolls, nightmareRolls, difficulty, willpower) =
+    c20Text (rolls, difficulty, willpower, false)
+    + (if tensIn (nightmareRolls) > 0 then " (" + plural (tensIn (nightmareRolls), "Nightmare die shows 10", "Nightmare dice show 10") + ": the Nightmare twists the cantrip)" else "")
+
+cantripResult (rolls, nightmareRolls, difficulty, willpower) =
+{
+    Text = cantripText (rolls, nightmareRolls, difficulty, willpower)
+    Value = netSuccesses (rolls, difficulty, willpower, false)
+    Outcome = c20Outcome (rolls, difficulty, willpower, false)
+}
+
+cantripRoll (pool, nightmare, willpower, difficulty) = ([dice { number = plainCount (pool, nightmare)  sides = 10 }, dice { number = nightmareCount (pool, nightmare)  sides = 10  color = "purple"  label = "Nightmare" }],
+    ((baseline, throws)->cantripResult (concat (first (throws).rolls, item (1, throws).rolls), item (1, throws).rolls, difficulty, willpower)))
+
+cantripAsked (pool, nightmare, willpower, shift) = ([dice { number = plainCount (pool, nightmare)  sides = 10 }, dice { number = nightmareCount (pool, nightmare)  sides = 10  color = "purple"  label = "Nightmare" }],
+    ((baseline, throws)->cantripResult (concat (first (throws).rolls, item (1, throws).rolls), item (1, throws).rolls, (if answered then asked else 7) + shift, willpower)))
+
+cantripDice (char, pool) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", 7, cantripAsked (pool + n - woundPenalty (char), char.Nightmare.Rating, willpowerSuccess (char), bunkShift (char.Cantrip.Bunk))))
+
+kithNames = ["Boggan", "Clurichaun", "Eshu", "Ghille Dhu", "Nocker", "Pooka", "Redcap", "Satyr", "Selkie", "Sidhe (Arcadian)", "Sidhe (Autumn)", "Sluagh", "Troll", "Other"]
+
+seemingNames = ["Childling", "Wilder", "Grump"]
+
+legacySeelie = ["Arcadian", "Bumpkin", "Courtier", "Crafter", "Dreamer", "Hermit", "Orchid", "Paladin", "Panderer", "Regent", "Sage", "Saint", "Squire", "Troubadour", "Wayfarer"]
+
+legacyUnseelie = ["Beast", "Fatalist", "Fool", "Grotesque", "Knave", "Outlaw", "Pandora", "Peacock", "Rake", "Riddler", "Ringleader", "Rogue", "Savage", "Wretch"]
+
+houseNames = ["None (commoner)", "Beaumayn", "Dougal", "Eiluned", "Fiona", "Gwydion", "Liam", "Scathach", "Ailil", "Balor", "Daireann", "Leanhaun", "Varich", "Other"]
+
+kithBanality (kith) = if kith == "Sidhe (Arcadian)" or kith == "Sidhe (Autumn)" then 4 else 3
+
+seemingNote (seeming) =
+    switch seeming
+        case "Childling" then "Young fae: closest to the Dreaming, wonder comes easily"
+        case "Grump" then "Old fae: wise in the ways of the mortal world, Banality presses closer"
+        else "Fae in the prime of youth: driven, passionate, restless"
+
+birthrightNames = ["Craftwork", "Social Dynamics", "Spirit Pathways", "Talecraft", "Forgecraft", "Shapechanging", "Confidant", "Dark Appetite", "Bully Browbeat", "Gift of Pan", "Physical Prowess", "Awe and Beauty", "Noble Bearing", "Squirm", "Sharpened Senses", "Titan Power", "Stubbornness", "Other"]
+
+frailtyNames = ["Call of the Needy", "Recklessness", "Flaws", "Lies", "Bad Attitude", "Passion", "Banality Curse", "Curse of Silence", "Bond of Duty", "Other"]
+
+glamourResult (rolls, difficulty) =
+{
+    Text = if count (rolls) == 0 then "No Glamour to roll"
+        else if isBotch (rolls, difficulty, 0) then "Botch at difficulty " + toString (targetOf (difficulty)) + ": Banality takes hold"
+        else if netSuccesses (rolls, difficulty, 0, false) == 0 then "0 successes at difficulty " + toString (targetOf (difficulty)) + ": a temporary point of Banality"
+        else plural (netSuccesses (rolls, difficulty, 0, false), "success", "successes") + " at difficulty " + toString (targetOf (difficulty)) + ": the Dreaming holds"
+    Value = netSuccesses (rolls, difficulty, 0, false)
+    Outcome = c20Outcome (rolls, difficulty, 0, false)
+}
+
+glamourAsked (glamour) = ([dice { number = max (0, glamour)  sides = 10  color = "blue"  label = "Glamour" }], ((baseline, throws)->glamourResult (first (throws).rolls, if answered then asked else 8)))
+
+banalityCheck (glamour) = ask ("Difficulty", 8, glamourAsked (glamour))
+
+damageResult (rolls, kind) =
+{
+    Text = plural (count (filter ((x)->x >= 6, rolls)), "health level", "health levels") + " of " + toLower (kind) + " damage"
+    Value = count (filter ((x)->x >= 6, rolls))
+}
+
+damageRoll (pool, kind) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->damageResult (first (throws).rolls, kind)))
+
+damageDice (pool, kind) = ask ("Extra successes on the attack", 0, (n)->damageRoll (pool + n, kind))
+
+soakResult (rolls, difficulty) =
+{
+    Text = plural (hitsIn (rolls, difficulty), "level", "levels") + " soaked at difficulty " + toString (targetOf (difficulty))
+    Value = hitsIn (rolls, difficulty)
+}
+
+soakAsked (pool) = ([dice { number = max (0, pool)  sides = 10 }], ((baseline, throws)->soakResult (first (throws).rolls, if answered then asked else 6)))
+
+soakDice (pool) = ask ("Difficulty", 6, soakAsked (pool))
+
+healthLabels = ["Bruised", "Hurt", "Injured", "Wounded", "Mauled", "Crippled", "Incap."]
+
+faeState (real, aggravated, chimerical) =
+    if aggravated >= 7 then "Dead"
+    else if real >= 7 then "Incapacitated"
+    else if chimerical >= 7 then "Chimerically unconscious"
+    else if woundPenaltyAt (max (real, chimerical)) > 0 then "Wounded -" + toString (woundPenaltyAt (max (real, chimerical)))
+    else ""
+
+weaponAttack (name, pool, difficulty, damagePool, damageKind, kind, distance) = custom
+{
+    Name = name
+    Attack = integer { value = pool  valuedice = c20DiceAt (characterTable, pool, difficulty)  action = kind  reach = 2  range = distance  editable = none }
+    Damage = integer { value = damagePool  valuedice = damageDice (damagePool, damageKind)  editable = none }
+    Kind = damageKind
+}
+
+weaponDifficulty (weapon) = if toInt (weaponStat (weapon, "Difficulty")) > 0 then toInt (weaponStat (weapon, "Difficulty")) else 6
+
+meleeDamage (char, weapon) = if contains (weaponStat (weapon, "Damage"), "Str") then char.Attributes.Strength + firstNumber (weaponStat (weapon, "Damage")) else firstNumber (weaponStat (weapon, "Damage"))
+
+damageKindOf (weapon) = if weaponStat (weapon, "Reality") == "Chimerical" then "Chimerical " + toLower (weaponStat (weapon, "Kind")) else weaponStat (weapon, "Kind")
+
+attackFor (char, weapon) =
+    if firstNumber (weaponStat (weapon, "Range")) > 0 then
+        weaponAttack (weapon.Name, char.Attributes.Dexterity + anyAbilityDots (char, "Firearms"), weaponDifficulty (weapon), firstNumber (weaponStat (weapon, "Damage")), damageKindOf (weapon), "ranged", firstNumber (weaponStat (weapon, "Range")))
+    else
+        weaponAttack (weapon.Name, char.Attributes.Dexterity + anyAbilityDots (char, "Melee"), weaponDifficulty (weapon), meleeDamage (char, weapon), damageKindOf (weapon), "melee", 2)
+
+brawlPool (char) = char.Attributes.Dexterity + anyAbilityDots (char, "Brawl")
+
+unarmedAttacks (char) = [weaponAttack ("Punch", brawlPool (char), 6, char.Attributes.Strength, "Bashing", "melee", 2), weaponAttack ("Kick", brawlPool (char), 7, char.Attributes.Strength + 1, "Bashing", "melee", 2)]
+
+cantripDefault (field) = switch field
+    case "Level" then 1
+    case "Art" then "Chicanery"
+    case "Realm" then "Actor"
+    case "Target" then "Self"
+    case "Cost" then "1 Glamour"
+    else ""
+
+cantripStat (cantrip, field) = valueOr (valueOr (valueOr (cantrip.data, "c20Cantrip", noStats), "Stats", noStats.Stats), field, cantripDefault (field))
+
+cantripKind (cantrip, pool) =
+    if pool == 0 then ""
+    else if cantripStat (cantrip, "Target") == "Touch" then "melee"
+    else if cantripStat (cantrip, "Target") == "Other" then "ranged"
+    else ""
+
+cantripUse (name, art, realm, pool, cost, kind) = custom
+{
+    Name = name
+    Art = art
+    Realm = realm
+    Cast = integer { value = pool  valuedice = cantripDice (characterTable, pool)  action = kind  reach = 2  editable = none }
+    Cost = cost
+}
+
+cantripFor (char, cantrip) = cantripUse (cantrip.Name, cantripStat (cantrip, "Art") + " " + toString (cantripStat (cantrip, "Level")), cantripStat (cantrip, "Realm"), artDots (char, cantripStat (cantrip, "Art")) + realmDots (char, cantripStat (cantrip, "Realm")), cantripStat (cantrip, "Cost"), cantripKind (cantrip, artDots (char, cantripStat (cantrip, "Art")) + realmDots (char, cantripStat (cantrip, "Realm"))))
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Glamour, Willpower, Banality, Nightmare, Health, Cantrip, Attacks] }
+    Character = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Player = string {}
+        Chronicle = string {}
+        Motley = string { description = "The changeling's band of companions, often bound by oath." }
+        Court = string { description = "Seelie (honour, beauty, tradition) or Unseelie (passion, change, freedom). Every fae has both sides; the court is the one that rules most days." keys = ["Seelie", "Unseelie"]  default = "Seelie" }
+        'Seelie Legacy' = string { description = "The pattern the Seelie side follows." keys = legacySeelie }
+        'Unseelie Legacy' = string { description = "The pattern the Unseelie side follows." keys = legacyUnseelie }
+        Kith = string { description = "The faerie kind of the changeling's soul: its Birthrights, Frailty and starting Banality." keys = kithNames }
+        Seeming = string { description = "The fae age: Childling, Wilder or Grump, which follows the mortal body's age." keys = seemingNames  default = "Wilder" }
+        House = string { description = "The noble house, for sidhe and for commoners sworn to one." keys = houseNames }
+        Concept = string {}
+        'Seeming effect' = string { value = seemingNote (Seeming)  editable = none }
+    }
+
+    Attributes = table
+    {
+        description = "Physical, Social and Mental attributes from 1 to 5."
+        tableLayout = layout { columns = 3  size = wide }
+        Strength = integer { description = "Raw power; the dice of punch and kick damage." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Strength) }
+        Charisma = integer { description = "Charm and the pull of personality." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Charisma) }
+        Perception = integer { description = "Awareness of the world and the Dreaming." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Perception) }
+        Dexterity = integer { description = "Agility, speed and coordination; the base of attacks and initiative." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Dexterity) }
+        Manipulation = integer { description = "Getting others to do what you want." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Manipulation) }
+        Intelligence = integer { description = "Memory, reasoning and learning." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Intelligence) }
+        Stamina = integer { description = "Toughness; the dice that soak damage." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Stamina) }
+        Appearance = integer { description = "Looks and first impressions, mortal and fae." default = 1  minvalue = 0  maxvalue = 10  valuedice = c20Dice (characterTable, Appearance) }
+        Wits = integer { description = "Quick thinking and reactions." default = 1  minvalue = 1  maxvalue = 10  valuedice = c20Dice (characterTable, Wits) }
+    }
+
+    Talents = table
+    {
+        description = "Talents: an untrained Talent rolls the attribute alone."
+        tableLayout = layout { columns = 1 }
+        Alertness = ability ("Perception", "Talent")
+        Athletics = ability ("Dexterity", "Talent")
+        Brawl = ability ("Dexterity", "Talent")
+        Empathy = ability ("Perception", "Talent")
+        Expression = ability ("Charisma", "Talent")
+        Intimidation = ability ("Strength", "Talent")
+        Kenning = ability ("Perception", "Talent")
+        Leadership = ability ("Charisma", "Talent")
+        Streetwise = ability ("Charisma", "Talent")
+        Subterfuge = ability ("Manipulation", "Talent")
+    }
+
+    Skills = table
+    {
+        description = "Skills: an untrained Skill rolls the attribute at +1 difficulty."
+        tableLayout = layout { columns = 1 }
+        'Animal Ken' = ability ("Charisma", "Skill")
+        Crafts = ability ("Dexterity", "Skill")
+        Drive = ability ("Dexterity", "Skill")
+        Etiquette = ability ("Charisma", "Skill")
+        Firearms = ability ("Dexterity", "Skill")
+        Larceny = ability ("Dexterity", "Skill")
+        Melee = ability ("Dexterity", "Skill")
+        Performance = ability ("Charisma", "Skill")
+        Stealth = ability ("Dexterity", "Skill")
+        Survival = ability ("Perception", "Skill")
+    }
+
+    Knowledges = table
+    {
+        description = "Knowledges: an untrained Knowledge can't be rolled."
+        tableLayout = layout { columns = 1 }
+        Academics = ability ("Intelligence", "Knowledge")
+        Computer = ability ("Intelligence", "Knowledge")
+        Enigmas = ability ("Intelligence", "Knowledge")
+        Gremayre = ability ("Intelligence", "Knowledge")
+        Investigation = ability ("Perception", "Knowledge")
+        Law = ability ("Intelligence", "Knowledge")
+        Medicine = ability ("Intelligence", "Knowledge")
+        Politics = ability ("Intelligence", "Knowledge")
+        Science = ability ("Intelligence", "Knowledge")
+        Technology = ability ("Intelligence", "Knowledge")
+    }
+
+    Backgrounds = list
+    {
+        description = "Chimera, Contacts, Dreamers, Holdings, Mentor, Remembrance, Resources, Retinue, Title and Treasure, each in dots."
+        singular = "Background"
+        editable = character
+        valueType = custom
+        {
+            Name = string { autocomplete = ["Chimera", "Contacts", "Dreamers", "Holdings", "Mentor", "Remembrance", "Resources", "Retinue", "Title", "Treasure"] }
+            Dots = integer { default = 1  minvalue = 0  maxvalue = 5 }
+        }
+    }
+
+    Arts = keyvalues
+    {
+        description = "The Arts of faerie magic, from 0 to 5. A cantrip rolls an Art plus a Realm."
+        singular = "Art"
+        editablekeys = character
+        keys = ["Chicanery", "Legerdemain", "Primal", "Sovereign", "Wayfare"]
+        descriptions = { Autumn = "Decay, endings and the slow fall."  Chicanery = "Illusion, glamour and befuddled senses."  Chronos = "Bending time."  Contract = "Oaths and bargains bound by the Dreaming."  'Dragons Ire' = "Battle magic and fury."  Legerdemain = "Tricks of the hand: moving, hiding and conjuring things."  Metamorphosis = "Changing shapes."  Naming = "True names and their power."  Oneiromancy = "Dreams and the dreaming mind."  Primal = "The living world: growth, earth and healing."  Pyretics = "Fire in all its forms."  Soothsay = "Fate, omens and reading what will come."  Sovereign = "Authority, commands and the right to rule."  Wayfare = "Travel, leaps and swift movement." }
+        valueType = custom { Dots = integer { description = "Dots from 0 to 5." default = 0  minvalue = 0  maxvalue = 5 } }
+    }
+
+    Realms = keyvalues
+    {
+        description = "The Realms say whom or what a cantrip touches, from 0 to 5: the higher the dots, the more it reaches within the Realm."
+        tableLayout = layout { columns = 1 }
+        keys = realmNames
+        descriptions = { Actor = "Mortals, from those you know to anyone at all."  Fae = "Changelings and other fae beings."  Nature = "Raw materials, plants and beasts."  Prop = "Crafted things and machines."  Scene = "A place: a room, a building, a whole area."  Time = "Conditions and triggers: when the cantrip goes off." }
+        valueType = custom { Dots = integer { description = "Dots from 0 to 5." default = 0  minvalue = 0  maxvalue = 5 } }
+    }
+
+    Cantrip = table
+    {
+        description = "Pick an Art and a Realm and roll: Art plus Realm dice, at difficulty 7 to start. Nightmare dice replace dice in the pool. A good bunk lowers the difficulty; none raises it by 1."
+        tableLayout = layout { columns = 1 }
+        Art = string { keys = artNames  default = "Chicanery"  editable = live }
+        Realm = string { keys = realmNames  default = "Actor"  editable = live }
+        Bunk = selector { description = "The bunk performed with the cantrip: none adds 1 to the difficulty, a bunk takes off 1 to 5 by how fitting it is." options = bunkNames  labels = ["None", "1", "2", "3", "4", "5"]  default = "No bunk"  editable = live  save = nosave }
+        Cast = integer { description = "Art plus Realm, less wound penalties, against the difficulty. Spend Glamour when the cantrip needs it." value = artDots (characterTable, Art) + realmDots (characterTable, Realm)  valuedice = cantripDice (characterTable, artDots (characterTable, Art) + realmDots (characterTable, Realm))  editable = none }
+    }
+
+    Glamour = table
+    {
+        tableLayout = layout { columns = 1 }
+        Permanent = integer { description = "Permanent Glamour, the changeling's share of the Dreaming." default = 4  minvalue = 0  maxvalue = 10  valuedice = traitRoll (Permanent) }
+        Pool = integer { description = "Glamour to spend: on cantrips at need, on calling the Wyrd and on Treasures. It comes back through Reverie, Rapture, Ravaging and at freeholds." default = Permanent  minvalue = 0  maxvalue = 20  editable = live  indicator = "#3a7bd5"  indicatorLabel = "Glamour" }
+        'Banality trigger' = integer { description = "When Banality strikes, roll permanent Glamour, difficulty 8 to start: fail and gain a temporary point of Banality." value = Permanent  valuedice = banalityCheck (Permanent)  editable = none }
+        'Spend Glamour' = button
+        {
+            description = "Spend a point of Glamour."
+            editable = live
+            onClick = updates
+            {
+                (root.Glamour.Pool) = max (0, Glamour.Pool - 1)
+            }
+        }
+        'Wyrd' = bool { description = "Called upon the Wyrd: chimerical things and wounds are real for the scene." default = false  editable = live  indicator = "#d4b106"  indicatorLabel = "Wyrd" }
+    }
+
+    Willpower = table
+    {
+        tableLayout = layout { columns = 1 }
+        Permanent = integer { description = "Permanent Willpower, rolled alone to resist control and temptation." default = 4  minvalue = 1  maxvalue = 10  valuedice = traitRoll (Permanent) }
+        Pool = integer { description = "Willpower points to spend: one gives an automatic success." default = Permanent  minvalue = 0  maxvalue = 10  editable = live }
+        'Spend Willpower' = selector { description = "Hold Shift while rolling, or switch it on, for one automatic success; then lower the pool." options = ["No", "Spend"]  labels = ["No", "Spend"]  colors = ["", "purple"]  hold = ["", "Shift"]  default = "No"  editable = live  save = nosave }
+        Specialty = selector { description = "Hold Ctrl while rolling, or switch it on, when a specialty fits the roll: each 10 counts as two successes." options = ["No", "Yes"]  labels = ["No", "Yes"]  colors = ["", "green"]  hold = ["", "Ctrl"]  default = "No"  editable = live  save = nosave }
+        'End of story' = button
+        {
+            description = "The end of a story restores the Willpower pool."
+            editable = live
+            onClick = updates
+            {
+                (root.Willpower.Pool) = Willpower.Permanent
+            }
+        }
+    }
+
+    Banality = table
+    {
+        tableLayout = layout { columns = 1 }
+        Permanent = integer { description = "Permanent Banality, the mortal world's dull grip on the soul. Starting Banality comes from the kith." default = kithBanality (Character.Kith)  minvalue = 0  maxvalue = 10  valuedice = traitRoll (Permanent) }
+        Temporary = integer { description = "Temporary Banality gained this story. Ten points become a point of permanent Banality." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Gain Banality' = button
+        {
+            description = "Gain a temporary point of Banality; at ten, they become a permanent point."
+            editable = live
+            onClick = updates
+            {
+                (root.Banality.Temporary) = if Banality.Temporary >= 9 then 0 else Banality.Temporary + 1
+                (root.Banality.Permanent) = if Banality.Temporary >= 9 then min (10, Banality.Permanent + 1) else Banality.Permanent
+            }
+        }
+    }
+
+    Nightmare = table
+    {
+        tableLayout = layout { columns = 1 }
+        Rating = integer { description = "Nightmare, from 0 to 10: that many dice of every cantrip pool are Nightmare dice. A 10 on one twists the cantrip." default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Nightmare" }
+        Imbalance = integer { description = "Imbalance, gained when the Nightmare fills: the fae soul tilts toward madness." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        Antithesis = string { description = "The changeling's own Banality trigger." }
+        'Nightmare rises' = button
+        {
+            description = "Add a point of Nightmare; when it reaches ten, it empties and a point of Imbalance is gained."
+            editable = live
+            onClick = updates
+            {
+                (root.Nightmare.Rating) = if Nightmare.Rating >= 9 then 0 else Nightmare.Rating + 1
+                (root.Nightmare.Imbalance) = if Nightmare.Rating >= 9 then Nightmare.Imbalance + 1 else Nightmare.Imbalance
+            }
+        }
+    }
+
+    Health = table
+    {
+        tableLayout = layout { columns = 1 }
+        Real = slots { description = "Real health levels lost: Bruised, Hurt -1, Injured -1, Wounded -2, Mauled -2, Crippled -5, Incapacitated." number = 7  labels = healthLabels  editable = live  indicator = "#d64545"  indicatorLabel = "Wounds" }
+        Aggravated = integer { description = "How many real levels are aggravated, such as from cold iron." default = 0  minvalue = 0  maxvalue = 7  editable = live }
+        Chimerical = slots { description = "Chimerical health levels lost to chimerical weapons and beasts. They hurt as much, but past Incapacitated the changeling falls unconscious and forgets, rather than dying." number = 7  labels = healthLabels  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Chimerical" }
+        'Wound penalty' = integer { description = "Dice taken off every pool, from the worse of the two tracks." value = woundPenaltyAt (max (0, Real.realvalue, Chimerical.realvalue))  editable = none }
+        Armor = integer { description = "The armor's rating, added to soak." default = 0  minvalue = 0  maxvalue = 5 }
+        Soak = integer { description = "Stamina plus armor, difficulty 6, against bashing damage (and lethal with armor)." value = Attributes.Stamina + Armor  valuedice = soakDice (Attributes.Stamina + Armor)  editable = none }
+        State = string { value = faeState (max (0, Real.realvalue), Aggravated, max (0, Chimerical.realvalue))  visible = none  indicator = "#d64545" }
+        'Heal chimerical' = button
+        {
+            description = "Chimerical wounds mend quickly: one level heals."
+            editable = live
+            onClick = updates
+            {
+                (root.Health.Chimerical.realvalue) = max (0, Health.Chimerical.realvalue - 1)
+            }
+        }
+        'Rest a day' = button
+        {
+            description = "A day of rest heals one real level that isn't aggravated and clears the chimerical track."
+            editable = live
+            onClick = updates
+            {
+                (root.Health.Real.realvalue) = if max (0, Health.Real.realvalue) > Health.Aggravated then max (0, Health.Real.realvalue) - 1 else max (0, Health.Real.realvalue)
+                (root.Health.Chimerical.realvalue) = 0
+            }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 1 }
+        Initiative = modifier { description = "Dexterity plus Wits, less wound penalties, plus a d10. Highest acts first." value = Attributes.Dexterity + Attributes.Wits - woundPenalty (characterTable)  valuedice = initiativeRoll  editable = none }
+    }
+
+    'Birthrights and Frailties' = list
+    {
+        description = "The gifts and weaknesses of the kith."
+        tableLayout = layout { size = wide }
+        singular = "Birthright or Frailty"
+        editable = character
+        valueType = custom
+        {
+            Kind = string { keys = ["Birthright", "Frailty"]  default = "Birthright" }
+            Name = string { autocomplete = concat (birthrightNames, frailtyNames) }
+            Effect = string {}
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Punches and kicks and the weapons carried. Extra attack successes add damage dice. Chimerical weapons wound the chimerical track."
+        tableLayout = layout { size = wide }
+        source = concat (unarmedAttacks (characterTable), map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = weaponAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Cantrips = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Cantrips
+        singular = "Cantrip"
+        editable = character
+    }
+
+    'Cantrip rolls' = list
+    {
+        description = "The dice each known cantrip rolls: its Art plus its Realm."
+        tableLayout = layout { size = wide }
+        source = map ((cantrip)->cantripFor (characterTable, cantrip), characterTable.Cantrips)
+        singular = "Cantrip roll"
+        editable = none
+        valueType = cantripUse
+    }
+
+    Treasures = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Treasures
+        singular = "Treasure"
+        editable = character
+    }
+
+    'Merits and Flaws' = list
+    {
+        singular = "Merit or Flaw"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Points = modifier { description = "Positive for a Merit, negative for a Flaw." default = 1 }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Mortal Identity' = string { multiline = true }
+        'Fae Mien' = string { description = "How the changeling looks to those who see the Dreaming." multiline = true }
+        Oaths = string { multiline = true }
+        History = string { multiline = true }
+        'Total Experience' = integer { default = 0 }
+        'Spent Experience' = integer { default = 0  editable = live }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Stats, 'Dice pools'] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { keys = ["Changeling", "Mortal", "Dreamer", "Dauntain", "Thallain", "Prodigal", "Other"]  default = "Mortal" }
+        Glamour = integer { default = 0  minvalue = 0  maxvalue = 20  editable = live }
+        Banality = integer { default = 5  minvalue = 0  maxvalue = 10 }
+        Willpower = integer { default = 3  minvalue = 0  maxvalue = 10  editable = live }
+        Soak = integer { description = "Stamina plus armor." default = 2  valuedice = soakDice (Soak) }
+        Initiative = modifier { description = "Dexterity plus Wits." default = 4  valuedice = initiativeRoll }
+        Real = slots { number = 7  labels = healthLabels  editable = live  indicator = "#d64545" }
+        Aggravated = integer { default = 0  minvalue = 0  maxvalue = 7  editable = live }
+        Chimerical = slots { number = 7  labels = healthLabels  editable = live  indicator = "#8e5cc4" }
+        State = string { value = faeState (max (0, Real.realvalue), Aggravated, max (0, Chimerical.realvalue))  visible = none  indicator = "#d64545" }
+    }
+    'Dice pools' = keyvalues
+    {
+        description = "Attribute plus ability pools, at difficulty 6 unless asked otherwise; wound penalties come off."
+        singular = "Pool"
+        editablekeys = character
+        keys = ["Brawl", "Melee", "Firearms", "Alertness", "Cantrip"]
+        valueType = custom
+        {
+            Dice = integer { default = 5  valuedice = c20Plain (Dice - woundPenaltyAt (max (0, creatureTable.Stats.Real.realvalue, creatureTable.Stats.Chimerical.realvalue)))  action = if Key == "Firearms" or Key == "Cantrip" then "ranged" else if Key == "Brawl" or Key == "Melee" then "melee" else ""  reach = 2  range = 50 }
+            'Damage dice' = integer { default = 0  valuedice = damageDice ('Damage dice', "Lethal") }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Powers = string { description = "Arts and Realms, Birthrights, or other gifts." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+chimeraTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/ctd20/chimera-entity.svg"  important = [Chimera, 'Dice pools', Redes] }
+    Chimera = table
+    {
+        description = "A creature of the Dreaming, unseen by mortals."
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { keys = ["Beast", "Knight", "Servant", "Spirit", "Nervosa", "Other"]  default = "Beast" }
+        Points = integer { description = "Chimera points, the Background dots or the Storyteller's measure of its power." default = 3  minvalue = 0 }
+        Willpower = integer { default = 3  minvalue = 0  maxvalue = 10  valuedice = traitRoll (Willpower) }
+        Glamour = integer { default = 3  minvalue = 0  maxvalue = 20  editable = live }
+        Soak = integer { default = 2  valuedice = soakDice (Soak) }
+        Initiative = modifier { default = 4  valuedice = initiativeRoll }
+        Health = slots { description = "Chimerical health levels. At the last the chimera fades from the Dreaming." number = 7  labels = healthLabels  editable = live  indicator = "#8e5cc4" }
+        Bond = string { description = "Whom the chimera is bound to, if anyone." }
+        State = string { value = if max (0, Health.realvalue) >= 7 then "Dispersed" else ""  visible = none  indicator = "#555555" }
+    }
+    'Dice pools' = keyvalues
+    {
+        description = "Its pools, at difficulty 6 unless asked otherwise."
+        singular = "Pool"
+        editablekeys = character
+        keys = ["Bite", "Claw", "Dodge", "Alertness"]
+        valueType = custom
+        {
+            Dice = integer { default = 5  valuedice = c20Plain (Dice - woundPenaltyAt (max (0, chimeraTable.Chimera.Health.realvalue)))  action = if Key == "Bite" or Key == "Claw" then "melee" else ""  reach = 2 }
+            'Damage dice' = integer { default = 0  valuedice = damageDice ('Damage dice', "Chimerical lethal") }
+        }
+    }
+    Redes = list
+    {
+        description = "The chimera's powers, each with its Glamour cost."
+        singular = "Rede"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Cost = integer { default = 1  minvalue = 0 }
+            Notes = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+freeholdTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/ctd20/freehold-entity.svg"  important = [Freehold, Holdings] }
+    Freehold = table
+    {
+        description = "A place where the Dreaming still breathes, kept by a lord or a motley."
+        tableLayout = layout { columns = 3  size = wide }
+        Lord = string {}
+        Fief = string { description = "The barony, county or duchy it belongs to." }
+        Court = string { keys = ["Seelie", "Unseelie", "Shared"] }
+        Balefire = integer { description = "The freehold's balefire in dots, the heart that feeds its Glamour." default = 1  minvalue = 0  maxvalue = 5 }
+        Glamour = integer { description = "Glamour the balefire holds for those it shelters." default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        Banality = integer { description = "How banal the place is, around the freehold." default = 3  minvalue = 0  maxvalue = 10 }
+        Purpose = string { multiline = true }
+    }
+    Holdings = list
+    {
+        description = "The freehold's powers and assets in dots: size, a trod gate, hiding, a library, resonance or anything else."
+        singular = "Holding"
+        editable = character
+        valueType = custom
+        {
+            Name = string { autocomplete = ["Size", "Gate", "Hidden", "Library", "Resonance", "Treasury", "Dreaming", "Defences"] }
+            Dots = integer { default = 1  minvalue = 0  maxvalue = 5 }
+            Effect = string {}
+        }
+    }
+    Residents = list
+    {
+        singular = "Resident"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kith = string { keys = kithNames }
+            Role = string {}
+        }
+    }
+}
+
+c20Weapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "Kind" sort = Stats.Kind }
+        filters = [filter { name = "Reality" prefix = "" filter = Stats.Reality }, filter { name = "Range" prefix = "" filter = if firstNumber (Stats.Range) > 0 then "Ranged" else "Melee" }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Difficulty = string { default = "6" }
+        Damage = string { description = "Damage dice, such as Str+2 for a sword or 4 for a pistol." default = "Str+1" }
+        Kind = string { keys = ["Bashing", "Lethal", "Aggravated"]  default = "Lethal" }
+        Reality = string { description = "Real weapons wound the body; chimerical ones wound the fae self." keys = ["Real", "Chimerical"]  default = "Real" }
+        Range = string { description = "Range in metres; blank for melee." }
+        Material = string { description = "Cold iron wounds fae with aggravated damage." keys = ["Ordinary", "Cold iron", "Chimerical", "Treasure"] }
+    }
+}
+
+c20Cantrip = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ctd20/cantrip.svg"
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+        filters = [filter { name = "Art" prefix = "" filter = Stats.Art }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Art = string { keys = artNames  default = "Chicanery" }
+        Level = integer { description = "The Art level the cantrip needs." default = 1  minvalue = 1  maxvalue = 5 }
+        Realm = string { description = "The Realm usually paired with it." keys = realmNames  default = "Actor" }
+        Target = string { description = "Who it works on: the caster, someone touched, or someone in sight." keys = ["Self", "Touch", "Other"]  default = "Self" }
+        Cost = string { default = "1 Glamour" }
+        Bunk = string { description = "A bunk that suits it." }
+    }
+}
+
+c20Treasure = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ctd20/treasure.svg"
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { description = "A Treasure is a lasting wonder; a trifle has a small power; dross is solid Glamour, spent once." keys = ["Treasure", "Trifle", "Dross"]  default = "Treasure" }
+        Level = integer { description = "The Treasure Background dots it costs." default = 1  minvalue = 0  maxvalue = 5 }
+        Activation = string { description = "What it takes to wake it, such as a point of Glamour." }
+        Power = string {}
+    }
+}
+
+dreamingNameSetting = nameSetting
+{
+    name = "The Dreaming"
+    characters = [generator { library = "Faerie courts" variant = "Changeling" }, generator { library = "Faerie courts" variant = "Fey noble" }, generator { library = "Night world" variant = "Mortal" }]
+    creatures = [generator { library = "Night world" variant = "Mortal" }, generator { library = "Faerie courts" variant = "Fey" }]
+    Location = [generator { library = "Faerie courts" variant = "Court" }, generator { library = "Faerie courts" variant = "Glade" }]
+    Chimera = generator { library = "Faerie courts" variant = "Fey" }
+    Freeholds = [generator { library = "Faerie courts" variant = "Court" }, generator { library = "Faerie courts" variant = "Glade" }]
+}
+
+ChangelingTheDreaming20 = system
+{
+    hints = [
+        hint
+        {
+            title = "Kith, seeming and court"
+            topic = "Getting started"
+            text = ["Pick the changeling's kith (its Birthrights, Frailty and starting Banality), seeming (Childling, Wilder or Grump), court (Seelie or Unseelie) and a Seelie and an Unseelie Legacy. Sidhe and sworn commoners name a House. Attributes get 7/5/3 dots and abilities 13/9/5, then Arts, Realms, Backgrounds and freebie points.", "Make a Freehold for the motley's home, and Chimera for the creatures of the Dreaming."]
+        },
+        hint
+        {
+            title = "Rolls"
+            topic = "Play"
+            text = ["Roll attribute + ability d10s against a difficulty, usually 6. Each die at or above it is a success; each 1 takes one away. No successes with a 1 showing is a botch. The prompt asks for dice added or taken off and the difficulty.", "Hold Shift to spend Willpower for an automatic success, and Ctrl when a specialty fits so 10s count twice. Wound penalties from the worse health track come off the pool."]
+        },
+        hint
+        {
+            title = "Cantrips"
+            topic = "Play"
+            text = ["Pick an Art and a Realm in the Cantrip box, set the bunk and roll Cast: Art + Realm dice, difficulty 7 to start, lowered 1 to 5 by a bunk and raised by 1 without one. As many dice as the Nightmare rating are Nightmare dice (purple); a 10 on one twists the cantrip. Known cantrips from the library roll from the Cantrip rolls list."]
+        },
+        hint
+        {
+            title = "Glamour, Banality and Nightmare"
+            topic = "Play"
+            text = ["Glamour pays for cantrips at need, Treasures and calling upon the Wyrd. Roll Banality trigger (permanent Glamour, difficulty 8) when Banality strikes; Gain Banality adds a temporary point, and ten make a permanent one. Nightmare rises adds a point of Nightmare; at ten it empties and a point of Imbalance is gained."]
+        },
+        hint
+        {
+            title = "Combat and healing"
+            topic = "Play"
+            text = ["Attack with Dexterity + Brawl, Melee or Firearms. Extra successes add damage dice, asked on the damage roll. Real and chimerical wounds have their own tracks; the worse one sets the wound penalty. Heal chimerical mends one chimerical level, Rest a day a real level and the whole chimerical track."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative: Dexterity + Wits + a d10, less wound penalties. Highest first."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Chimera = chimeraTable
+    Freeholds = freeholdTable
+    Weapons = c20Weapon
+    Cantrips = c20Cantrip
+    Treasures = c20Treasure
+    secondaryTypes = ["Weapons", "Cantrips", "Treasures"]
+    extraEntityTypes = [entityTypeDescription ("Chimera", "chimera", true, "/systems/ctd20/chimera-entity.svg", []), entityTypeDescription ("Freeholds", "freehold", false, "/systems/ctd20/freehold-entity.svg", [])]
+    description = "Changeling: the Dreaming 20th anniversary edition: fae souls in mortal bodies, d10 pools against a difficulty, kith, seeming and court, Arts and Realms, Glamour against Banality, Nightmare, chimerical wounds, Treasures, chimera and freeholds"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d10]
+    cssFiles = ["/systems/ctd20/ctd20.css"]
+    libraries = ["/systems/names/faerie.json", "/systems/names/nightworld.json"]
+    nameSettings = [dreamingNameSetting, faerieCourtsNameSetting, nightWorldNameSetting]
+}
