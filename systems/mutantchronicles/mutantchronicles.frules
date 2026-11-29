@@ -1,0 +1,690 @@
+#include "/systems/common.frules"
+
+mcPlural (n, one, many) = toString (n) + " " + (if n == 1 then one else many)
+
+mcSuccess (x, target, focus) = if x == 1 or x <= focus then 2 else if x <= target then 1 else 0
+
+mcSuccesses (rolls, target, focus) = sum (map ((x)->mcSuccess (x, target, focus), rolls))
+
+mcIsRepercussion (x, spread) = x > 20 - spread
+
+mcRepercussions (rolls, spread) = count (filter ((x)->mcIsRepercussion (x, spread), rolls))
+
+mcRepercussionText (n) = if n > 0 then ", " + mcPlural (n, "repercussion", "repercussions") else ""
+
+mcOutcome (successes, difficulty) = if successes >= difficulty then "Success" else "Failure"
+
+mcKnownOutcome (successes, difficulty, known) = if known then mcOutcome (successes, difficulty) else if successes > 0 then "Success" else "Failure"
+
+mcText (successes, repercussions, target, focus, difficulty, known) =
+    mcPlural (successes, "success", "successes")
+    + " (TN " + toString (target) + (if focus > 0 then ", Focus " + toString (focus) else "") + ")"
+    + (if known then " vs Difficulty " + toString (difficulty) + ": " + mcOutcome (successes, difficulty) + (if successes > difficulty then ", " + toString (successes - difficulty) + " Momentum" else "") else "")
+    + mcRepercussionText (repercussions)
+
+mcPushedResult (successes, repercussions, target, focus, difficulty, known) =
+{
+    Text = mcText (successes, repercussions, target, focus, difficulty, known) + ", Chronicle point spent"
+    Value = successes
+    Outcome = mcKnownOutcome (successes, difficulty, known)
+}
+
+mcChronicleDie (keptSuccesses, keptRepercussions, target, focus) = ([dice { number = 0  sides = 20  label = "Chronicle point" }],
+    ((baseline, throws)->mcPushedResult (keptSuccesses + 2, keptRepercussions, target, focus, asked, answered)))
+
+mcResult (rolls, target, focus, spread, chronicle, difficulty, known) =
+{
+    Text = mcText (mcSuccesses (rolls, target, focus), mcRepercussions (rolls, spread), target, focus, difficulty, known)
+    Value = mcSuccesses (rolls, target, focus)
+    Outcome = mcKnownOutcome (mcSuccesses (rolls, target, focus), difficulty, known)
+    Push = if chronicle > 0 then mcChronicleDie (mcSuccesses (rolls, target, focus), mcRepercussions (rolls, spread), target, focus) else 0
+    PushLabel = "Chronicle point: add a d20 that counts as a 1"
+    PushSets = [{ Field = "characterTable.Status.Chronicle points"  Value = chronicle - 1 }]
+}
+
+mcRoll (extra, target, focus, spread, chronicle) = ([dice { number = 2 + max (0, min (extra, 3))  sides = 20 }],
+    ((baseline, throws)->mcResult (first (throws).rolls, target, focus, max (1, spread), chronicle, asked, answered)))
+
+mcTest (target, focus, spread, chronicle) = ask ("Bonus d20s (Momentum or Dark Symmetry)", 0, (n)->ask ("Difficulty", mcRoll (n, target, focus, spread, chronicle)))
+
+mcKnownTest (target, focus, spread, chronicle, difficulty) = ask ("Bonus d20s (Momentum or Dark Symmetry)", 0, (n)->ask ("Difficulty", difficulty, mcRoll (n, target, focus, spread, chronicle)))
+
+mcHitLocation (x) =
+    if x <= 2 then "Head"
+    else if x <= 5 then "Right Arm"
+    else if x <= 8 then "Left Arm"
+    else if x <= 14 then "Torso"
+    else if x <= 17 then "Right Leg"
+    else "Left Leg"
+
+mcDsdValue (x) = if x == 1 then 1 else if x == 2 then 2 else if x >= 5 then 1 else 0
+
+mcIcons (rolls) = count (filter ((x)->x >= 5, rolls))
+
+mcDsdTotal (rolls) = sum (map ((x)->mcDsdValue (x), rolls))
+
+mcIconText (rolls) = if mcIcons (rolls) > 0 then ", " + mcPlural (mcIcons (rolls), "Dark Symmetry icon", "Dark Symmetry icons") else ""
+
+mcDamageText (fixed, rolls, where) = toString (fixed + mcDsdTotal (rolls)) + " damage" + mcIconText (rolls) + " to the " + mcHitLocation (where)
+
+mcDamageRoll (fixed, dieCount) = ([dice { number = max (0, dieCount)  sides = 6  faces = ["1", "2", "", "", "1DS", "1DS"]  label = "Dark Symmetry dice" }, dice { number = 1  sides = 20  label = "Hit location" }],
+    ((baseline, throws)->{ Text = mcDamageText (fixed, first (throws).rolls, first (item (1, throws).rolls))  Value = fixed + mcDsdTotal (first (throws).rolls) }))
+
+mcDamage (fixed, dieCount) = ask ("Extra DSD (Momentum or Reloads)", 0, (n)->mcDamageRoll (fixed, dieCount + n))
+
+mcMentalRoll (fixed, dieCount) = ([dice { number = max (0, dieCount)  sides = 6  faces = ["1", "2", "", "", "1DS", "1DS"]  label = "Dark Symmetry dice" }],
+    ((baseline, throws)->{ Text = toString (fixed + mcDsdTotal (first (throws).rolls)) + " mental damage" + mcIconText (first (throws).rolls)  Value = fixed + mcDsdTotal (first (throws).rolls) }))
+
+mcMental (fixed, dieCount) = ask ("Extra DSD (Momentum)", 0, (n)->mcMentalRoll (fixed, dieCount + n))
+
+mcStaticInitiative = ([dice { number = 0  sides = 20 }], ((baseline, throws)->baseline))
+
+mcDamageBonus (score) = if score >= 16 then 5 else if score >= 14 then 4 else if score >= 12 then 3 else if score >= 10 then 2 else if score >= 9 then 1 else 0
+
+mcAttr (char, name) =
+    switch name
+        case "AGI" then char.Attributes.Agility
+        case "AWA" then char.Attributes.Awareness
+        case "COO" then char.Attributes.Coordination
+        case "INT" then char.Attributes.Intelligence
+        case "MEN" then char.Attributes.'Mental Strength'
+        case "PER" then char.Attributes.Personality
+        case "PHY" then char.Attributes.Physique
+        else char.Attributes.Strength
+
+mcUntrained (expertise) = if expertise == 0 then 1 else 0
+
+mcSkill (attributeName) = custom
+{
+    Expertise = integer { description = "Expertise, 0 to 5: added to the attribute for the target number. Untrained tests (Expertise 0) have a repercussion on 19 or 20." default = 0  minvalue = 0  maxvalue = 5 }
+    Focus = integer { description = "Focus, 0 to 5: each d20 at or under it is two successes." default = 0  minvalue = 0  maxvalue = 5 }
+    TN = integer { description = "Attribute plus Expertise. Roll 2d20 at or under it; the roll asks for bonus d20s and the Difficulty." value = mcAttr (characterTable, attributeName) + Expertise  valuedice = mcTest (mcAttr (characterTable, attributeName) + Expertise, Focus, characterTable.Status.'Repercussion range' + mcUntrained (Expertise), characterTable.Status.'Chronicle points')  editable = none }
+}
+
+mcNoRecord = { Unset = 0 }
+
+mcSkillStat (char, name, field) = valueOr (valueOr (char.Skills, name, mcNoRecord), field, 0)
+
+mcSkillTN (char, name, attributeName) = mcAttr (char, attributeName) + mcSkillStat (char, name, "Expertise")
+
+mcSkillSpread (char, name) = char.Status.'Repercussion range' + mcUntrained (mcSkillStat (char, name, "Expertise"))
+
+mcWeaponDefault (field) =
+    switch field
+        case "Skill" then "Ranged Weapons"
+        case "Damage" then "1"
+        case "DSD" then "4"
+        case "Range" then "Medium"
+        case "Mode" then "Semi Automatic"
+        else ""
+
+mcWeaponStat (weapon, field) = valueOr (valueOr (valueOr (weapon.data, "mcWeapon", mcNoRecord), "Stats", mcNoRecord), field, mcWeaponDefault (field))
+
+mcWeaponSkill (weapon) = if mcWeaponStat (weapon, "Skill") == "" then "Ranged Weapons" else mcWeaponStat (weapon, "Skill")
+
+mcSkillAttribute (name) = if name == "Close Combat" or name == "Unarmed Combat" then "AGI" else "COO"
+
+mcIsMelee (name) = name == "Close Combat" or name == "Unarmed Combat"
+
+mcRangeMetres (text) =
+    switch text
+        case "Close" then 15
+        case "Medium" then 50
+        case "Long" then 150
+        case "Extreme" then 400
+        else 0
+
+mcAttack (name, target, focus, spread, fixed, dieCount, qualities, kind, metres) = custom
+{
+    Name = name
+    TN = integer { value = target  valuedice = mcTest (target, focus, spread, characterTable.Status.'Chronicle points')  action = kind  reach = 2  range = metres  editable = none }
+    Damage = integer { value = fixed + dieCount  render = toString (fixed) + " + " + toString (dieCount) + " DS"  valuedice = mcDamage (fixed, dieCount)  editable = none }
+    Qualities = qualities
+}
+
+mcBonusFor (char, skillName) = if mcIsMelee (skillName) then mcDamageBonus (char.Attributes.Strength) else mcDamageBonus (char.Attributes.Awareness)
+
+mcAttackFor (char, weapon) =
+    mcAttack (weapon.Name,
+        mcSkillTN (char, mcWeaponSkill (weapon), mcSkillAttribute (mcWeaponSkill (weapon))),
+        mcSkillStat (char, mcWeaponSkill (weapon), "Focus"),
+        mcSkillSpread (char, mcWeaponSkill (weapon)),
+        toInt (mcWeaponStat (weapon, "Damage")),
+        toInt (mcWeaponStat (weapon, "DSD")) + mcBonusFor (char, mcWeaponSkill (weapon)),
+        mcWeaponStat (weapon, "Qualities"),
+        if mcIsMelee (mcWeaponSkill (weapon)) then "melee" else "ranged",
+        if mcIsMelee (mcWeaponSkill (weapon)) then 0 else mcRangeMetres (mcWeaponStat (weapon, "Range")))
+
+mcPowerDefault (field) =
+    switch field
+        case "Kind" then "Art"
+        case "Difficulty" then "1"
+        else ""
+
+mcPowerStat (power, field) = valueOr (valueOr (valueOr (power.data, "mcPower", mcNoRecord), "Stats", mcNoRecord), field, mcPowerDefault (field))
+
+mcPowerRow (name, target, focus, spread, difficulty, discipline, duration) = custom
+{
+    Name = name
+    TN = integer { value = target  valuedice = mcKnownTest (target, focus, spread, characterTable.Status.'Chronicle points', difficulty)  editable = none }
+    Difficulty = integer { value = difficulty  render = "D" + toString (difficulty)  editable = none }
+    Discipline = discipline
+    Duration = duration
+}
+
+mcPowerFor (char, power) =
+    mcPowerRow (power.Name,
+        mcSkillTN (char, "Mysticism", "MEN"),
+        mcSkillStat (char, "Mysticism", "Focus"),
+        mcSkillSpread (char, "Mysticism"),
+        toInt (mcPowerStat (power, "Difficulty")),
+        mcPowerStat (power, "Discipline"),
+        mcPowerStat (power, "Duration"))
+
+mcShowWhenAny (rows) = if count (rows) > 0 then visible else none
+
+mcLocationWounds (key) = if key == "Torso" then 3 else 2
+
+mcHarmState (critical, maxCritical, serious) =
+    if critical >= maxCritical then "Dead"
+    else if critical > 0 then mcPlural (critical, "critical wound", "critical wounds")
+    else if serious > 0 then mcPlural (serious, "serious wound", "serious wounds")
+    else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Status, Attributes, Attacks, Body] }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Faction = string { description = "The megacorporation or power the character serves." keys = ["Bauhaus", "Capitol", "Cybertronic", "Imperial", "Mishima", "Whitestar", "Brotherhood", "Cartel", "Freelancer", "Other"] }
+        'Primary career' = string { description = "The careers taken in the lifepath." }
+        'Iconic career' = string { description = "An iconic career such as Doomtrooper, Mystic or Venusian Ranger, if any." }
+        Homeworld = string { keys = ["Earth", "Luna", "Mars", "Venus", "Mercury", "Asteroid Belt", "Other"] }
+        'Social status' = string { description = "Social status from the lifepath." }
+        Environment = string { description = "Where the character grew up." }
+        Education = string { description = "Schooling from the lifepath." }
+        XP = integer { default = 0  minvalue = 0  editable = live }
+        'Earnings rating' = integer { description = "Earnings, 0 to 5: what the character can afford without spending Assets." default = 1  minvalue = 0  maxvalue = 5 }
+        Assets = integer { description = "Spendable wealth for gear beyond the Earnings rating." default = 0  minvalue = 0  editable = live }
+    }
+
+    Attributes = table
+    {
+        description = "Eight attributes, usually 6 to 12 for starting characters. A test's target number is attribute plus skill Expertise."
+        tableLayout = layout { columns = 4  size = wide }
+        Agility = integer { description = "Balance and speed: Acrobatics, Close Combat, Stealth, Unarmed Combat." default = 7  minvalue = 1  maxvalue = 16 }
+        Awareness = integer { description = "Senses and instinct: Insight, Observation, Thievery, and the damage bonus of ranged attacks." default = 7  minvalue = 1  maxvalue = 16 }
+        Coordination = integer { description = "Hand and eye: Ranged and Heavy Weapons, Gunnery, Pilot, Space." default = 7  minvalue = 1  maxvalue = 16 }
+        Intelligence = integer { description = "Learning and reason: Education, Mechanics, Medicine, Science, Survival and other knowledge." default = 7  minvalue = 1  maxvalue = 16 }
+        'Mental Strength' = integer { description = "Will and faith: Willpower, Mysticism, and Mental Wounds." default = 7  minvalue = 1  maxvalue = 16 }
+        Personality = integer { description = "Charm and presence: Command, Lifestyle, Persuade, Animal Handling." default = 7  minvalue = 1  maxvalue = 16 }
+        Physique = integer { description = "Toughness: Resistance, Serious and Critical Wounds." default = 7  minvalue = 1  maxvalue = 16 }
+        Strength = integer { description = "Muscle: Athletics and the damage bonus of melee attacks." default = 7  minvalue = 1  maxvalue = 16 }
+    }
+
+    Skills = table
+    {
+        description = "Each skill has Expertise (added to the target number) and Focus (dice at or under it are two successes), 0 to 5."
+        tableLayout = layout { columns = 2 }
+        Acrobatics = mcSkill ("AGI")
+        'Animal Handling' = mcSkill ("PER")
+        Athletics = mcSkill ("STR")
+        'Close Combat' = mcSkill ("AGI")
+        Command = mcSkill ("PER")
+        Education = mcSkill ("INT")
+        Gunnery = mcSkill ("COO")
+        'Heavy Weapons' = mcSkill ("COO")
+        Insight = mcSkill ("AWA")
+        Lifestyle = mcSkill ("PER")
+        Linguistics = mcSkill ("INT")
+        Mechanics = mcSkill ("INT")
+        Medicine = mcSkill ("INT")
+        Mysticism = mcSkill ("MEN")
+        Observation = mcSkill ("AWA")
+        Persuade = mcSkill ("PER")
+        Pilot = mcSkill ("COO")
+        Psychotherapy = mcSkill ("INT")
+        'Ranged Weapons' = mcSkill ("COO")
+        Resistance = mcSkill ("PHY")
+        Science = mcSkill ("INT")
+        Space = mcSkill ("COO")
+        Stealth = mcSkill ("AGI")
+        Survival = mcSkill ("INT")
+        Thievery = mcSkill ("AWA")
+        Treatment = mcSkill ("INT")
+        'Unarmed Combat' = mcSkill ("AGI")
+        Vacuum = mcSkill ("INT")
+        Willpower = mcSkill ("MEN")
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Chronicle points' = integer { description = "Spend one to add a d20 that counts as a 1 (the roll's push button), to act out of turn, or to change the story. Up to 5." default = 'Starting chronicle'  minvalue = 0  maxvalue = 5  editable = live }
+        'Starting chronicle' = integer { description = "Chronicle points at the start of each session." default = 3  minvalue = 0  maxvalue = 5 }
+        Momentum = integer { description = "The group's Momentum pool, up to 6: extra successes saved for later. It drops by one at the end of each scene." default = 0  minvalue = 0  maxvalue = 6  editable = live  save = nosave }
+        'Repercussion range' = integer { description = "Dice at or above 21 minus this are repercussions: 1 is a 20 only. Untrained tests add 1." default = 1  minvalue = 1  maxvalue = 5  editable = live  save = nosave }
+        Initiative = integer { description = "Agility plus Awareness. 2d20 has no initiative roll: players usually act first, highest here goes first, and the GM spends Dark Symmetry to interrupt." value = Attributes.Agility + Attributes.Awareness  valuedice = mcStaticInitiative  editable = none }
+        'Melee bonus' = integer { description = "Extra Dark Symmetry dice on melee damage from Strength." value = mcDamageBonus (Attributes.Strength)  render = "+" + toString (mcDamageBonus (Attributes.Strength)) + " DS"  editable = none }
+        'Ranged bonus' = integer { description = "Extra Dark Symmetry dice on ranged damage from Awareness." value = mcDamageBonus (Attributes.Awareness)  render = "+" + toString (mcDamageBonus (Attributes.Awareness)) + " DS"  editable = none }
+        'Serious wounds' = integer { description = "Serious wounds taken: from a hit when the location's light wounds are full, or a big hit." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Max serious' = integer { description = "Physique plus Resistance Expertise. Past it, wounds become critical." value = Attributes.Physique + Skills.Resistance.Expertise  editable = none }
+        'Critical wounds' = integer { description = "Critical wounds taken, each with a lasting injury. Filling the track kills." default = 0  minvalue = 0  editable = live }
+        'Max critical' = integer { description = "Half Physique, rounded up, plus Resistance Expertise." value = (Attributes.Physique + 1) / 2 + Skills.Resistance.Expertise  editable = none }
+        'Mental wounds' = integer { description = "Mental damage from fear and the Dark Symmetry, after morale soak. When the track is full, each more gives Dread." default = 0  minvalue = 0  editable = live }
+        'Max mental' = integer { description = "Mental Strength plus Willpower Expertise." value = Attributes.'Mental Strength' + Skills.Willpower.Expertise  editable = none }
+        Dread = integer { description = "Lasting trauma, 0 to 4. Each point is a weakness the Dark Symmetry can use; Psychotherapy removes it slowly." default = 0  minvalue = 0  maxvalue = 4  editable = live  indicator = "#8e5cc4" }
+        'Morale soak' = integer { description = "Soak against mental damage, from talents, faith and gear." default = 0  minvalue = 0 }
+        Corruption = integer { description = "Taint of the Dark Symmetry, from Dark Gifts and heretic deals." default = 0  minvalue = 0  editable = live }
+        State = string { value = mcHarmState ('Critical wounds', 'Max critical', 'Serious wounds')  visible = none  indicator = "#d64545" }
+        'After the battle' = button
+        {
+            description = "A breather after the fight with Treatment: light wounds on every location are cleared. Serious and critical wounds need Medicine and time."
+            editable = live
+            onClick = updates
+            {
+                (root.Body.Head.Light) = 0
+                (root.Body.'Right Arm'.Light) = 0
+                (root.Body.'Left Arm'.Light) = 0
+                (root.Body.Torso.Light) = 0
+                (root.Body.'Right Leg'.Light) = 0
+                (root.Body.'Left Leg'.Light) = 0
+                (root.Status.'Mental wounds') = 0
+            }
+        }
+        'New session' = button
+        {
+            description = "Chronicle points back to the starting number, and an empty Momentum pool."
+            editable = live
+            onClick = updates
+            {
+                (root.Status.'Chronicle points') = 'Starting chronicle'
+                (root.Status.Momentum) = 0
+            }
+        }
+    }
+
+    Body = keyvalues
+    {
+        description = "Hit locations in the order of the d20 (1-2 head, 3-5 right arm, 6-8 left arm, 9-14 torso, 15-17 right leg, 18-20 left leg). Soak is armour there; damage after soak fills light wounds."
+        tableLayout = layout { size = wide }
+        keys = ["Head", "Right Arm", "Left Arm", "Torso", "Right Leg", "Left Leg"]
+        valueType = custom
+        {
+            Soak = integer { description = "Armour soak at this location." default = 0  minvalue = 0 }
+            Light = integer { description = "Light wounds taken here." default = 0  minvalue = 0  editable = live }
+            'Max light' = integer { description = "Light wound boxes here. When they are full, more damage here is a serious wound." default = mcLocationWounds (Key)  minvalue = 0 }
+            Serious = bool { description = "A serious wound at this location: its tests are harder until treated." default = false  editable = live }
+        }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat ([mcAttack ("Unarmed strike", mcSkillTN (characterTable, "Unarmed Combat", "AGI"), mcSkillStat (characterTable, "Unarmed Combat", "Focus"), mcSkillSpread (characterTable, "Unarmed Combat"), 1, 2 + mcDamageBonus (Attributes.Strength), "Stun", "melee", 0)], map ((weapon)->mcAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = mcAttack
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Powers = list
+    {
+        description = "Arts and Dark Gifts, tested with Mental Strength plus Mysticism against the power's Difficulty."
+        tableLayout = layout { size = wide }
+        visible = mcShowWhenAny (characterTable.'Arts and Gifts')
+        source = map ((power)->mcPowerFor (characterTable, power), characterTable.'Arts and Gifts')
+        singular = "Power"
+        editable = none
+        valueType = mcPowerRow
+    }
+
+    'Arts and Gifts' = list
+    {
+        source = secondary.Powers
+        singular = "Power"
+        editable = character
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Lifepath = string { multiline = true  description = "Birth, status, environment, education, adolescent and adult events, careers." }
+        Background = string { multiline = true }
+        Belongings = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+mcCreatureAttr (char, name) =
+    switch name
+        case "Agility" then char.Attributes.Agility
+        case "Awareness" then char.Attributes.Awareness
+        case "Coordination" then char.Attributes.Coordination
+        case "Intelligence" then char.Attributes.Intelligence
+        case "Mental Strength" then char.Attributes.'Mental Strength'
+        case "Personality" then char.Attributes.Personality
+        case "Physique" then char.Attributes.Physique
+        else char.Attributes.Strength
+
+mcCreatureState (wounds, maxWounds) = if wounds >= maxWounds then "Down" else if wounds > 0 then mcPlural (wounds, "wound", "wounds") else ""
+
+mcAttributeNames = ["Agility", "Awareness", "Coordination", "Intelligence", "Mental Strength", "Personality", "Physique", "Strength"]
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Profile, Attributes, Attacks] }
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Category = string { description = "Troopers fall to one serious wound, Elites have a few wounds, Nemeses have a full character's wound tracks." default = "Trooper"  keys = ["Trooper", "Elite", "Nemesis"] }
+        Faction = string { keys = ["Bauhaus", "Capitol", "Cybertronic", "Imperial", "Mishima", "Whitestar", "Brotherhood", "Cartel", "Dark Legion", "Heretic", "Other"] }
+        Wounds = integer { description = "Wounds taken." default = 0  minvalue = 0  editable = live }
+        'Max wounds' = integer { description = "Usually 1 for a Trooper, a few for an Elite, Physique plus Resistance for a Nemesis." default = 1  minvalue = 1 }
+        Soak = integer { description = "Armour soak, the same everywhere unless the notes say otherwise." default = 0  minvalue = 0 }
+        'Mental wounds' = integer { default = 0  minvalue = 0  editable = live }
+        Initiative = integer { description = "Highest acts first." default = 14  valuedice = mcStaticInitiative }
+        'Dread caused' = integer { description = "Dark Symmetry dice of mental damage its presence or fear attack deals." default = 0  minvalue = 0  valuedice = mcMental (0, 'Dread caused') }
+        State = string { value = mcCreatureState (Wounds, 'Max wounds')  visible = none  indicator = "#d64545" }
+    }
+    Attributes = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Agility = integer { default = 7  minvalue = 1 }
+        Awareness = integer { default = 7  minvalue = 1 }
+        Coordination = integer { default = 7  minvalue = 1 }
+        Intelligence = integer { default = 7  minvalue = 1 }
+        'Mental Strength' = integer { default = 7  minvalue = 1 }
+        Personality = integer { default = 7  minvalue = 1 }
+        Physique = integer { default = 7  minvalue = 1 }
+        Strength = integer { default = 7  minvalue = 1 }
+    }
+    Skills = keyvalues
+    {
+        description = "Six skill fields for NPCs: Combat, Fortitude, Movement, Senses, Social and Technical."
+        singular = "Skill"
+        keys = ["Combat", "Fortitude", "Movement", "Senses", "Social", "Technical"]
+        valueType = custom
+        {
+            Attribute = string { default = "Agility"  keys = mcAttributeNames }
+            Expertise = integer { default = 1  minvalue = 0  maxvalue = 5 }
+            Focus = integer { default = 1  minvalue = 0  maxvalue = 5 }
+            TN = integer { value = mcCreatureAttr (creatureTable, Attribute) + Expertise  valuedice = mcTest (mcCreatureAttr (creatureTable, Attribute) + Expertise, Focus, 1 + mcUntrained (Expertise), 0)  editable = none }
+        }
+    }
+    Attacks = keyvalues
+    {
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Rifle"]
+        valueType = custom
+        {
+            TN = integer { description = "Attribute plus Combat Expertise." default = 9  valuedice = mcTest (TN, Focus, 1, 0)  action = if Ranged then "ranged" else "melee"  reach = 2  range = mcRangeMetres (Range) }
+            Focus = integer { default = 1  minvalue = 0 }
+            Damage = integer { description = "Fixed damage." default = 1  minvalue = 0 }
+            DSD = integer { description = "Dark Symmetry dice of damage, with the attribute bonus." default = 4  minvalue = 0  valuedice = mcDamage (Damage, DSD) }
+            Qualities = string {}
+            Ranged = bool { default = true }
+            Range = string { default = "Medium"  keys = ["Close", "Medium", "Long", "Extreme"] }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special abilities' = string { multiline = true }
+        'Dark Symmetry spends' = string { multiline = true  description = "What the GM can spend Dark Symmetry points on with this NPC." }
+        Gear = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+mcVehicleState (structural) = if structural <= 0 then "Wrecked" else ""
+
+vehicleTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/mutantchronicles/vehicle.svg"  important = [Vehicle, Locations, 'Vehicle weapons'] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { keys = ["Ground", "Walker", "Aircraft", "Spacecraft", "Watercraft", "Other"] }
+        Faction = string {}
+        Pilot = string {}
+        Crew = integer { default = 1  minvalue = 0 }
+        Passengers = integer { default = 0  minvalue = 0 }
+        'Cruising speed' = string {}
+        'Combat speed' = integer { description = "Zones it moves in a turn of combat." default = 2  minvalue = 0 }
+        Manoeuvrability = integer { description = "Added to or taken from the Difficulty of Pilot tests." default = 0 }
+        Fuel = integer { default = 5  minvalue = 0  editable = live }
+        Reliability = integer { default = 2  minvalue = 0 }
+        'Impact damage' = string { description = "Damage of a ram, such as 1 + 4 DS." default = "1 + 2 DS" }
+        Qualities = string {}
+        State = string { value = mcVehicleState (valueOr (valueOr (Locations, "Hull", mcNoRecord), "Structural", 2))  visible = none  indicator = "#d64545" }
+    }
+    Locations = keyvalues
+    {
+        description = "Hull, motive and weapons each have soak and three damage tracks: surface damage first, then system, then structural. At 0 structural the location is wrecked."
+        tableLayout = layout { size = wide }
+        keys = ["Hull", "Motive", "Weapons"]
+        valueType = custom
+        {
+            Soak = integer { default = 3  minvalue = 0 }
+            Surface = integer { description = "Surface damage left." default = 5  minvalue = 0  editable = live }
+            System = integer { description = "System damage left." default = 3  minvalue = 0  editable = live }
+            Structural = integer { description = "Structural damage left." default = 2  minvalue = 0  editable = live }
+        }
+    }
+    'Vehicle weapons' = keyvalues
+    {
+        singular = "Weapon"
+        editablekeys = character
+        keys = ["Main gun"]
+        valueType = custom
+        {
+            TN = integer { description = "The gunner's Coordination plus Gunnery." default = 10  valuedice = mcTest (TN, Focus, 1, 0)  action = "ranged"  range = mcRangeMetres (Range) }
+            Focus = integer { default = 1  minvalue = 0 }
+            Damage = integer { default = 2  minvalue = 0 }
+            DSD = integer { default = 6  minvalue = 0  valuedice = mcDamage (Damage, DSD) }
+            Qualities = string {}
+            Range = string { default = "Long"  keys = ["Close", "Medium", "Long", "Extreme"] }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+mcWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Mode" prefix = "" filter = Stats.Mode }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { default = "Ranged Weapons"  keys = ["Ranged Weapons", "Heavy Weapons", "Close Combat", "Unarmed Combat", "Gunnery"] }
+        Damage = string { description = "Fixed damage, the number before the Dark Symmetry dice." default = "1" }
+        DSD = string { description = "Dark Symmetry dice of damage. The attack adds Strength (melee) or Awareness (ranged) bonus dice." default = "4" }
+        Range = string { description = "Ranged weapons only." default = "Medium"  keys = ["Close", "Medium", "Long", "Extreme"] }
+        Mode = string { description = "Firing mode: how many Reloads can be spent for extra dice." default = "Semi Automatic"  keys = ["Munition", "Semi Automatic", "Burst", "Automatic", "Melee"] }
+        Size = string { keys = ["One handed", "Unbalanced", "Two handed", "Unwieldy", "Mounted"] }
+        Qualities = string { description = "Such as Armour Piercing 1, Vicious 1, Spread 1, Knockdown, Stun, Gruesome, Dreadful, Torrent. Most trigger on Dark Symmetry icons." }
+        Reloads = string { description = "Reloads carried for it." }
+        Encumbrance = string {}
+        Reliability = string {}
+        Restriction = string {}
+        Cost = string {}
+        Faction = string {}
+    }
+}
+
+mcArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Faction" prefix = "" filter = Stats.Faction }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Head = string { default = "0" }
+        Torso = string { default = "0" }
+        Arms = string { default = "0" }
+        Legs = string { default = "0" }
+        Encumbrance = string {}
+        Restriction = string {}
+        Cost = string {}
+        Faction = string {}
+    }
+}
+
+mcPower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "D" sort = toInt (Stats.Difficulty) }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Discipline" prefix = "" filter = Stats.Discipline }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Art"  keys = ["Art", "Dark Gift"] }
+        Discipline = string { description = "An Art of the Brotherhood, or the Apostle a Dark Gift comes from." keys = ["Changeling", "Elements", "Exorcism", "Kinetics", "Manipulation", "Mentalism", "Premonition", "Algeroth", "Demnogonis", "Ilian", "Muawijhe", "Semai", "Dark Symmetry"] }
+        Difficulty = string { description = "The Mysticism test's Difficulty." default = "1" }
+        Target = string {}
+        Duration = string {}
+        Effect = string { multiline = true }
+        Momentum = string { multiline = true  description = "What Momentum buys with it." }
+    }
+}
+
+mcTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Skill = string { description = "The skill's talent tree." }
+        Prerequisite = string {}
+    }
+}
+
+mcEquipment = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Medical", "Tools", "Electronics", "Survival", "Ammunition", "Relic", "Other"] }
+        Encumbrance = string {}
+        Reliability = string {}
+        Restriction = string {}
+        Cost = string {}
+        Maintenance = string {}
+    }
+}
+
+mcNameSetting = nameSetting
+{
+    name = "Dark Symmetry solar system"
+    characters = [generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Exec" }, generator { library = "Galaxy people" variant = "Callsign" }]
+    creatures = [generator { library = "Grimdark imperium" variant = "Heretic" }, generator { library = "Neon streets" variant = "Runner" }, generator { library = "Galaxy people" variant = "Callsign" }]
+    Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Galaxy places" variant = "City" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Neon streets" variant = "Club" }]
+    Vehicles = generator { library = "Galaxy ships" variant = "Fighter" }
+    Weapons = generator { library = "Galaxy ships" variant = "Weapon" }
+}
+
+MutantChronicles = system
+{
+    lowRollsAreLucky = [20]
+    hints = [
+        hint
+        {
+            title = "Lifepath"
+            topic = "Getting started"
+            text = ["Pick a faction and walk the lifepath: status, environment, education, careers. Set the eight attributes (6 to 12 at the start) and give skills Expertise and Focus from 0 to 5. Serious wounds are Physique + Resistance Expertise, critical half Physique + Resistance, mental Mental Strength + Willpower."]
+        },
+        hint
+        {
+            title = "Skill tests"
+            topic = "Play"
+            text = ["Roll 2d20 against attribute + Expertise: each die at or under is a success, at or under Focus (or a 1) two. The roll asks for bonus d20s (up to three, bought with Momentum or by giving the GM Dark Symmetry) and the Difficulty, 0 to 5. Extra successes become Momentum for the group pool (up to 6). A 20 is a repercussion, 19 too when untrained. A Chronicle point, spent from the roll's push button, adds a d20 that counts as a 1."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["An attack is a Close Combat, Ranged or Heavy Weapons test; the damage roll is the weapon's fixed damage plus Dark Symmetry dice (1, 2, blank, blank, 1 with an icon, 1 with an icon) and a d20 for the hit location. Icons trigger qualities such as Vicious or Armour Piercing. Subtract the location's soak; what is left fills light wounds there, then serious wounds, then critical. Reloads add dice to automatic fire."]
+        },
+        hint
+        {
+            title = "Dark Symmetry"
+            topic = "Play"
+            text = ["The GM's pool is Dark Symmetry points. They buy bonus d20s and powers for NPCs, interrupt turns and trigger hazards. Players feed it when they buy dice from it or roll repercussions. Fear and horror deal mental damage; full Mental Wounds bring Dread."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["2d20 has no initiative roll. The sheet uses Agility + Awareness, highest first, and the GM spends Dark Symmetry for an NPC to act before a player."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = vehicleTable
+    Weapons = mcWeapon
+    Armour = mcArmour
+    Powers = mcPower
+    Talents = mcTalent
+    Equipment = mcEquipment
+    secondaryTypes = ["Weapons", "Armour", "Powers", "Talents", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", false, "/systems/mutantchronicles/vehicle.svg", [])]
+    description = "Mutant Chronicles 3rd edition: the 2d20 system in a dieselpunk solar system at war with the Dark Legion, with Expertise and Focus, Momentum and Dark Symmetry, hit locations and Dark Symmetry dice"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [2d20, 1d20, 4d6]
+    cssFiles = ["/systems/mutantchronicles/mutantchronicles.css"]
+    libraries = ["/systems/names/cyberpunk.json", "/systems/names/scifi.json", "/systems/names/grimdark.json"]
+    nameSettings = [mcNameSetting]
+}
