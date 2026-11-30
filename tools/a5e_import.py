@@ -10,9 +10,17 @@ under the Creative Commons Attribution 4.0 International License. This reads:
   backgrounds), https://github.com/open5e/open5e-api at commit
   7d21c969d9290259a04ab678addc6c758f4ffa03, data/v2/en-publishing/a5e-ag;
 - weapons, armor and shields as typed below from the tables of chapter 5,
-  Equipment, https://a5esrd.com/s/a5e_srd_5.pdf.
+  Equipment, https://a5esrd.com/s/a5e_srd_5.pdf;
+- heritages and their gifts, cultures and destinies from chapter 3, Origins,
+  https://a5esrd.com/s/a5e_srd_3.pdf (read with pdftotext -layout; the heritage
+  numbers and gift names are typed below);
+- classes as typed below from chapter 4, Adventuring Classes,
+  https://a5esrd.com/s/a5e_srd_4_adventuring_classes.pdf, which also gives each
+  spell the class spell lists it is on (read with pdftotext).
 
     curl -sLO https://a5esrd.com/s/a5e_srd_10.pdf
+    curl -sLO https://a5esrd.com/s/a5e_srd_3.pdf
+    curl -sLO https://a5esrd.com/s/a5e_srd_4_adventuring_classes.pdf
     for f in Spell Feat FeatBenefit Background BackgroundBenefit; do
       curl -sLO https://raw.githubusercontent.com/open5e/open5e-api/7d21c969d9290259a04ab678addc6c758f4ffa03/data/v2/en-publishing/a5e-ag/$f.json
     done
@@ -231,22 +239,202 @@ def feats():
     return result
 
 
+SKILLS = ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "Culture", "Deception", "Engineering", "History",
+          "Insight", "Intimidation", "Investigation", "Medicine", "Nature", "Perception", "Performance", "Persuasion",
+          "Religion", "Sleight of Hand", "Stealth", "Survival"]
+
+NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4}
+
+
+def skill_parts(text):
+    """'Religion, and either Insight or Persuasion' -> fixed skills, options and how many of them."""
+    if text.lower().startswith(tuple(NUMBERS)):
+        return [], "", NUMBERS[text.split()[0].lower()]
+    fixed, _, rest = text.partition("either")
+    fixed_skills = [s for s in SKILLS if re.search(r"\b" + s + r"\b", fixed)]
+    options = [s for s in SKILLS if re.search(r"\b" + s + r"\b", rest)]
+    return fixed_skills, ", ".join(options), 1 if options else 0
+
+
+def library_names(text, names):
+    """The library weapons and armor a text of gear names."""
+    lowered = text.lower()
+    return [n for n in names if re.search(r"\b" + re.escape(n.lower()) + r"s?\b", lowered)]
+
+
 def backgrounds():
     found = benefits(None, "BackgroundBenefit.json")
+    weapon_names = [w[0] for w in MELEE + RANGED]
     result = []
     for raw in json.load(open(SOURCE / "Background.json")):
         f = raw["fields"]
         parts = [plain(f["desc"]).strip()] if f["desc"] else []
-        skills = ""
+        stats = {"Skills": "", "Ability": "", "Skill proficiencies": "", "Skill options": "", "Skill option count": 0,
+                 "Equipment": "", "Equipment items": "", "Tools": "", "Languages": ""}
         for b in found[raw["pk"]]:
             if b["type"] == "connection_and_memento":
                 continue
-            parts.append("**" + plain(b["name"]) + ".** " + plain(b["desc"]).strip())
+            desc = plain(b["desc"]).strip()
+            parts.append("**" + plain(b["name"]) + ".** " + desc)
             if b["type"] == "skill_proficiency":
-                skills = plain(b["desc"]).strip().rstrip(".")
-        result.append(entity("Backgrounds", plain(f["name"]), "\n\n".join(parts), "backgroundStats", {"Stats": {
-            "Skills": skills,
-        }}))
+                stats["Skills"] = desc.rstrip(".")
+                fixed, options, count = skill_parts(desc.rstrip("."))
+                stats["Skill proficiencies"] = ", ".join(fixed)
+                stats["Skill options"] = options
+                stats["Skill option count"] = count
+            elif b["type"] == "ability_score":
+                stats["Ability"] = ABILITIES[re.search(r"\+1 to (\w+)", desc).group(1).lower()]
+            elif b["type"] == "equipment":
+                stats["Equipment"] = desc.rstrip(".")
+                stats["Equipment items"] = ", ".join(library_names(desc, weapon_names))
+            elif b["type"] == "tool_proficiency":
+                stats["Tools"] = desc.rstrip(".")
+            elif b["type"] == "language":
+                stats["Languages"] = desc.rstrip(".")
+        result.append(entity("Backgrounds", plain(f["name"]), "\n\n".join(parts), "backgroundStats", {"Stats": stats}))
+    return result
+
+
+LABEL = re.compile(r"^((?:[A-Z][\w'-]*)(?: (?:[A-Z][\w'-]*|of|the|and|to|a|in|on|at|with|your|you)){0,5})([.:])\s+(\S.*)$")
+
+
+def chapter_lines(name):
+    text = subprocess.run(["pdftotext", "-layout", str(SOURCE / name), "-"], capture_output=True, text=True, check=True).stdout
+    return columns(text)
+
+
+SUBHEADS = ["Fulfilling Your Destiny"]
+
+
+def prose(lines):
+    """Joins PDF lines into paragraphs, starting a new one at a label such as 'Age.' or 'Speed:' that
+    begins a sentence, at a bullet, or at a subheading."""
+    paragraphs = []
+    for line in lines:
+        line = line.strip()
+        if not line or line == "A5E System Reference Document":
+            continue
+        label = LABEL.match(line)
+        if paragraphs and not re.search(r"[.:!?)]$", paragraphs[-1]):
+            label = None
+        if line in SUBHEADS:
+            paragraphs.append("*" + line + "*")
+            paragraphs.append("")
+        elif line == "●" or line.startswith("● "):
+            paragraphs.append("- " + line.lstrip("● ").strip())
+        elif label:
+            paragraphs.append("**" + label.group(1) + label.group(2) + "** " + label.group(3))
+        elif not paragraphs or paragraphs[-1] == "":
+            if paragraphs:
+                paragraphs.pop()
+            paragraphs.append(line)
+        elif paragraphs[-1].endswith("-") and not paragraphs[-1].endswith(" -"):
+            paragraphs[-1] = paragraphs[-1][:-1] + line
+        else:
+            paragraphs[-1] += " " + line
+    return "\n\n".join(p.strip() for p in paragraphs if p.strip("- "))
+
+
+def summary(text):
+    """The trait names in a text, or its first sentence when it has none."""
+    labels = [l for l in re.findall(r"\*\*([^*]+?)[.:]\*\*", text) if l not in ("Languages", "Age", "Size", "Speed", "TABLE")]
+    return ", ".join(labels) + "." if labels else first_sentence(text)
+
+
+def first_sentence(text):
+    plain_text = re.sub(r"\*\*", "", text).replace("\n\n", " ")
+    match = re.match(r"(.+?[.!?])(\s|$)", plain_text)
+    sentence = match.group(1) if match else plain_text
+    return sentence if len(sentence) <= 220 else sentence[:217].rsplit(" ", 1)[0] + "..."
+
+
+def between(lines, start, stop):
+    """The lines after the line `start` up to the line `stop`, searching from the start of `lines`."""
+    i = lines.index(start)
+    j = lines.index(stop, i + 1) if stop else len(lines)
+    return lines[i + 1:j], j
+
+
+HERITAGES = [
+    ("Dragonborn", "Medium", 30, 0, ["Draconic Armor", "Draconic Fins", "Draconic Wings"], "Draconic Paragon",
+     ["Impenetrable Draconic Armor", "Mighty Draconic Wings", "Sleek Draconic Fins"], "Suggested Cultures"),
+    ("Dwarf", "Medium", 25, 60, ["Dwarven Stability", "Dwarven Toughness"], "Dwarven Paragon",
+     ["Fury of the Earth", "Unbreakable"], "Suggested Cultures"),
+    ("Elf", "Medium", 30, 60, ["Mystic Rapport", "Prescient Vision", "Preternatural Awareness"], "Elven Paragon",
+     ["Elfsight", "Inexorable Darkvision", "Spiritual Awareness"], "Suggested Cultures"),
+    ("Gnome", "Small", 25, 60, ["Gnomish Agility", "Into Mist"], "Gnomish Paragon", ["Cunning Reflexes"], "Suggested Cultures"),
+    ("Halfling", "Small", 25, 0, ["Burrowing Claws", "Tuft Feet", "Twilight-Touched"], "Halfling Paragon",
+     ["Increased Luck"], "Suggested Cultures"),
+    ("Human", "Medium", 30, 0, ["Diehard Survivor", "Ingenious Focus", "Spirited Traveler"], "Human Paragon",
+     ["Determined", "Wind at Your Back", "Voracious Learner"], "Suggested Cultures"),
+    ("Orc", "Medium", 30, 60, ["Just Like Home", "Ancestral Blessing", "Magic Adept"], "Orc Paragon",
+     ["Relentless Resilience"], "Suggested Cultures"),
+    ("Planetouched", "Medium", 30, 60, ["Aasimar", "Tiefling"], "Paragon Gift",
+     ["Ancestral Resistance", "Hellish Assault", "Radiant Assault"], "Planetouched Culture"),
+]
+
+
+def heritages(lines):
+    result = []
+    for name, size, speed, darkvision, gifts, paragon, paragons, end in HERITAGES:
+        start = lines.index(name, lines.index("Heritage"))
+        part = lines[start:lines.index("Cultures", start) if name == "Planetouched" else lines.index(end, start) + 1]
+        traits = prose(part[part.index(name + " Traits") + 1:next(i for i, l in enumerate(part) if l.endswith(" Gifts"))])
+        heads = gifts + [paragon] + paragons + [end]
+        texts = {}
+        for a, b in zip(heads, heads[1:]):
+            texts[a] = prose(part[part.index(a) + 1:part.index(b, part.index(a) + 1)])
+        gift_rows = [{"Name": g, "Description": texts[g], "Summary": summary(texts[g])} for g in gifts]
+        paragon_rows = [{"Name": g, "Description": texts[g]} for g in paragons]
+        description = "*" + size + ", speed " + str(speed) + " feet" + (", darkvision " + str(darkvision) + " feet" if darkvision else "") + "*\n\n" + traits
+        description += "\n\n## Gifts\n\nChoose one.\n\n" + "\n\n".join("**" + g["Name"] + ".** " + g["Description"] for g in gift_rows)
+        description += "\n\n## Paragon gift (10th level)\n\n" + (texts[paragon] + "\n\n" if texts[paragon] else "") + "\n\n".join("**" + g["Name"] + ".** " + g["Description"] for g in paragon_rows)
+        result.append(entity("Heritages", name, description, "heritageStats", {"Stats": {
+            "Size": size, "Speed": speed, "Darkvision": darkvision, "Gifts": gift_rows,
+            "Paragon gifts": ", ".join(paragons)}}))
+    return result
+
+
+CULTURES = ["Caravanner", "Circusfolk", "Collegiate", "Cosmopolitan", "Deep Dwarf", "Deep Gnome", "Dragonbound",
+            "Dragoncult", "Eladrin", "Forest Gnome", "Forgotten Folx", "Forsaken", "Godbound", "High Elf", "Hill Dwarf",
+            "Imperial", "Itinerant", "Kithbáin Halfling", "Lone Wanderer", "Mountain Dwarf", "Mustbairn Halfling", "Nomad", "Settler", "Shadow Elf",
+            "Steamforged", "Stoic Orc", "Stoneworthy", "Stout Halfling", "Tinker Gnome", "Tunnel Halfling",
+            "Tyrannized", "Villager", "Warhordling", "Wildling", "Wood Elf"]
+
+
+def cultures(lines):
+    start = lines.index("Cultures")
+    heads = CULTURES + ["Backgrounds"]
+    result = []
+    for a, b in zip(heads, heads[1:]):
+        i = lines.index(a, start)
+        text = prose(lines[i + 1:lines.index(b, i + 1)])
+        languages = re.search(r"\*\*Languages\.\*\* (.+?)(?:\n|$)", text)
+        result.append(entity("Cultures", a, text, "cultureStats", {"Stats": {
+            "Languages": languages.group(1).strip() if languages else "",
+            "Summary": summary(text)}}))
+    return result
+
+
+DESTINIES = ["Chaos", "Coming of Age", "Devotion", "Dominion", "Excellence", "Knowledge", "Metamorphosis", "Revenge",
+             "Underdog", "Wealth"]
+
+
+def destinies(lines):
+    start = lines.index("Destinies")
+    heads = DESTINIES + [None]
+    result = []
+    for a, b in zip(heads, heads[1:]):
+        i = lines.index(a, start)
+        part = lines[i + 1:lines.index(b, i + 1) if b else len(lines)]
+        text = prose(part)
+        flat = re.sub(r"\*\*", "", text)
+        stats = {}
+        for key, label in (("Source of inspiration", "Source of Inspiration"), ("Inspiration feature", "Inspiration Feature"),
+                           ("Fulfillment feature", "Fulfillment Feature")):
+            found = re.search(label + r": (.+?)[.:]", flat)
+            stats[key] = found.group(1).strip() if found else ""
+        result.append(entity("Destinies", a, text, "destinyStats", {"Stats": stats}))
     return result
 
 
@@ -348,11 +536,181 @@ def armor():
     return result
 
 
+ALL_TRADITIONS = ", ".join(TRADITIONS)
+
+FULL_LEVELS = "1:1, 3:2, 5:3, 7:4, 9:5, 11:6, 13:7, 15:8, 17:9"
+ASI = "4, 8, 12, 16, 19"
+MANEUVERS_HALF = "2:2, 4:3, 7:4, 10:5, 13:6, 16:7, 19:8"
+DEGREE_HALF = "2:1, 7:2, 13:3, 19:4"
+MANEUVERS_WIDE = "2:2, 3:3, 5:4, 7:5, 9:6, 11:7, 13:8, 15:9, 17:10, 19:11"
+
+# Typed from the class descriptions and class tables of chapter 4, Adventuring Classes,
+# https://a5esrd.com/s/a5e_srd_4_adventuring_classes.pdf. Each equipment set is
+# (name, cost in gp, the library weapons and armor in it, its full contents).
+CLASSES = [
+    dict(name="Adept", hit=8, saves="STR, DEX", skills=2, options="Acrobatics, Athletics, History, Insight, Perception, Religion, Stealth",
+         armor="Simple weapons, punching daggers, shortswords, throwing daggers", tools="One type of artisan's tools or one musical instrument",
+         archetype=3, maneuver_level=2, traditions="Mirror's Glint, Rapid Current, Razor's Edge, Unending Wheel",
+         maneuvers="2:2, 4:3, 6:4, 8:5, 10:6, 13:7, 15:8, 17:9, 19:10", degree="2:1, 4:2, 8:3, 13:4, 17:5", gold=30,
+         sets=[("Dungeoneer's Set", 18, ["Quarterstaff", "Dart"], "Quarterstaff, 10 darts, dungeoneer's pack"),
+               ("Explorer's Set", 25, ["Shortsword", "Dart"], "Shortsword, 10 darts, explorer's pack")]),
+    dict(name="Bard", hit=8, saves="DEX, CHA", skills=3, options="", armor="Light armor. Simple weapons, hand crossbows, longswords, rapiers, shortswords",
+         tools="Two musical instruments of your choice, or one musical instrument and any other tool", archetype=3,
+         casting="CHA", caster="Full", kind="Known", cantrips="1:2, 4:3, 10:4", known=", ".join(str(l) + ":" + str(l + 3) for l in range(1, 21)),
+         spell_levels=FULL_LEVELS, gold=135,
+         sets=[("Agitator's Set", 111, ["Dagger", "Hand crossbow", "Padded cloth"], "Dagger, hand crossbow and quiver with 20 bolts, padded cloth, entertainer's pack, flute"),
+               ("Ambassador's Set", 91, ["Longsword", "Shortbow", "Padded leather"], "Longsword, shortbow with 20 arrows, padded leather, diplomat's pack, violin")]),
+    dict(name="Berserker", hit=12, saves="STR, CON", skills=4, options="Animal Handling, Athletics, Intimidation, Nature, Perception, Stealth, Survival",
+         armor="Light armor, medium armor, shields. Simple weapons, martial weapons", tools="", archetype=3, maneuver_level=2,
+         traditions="Adamant Mountain, Mirror's Glint, Rapid Current, Tempered Iron, Tooth and Claw", maneuvers=MANEUVERS_WIDE,
+         degree="2:1, 5:2, 9:3, 12:4, 17:5", gold=120,
+         sets=[("Rugged Explorer's Set", 118, ["Greatsword", "Javelin", "Spear", "Hide armor", "Medium shield"], "Greatsword, 4 javelins, spear, hide, medium shield, climbing gear, explorer's pack"),
+               ("Tracker's Set", 117, ["Greataxe", "Shortbow", "Chain shirt (steel)"], "Greataxe, shortbow and quiver with 20 arrows, chain shirt, explorer's pack")]),
+    dict(name="Cleric", hit=8, saves="WIS", skills=2, options="Culture, History, Insight, Medicine, Persuasion, Religion",
+         armor="Simple weapons", tools="One of herbalism kit, one type of artisan's tool, or a musical instrument", archetype=1,
+         casting="WIS", caster="Full", kind="Prepared", cantrips="1:3, 4:4, 10:5", spell_levels=FULL_LEVELS, gold=125,
+         sets=[("Holy Warrior's Set", 122, ["Longbow", "Mace", "Scale mail (steel)"], "Longbow and quiver with 20 arrows, mace, scale mail, explorer's pack, reliquary divine focus (holy symbol)"),
+               ("Righteous Combat Set", 87, ["Javelin", "Warhammer", "Chain shirt (steel)", "Medium shield"], "4 javelins, warhammer, 5 wooden stakes, chain shirt, medium shield, emblem divine focus (holy symbol), explorer's pack"),
+               ("Spiritual Protector's Set", 90, ["Quarterstaff", "Padded leather"], "Quarterstaff, 2 flasks of holy water, padded leather, healer's satchel, amulet divine focus (holy symbol), priest's pack")]),
+    dict(name="Druid", hit=8, saves="STR, WIS", skills=2, options="Arcana, Animal Handling, Insight, Medicine, Perception, Religion, Survival",
+         armor="Light armor, medium armor, shields (never metal). Blowguns, clubs, daggers, darts, javelins, maces, quarterstaffs, scimitars, scythes, sickles, slings, spears",
+         tools="Herbalism kit", archetype=2, casting="WIS", caster="Full", kind="Prepared", cantrips="1:2, 4:3, 10:4", spell_levels=FULL_LEVELS, gold=115,
+         sets=[("Hermit's Set", 107, ["Quarterstaff", "Hide armor", "Light shield"], "Quarterstaff, hide, light shield, herbalism kit, priest's pack, focus tattoo nature focus, tent (one person), healer's satchel"),
+               ("Forager's Set", 98, ["Blowgun", "Padded leather"], "Blowgun with 50 needles, sickle, padded leather, explorer's pack, healer's satchel, herbalism kit, ironwood acorn, poisoner's kit, staff nature focus"),
+               ("Survivor's Set", 114, ["Javelin", "Spear", "Breastplate (bone)", "Medium shield"], "4 javelins, spear, bone breastplate, medium shield, explorer's pack, hunting trap, totem nature focus")]),
+    dict(name="Fighter", hit=10, saves="STR, CON", skills=2, options="Acrobatics, Animal Handling, Athletics, History, Insight, Intimidation, Perception, Survival",
+         armor="Light armor, medium armor, heavy armor, shields. Simple weapons, martial weapons", tools="", archetype=3, maneuver_level=1,
+         traditions=ALL_TRADITIONS, maneuvers="1:3, 2:4, 4:5, 5:6, 6:7, 8:8, 9:9, 10:10, 12:11, 13:12, 14:13, 16:14, 17:15, 18:16, 20:17",
+         degree="1:1, 4:2, 8:3, 12:4, 16:5", gold=140,
+         sets=[("Brigand's Set", 114, ["Rapier", "Throwing dagger", "Leather brigandine"], "2 dueling daggers, garrotte, rapier, 5 throwing daggers, leather brigandine, burglar's pack, vial of basic poison"),
+               ("Guard's Set", 108, ["Longbow", "Pike", "Shortsword", "Medium shield", "Padded leather"], "Longbow and quiver with 20 arrows, pike, shortsword, medium shield, padded leather, backpack, bell, lantern (standard), manacles, signal whistle"),
+               ("Scout's Set", 117, ["Greatsword", "Javelin", "Hide armor", "Medium shield"], "Greatsword, 4 javelins, hide, medium shield, climbing gear, explorer's pack"),
+               ("Squire's Set", 129, ["Shortbow", "Shortsword", "Leather brigandine"], "Shortbow and quiver with 20 arrows, shortsword, leather brigandine, pony with padded cloth barding, sewing kit, smith's tools")]),
+    dict(name="Herald", hit=10, saves="WIS, CHA", skills=2, options="Athletics, Acrobatics, History, Insight, Intimidation, Medicine, Persuasion, Religion",
+         armor="Light armor, medium armor, heavy armor, shields. Simple weapons, martial weapons", tools="", archetype=3, maneuver_level=2,
+         traditions="Sanguine Knot, Spirited Steed, Tempered Iron", maneuvers=MANEUVERS_HALF, degree=DEGREE_HALF,
+         casting="CHA", caster="Half", kind="Half prepared", cantrips="1:2, 5:3, 9:4", spell_levels="1:1, 5:2, 9:3, 13:4, 17:5", gold=200,
+         sets=[("Blessed Explorer's Set", 189, ["Handaxe", "Hauberk (steel)"], "4 handaxes, hauberk, priest's pack"),
+               ("Divine Warrior's Set", 200, ["Longsword", "Hauberk (steel)", "Medium shield"], "Longsword, hauberk, medium shield, explorer's pack")]),
+    dict(name="Marshal", hit=10, saves="WIS, CHA", skills=2, options="Athletics, History, Insight, Intimidation, Medicine, Perception, Persuasion",
+         armor="Light armor, medium armor, heavy armor, shields. Simple weapons, martial weapons", tools="", archetype=3, maneuver_level=2,
+         traditions="Biting Zephyr, Mirror's Glint, Mist and Shade, Rapid Current, Razor's Edge, Sanguine Knot, Spirited Steed, Unending Wheel",
+         maneuvers=MANEUVERS_WIDE, degree="2:1, 4:2, 8:3, 12:4, 16:5", gold=200,
+         sets=[("Skirmisher's Set", 193, ["Javelin", "Longsword", "Hauberk (steel)", "Light shield"], "6 javelins, longsword, hauberk, light shield, explorer's pack"),
+               ("Soldier's Set", 111, ["Battleaxe", "Scimitar", "Spear", "Longbow", "Padded leather"], "Battleaxe, scimitar, 2 spears, longbow and quiver with 20 arrows, padded leather, dungeoneer's pack")]),
+    dict(name="Ranger", hit=10, saves="STR, DEX", skills=3, options="Animal Handling, Athletics, Insight, Investigation, Nature, Perception, Stealth, Survival",
+         armor="Light armor, medium armor, shields. Simple weapons, martial weapons", tools="One of herbalism kit, navigator's kit, poisoner's kit, or a musical instrument",
+         archetype=3, maneuver_level=2, traditions="Biting Zephyr, Mirror's Glint, Rapid Current, Razor's Edge, Spirited Steed, Unending Wheel",
+         maneuvers=MANEUVERS_WIDE, degree="2:1, 5:2, 9:3, 13:4, 17:5", gold=150,
+         sets=[("Deep Delver's Set", 144, ["Longbow", "Scimitar", "Shortsword", "Scale mail (steel)"], "Longbow and quiver with 20 arrows, scimitar, shortsword, scale mail, dungeoneer's pack"),
+               ("Marksman's Set", 107, ["Battleaxe", "Longbow", "Scimitar", "Padded leather"], "Battleaxe, longbow and quiver with 20 arrows, scimitar, padded leather, explorer's pack")]),
+    dict(name="Rogue", hit=8, saves="DEX, INT", skills=4,
+         options="Acrobatics, Athletics, Culture, Deception, Engineering, Insight, Intimidation, Investigation, Perception, Performance, Persuasion, Sleight of Hand, Stealth",
+         armor="Light armor. Simple weapons, dueling daggers, hand crossbows, rapiers, sabres, shortbows, shortswords, throwing daggers",
+         tools="Disguise kit, poisoner's kit, thieves' tools", archetype=3, maneuver_level=2, traditions="Biting Zephyr, Mist and Shade, Rapid Current",
+         maneuvers=MANEUVERS_HALF, degree=DEGREE_HALF, gold=125,
+         sets=[("Skulker's Set", 91, ["Dagger", "Shortbow", "Shortsword", "Padded leather"], "2 daggers, shortbow and quiver with 20 arrows, shortsword, padded leather, explorer's pack, thieves' tools"),
+               ("Swashbuckler's Set", 92, ["Saber", "Sling", "Throwing dagger", "Padded leather"], "Saber, sling and 20 sling bullets, 2 throwing daggers, padded leather, burglar's pack, thieves' tools")]),
+    dict(name="Sorcerer", hit=6, saves="CON, CHA", skills=2, options="Arcana, Deception, Insight, Intimidation, Performance, Persuasion, Religion",
+         armor="Daggers, darts, light crossbows, quarterstaffs, slings", tools="", archetype=1, casting="CHA", caster="Full", kind="Known",
+         cantrips="1:4, 4:5, 10:6", known="1:2, 2:3, 3:4, 4:5, 5:6, 6:7, 7:8, 8:9, 9:10, 10:11, 11:12, 13:13, 15:14, 17:15, 19:16",
+         spell_levels=FULL_LEVELS, gold=100,
+         sets=[("Light Traveler's Set", 37, ["Quarterstaff", "Sling"], "Quarterstaff, sling and 20 sling bullets, component pouch, explorer's pack"),
+               ("Troublemaker's Set", 71, ["Dagger", "Light crossbow"], "2 daggers, light crossbow and quiver with 20 bolts, explorer's pack, wand arcane focus")]),
+    dict(name="Warlock", hit=8, saves="INT, WIS", skills=2, options="Arcana, Deception, History, Intimidation, Investigation, Nature, Religion",
+         armor="Light armor. Simple weapons", tools="One gaming set", archetype=1, casting="CHA", caster="Points", kind="Known",
+         cantrips="1:2, 4:3, 10:4", known="1:2, 2:3, 3:4, 4:5, 5:6, 6:7, 7:8, 8:9, 9:10, 10:11, 12:12, 14:13, 16:14, 18:15, 20:16",
+         spell_levels="1:1, 3:2, 5:3, 7:4, 9:5", gold=110,
+         sets=[("Heretical Scholar's Set", 73, ["Dagger", "Padded cloth"], "Dagger, sickle, padded cloth, grimoire arcane focus, scholar's pack"),
+               ("Inconspicuous Civilian's Set", 61, ["Quarterstaff", "Padded cloth"], "Quarterstaff, padded cloth, crystal arcane focus, dice set, explorer's pack, laudanum"),
+               ("Shadowy Scoundrel's Set", 103, ["Dagger", "Light crossbow", "Padded leather"], "2 daggers, light crossbow and quiver with 20 bolts, padded leather, component pouch, dungeoneer's pack")]),
+    dict(name="Wizard", hit=6, saves="INT, WIS", skills=2, options="Arcana, History, Insight, Investigation, Medicine, Religion",
+         armor="Daggers, darts, quarterstaffs, slings", tools="One of alchemist's supplies, calligrapher's supplies or cartographer's tools",
+         archetype=2, casting="INT", caster="Full", kind="Spellbook", cantrips="1:3, 4:4, 10:5", spell_levels=FULL_LEVELS,
+         bonus_cantrip="Prestidigitation", gold=100,
+         sets=[("Arcane Investigator's Set", 81, ["Dagger"], "Dagger, backpack, 4 candles, chalk, clothes (common), component pouch, spellbook, 2 vials"),
+               ("Mage Scholar's Set", 89, ["Quarterstaff"], "Quarterstaff, abacus, clothes (fine), ink (1-ounce bottle), ink pen, orb arcane focus, 10 sheets of parchment, sack, spellbook"),
+               ("Traveling Mage's Set", 86, ["Quarterstaff"], "Quarterstaff, backpack, bedroll, clothes (traveler's), component pouch, flask of oil, lantern (hooded), mess tin, spellbook")]),
+]
+
+SPELL_KINDS = {"Known": "learns a set number of spells", "Prepared": "prepares spells equal to the casting modifier plus the class level",
+               "Half prepared": "prepares spells equal to the casting modifier plus half the class level",
+               "Spellbook": "keeps spells in a spellbook: six at 1st level and two more each level"}
+
+
+def classes():
+    result = []
+    names = set(w[0] for w in MELEE + RANGED) | set(a[0] for a in ARMOR)
+    for c in CLASSES:
+        stats = {"Hit die": c["hit"], "Saves": c["saves"], "Skill choices": c["skills"], "Skill options": c["options"],
+                 "Weapons and armor": c["armor"], "Tools": c["tools"], "Archetype level": c["archetype"],
+                 "Casting ability": c.get("casting", ""), "Caster": c.get("caster", ""), "Spells": c.get("kind", ""),
+                 "Cantrips": c.get("cantrips", ""), "Spells known": c.get("known", ""), "Spell levels": c.get("spell_levels", ""),
+                 "Bonus cantrip": c.get("bonus_cantrip", ""),
+                 "Maneuver level": c.get("maneuver_level", 0), "Traditions": c.get("traditions", ""), "Tradition count": 2 if c.get("maneuver_level") else 0,
+                 "Maneuvers known": c.get("maneuvers", ""), "Maneuver degree": c.get("degree", ""),
+                 "Improvement levels": ASI, "Gold": c["gold"]}
+        lines = ["*Hit die d" + str(c["hit"]) + ". Saves " + c["saves"] + ".*",
+                 "**Skills.** " + ("Any " + str(c["skills"]) if not c["options"] else "Choose " + str(c["skills"]) + " from " + c["options"]) + ".",
+                 "**Proficiencies.** " + c["armor"] + "." + (" Tools: " + c["tools"] + "." if c["tools"] else "")]
+        if c.get("caster"):
+            lines.append("**Spellcasting.** " + c["casting"] + "; the class " + SPELL_KINDS[c["kind"]] + ".")
+        if c.get("maneuver_level"):
+            lines.append("**Combat maneuvers.** From level " + str(c["maneuver_level"]) + ": two traditions from " + c["traditions"] + ".")
+        lines.append("**Archetype.** Chosen at level " + str(c["archetype"]) + ".")
+        lines.append("**Equipment.** " + str(c["gold"]) + " gp, or one of these sets and the gold left over: " +
+                     "; ".join(n + " (" + str(cost) + " gp): " + text for n, cost, _, text in c["sets"]) + ".")
+        for letter, (set_name, cost, items, text) in zip("ABCD", c["sets"]):
+            missing = [i for i in items if i not in names]
+            if missing:
+                raise SystemExit(c["name"] + " " + set_name + ": not in the library: " + ", ".join(missing))
+            stats["Set " + letter] = set_name
+            stats["Set " + letter + " cost"] = cost
+            stats["Set " + letter + " items"] = ", ".join(items)
+            stats["Set " + letter + " contents"] = text
+        for letter in "ABCD"[len(c["sets"]):]:
+            stats["Set " + letter] = ""
+            stats["Set " + letter + " cost"] = 0
+            stats["Set " + letter + " items"] = ""
+            stats["Set " + letter + " contents"] = ""
+        result.append(entity("Classes", c["name"], "\n\n".join(lines), "classStats", {"Stats": stats}))
+    return result
+
+
+SPELL_LINE = re.compile(r"^(.+?) \((?:abj|cjr|con|div|enc|evo|ill|nec|tra|trn)\):")
+
+
+def spell_lists():
+    """Spell name -> the classes whose spell list in chapter 4 has it."""
+    text = subprocess.run(["pdftotext", str(SOURCE / "a5e_srd_4_adventuring_classes.pdf"), "-"], capture_output=True, text=True, check=True).stdout
+    lines = [plain(l).strip(" ") for l in text.split("\n")]
+    found = collections.defaultdict(list)
+    for i, line in enumerate(lines):
+        m = re.match(r"^\f?(Bard|Cleric|Druid|Herald|Sorcerer|Warlock|Wizard) Spell List$", line.strip())
+        if not m:
+            continue
+        for j in range(i + 1, len(lines)):
+            if "\f" in lines[j] and lines[j].strip("\f ") in [c["name"] for c in CLASSES]:
+                break
+            spell = SPELL_LINE.match(lines[j].lstrip("\f"))
+            if spell:
+                found[spell.group(1).strip().lower()].append(m.group(1))
+    return found
+
+
 def main():
-    entities = maneuvers() + spells() + feats() + backgrounds() + weapons() + armor()
+    origins = chapter_lines("a5e_srd_3.pdf")
+    entities = maneuvers() + spells() + feats() + backgrounds() + weapons() + armor() + classes() + heritages(origins) + cultures(origins) + destinies(origins)
+    lists = spell_lists()
+    for e in entities:
+        if e["type"] == "Spells":
+            e["rulesets"][0]["implementation"]["spellStats"]["Stats"]["Classes"] = ", ".join(lists.get(e["name"].lower(), []))
+    unknown = sorted(set(lists) - set(e["name"].lower() for e in entities if e["type"] == "Spells"))
+    if unknown:
+        print("spell list names not in the library:", unknown)
     library = {
         "name": "A5E System Reference Document",
-        "description": "Combat maneuvers, spells, feats, backgrounds, weapons and armor from the A5E System Reference Document (A5ESRD) by EN Publishing, based on Level Up: Advanced 5th Edition, licensed under CC BY 4.0. Maneuvers, weapons and armor were read from the SRD PDFs at a5esrd.com; spells, feats and backgrounds from the Open5e conversion (github.com/open5e/open5e-api). Not an official EN Publishing product.",
+        "description": "Classes, heritages, cultures, destinies, combat maneuvers, spells, feats, backgrounds, weapons and armor from the A5E System Reference Document (A5ESRD) by EN Publishing, based on Level Up: Advanced 5th Edition, licensed under CC BY 4.0. Classes, heritages, cultures, destinies, maneuvers, weapons and armor were read from the SRD PDFs at a5esrd.com, and so were the class spell lists; spells, feats and backgrounds from the Open5e conversion (github.com/open5e/open5e-api). Not an official EN Publishing product.",
         "url": "/systems/a5e/a5e.json",
         "gamemaster": "",
         "entities": entities,

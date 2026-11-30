@@ -2,6 +2,10 @@
 
 Adventures in Middle-earth (Cubicle 7, 2016) is 5e set in Wilderland and Eriador a few years after the Battle of Five Armies. It keeps the d20 core and changes what heroes are, what they fear, and how they travel. There is no spellcasting for heroes; wonder comes from lore, virtues and the rare famous item. The gamemaster is the Loremaster.
 
+## Wizards
+
+A new hero can be made with the creation wizard (Character (wizard) in the add menu): culture and a cultural virtue, calling with its saves, skills and arms, ability scores (standard array 15, 14, 13, 12, 10, 8; 27-point buy; or rolled) and the culture's +1 to three scores, background with its Hope and Despair and two skills, languages, standard of living and calling gear. When XP reaches the next level (the 5e table, shown as Next level on the sheet), a Level up button above the sheet raises the level and asks for the calling's new features, Expertise for Treasure Hunters and Wardens, and Character Improvements: +2 to one score, +1 to two, or a cultural or open virtue.
+
 ## Rolls
 
 - Every test is a d20 plus a modifier against a DC (checks and saves) or the target's AC (attacks). The sheet asks for the number; leave it empty if only the Loremaster knows it, and judge the total.

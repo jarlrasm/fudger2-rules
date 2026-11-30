@@ -41,3 +41,8 @@ Tales of the Valiant (Kobold Press) is a 5e-compatible fantasy game. Its open ru
 - Tick proficient skills, and Double PB where a talent doubles it. Equipped weapons make rows under Attacks with to hit and damage; worn armor and shield set the AC.
 - **Spellcasting** shows the source of magic (Arcane, Divine, Primordial or Wyrd), the save DC (8 + PB + modifier), the spell attack, slots by circle and, for spells in the list, spell attack and save rows usable on the battlemap.
 - Resources are three free rows for Rage, sorcery points and the like, cleared by the rest buttons by their recharge.
+
+## Wizards
+
+- **Create character** follows the book's order: class (with its skills), ability scores (standard array 16, 14, 14, 13, 10, 8; 32-point buy from 8 to 18; or 4d6 drop lowest with +2 and +1 after), lineage (size, a skill and a talent where it gives them), heritage and its skill, background with its two skills and talent, languages and tools, then starting equipment (the class's choices plus the background's gear and 10 gp, or 5d4 x 10 gp to buy with) and the cantrips, spells and ritual a caster starts with. Options come from the library's classes, lineages, heritages, backgrounds, talents and spells.
+- **Level up** shows above the sheet once XP reaches the next level (Next level on the sheet). It raises the level by one, then asks for what that level brings: the subclass at 3rd, an Improvement (+2 to one score, +1 to two, or +1 and a talent from the class's list), and new cantrips, spells and rituals. Hit points, hit dice, PB and slots follow the level on their own. New features are listed for the player to note under Features. With milestone levelling, raise Level on the sheet instead.

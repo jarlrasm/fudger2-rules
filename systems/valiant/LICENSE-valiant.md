@@ -15,8 +15,8 @@
 
 ## What was taken and changed
 
-- 6 lineages, 9 heritages, 3 backgrounds, 30 talents, 249 spells and 66 rituals, 42 weapons (with firearms), 14 armors and the shield, 110 items of adventuring gear and tools, 207 magic items, and 361 stat blocks (monsters, animals and NPCs; the three vehicles are not imported), plus the spell slot tables of the casting classes.
-- Text is kept as in the source, with typographic quotes and dashes made plain and Obsidian links turned into plain text. Weapon option rules are added to each weapon that has them. Spell circle, sources, school, save and attack, armor AC and DEX cap, and the stat block numbers are read into sheet fields. Monster lore paragraphs longer than 1,500 characters are left out.
+- 13 classes, 6 lineages, 9 heritages, 3 backgrounds, 30 talents, 249 spells and 66 rituals, 42 weapons (with firearms), 14 armors and the shield, 110 items of adventuring gear and tools and 7 equipment packs, 207 magic items, and 361 stat blocks (monsters, animals and NPCs; the three vehicles are not imported), plus the spell slot tables of the casting classes.
+- Text is kept as in the source, with typographic quotes and dashes made plain and Obsidian links turned into plain text. Weapon option rules are added to each weapon that has them. Spell circle, sources, school, save and attack, armor AC and DEX cap, and the stat block numbers are read into sheet fields. For the character wizards, each class's hit die, proficiencies, skill choices, starting equipment, subclasses, features by level and cantrips, spells and rituals known are read into fields, as are the skills, talents, equipment and gold of lineages, heritages and backgrounds. Monster lore paragraphs longer than 1,500 characters are left out.
 - The Markdown edition has a few transcription slips (a stray number in the gynosphinx's Psychic Connection, for one); they are kept as they are.
 
 ## Notices

@@ -6,8 +6,8 @@ Version 1.0 (July 2025) and later are under the Creative Commons Attribution
 4.0 International License (earlier versions were ORC). This reads the
 Markdown edition of BFRD 1.0 by Stephen Hurd (CC BY 4.0),
 https://github.com/RealDeuce/bfrd-obsidian at commit
-efd1950c02b73d0f8872acc5f1570ec57103b2bc, and writes lineages, heritages,
-backgrounds, talents, spells and rituals, weapons, armor, gear, magic items
+efd1950c02b73d0f8872acc5f1570ec57103b2bc, and writes classes (with the structured data the
+creation and level up wizards need), lineages, heritages, backgrounds, talents, spells and rituals, weapons, armor, gear and equipment packs, magic items
 and monsters (with animals and NPCs), plus the spell slot tables as frules.
 
     git clone https://github.com/RealDeuce/bfrd-obsidian && git -C bfrd-obsidian checkout efd1950c
@@ -82,6 +82,168 @@ def first_int(text, default=0):
     return int(m.group(0)) if m else default
 
 
+NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+SKILLS = ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "Deception", "History", "Insight", "Intimidation",
+          "Investigation", "Medicine", "Nature", "Perception", "Performance", "Persuasion", "Religion",
+          "Sleight of Hand", "Stealth", "Survival"]
+
+
+def skill_list(text):
+    """The skill names in a sentence, in the sentence's order."""
+    found = [(text.find(s), s) for s in SKILLS if s in text]
+    return ", ".join(s for _, s in sorted(found))
+
+
+def skill_grant(text):
+    """A lineage or heritage trait that gives a skill: (count, options), options empty for any skill."""
+    m = re.search(r"proficiency (?:in|with) (?:either )?(?:the )?([A-Z][A-Za-z ]*?(?: or (?:the )?[A-Z][A-Za-z ]*?)?) skill", text)
+    if m:
+        return 1, skill_list(m.group(1))
+    if re.search(r"proficiency in one skill of your choice", text):
+        return 1, ""
+    return 0, ""
+
+
+ITEM_WORDS = [
+    (r"greataxe", "Greataxe"), (r"handaxe", "Handaxe"), (r"javelin", "Javelin"), (r"rapier", "Rapier"),
+    (r"dagger", "Dagger"), (r"\bmace\b", "Mace"), (r"warhammer", "Warhammer"), (r"scale mail", "Scale mail"),
+    (r"chain mail", "Chain mail"), (r"leather armor", "Leather"), (r"light crossbow", "Crossbow, light"),
+    (r"\bbolts\b", "Crossbow bolts (20)"), (r"\bshield\b", "Shield"), (r"holy symbol", "Holy symbol"),
+    (r"sickle", "Sickle"), (r"druidic focus", "Primordial focus"), (r"tinker tools", "Tinker tools"),
+    (r"\bdarts?\b", "Dart"), (r"\bsling\b", "Sling"), (r"longbow", "Longbow"), (r"shortbow", "Shortbow"),
+    (r"\barrows\b", "Arrows (20)"), (r"quiver", "Quiver"), (r"shortswords?", "Shortsword"),
+    (r"thieves. tools", "Thieves' tools"), (r"component pouch", "Component pouch"), (r"arcane focus", "Arcane focus"),
+    (r"wyrd focus", "Wyrd focus"), (r"quarterstaff", "Quarterstaff"), (r"spellbook", "Spellbook"),
+    (r"burglar.s pack", "Burglar's pack"), (r"diplomat.s pack", "Diplomat's pack"), (r"dungeoneer.s pack", "Dungeoneer's pack"),
+    (r"entertainer.s pack", "Entertainer's pack"), (r"explorer.s pack", "Explorer's pack"), (r"priest.s pack", "Priest's pack"),
+    (r"scholar.s pack", "Scholar's pack"), (r"\bchalk\b", "Chalk (1 piece)"), (r"common clothes", "Clothes, common"),
+    (r"costume", "Clothes, costume"), (r"bottle of ink", "Ink (1-ounce bottle)"), (r"\bbook\b", "Book"),
+    (r"mess kit", "Mess kit"), (r"playing cards", "Card set"), (r"(?<!component )\bpouch\b(?! containing)", "Pouch"),
+]
+
+
+def item_names(text):
+    """Library item names (weapons, armor, gear) named in a line of starting equipment."""
+    low = plain(text).lower().replace("'", "'")
+    found = []
+    for pattern, name in ITEM_WORDS:
+        m = re.search(pattern, low)
+        if m and name not in [n for _, n in found]:
+            found.append((m.start(), name))
+    return [n for _, n in sorted(found)]
+
+
+def level_steps(values):
+    """'1:3, 4:4' from a value per level, listing a level only where the value changes."""
+    out, last = [], None
+    for level, value in enumerate(values, 1):
+        if value != last:
+            out.append(str(level) + ":" + str(value))
+            last = value
+    return ", ".join(out) if any(values) else ""
+
+
+def cell_number(text):
+    return 0 if text.strip() in ("—", "-", "") else first_int(text)
+
+
+CLASSES = ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Mechanist", "Monk", "Paladin", "Ranger", "Rogue",
+           "Sorcerer", "Warlock", "Wizard"]
+
+
+def class_entity(name):
+    path = SOURCE / "Character Classes" / (name + ".md")
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+
+    def field(label):
+        m = re.search(r"\*\*" + label + r":?\*\*:? ([^\n]*)", text)
+        return flat(m.group(1)) if m else ""
+
+    hit_die = first_int(field("Hit Dice").split("d", 1)[1], 8)
+    skills = field("Skills")
+    choice = re.search(r"(?:Choose|Any) (\w+)", skills)
+    count = NUMBERS.get(choice.group(1).lower(), 0) if choice else 0
+    options = "" if skills.lower().startswith("any") else skill_list(skills)
+
+    equipment = []
+    fixed = []
+    start = lines.index("# Starting Equipment")
+    for line in lines[start + 1:]:
+        if line.startswith("#"):
+            break
+        if not line.startswith("* "):
+            continue
+        body = flat(line[2:])
+        if "(a)" in body:
+            parts = [p.strip().rstrip(",").strip() for p in re.split(r"\([a-c]\)", body)[1:]]
+            parts = [re.sub(r"(?:,\s*|\s+)or$", "", p).strip() for p in parts]
+            equipment.append(parts)
+        else:
+            fixed.append(body)
+
+    rows = []
+    header = None
+    for i, line in enumerate(lines):
+        if line.startswith("###### ") and "Progression" in line:
+            table = table_rows(lines[i + 1:i + 23])
+            header = [flat(c) for c in table[0]]
+            rows = table[1:21]
+            break
+    column = lambda title: [cell_number(r[header.index(title)]) for r in rows] if title in header else [0] * 20
+    features = []
+    for level, row in enumerate(rows, 1):
+        cell = flat(row[header.index("Features")])
+        if cell not in ("", "—", "-"):
+            features.append(str(level) + "=" + cell)
+    spells_known = column("Spells Known")
+    if name == "Wizard":
+        spells_known = [6 + 2 * (level - 1) for level in range(1, 21)]
+    sub = re.search(r"Choose a subclass that [^,]*, (?:either )?(.*?) \(detailed", text)
+    subclasses = re.split(r", or |, | or ", sub.group(1)) if sub else []
+    source = re.search(r"\b(Arcane|Divine|Primordial|Wyrd) spell slot", text)
+    talent = re.search(r"select a talent from (?:either )?the (\w+)(?: or the (\w+))? talents list", text)
+
+    stats = {
+        "Hit die": hit_die,
+        "Saves": field("Saves"),
+        "Armor": field("Armor"),
+        "Weapons": field("Weapons"),
+        "Tools": field("Tools"),
+        "Skill count": count,
+        "Skill options": options,
+        "Source": source.group(1) if source else "",
+        "Prepared": "You must prepare spells in advance" in text,
+        "Cantrips": level_steps(column("Cantrips Known")),
+        "Spells known": level_steps(spells_known),
+        "Rituals known": level_steps(column("Rituals Known")),
+        "Subclasses": ", ".join(s.strip() for s in subclasses),
+        "Features": "; ".join(features),
+        "Improvement talents": ", ".join(t.capitalize() for t in talent.groups() if t) if talent else "",
+        "Equipment fixed": ", ".join(fixed),
+        "Equipment fixed items": "; ".join(n for f in fixed for n in item_names(f)),
+    }
+    for n in range(1, 5):
+        parts = equipment[n - 1] if n <= len(equipment) else []
+        stats["Equipment " + str(n)] = " | ".join(p[0].upper() + p[1:] for p in parts)
+        stats["Equipment " + str(n) + " items"] = " | ".join("; ".join(item_names(p)) for p in parts)
+    return entity("Classes", name, markdown(lines), "classStats", {"Stats": stats})
+
+
+def classes():
+    return [class_entity(c) for c in CLASSES]
+
+
+def packs():
+    out = []
+    text = (SOURCE / "Equipment and Magic Items" / "Equipment Packs.md").read_text(encoding="utf-8")
+    for m in re.finditer(r"\*\*(.*?) Pack \((\d+ gp)\)\.\*\* ([^\n]*)", text):
+        name = flat(m.group(1)).replace("'s", "") + "'s pack"
+        out.append(entity("Gear", name, "*Equipment pack*\n\nCost " + m.group(2) + ". " + flat(m.group(3)), "gearStats", {"Stats": {
+            "Category": "Equipment pack", "Cost": m.group(2), "Weight": "", "Equipped": True}}))
+    return out
+
+
 def lineages():
     out = []
     for title, lines in sections(SOURCE / "Lineage and Heritage" / "Lineages.md"):
@@ -90,10 +252,13 @@ def lineages():
         speed = re.search(r"walking speed is (\d+) feet", text)
         dark = re.search(r"darkvision to a range of (\d+) feet", text)
         size = re.search(r"\*\*\*Size\.\*\*\* Your size is ([A-Za-z]+(?: or [A-Za-z]+)?)", text)
+        count, options = skill_grant(text)
         out.append(entity("Lineages", name, markdown(lines), "lineageStats", {"Stats": {
             "Size": size.group(1) if size else "Medium",
             "Speed": int(speed.group(1)) if speed else 30,
-            "Darkvision": int(dark.group(1)) if dark else 0}}))
+            "Darkvision": int(dark.group(1)) if dark else 0,
+            "Skill count": count, "Skill options": options,
+            "Talents": 1 if "gain one talent of your choice" in text else 0}}))
     return out
 
 
@@ -103,8 +268,10 @@ def heritages():
         name = title.replace(" Heritage", "").strip()
         text = "\n".join(lines)
         langs = re.search(r"\*\*\*Languages\.\*\*\* You know ([^.]*)\.", text)
+        count, options = skill_grant(text)
         out.append(entity("Heritages", name, markdown(lines), "heritageStats", {"Stats": {
-            "Languages": flat(langs.group(1)) if langs else ""}}))
+            "Languages": flat(langs.group(1)) if langs else "",
+            "Skill count": count, "Skill options": options}}))
     return out
 
 
@@ -114,9 +281,19 @@ def backgrounds():
         text = "\n".join(lines)
         skills = re.search(r"\*\*Skill Proficiencies:\*\* ([^\n]*)", text)
         talents = re.search(r"Choose a talent from this list[^:]*: ([^.\n]*)", text)
+        equipment = re.search(r"\*\*Equipment:\*\* ([^\n]*)", text)
+        gold = re.search(r"containing (\d+) gp", text)
+        extra = re.search(r"\*\*Additional Proficiencies:\*\* ([^\n]*)", text)
+        choice = re.search(r"Choose (\w+) from ([^.]*)\.", skills.group(1)) if skills else None
         out.append(entity("Backgrounds", title, markdown(lines), "backgroundStats", {"Stats": {
             "Skills": flat(skills.group(1)) if skills else "",
-            "Talents": flat(talents.group(1)).replace(", or ", ", ") if talents else ""}}))
+            "Talents": flat(talents.group(1)).replace(", or ", ", ") if talents else "",
+            "Skill count": NUMBERS.get(choice.group(1).lower(), 0) if choice else 0,
+            "Skill options": skill_list(choice.group(2)) if choice else "",
+            "Proficiencies": flat(extra.group(1)) if extra else "",
+            "Equipment": flat(equipment.group(1)) if equipment else "",
+            "Equipment items": "; ".join(item_names(equipment.group(1))) if equipment else "",
+            "Gold": int(gold.group(1)) if gold else 0}}))
     return out
 
 
@@ -402,10 +579,10 @@ def slots():
 
 library = {
     "name": "Black Flag Reference Document",
-    "description": "Lineages, heritages, backgrounds, talents, spells and rituals, weapons, armor, gear, magic items, monsters, animals and NPCs from the Black Flag Roleplaying Reference Document 1.0 by Kobold Press, the open rules of Tales of the Valiant, licensed under CC BY 4.0. Converted from the Markdown edition at https://github.com/RealDeuce/bfrd-obsidian (CC BY 4.0, Stephen Hurd). Not an official Kobold Press product.",
+    "description": "Classes, lineages, heritages, backgrounds, talents, spells and rituals, weapons, armor, gear, magic items, monsters, animals and NPCs from the Black Flag Roleplaying Reference Document 1.0 by Kobold Press, the open rules of Tales of the Valiant, licensed under CC BY 4.0. Converted from the Markdown edition at https://github.com/RealDeuce/bfrd-obsidian (CC BY 4.0, Stephen Hurd). Not an official Kobold Press product.",
     "url": "/systems/valiant/valiant.json",
     "gamemaster": "",
-    "entities": lineages() + heritages() + backgrounds() + talents() + spells() + weapons() + armor() + gear() + magic_items() + creatures(),
+    "entities": classes() + lineages() + heritages() + backgrounds() + talents() + spells() + weapons() + armor() + gear() + packs() + magic_items() + creatures(),
 }
 (OUT / "valiant.json").write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 (OUT / "slots.frules").write_text(slots(), encoding="utf-8")
