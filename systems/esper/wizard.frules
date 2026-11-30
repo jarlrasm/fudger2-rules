@@ -29,11 +29,12 @@ egWizPointCost (score) = if score > 13 then (score - 13) * 2 + 5 else score - 8
 egWizPointsUsed (scores) = sum (map ((s)->egWizPointCost (s), scores))
 
 egWizAbilityText (method, scores) =
-    switch method
+    "The gamemaster chose " + method + " for this campaign. " +
+    (switch method
     case "Standard array" then "Give each of 15, 14, 13, 12, 10 and 8 to one ability. Your species adds to them in the next step."
     case "Point buy" then "Every score starts at 8 and you have 27 points: 9 costs 1, 10 costs 2, up to 13 for 5, then 14 costs 7 and 15 costs 9. You have spent " + toString (egWizPointsUsed (scores)) + ". Your species adds to them in the next step."
     case "Rolling" then "Roll 4d6 six times, drop the lowest die each time, and give each total to one ability. Your species adds to them in the next step."
-    else "Enter the scores the gamemaster agreed to, before your species adds to them."
+    else "Enter the scores the gamemaster agreed to, before your species adds to them.")
 
 egWizPointBuyBlocked (scores) =
     if min (scores) < 8 or max (scores) > 15 then "Point buy scores are 8 to 15"
@@ -42,7 +43,6 @@ egWizPointBuyBlocked (scores) =
 
 egWizAbilityBlocked (method, scores) =
     switch method
-    case "" then "Choose how to set the scores"
     case "Standard array" then (if egWizArrayUsed (scores) then "" else "Use each of 15, 14, 13, 12, 10 and 8 once")
     case "Point buy" then egWizPointBuyBlocked (scores)
     case "Rolling" then (if min (scores) < 3 or max (scores) > 18 then "Rolled scores are 3 to 18" else "")
@@ -123,10 +123,52 @@ egWizLevelText (char) =
     "Your XP takes you to level " + toString (char.Character.Level + 1) + ". You get another hit die, and your hit point maximum and current hit points rise by " +
     toString (egWizHitPointGain (char)) + " (half the d" + toString (classHitDie (char.Character.Class)) + " plus 1, plus your CON modifier). PB, saves, skills and esper points or slots follow the level on the sheet."
 
+egWizAbilityKeys = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+
+egWizRangeText (low, high) = if low == high then toString (low) else toString (low) + " to " + toString (high)
+
+egWizLowestScore (method) = if method == "Standard array" or method == "Point buy" then 8 else 3
+
+egWizLimitWarning (key, score, lowest) =
+    if score > 20 then "⚠ " + key + " " + toString (score) + " is above 20. "
+    else if score < lowest then "⚠ " + key + " " + toString (score) + " is below " + toString (lowest) + ". "
+    else ""
+
+egWizImprovementsSoFar (char) = count (filter ((l)->l < char.Character.Level + 1, egWizImprovementLevels (char.Character.Class)))
+
+egWizImproving (char) = egWizHasImprovement (char) and char.Creation.Improvement != "A feat"
+
+egWizFeatPending (char) =
+    if egWizHasImprovement (char) and char.Creation.Improvement == "A feat" and egWizOwnedFeats (char) == char.Creation.'Feats before' then 1 else 0
+
+egWizFeatsTaken (char) = min (egWizImprovementsSoFar (char), count (char.Features.Feats) + egWizFeatPending (char))
+
+egWizRaisePending (char) = if egWizImproving (char) then max (0, 2 - sum (egWizRises (char))) else 0
+
+egWizSpeciesLow (char) = if char.Creation.'Species increase' > 0 then char.Creation.'Species increase' else 1
+
+egWizSpeciesHigh (char) = if char.Creation.'Species increase' > 0 then char.Creation.'Species increase' else 6
+
+egWizTotalLow (char, method) = (if method == "Point buy" then 69 else 72) + egWizSpeciesLow (char) + 2 * (egWizImprovementsSoFar (char) - egWizFeatsTaken (char))
+
+egWizTotalHigh (char, method) = (if method == "Point buy" then 75 else 72) + egWizSpeciesHigh (char) + 2 * egWizImprovementsSoFar (char)
+
+egWizTotalWarning (char, method) =
+    if method != "Standard array" and method != "Point buy" then ""
+    else if sum (egWizScores (char)) + egWizRaisePending (char) < egWizTotalLow (char, method) or sum (egWizScores (char)) > egWizTotalHigh (char, method) then
+        "⚠ Scores add up to " + toString (sum (egWizScores (char))) + "; " + toLower (method) + " with these bonuses gives " + egWizRangeText (egWizTotalLow (char, method), egWizTotalHigh (char, method)) + ". "
+    else ""
+
+egWizScoreWarningsFor (char, method) =
+    fold ("", (acc, i)->acc + egWizLimitWarning (item (i, egWizAbilityKeys), item (i, egWizScores (char)), egWizLowestScore (method)), [0, 1, 2, 3, 4, 5]) +
+    egWizTotalWarning (char, method)
+
+egWizScoreWarnings (char) = egWizScoreWarningsFor (char, campaignRule ("Ability scores"))
+
 egCreationTable = table
 {
     visible = none
-    'Ability method' = string { default = "" }
+    'Species increase' = integer { default = 0 }
     'Scores before' = string { default = "" }
     Improvement = string { default = "" }
     'Feats before' = integer { default = 0 }
@@ -152,38 +194,29 @@ egCreationWizard = wizard {
         text = "Your class sets your hit die, your two saves, your armor and weapons, your skills and how you use esper powers."
         choose = choice { field = Character.Class  options = map ((c)->egWizClassOption (c), classNames) }
         blocked = if egWizHas (Character.Class, classNames) then "" else "Choose a class"
-        result = [ set { field = Character.Level  value = 1 } ]
-      },
-      step {
-        title = "Ability method"
-        text = "How do you set the six ability scores? Ask the gamemaster which method the campaign uses."
-        choose = choice { field = Creation.'Ability method'  options = [
-          { name = "Standard array"  text = "15, 14, 13, 12, 10 and 8, one to each ability." },
-          { name = "Point buy"  text = "27 points to spend on scores from 8 to 15." },
-          { name = "Rolling"  text = "4d6 six times, dropping the lowest die." },
-          { name = "Manual"  text = "Enter scores the gamemaster agreed to." } ] }
-        blocked = if Creation.'Ability method' == "" then "Choose a method" else ""
         result = [
-          set { field = Abilities.STR.Score  value = egWizStartScore (Creation.'Ability method', Abilities.STR.Score) },
-          set { field = Abilities.DEX.Score  value = egWizStartScore (Creation.'Ability method', Abilities.DEX.Score) },
-          set { field = Abilities.CON.Score  value = egWizStartScore (Creation.'Ability method', Abilities.CON.Score) },
-          set { field = Abilities.INT.Score  value = egWizStartScore (Creation.'Ability method', Abilities.INT.Score) },
-          set { field = Abilities.WIS.Score  value = egWizStartScore (Creation.'Ability method', Abilities.WIS.Score) },
-          set { field = Abilities.CHA.Score  value = egWizStartScore (Creation.'Ability method', Abilities.CHA.Score) } ]
+          set { field = Character.Level  value = 1 },
+          set { field = Abilities.STR.Score  value = egWizStartScore (campaignRule ("Ability scores"), Abilities.STR.Score) },
+          set { field = Abilities.DEX.Score  value = egWizStartScore (campaignRule ("Ability scores"), Abilities.DEX.Score) },
+          set { field = Abilities.CON.Score  value = egWizStartScore (campaignRule ("Ability scores"), Abilities.CON.Score) },
+          set { field = Abilities.INT.Score  value = egWizStartScore (campaignRule ("Ability scores"), Abilities.INT.Score) },
+          set { field = Abilities.WIS.Score  value = egWizStartScore (campaignRule ("Ability scores"), Abilities.WIS.Score) },
+          set { field = Abilities.CHA.Score  value = egWizStartScore (campaignRule ("Ability scores"), Abilities.CHA.Score) } ]
       },
       step {
         title = "Ability scores"
-        text = egWizAbilityText (Creation.'Ability method', egWizScores (characterTable))
+        text = egWizAbilityText (campaignRule ("Ability scores"), egWizScores (characterTable))
         blocks = [Abilities]
-        blocked = egWizAbilityBlocked (Creation.'Ability method', egWizScores (characterTable))
+        blocked = egWizAbilityBlocked (campaignRule ("Ability scores"), egWizScores (characterTable))
         result = [ set { field = Creation.'Scores before'  value = egWizScoresText (characterTable) } ]
       },
       step {
         title = "Species increases"
         text = "Add the ability score increases your species and subspecies give, as the book lists them for the " + Character.Species + ". No score goes above 20."
-        visible = Creation.'Ability method' != "Manual"
+        visible = campaignRule ("Ability scores") != "Manual"
         blocks = [Abilities]
         blocked = egWizSpeciesBlocked (characterTable)
+        result = [ set { field = Creation.'Species increase'  value = sum (egWizRises (characterTable)) } ]
       },
       step {
         title = "Background"
@@ -268,7 +301,7 @@ egLevelUpWizard = wizard {
       step {
         title = "Improvement"
         visible = egWizHasImprovement (characterTable)
-        text = "Level " + toString (Character.Level) + " brings an ability score improvement. Raise your scores, or take a feat if the campaign uses them."
+        text = egWizScoreWarnings (characterTable) + "Level " + toString (Character.Level) + " brings an ability score improvement. Raise your scores, or take a feat if the campaign uses them."
         choose = choice { field = Creation.Improvement  options = [
           { name = "+2 to one score"  text = "Raise one ability score by 2, to 20 at most." },
           { name = "+1 to two scores"  text = "Raise two different ability scores by 1 each, to 20 at most." },
@@ -277,10 +310,10 @@ egLevelUpWizard = wizard {
       },
       step {
         title = "Raise scores"
-        visible = egWizHasImprovement (characterTable) and Creation.Improvement != "A feat"
-        text = egWizImprovementGoal (Creation.Improvement) + "."
+        visible = egWizImproving (characterTable) or egWizScoreWarnings (characterTable) != ""
+        text = egWizScoreWarnings (characterTable) + (if egWizImproving (characterTable) then egWizImprovementGoal (Creation.Improvement) + "." else "Fix the scores marked above, or go on if the gamemaster agreed to them.")
         blocks = [Abilities]
-        blocked = egWizImprovementBlocked (characterTable)
+        blocked = if egWizImproving (characterTable) then egWizImprovementBlocked (characterTable) else ""
       },
       step {
         title = "Feat"
