@@ -4,13 +4,13 @@
 Low Fantasy Gaming (Pickpocket Press) is a gritty old-school d20 game: magic is rare and risky, heroes are tough but not superhuman, and dropping to 0 HP leaves scars. Nine classes (Artificer, Barbarian, Bard, Cultist, Fighter, Magic User, Monk, Ranger, Rogue), levels 1 to 12. Every third level a character gets a Unique Feature agreed with the GM.
 
 ## Attributes and checks
-Seven attributes, rolled 3d6: STR, DEX, CON, INT, PER, WIL, CHA, each with a modifier (9 to 12 is +0, 13-14 +1, 15-16 +2, 17-18 +3, 19+ +4; 7-8 -1 and so on down).
+Seven attributes: STR, DEX, CON, INT, PER, WIL, CHA. A new character gets one free 15 and six rolls of 4d6 keeping the highest three, assigned as the player likes (or a set array of 16, 14, 13, 11, 10, 8, 7). Each has a modifier (9 to 12 is +0, 13-14 +1, 15-16 +2, 17-18 +3, 19+ +4; 7-8 -1 and so on down).
 - A **check** is d20 **equal to or under** the score. Half the score or less is a **greater success**; one and a half times the score or more (20 at most) is a **terrible failure**. A 1 always succeeds, a 20 always fails.
 - **Advantage** rolls two d20 and keeps the lower, disadvantage the higher. The GM can give a bonus or penalty to the target. The sheet's check asks for both.
 - **Skills**: a skilled character who fails a check in that skill may spend a die from the **reroll pool** and roll again (the roll offers a Reroll button and lowers Rerolls). The pool refills on a long rest.
 
 ## Luck
-Luck (3d6) replaces saving throws. A **Luck save** is d20 under Luck, plus the modifier of the attribute named, such as Luck (DEX) against a trap. Each successful save lowers Luck by 1 (use Spend Luck), so it runs out over an adventure. Long rests restore it. Monsters have a fixed Luck and don't lose it.
+Luck replaces saving throws; it starts each adventure at 10 plus half the level, rounded up. A **Luck save** is d20 under Luck, plus the modifier of the attribute named, such as Luck (DEX) against a trap. Each successful save lowers Luck by 1 (use Spend Luck), so it runs out over an adventure. Long rests restore it. Monsters have a fixed Luck and don't lose it.
 
 ## Combat
 - **Initiative**: d20 plus DEX modifier (and bonuses), highest first.
@@ -25,6 +25,10 @@ Luck (3d6) replaces saving throws. A **Luck save** is d20 under Luck, plus the m
 
 ## Magic
 Only Magic Users and Cultists cast spells. Every casting rolls d20 against the **dark magic range**: at or under it, something dark and dangerous happens (roll on the table; Cultists risk divine rebuke). The range starts at 1, rises by 1 after each clean cast and drops back to 1 after a mishap. The Cast spell roll reports this; use Clean cast and Mishap to update the range.
+
+## Wizards
+- **Create character** walks through attributes, race, class, skills, class abilities, first spells, background and bonds, starting gold (3d6 x 10 gp, fighters 5d6 x 10), equipment and AC. It knows the free edition's five classes (Barbarian, Bard, Fighter, Magic User, Rogue) and sets their HP, attack bonus, crit range, reroll pool and spell casts; for the Deluxe classes the player enters those from that book.
+- **Level up** shows once the GM ticks *Level up* on the sheet (a downtime level after an adventure; the game has no XP table). It raises attack bonus, reroll pool, Luck and spell casts, then asks for the HP roll, new class abilities, a unique feature at 3, 6, 9 and 12, a new skill at 4 and 8, and a Magic User's new spells.
 
 ## Sheet fields that matter
 Attributes and their checks, Combat (HP, AC, attack bonus, crit range, initiative), Status (Luck, rerolls, short rests), Attacks (built from the weapons in the library), Magic for casters, and Effects for injuries, madness and dark magic.
