@@ -14,7 +14,8 @@ Brancalonia is 5e played in the Kingdom, a comic, crooked mirror of Renaissance 
 
 - Levels 1 to 6 only. Past 14,000 XP, every 9,000 XP buys an Emeriticence instead of a level (the sheet counts them).
 - Races: Human, Gifted (a touch of magic), Malebranche (devil-blooded), Marionette (a living puppet), Morgant (half-giant), Sylvan, and from the supplements Pantegan (rat-folk), Wolfcat and Nonexistent. The race sets size, speed, darkvision, a Morgant's extra hit points and a Human's extra move slot; write ability scores with racial bonuses already added.
-- Every class has a Brancalonia subclass to pick beside the SRD one. Brancalonia's own races, subclasses, backgrounds and moves are not in the library: players write their features under Features.
+- Every class has a Brancalonia subclass to pick beside the SRD one. Brancalonia's own races and backgrounds are in the library as names and numbers only; their features, the subclasses and the moves are not: players write them under Features and Moves.
+- Wizards: "Character (wizard)" in the add menu walks a player through race, class, background, ability scores and racial bonuses, skills, a starting kit, cantrips and spells, misdeeds, features and moves. When XP reaches the next level (shown as Next level), a Level up button appears above the sheet: subclass, ability score improvement, new cantrips and spells, features. Past 6th level it asks for each new Emeriticence. The library's races and backgrounds hold only names and numbers; the features themselves come from the book.
 
 ## Combat, damage and healing
 
