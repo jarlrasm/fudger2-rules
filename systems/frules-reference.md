@@ -12,14 +12,14 @@ functionName (a, b) = expression
 TypeName = constructor { field = value  other = value }
 ```
 
-- `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root. Includes can nest.
+- `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
 
 ## Names
 
 - Bare: letters and digits, e.g. `Str`, `characterTable`, `HitDie`.
-- Quoted: `'Very hurt'`, `'Armor Class'`. Letters, digits and spaces only.
+- Quoted: `'Very hurt'`, `'Armor Class'`, `'Perícias'`. Letters (accented ones too), digits and spaces only.
 - Field names are what the sheet shows as labels, so use quoted names for anything with spaces.
 
 ## Values
@@ -63,6 +63,8 @@ boolToVisible (flag) = if flag then visible else none
 
 A parameterless assignment like `fudgevalues = ["Terrible", "Poor"]` is a constant.
 
+A name can't refer to itself: an option such as `visible = if magus then visible else none`, a parameter named after the option it sets (`strike (reach) = custom { Hit = modifier { reach = reach } }`) and a record field named after a parameter (`{ text = text }`) are parse errors that name the place. Put the choice in a top-level function, or name the parameter something else.
+
 ### Name resolution
 
 A reference is looked up in the current table first, then each enclosing table, then the top level. So inside `Damage = table { ... }`, `Hurt.realvalue` refers to the sibling field, and `'Ability scores'.'Con'.Modifier` inside the character ruleset reaches across to another table. `characterTable` (the ruleset's own name) refers to the whole current entity, which is how DND passes the character into helper functions.
@@ -93,6 +95,10 @@ advantage = ([1d20, 1d20], ((baseline, throws)->
 ```
 
 `valuedice` can be any expression, e.g. a function that picks a roll from the character's state (see `D20Roll` in `DND/Basics.frules`).
+
+The dice list in the pair can be any expression that gives a list of dice, such as a function or a name: `pool (n, bonus) = [dice { number = n  sides = 10 }, dice { number = bonus  sides = 6 }]` and then `(pool (3, 1), lambda)`.
+
+A group that rolls no dice, such as bonus dice when there are none, is left out of the roll window and the chat, label and all. Its `rolls` is then empty, so read it with `firstOr (rolls, 0)` rather than `first`.
 
 ### Dice groups with a size, colour, label and explosions
 
@@ -148,7 +154,7 @@ pf2Asked (fortune) = ([1d20], ((baseline, throws)->pf2Result (baseline, first (f
 Athletics = modifier { value = ...  valuedice = ask ("DC", pf2Asked ("Normal")) }
 ```
 
-Where 0 can't be a real number (a DC, a DV, a threshold), test `asked > 0`. Where it can (Fate's Mediocre +0, Cypher's level 0), pass `answered` to the result instead, as in `fateResult (..., asked, answered)`. `ask (label, levels, first, dice)` offers named levels in a dropdown instead, such as a ladder: `levels` is a list of names, the first is worth `first` and each one after it one more, and the roll gets the picked level's number as `asked`, as in `ask ("Opposition", ["Poor -1", "Mediocre +0", "Fair +1"], -1, fateAskedRoll)`. `ask (label, default, dice)` pre-fills the prompt with `default`, and an empty answer then uses it; keep that for numbers the roller always knows. `ask (label, numbers, dice)` with a list of numbers keeps the number field and adds a button for each, as in `ask ("DC", [5, 10, 15, 20, 25, 30], dnd5eRoll)`: picking a button on the last question rolls at once, and the field takes any other number. Give the common DCs, ACs or target numbers of the game, at most twelve; `ask (label, numbers, default, dice)` also pre-fills `default`.
+Where 0 can't be a real number (a DC, a DV, a threshold), test `asked > 0`. Where it can (Fate's Mediocre +0, Cypher's level 0), pass `answered` to the result instead, as in `fateResult (..., asked, answered)`. `ask (label, levels, first, dice)` offers named levels as buttons instead, and picking one rolls at once, such as a ladder: `levels` is a list of names, the first is worth `first` and each one after it one more, and the roll gets the picked level's number as `asked`, as in `ask ("Opposition", ["Poor -1", "Mediocre +0", "Fair +1"], -1, fateAskedRoll)`. `ask (label, default, dice)` pre-fills the prompt with `default`, and an empty answer then uses it; keep that for numbers the roller always knows. `ask (label, numbers, dice)` with a list of numbers keeps the number field and adds a button for each, as in `ask ("DC", [5, 10, 15, 20, 25, 30], dnd5eRoll)`: picking a button on the last question rolls at once, and the field takes any other number. Give the common DCs, ACs or target numbers of the game, at most twelve; `ask (label, numbers, default, dice)` also pre-fills `default`.
 
 #### An answer that changes the pool
 
@@ -202,7 +208,7 @@ A field with `action` is an action. In a running battle, whoever has the current
 Tohit = modifier { value = tohit  valuedice = D20Roll (characterTable)  action = kind  reach = distance  range = distance }
 ```
 
-Decide melee or ranged from what the game says, such as the weapon's skill or group, rather than from whether Range has a number: thrown weapons have both, and some melee weapons list a range. A thrown weapon can get both rows. `toInt` gives 0 for a range with a unit such as `"30 ft"`, so read the number out of it first.
+Decide melee or ranged from what the game says, such as the weapon's skill or group, rather than from whether Range has a number: thrown weapons have both, and some melee weapons list a range. A thrown weapon can get both rows. `toInt` gives 0 for a range with a unit such as `"30 ft"`, so read it with `numberIn`, which takes the first number in a text.
 
 Weapon lists that come from `secondary` have no rolled fields, so each system builds a computed `Attacks` list from them, one row per weapon, with a rolled field that carries `action`:
 
@@ -287,10 +293,12 @@ Fudge = system
 | `removedLibraries` | Optional. Paths to drop from `libraries`, so an extension can remove or replace a built-in library of its base system. |
 | `nameSettings` | Optional. Which name generator suggests names for each type, see [Name settings](#name-settings). |
 | `description` | Text shown for the system |
-| `distanceUnit` | Optional. The unit `reach`, `range` and other rule distances are written in, e.g. `"ft"`, `"m"` or `"yd"`. A battlemap in another unit converts them (5 ft = 1.5 m, 1 yd = 0.9 m). |
+| `distanceUnit` | Optional. The unit `reach`, `range` and other rule distances are written in, e.g. `"ft"`, `"m"`, `"yd"` or `"in"` (inches, for miniatures games). A battlemap in another unit converts them (5 ft = 1.5 m, 1 yd = 0.9 m). |
 | `squareSize` | Optional. How far a square is, in `distanceUnit`, on a map that never had its scale set. Without it such maps are 1 m. |
 | `distanceUnits` | Optional. Makes the unit sheets show distances in a campaign setting, e.g. `["ft", "m"]`. The first is the default. The campaign stores its choice as `distance` in its configuration. |
 | `campaignRules` | Optional. Rule choices the GM makes once per campaign in its settings, such as how ability scores are set: a list of `campaignRule { name = "Ability scores"  text = "How players set their scores."  options = [{ name = "Standard array"  text = "15, 14, 13, 12, 10 and 8." }, "Point buy"] }`. Options are texts or `{ name  text }`; the first is the default. Rules read the choice with `campaignRule ("Ability scores")`. The campaign stores it as `rule.<name>` in its configuration. Lists merge, so an extension can add rules. |
+| `entityTypeNames` | Optional. What the app calls the standard entity types, e.g. `[entityTypeName ("Creature", "Threat", "Threats")]` with the helper from `common.frules`. |
+| `lowRollsAreLucky` | Optional. Die sizes where a low roll is the lucky one, for the dice log's luck statistics, e.g. `[100]` for a roll-under d100 game or `[20]` where a d20 is rolled under a score. |
 | `hints` | Optional. Getting-started notes shown in the create campaign dialog, grouped by `topic` (default "Getting started"): a list of `hint { title = "Checks"  topic = "Play"  text = ["paragraph", "paragraph"] }`. `deck = "Drama deck"` adds a tick box that puts that built-in deck in the new campaign. Keep them in step with `guide.md` when rolls change. |
 
 ### Styling a sheet
@@ -577,7 +585,7 @@ Every part of a step is an expression on the entity the wizard is filling in, wo
 
 - `title`, and `text` shown above the step.
 - `visible`: false leaves the step out. It is checked when the player moves on, so a step the player is on stays until they leave it.
-- `blocked`: a reason the step can't be left yet, or `""`. Give the fields it reads a `default`, since a field with no value makes the rule fail, and a failing rule doesn't block.
+- `blocked`: a reason the step can't be left yet, or `""`. A rule that fails, or gives something other than text, blocks the step and says it can't be checked, so give the fields it reads a `default`.
 - `choose = choice { field = Table.Field  options = [...] }` shows the options as cards and sets the field to the chosen one's name. An option is a text or `{ name = ...  text = ... }`.
 - `blocks = [Table, ...]` shows those blocks of the sheet, to edit as on the sheet.
 - `pick = pick { type = "Spells"  options = [...]  count = n }` lets the player tick `count` library items of that secondary type. They are added to the entity, and the step is blocked until exactly `count` of the options are ticked.
@@ -649,7 +657,7 @@ Languages = list { singular = "Language"  editable = character  valueType = stri
 ```
 
 - `valueType = nameAndDescription`: name plus description rows.
-- `valueType = custom { fields }`: one column per field.
+- `valueType = custom { fields }`: one column per field. Rows read from outside the list, as in `sum (map ((row)->row.Total, char.Styles))`, have their defaults and their computed `value =` fields.
 - `valueType = string`: one line of text per row, stored as a plain list of strings. `singular` is the placeholder. Enter adds the next row, and Backspace on an empty row removes it. Use `valueType = string { multiline = true }` for longer texts with formatting and `autocomplete` suggestions.
 - `source = secondary.TypeName`: show library items of that type attached to the entity. Leave out `valueType`.
 - `filter = expr`: for secondary lists, only show items where `expr` is true, e.g. `filter = spellStats.Stats.level == 1`.
@@ -679,6 +687,10 @@ Skills = table { Climb = skill (20)  Dodge = skill (Characteristics.DEX.Value / 
 
 Arguments are worked out where the field ends up, so they can refer to the sheet. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls.
 
+A template's `description` can be built from its parameters by adding texts, as in `named (what) = integer { description = "How good you are at " + what }`; it must still come out as plain text once the arguments are filled in.
+
+A top-level field without parameters works as a type too, for any field type: `die = string { default = "d6"  keys = ["d4", "d6", "d8"] }` and then `Damage = die { default = "d8" }`. The field's own options come first, and the template's fill in the rest.
+
 ### Your own section types
 
 Any parameterless assignment that is a table can be used as a type:
@@ -697,10 +709,10 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 
 | Type | Options |
 |---|---|
-| `integer` | `default`, `minvalue`, `maxvalue`, `value` (computed, read-only), `valuedice`, `render` (text shown instead of the number; the editor then shows −/+ buttons around it), `step` (how much each −/+ click changes the stored number, default 1) |
+| `integer` | `default`, `minvalue`, `maxvalue`, `value` (computed, read-only), `valuedice` (a stored number with `editable = live` shows its input with a Roll button next to it), `render` (text shown instead of the number; the editor then shows −/+ buttons around it), `step` (how much each −/+ click changes the stored number, default 1) |
 | `modifier` | Like `integer`, shown with a sign (`+2`), or as its `render` text (Fate shows `render = ladder (Fight)` as "Good +3") |
 | `string` | `default`, `multiline = true`, `keys = [...]` (dropdown), `bonus` |
-| `bool` | `default`, `radiogroup = "name"` (bools sharing a group act as radio buttons) |
+| `bool` | `default` (unset reads as `false`), `radiogroup = "name"` (bools sharing a group act as radio buttons) |
 | `selector` | A slider with one position per option. `options = [...]` (the stored text, read with `==`), `default` (an option; unset reads as this), `labels = [...]` (shown text; the first and last sit at the slider ends), `colors = [...]` (`"red"`, `"white"`, `"green"`, `"blue"` or `""`), `hold = [...]` (`"Shift"`, `"Ctrl"`, `"Alt"` or `""`: holding that key picks the option while held). When the selected option is not the default, every dice roll whose dice change because of it is shown in that option's color. Usually `editable = live` and `save = nosave`. Example: `Roll = selector { options = ["Disadvantage", "Normal", "Advantage"] labels = ["Dis", "Normal", "Adv"] colors = ["red", "white", "green"] hold = ["Ctrl", "", "Shift"] default = "Normal" editable = live save = nosave }`, then `if char.Basics.Roll == "Advantage" then ...` |
 | `slots` | Checkboxes. `number` (how many), `value` (computed fill), `labels = [...]` (a label under each box, e.g. harm levels), `allowedchange = increase` or `increaseAndClear`, `overflow = allow`, `overflowValue` (what spills into the next track). The stored count is `Name.realvalue`. |
 | `clock` | A progress clock: a circle of `segments` (or `number`) parts. Each click fills one, and Clear empties it. Stored and read like slots (`Name.realvalue`), and it takes the same options, including `indicator`. |
@@ -754,4 +766,6 @@ A large system can be split into files that the entry file pulls in with `#inclu
 
 ## Library data
 
-`library.'TypeName'` is a list of `{ name, data }` for every library item of that type in the campaign. `data` holds the item's ruleset values, e.g. `x.data.classStats.Stats.HitDie`. See `DND/Generated/CharacterClasses.frules` for turning library items into records with `map`.
+`library.'TypeName'` is a list of `{ name, data }` for every library item of that type in the campaign. `data` holds the item's ruleset values, e.g. `x.data.classStats.Stats.HitDie`. Items attached to the entity, `secondary.'TypeName'`, have the same `data`.
+
+A field nobody typed into reads as its `default` (a string with `keys` as its first key), as on the sheet, so `weapon.data.weaponStats.Stats.Range` needs no fallback when Range has a default. Where a path may be missing altogether, read it with `valueAt (weapon.data, "weaponStats.Stats.Range", "")`, which gives the fallback instead of failing. See `DND/Generated/CharacterClasses.frules` for turning library items into records with `map`.

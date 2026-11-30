@@ -22,7 +22,11 @@ Keep a version of an asked roll that takes the number as a parameter, so tests c
 
 ## Reading numbers with a unit
 
-`toInt` gives 0 for text such as `"30 ft"`. Read ranges through `firstNumber` (see the `toInt` gotcha in SKILL.md).
+`toInt` gives 0 for text such as `"30 ft"`. Read ranges through `numberIn` (see the `toInt` gotcha in SKILL.md).
+
+## Features that need a newer app
+
+These need the app from branch `claude/engine-ergonomics` or later, so rules that use them wait for that deploy: the built-ins `numberIn`, `withSign`, `pluralOf`, `firstOr`, `valueAt` and `visibleIf`; a roll pair whose dice list is an expression; field types used as templates without parameters, and descriptions built from template parameters; defaults on library items and on rows read from outside a list; computed fields of those rows; bools that read as false; the Roll button next to a live number; self-references as parse errors; and `blocked` rules that fail closed. Test the builtins in `Web/tests/EvaluationTests.elm`, item defaults in `LibraryDefaultsTests.elm` and list rows in `ListRowsTests.elm`.
 
 ## PDF references
 
