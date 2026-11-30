@@ -7,7 +7,7 @@ description: Write, extend or fix Fudger game system rules in the .frules langua
 
 `.frules` files describe a tabletop RPG system for Fudger: which entity types exist, what their sheets look like, which fields players can edit, and how values and dice rolls are calculated. Rules live in `systems/` in this repo, and each system is registered in `systems/rules.json`. They are parsed by the Elm code in the sibling app repo, `/home/jarl/Development/fudger2/Web/GameSystemParser/src`, and rendered by `/home/jarl/Development/fudger2/Web/src/Sheet`.
 
-Read [reference.md](reference.md) for the full language before writing anything non-trivial. Look at an existing system that resembles the one you are building:
+Read [reference.md](reference.md) for the full language before writing anything non-trivial, and [internals.md](internals.md) for where the code is, the built-in functions (listed in the app's code, not in reference.md), how to test rolls and the tools in this repo. reference.md is `systems/frules-reference.md`, which the rules REPL shows to rule authors, so keep code paths, branches, test helpers and tools out of it and put them in internals.md. Look at an existing system that resembles the one you are building:
 
 - `Fudge/fudge.frules` — small, complete; enums, slots with overflow, a heal button, secondary item lists, an extension
 - `edge/edge.frules` — minimal; custom dice roll, keyvalues with custom value types

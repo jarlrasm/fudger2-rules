@@ -1,0 +1,39 @@
+# frules internals
+
+What [reference.md](reference.md) leaves out because the rules REPL shows it to rule authors: where the code is, how to test, and the tools in this repo.
+
+## Source of truth
+
+In the fudger2 app repo at `/home/jarl/Development/fudger2`: `Web/GameSystemParser/src/GameSystemParser.elm` (syntax), `Expressions.elm` and `Interpreter/Eval.elm` (evaluation), `Interpreter/Builtins.elm` (built-in functions), `SystemMapper.elm` (merging), and `Web/src/Sheet/{Entity,View,Editor}.elm` (what each type renders as). If the reference disagrees with the code, the code wins.
+
+## Built-in functions
+
+The reference's built-in function table is not in the file. The `<!-- builtins -->` marker in it is filled by the rules REPL from `documented` in `Web/GameSystemParser/src/Interpreter/Builtins.elm`, where each built-in has its arguments, topic and description. Read that list there. A new built-in gets its entry in `documented`, and then shows in the REPL without changes to the reference.
+
+## Testing rolls that ask
+
+In the app's `Web/tests/NewSystemsTests.elm`:
+
+- A pool lambda (`ask` with a lambda in place of dice): `dieCountsAre location expression (Just n) [counts]`, next to an `askedShows`.
+- Two numbers in one prompt: `asksSecond location expression label`, `dieCountsAre` for the first number, and `twiceAskedShows location expression baseline (Just first) (Just second) throws expected`.
+- Two numbers that both change the dice: `twiceDieCountsAre location expression (Just first) (Just second) [counts]`.
+
+Keep a version of an asked roll that takes the number as a parameter, so tests can call it.
+
+## Reading numbers with a unit
+
+`toInt` gives 0 for text such as `"30 ft"`. Read ranges through `firstNumber` (see the `toInt` gotcha in SKILL.md).
+
+## PDF references
+
+`tools/pdf_references.py --pdf <file> --key <key> --name <name> --url /systems/... [--pages "Type=first-last"] <library>.json` adds a PDF to any built-in library and gives each item the page where its name stands on a line of its own; `--prefix Type` also accepts a line that starts with the name, and `--document-only` adds just the document. Run it again after regenerating the library. `tools/srd_references.py` does the same for the DnD SRD, whose layout needs more rules.
+
+## Sheet image
+
+`sheetImage` in `rules.json` is set by the app's `Web/sheet-image.py` from `sheet-sample.json` (see the Sheet image section in SKILL.md).
+
+## Tests over the rules
+
+- The app's test suite generates names for every variant and script of every file in `systems/names/` and fails on empty names or leftover `{`.
+- For main systems a test fails when `nameSettings` in the system block and in its `rules.json` entry differ.
+- `Web/tests/ReplReferenceTests.elm` checks that `systems/frules-reference.md` renders and still has the `<!-- builtins -->` marker.

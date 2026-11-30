@@ -1,7 +1,5 @@
 # frules language reference
 
-Source of truth, in the fudger2 app repo at `/home/jarl/Development/fudger2`: `Web/GameSystemParser/src/GameSystemParser.elm` (syntax), `Expressions.elm` (evaluation), `Interpreter/Builtins.elm` (built-in functions), `SystemMapper.elm` (merging), and `Web/src/Sheet/{Entity,View,Editor}.elm` (what each type renders as). If something here disagrees with the code, the code wins.
-
 ## File structure
 
 A file is a list of assignments. Nothing else is allowed at the top level except `#include` lines.
@@ -70,8 +68,6 @@ A parameterless assignment like `fudgevalues = ["Terrible", "Poor"]` is a consta
 A reference is looked up in the current table first, then each enclosing table, then the top level. So inside `Damage = table { ... }`, `Hurt.realvalue` refers to the sibling field, and `'Ability scores'.'Con'.Modifier` inside the character ruleset reaches across to another table. `characterTable` (the ruleset's own name) refers to the whole current entity, which is how DND passes the character into helper functions.
 
 ### Built-in functions
-
-Each built-in function is listed with its arguments and description in `documented` in `Web/GameSystemParser/src/Interpreter/Builtins.elm`, in the fudger2 app repo, and the rules REPL's Reference shows that list here.
 
 <!-- builtins -->
 
@@ -163,7 +159,7 @@ cofdDefended (pool, again, weapon) = ask ("Target's Defense", (defense)->cofdRol
 cofdAsked (pool, again, weapon) = ask ("Dice bonus or penalty", 0, (n)->cofdRoll (pool + n, again, weapon))
 ```
 
-All three forms of `ask` take it. An empty answer builds the dice from 0 (or the default), with `answered` false; the lambda can take just `(n)`. The roll's own lambda still reads `asked` and `answered`. Where the pool is split between kinds of dice (Rage, Hunger, Stress), build both groups inside the lambda, so the split follows the new size. This needs the app from branch `claude/batch-2-systems` or later. Test it with `dieCountsAre location expression (Just n) [counts]` in NewSystemsTests.elm, next to an `askedShows`.
+All three forms of `ask` take it. An empty answer builds the dice from 0 (or the default), with `answered` false; the lambda can take just `(n)`. The roll's own lambda still reads `asked` and `answered`. Where the pool is split between kinds of dice (Rage, Hunger, Stress), build both groups inside the lambda, so the split follows the new size.
 
 #### Two numbers in one prompt
 
@@ -182,9 +178,9 @@ swAttack (char, characteristic, ranks, startDifficulty) =
     ask ("Difficulty dice", startDifficulty, (d)->ask ("Target's Defense", 0, (s)->swPool (characteristic, ranks, 0, d, 0, s)))
 ```
 
-This needs the app from branch `claude/batch-4-systems` or later. Test it with `twiceDieCountsAre location expression (Just first) (Just second) [counts]`. Only two numbers are asked; an `ask` around plain dice that already ask is not a second question. This needs the app from branch `claude/batch-3-systems` or later. Test it with `asksSecond location expression label`, `dieCountsAre` for the first number and `twiceAskedShows location expression baseline (Just first) (Just second) throws expected` in NewSystemsTests.elm.
+Only two numbers are asked; an `ask` around plain dice that already ask is not a second question.
 
-When the number gives the roll its meaning but some uses must not ask, such as initiative, keep a version without `ask` for those: `asked` is 0 there and `answered` is false. Keep a version of the roll that takes the number as a parameter for creatures and tests.
+When the number gives the roll its meaning but some uses must not ask, such as initiative, keep a version without `ask` for those: `asked` is 0 there and `answered` is false. Keep a version of the roll that takes the number as a parameter for creatures.
 
 Make a roll do what the game does with it. A roll-under game (GURPS, d100 systems, Mothership) compares the dice with the skill and returns the outcome and margin; adding the skill to the dice gives a meaningless number. Criticals and automatic results belong in the result too.
 
@@ -206,7 +202,7 @@ A field with `action` is an action. In a running battle, whoever has the current
 Tohit = modifier { value = tohit  valuedice = D20Roll (characterTable)  action = kind  reach = distance  range = distance }
 ```
 
-Decide melee or ranged from what the game says, such as the weapon's skill or group, rather than from whether Range has a number: thrown weapons have both, and some melee weapons list a range. A thrown weapon can get both rows. Read ranges with a unit through `firstNumber` (see the `toInt` gotcha in SKILL.md).
+Decide melee or ranged from what the game says, such as the weapon's skill or group, rather than from whether Range has a number: thrown weapons have both, and some melee weapons list a range. A thrown weapon can get both rows. `toInt` gives 0 for a range with a unit such as `"30 ft"`, so read the number out of it first.
 
 Weapon lists that come from `secondary` have no rolled fields, so each system builds a computed `Attacks` list from them, one row per weapon, with a rolled field that carries `action`:
 
@@ -340,8 +336,6 @@ A library can hold PDFs, such as a rulebook, and its items can refer to a page i
 | `references[].page` | Optional: the PDF page to open at, counted from 1 |
 | `references[].label` | Optional: text shown with the reference, such as `Stats` |
 
-`tools/pdf_references.py --pdf <file> --key <key> --name <name> --url /systems/... [--pages "Type=first-last"] <library>.json` adds a PDF to any built-in library and gives each item the page where its name stands on a line of its own; `--prefix Type` also accepts a line that starts with the name, and `--document-only` adds just the document. Run it again after regenerating the library. `tools/srd_references.py` does the same for the DnD SRD, whose layout needs more rules.
-
 Several systems can share one PDF through a documents-only library, such as `systems/yze/yze.json` (the Year Zero Engine SRD, for Alien, Forbidden Lands and Vaesen): list it in each system's `libraries`, and their sheets' `reference`s use its key.
 
 ### Licences and credits
@@ -366,7 +360,7 @@ For each system with open content:
 | `credits` | A list of attribution texts (markdown, links allowed) for open content the system ships |
 | `nameSettings` | The names of the system's name settings, in order |
 | `extensions` | Each with `name`, `location`, `description` and `guide` |
-| `sheetImage` | Path to `sheet.webp`, a filled-in character sheet shown in the create campaign dialog. Set by the app's `Web/sheet-image.py` from `sheet-sample.json` (see the SKILL's Sheet image section) |
+| `sheetImage` | Path to `sheet.webp`, a filled-in character sheet shown in the create campaign dialog |
 
 ### Card decks
 
@@ -482,7 +476,7 @@ A template is text with `{part}` slots. Spaces are tidied, so an empty slot leav
 
 A slot naming a part that doesn't exist stays in the name as `{part}`, so mistakes show.
 
-GMs can see a preview of every variant when they edit a Names item in a library. The test suite generates names for every variant and script of every file in `systems/names/` and fails on empty names or leftover `{`.
+GMs can see a preview of every variant when they edit a Names item in a library.
 
 ### Name settings
 
@@ -518,7 +512,7 @@ DND = system
 - Types a setting leaves out get the generators whose `kinds` fit, as when there is no setting.
 - Lists merge, so an extension can add settings with its own `nameSettings = [...]`, listed in its own `rules.json` entry.
 - `systems/names/settings.frules` has shared settings (`fantasyNameSetting`, `norseNameSetting`, `modernNorwayNameSetting`, `easternNameSetting`, `spaceNameSetting`, and one per genre file: `neonStreetsNameSetting`, `gothicHorrorNameSetting`, `cosmicHorrorNameSetting`, `grimdarkNameSetting`, `oldWorldNameSetting`, `nightWorldNameSetting`, `desertRealmsNameSetting`, `swordAndSorceryNameSetting`, `wastelandNameSetting`, `weirdWestNameSetting`, `highSeasNameSetting`, `feudalJapanNameSetting`, `gaslightNameSetting`, `blueCollarSpaceNameSetting`, `mythicGreeceNameSetting`, `arthurianNameSetting`, `ancientEgyptNameSetting`, `superheroesNameSetting`, `spyThrillerNameSetting`, `faerieCourtsNameSetting`). Include it and list the ones that fit: `nameSettings = [fantasyNameSetting, spaceNameSetting]`. Define your own setting rather than merging into a shared one, because same-named definitions merge and lists would add up.
-- List the same setting names, in order, in the system's `rules.json` entry as `"nameSettings"`. The create campaign dialog reads them from there. For main systems a test fails when the two lists differ.
+- List the same setting names, in order, in the system's `rules.json` entry as `"nameSettings"`. The create campaign dialog reads them from there.
 
 The campaign stores its choice in its configuration as `names`: `["Norse saga"]` for a setting, `[]` for off. Without it the campaign uses the first setting. An unknown name also falls back to the first.
 
@@ -683,7 +677,7 @@ skill (base) = custom
 Skills = table { Climb = skill (20)  Dodge = skill (Characteristics.DEX.Value / 2) }
 ```
 
-Arguments are worked out where the field ends up, so they can refer to the sheet. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls. This needs the app from branch `claude/rpg-engine-features` or later.
+Arguments are worked out where the field ends up, so they can refer to the sheet. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls.
 
 ### Your own section types
 
