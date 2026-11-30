@@ -21,5 +21,8 @@ Roll **Initiative** (usually Perception) to join the tracker. Each turn has **th
 ## Exploration and downtime
 Outside encounters, characters choose exploration activities (Scout, Search, Avoid Notice and so on). Resting 8 hours restores HP equal to CON modifier × level and refreshes spells.
 
+## Making and levelling characters
+The **Create character** wizard follows the book: ancestry and heritage, background, class (and key attribute), the ancestry and background boosts, four free boosts, skills, the level 1 ancestry, class and skill feats, class features, spells for casters, and 15 gp of gear from the library. The **Level up** wizard shows above the sheet once a character has 1,000 XP or owes feats: it raises the level and spends the XP, lists the new class features, and asks for the attribute boosts at levels 5, 10, 15 and 20, the skill increase and the feats the class table gives. Spell counts, class choices such as a deity or instinct, and the ranks class features raise are left to the player.
+
 ## Style
 Heroic fantasy with tactical fights. Teamwork matters: flanking, helping, and setting up allies for critical hits.
