@@ -35,3 +35,8 @@ The creature sheet is a compact stat block: AC, HP, ability modifiers and saves,
 ## Sheet fields that matter
 
 Class and level (PB, hit dice, esper progression), ability scores, AC, HP, conditions and exhaustion, Attacks, Esper powers (points, slots, DC) and, for ships, AC, hull points and Weapon attacks.
+
+## Wizards
+
+- **Create character** follows the core book's order: species, species traits, class (hit die, saves, esper ability), ability scores (standard array 15, 14, 13, 12, 10, 8; 27-point buy from 8 to 15; 4d6 drop lowest; or manual) and the species' increases, background and personality, skills (class and background, at least four), proficiencies and languages, 1st-level features, esper powers for classes that have them, equipment and starting hit points. Species and class come from the sheet's lists; their traits, skills and gear are typed in from the book, since there is no built-in library.
+- **Level up** shows above the sheet once XP reaches Next level. It raises the level and current hit points (half the hit die plus 1, plus CON), asks for the subclass at 3rd (and whether a specialist or warrior subclass uses esper powers), new features, an ability score improvement or feat at 4, 8, 12, 16 and 19 (also 6 and 14 for warriors, 10 for specialists), and new esper powers. With milestone levelling, raise Level on the sheet instead.
