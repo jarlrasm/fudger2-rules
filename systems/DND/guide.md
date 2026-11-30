@@ -34,6 +34,8 @@ Most classes pick a subclass at level 3, under Subclass in the Class block. The 
 
 The Leveling block appears when the character is owed something: XP enough for a new level, a subclass to choose, or feats to pick. Feats come from the origin feat of the background, Human's Versatile trait, and class and subclass levels (Ability Score Improvement, Fighting Style and Epic Boon count as feats). In the editor it also reminds the player which ability score increases they have, and which features the current level gave.
 
+The gamemaster sets how ability scores are made under Ability scores in the campaign settings: standard array (the default), point buy, rolled or manual. The creation wizard asks for scores by that method. The Leveling block, and the Ability scores step of the Level up wizard, start with a ⚠ warning when a score is above 20 (30 with an Epic Boon) or below the method's minimum, or, for standard array and point buy, when the scores don't add up to the base total plus the background's +3, +2 per Ability Score Improvement and +1 per other General feat or Epic Boon.
+
 ## Spells
 Spell attacks under Spells lists every spell the character knows that makes a spell attack, rolling the spell attack bonus. Spell saves lists the spells that call for a saving throw, with the ability and the save DC: the target rolls that save. Both can be used on a token within the spell's range (Touch is 5 ft, Self has no limit). Damage and effects are in the spell's description.
 
