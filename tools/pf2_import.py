@@ -95,6 +95,14 @@ def price(record):
     return " ".join(f"{amount} {coin}" for coin, amount in value.items() if amount) if isinstance(value, dict) else str(value)
 
 
+def cost(record):
+    value = ((record["system"].get("price") or {}).get("value")) or {}
+    if not isinstance(value, dict):
+        return 0
+    copper = int(value.get("pp") or 0) * 1000 + int(value.get("gp") or 0) * 100 + int(value.get("sp") or 0) * 10 + int(value.get("cp") or 0)
+    return copper // 10 if GAME == "sf2e" else copper
+
+
 def bulk(record):
     value = (record["system"].get("bulk") or {}).get("value")
     return "L" if value == 0.1 else ("" if value in (None, 0) else str(value))
@@ -185,6 +193,7 @@ def weapon(r):
                     "Group": s.get("group") or "",
                     "Level": str(level(r)),
                     "Price": price(r),
+                    "Cost": cost(r),
                 }
             }
         },
@@ -210,6 +219,7 @@ def armor(r):
                     "Traits": traits(r) + (f", Hardness {s.get('hardness')}, HP {(s.get('hp') or {}).get('max')}" if shield else ""),
                     "Level": str(level(r)),
                     "Price": price(r),
+                    "Cost": cost(r),
                 }
             }
         },
@@ -218,11 +228,11 @@ def armor(r):
 
 def item(r):
     if GAME == "sf2e" and "augmentation" in traits(r):
-        return entity("Augmentations", r, {"augmentationStats": {"Stats": {"Level": level(r), "System": "", "Traits": traits(r), "Price": price(r)}}})
+        return entity("Augmentations", r, {"augmentationStats": {"Stats": {"Level": level(r), "System": "", "Traits": traits(r), "Price": price(r), "Cost": cost(r)}}})
     return entity(
         "Equipment",
         r,
-        {"pf2Item": {"Stats": {"Level": level(r), "Bulk": bulk(r), "Traits": traits(r), "Usage": (r["system"].get("usage") or {}).get("value", ""), "Price": price(r)}}},
+        {"pf2Item": {"Stats": {"Level": level(r), "Bulk": bulk(r), "Traits": traits(r), "Usage": (r["system"].get("usage") or {}).get("value", ""), "Price": price(r), "Cost": cost(r)}}},
     )
 
 
@@ -236,26 +246,91 @@ def equipment():
             yield item(r)
 
 
+RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"]
+SIZES = {"tiny": "Tiny", "sm": "Small", "med": "Medium", "lg": "Large", "huge": "Huge", "grg": "Gargantuan"}
+
+
+def attribute_sets(sets):
+    if not isinstance(sets, dict):
+        return ""
+    return "; ".join(", ".join(b.get("value") or []).upper() for b in sets.values())
+
+
+def levels(s, key):
+    return ", ".join(str(n) for n in (s.get(key) or {}).get("value") or [])
+
+
+def skill_names(values):
+    return ", ".join(v.replace("-", " ").title() for v in values or [])
+
+
+def class_features(s):
+    by_level = {}
+    for i in (s.get("items") or {}).values():
+        by_level.setdefault(int(i.get("level") or 0), []).append(i["name"])
+    return "; ".join(f"{level}: " + ", ".join(sorted(names)) for level, names in sorted(by_level.items()))
+
+
+def skill_choice_sets(s):
+    return sum(1 for rule in s.get("rules") or [] if rule.get("key") == "ChoiceSet" and "skill" in str(rule.get("flag", "")).lower())
+
+
+def option_stats(kind, s, r):
+    stats = {
+        "Kind": kind,
+        "HP": str(s.get("hp") or ""),
+        "Key Attribute": ", ".join((s.get("keyAbility") or {}).get("value") or []).upper(),
+        "Boosts": attribute_sets(s.get("boosts") or {}),
+        "Traits": traits(r),
+    }
+    if kind == "Ancestry":
+        stats |= {
+            "Flaws": attribute_sets(s.get("flaws") or {}).strip("; "),
+            "Size": SIZES.get(s.get("size"), "Medium"),
+            "Speed": int(s.get("speed") or 25),
+            "Languages": ", ".join(l.title() for l in (s.get("languages") or {}).get("value") or []),
+        }
+    if kind == "Heritage":
+        stats["Ancestry"] = (s.get("ancestry") or {}).get("name") or ""
+    if kind == "Background":
+        trained = s.get("trainedSkills") or {}
+        stats |= {
+            "Trained Skills": skill_names(trained.get("value")),
+            "Lore": ", ".join(trained.get("lore") or []),
+            "Feat": ", ".join(i["name"] for i in (s.get("items") or {}).values()),
+        }
+    if kind == "Class":
+        trained = s.get("trainedSkills") or {}
+        saves = s.get("savingThrows") or {}
+        attacks = s.get("attacks") or {}
+        defenses = s.get("defenses") or {}
+        stats |= {
+            "Trained Skills": skill_names(trained.get("value")),
+            "Skill Choices": int(trained.get("additional") or 0) + skill_choice_sets(s),
+            "Perception": RANKS[s.get("perception") or 0],
+            "Fortitude": RANKS[saves.get("fortitude") or 0],
+            "Reflex": RANKS[saves.get("reflex") or 0],
+            "Will": RANKS[saves.get("will") or 0],
+            "Unarmed": RANKS[attacks.get("unarmed") or 0],
+            "Simple": RANKS[attacks.get("simple") or 0],
+            "Martial": RANKS[attacks.get("martial") or 0],
+            "Advanced": RANKS[attacks.get("advanced") or 0],
+            "Armor": ", ".join(f"{name.title()} {RANKS[defenses.get(name) or 0]}" for name in ["unarmored", "light", "medium", "heavy"] if defenses.get(name)),
+            "Spellcasting": 1 if s.get("spellcasting") else 0,
+            "Ancestry Feat Levels": levels(s, "ancestryFeatLevels"),
+            "Class Feat Levels": levels(s, "classFeatLevels"),
+            "Skill Feat Levels": levels(s, "skillFeatLevels"),
+            "General Feat Levels": levels(s, "generalFeatLevels"),
+            "Skill Increase Levels": levels(s, "skillIncreaseLevels"),
+            "Features": class_features(s),
+        }
+    return stats
+
+
 def options():
     for pack, kind in [("ancestries", "Ancestry"), ("heritages", "Heritage"), ("backgrounds", "Background"), ("classes", "Class")]:
         for r in records(pack):
-            s = r["system"]
-            boosts = s.get("boosts") or {}
-            yield entity(
-                "Character Options",
-                r,
-                {
-                    "pf2Option": {
-                        "Stats": {
-                            "Kind": kind,
-                            "HP": str(s.get("hp") or ""),
-                            "Key Attribute": ", ".join((s.get("keyAbility") or {}).get("value") or []).upper(),
-                            "Boosts": "; ".join(", ".join(b.get("value") or []).upper() for b in boosts.values()) if isinstance(boosts, dict) else "",
-                            "Traits": traits(r),
-                        }
-                    }
-                },
-            )
+            yield entity("Character Options", r, {"pf2Option": {"Stats": option_stats(kind, r["system"], r)}})
 
 
 def signed(n):
