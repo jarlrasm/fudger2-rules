@@ -27,7 +27,7 @@ Speed on the sheet is per turn, usually 30 ft (9 m) for characters. The campaign
 - Diagonals count as one square (5 ft).
 
 ## Equipment
-Weapons, armour and other items have an Equipped box, ticked when they are added. Only equipped items count: Armour Class uses the best equipped armour, Attacks lists equipped weapons, and bonuses written in a description (such as a Shield's +2 AC or a +1 weapon) apply only while the item is equipped. Untick armour the character takes off to sleep, or a weapon left behind, instead of removing it.
+Weapons, armour and other items have an Equipped box, ticked when they are added. Only equipped items count: Armour Class uses the best equipped armour, Attacks lists equipped weapons, and bonuses written in a description (such as a Shield's +2 AC or a +1 weapon) apply only while the item is equipped. A feat, feature or equipped item can also change a skill or ability check by its text: "Stealth +2", "+1 bonus to ability checks", "+5 bonus to Wisdom (Perception) checks" or "-1 penalty to Strength checks". Penalties are written with a minus sign, and they count everywhere a bonus does (AC, Initiative, saves, Hit Points, attacks, spells). Untick armour the character takes off to sleep, or a weapon left behind, instead of removing it.
 
 ## Levels and subclasses
 Most classes pick a subclass at level 3, under Subclass in the Class block. The list has the subclasses for the class in the campaign's libraries. Custom lets the player name their own subclass and write its features under Custom subclass features. GMs can add more subclasses as Subclasses library items, each naming its class.
