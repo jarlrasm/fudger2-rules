@@ -32,9 +32,10 @@ Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy g
 
 ## Making and levelling characters
 
-- The **Create character** wizard follows the book's order: heritage and its gift, culture, background, destiny, class, ability scores (4d6 keep three, the standard array 15, 14, 13, 12, 10, 8, or 27-point buy with scores 8 to 15), the background's +1 to its ability and +1 to another, background and class skills, two combat traditions and the maneuvers for a fighter, cantrips and spells for a caster, and a class equipment set with the gold left over (or the class gold), plus the background's gear.
+- The **Create character** wizard follows the book's order: heritage and its gift, culture, background, destiny, class, ability scores by the method the Narrator sets under Ability scores in the campaign settings (the standard array 15, 14, 13, 12, 10, 8 by default, 27-point buy with scores 8 to 15, 4d6 keep three, or manual), the background's +1 to its ability and +1 to another, background and class skills, two combat traditions and the maneuvers for a fighter, cantrips and spells for a caster, and a class equipment set with the gold left over (or the class gold), plus the background's gear.
 - Classes, heritages, cultures and destinies are library items, so a Narrator's own appear in the wizard; give them the same fields (hit die, saves, skills, spells by level, maneuvers by level, equipment sets).
 - XP for each level: 300, 900, 2,700, 6,500, 14,000, 23,000, 34,000, 48,000, 64,000, 85,000, 100,000, 120,000, 140,000, 165,000, 195,000, 225,000, 265,000, 305,000, 355,000. When a hero's XP reaches the next level, the **Level up** wizard raises the level by one and asks for what it brings: the archetype, combat traditions and maneuvers, an ability score improvement (+2 to one score or +1 to two, 20 at most) or a feat at 4th, 8th, 12th, 16th and 19th level, cantrips and spells, and the paragon gift at 10th. Hit points rise by the hit die's average plus CON on their own.
+- The Level up wizard's Ability scores step also shows, with a ⚠ warning, when a score is above 20 or below the method's minimum, or, for standard array and point buy, when the scores don't add up to the base total plus the background's +2 and the improvements taken (feats may add 1 each).
 
 ## The sheet
 
