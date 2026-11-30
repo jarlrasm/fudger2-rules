@@ -43,3 +43,8 @@ Tick conditions on the sheet; the sheet applies the common penalties: abalado/ap
 - Characters: the attributes, PV, PM, Defesa, the attack list built from weapons, all 29 skills, conditions, powers, spells and gear with item spaces (10 + 2 per point of Força; overloaded costs -5 armour penalty and 3 m speed).
 - Ameaças (creatures): ND, Defesa, resistances, PV and PM, and attacks with bonus, damage, critical and range.
 - Parceiros (partners): allies who help a character; note their kind, tier and benefit.
+
+## Wizards
+
+- Criar personagem walks a player through the book's order: raça (with the Suraggel herança), classe, the attribute method (10-point buy from 0, 4d6 converted to -2 to +4, or manual) and attributes, the race's modifiers (added for fixed races, checked for the +1 to three attributes races), origem, perícias (the class's fixed skills, its choices and Inteligência), divindade (required for clérigos and druidas), the starting spells, habilidades and poderes, equipment, then full PV and PM. A caster's key attribute goes into PM extras.
+- Subir de nível shows above the sheet once XP reaches Próximo nível. It raises the level, PV (class PV + Con) and PM, the spell circle, then asks for the level's power (class power, general power or Aumento de Atributo, checked as +1 to one attribute) and, for casters on their learning levels, a new spell. Powers and spells are picked from the campaign library when it has them, otherwise written on the sheet.
