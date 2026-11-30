@@ -81,7 +81,8 @@ A wizard walks a player through filling in a sheet step by step: making a charac
 5. **Show sheet blocks for what the sheet already edits well** (`blocks = ['Ability scores']`, `blocks = [Skills]`), and use `choose` cards and `pick` for choices from a list.
 6. **Use `result` and `add` for what follows from a choice:** a bonus added to scores, gold, starting items. They run when the player leaves the step, and Back undoes them.
 7. **A creation wizard has `creation = true`.** Give every other wizard an `available` rule that is true only while there is something to do, such as the sheet's own "level up pending" rule, so its button doesn't sit on every sheet. The button shows in a bar above the sheet.
-8. **Values only the wizard needs**, such as the ability method or the equipment option picked, go in a table with `visible = none` on the character, each with `default = ""`.
+8. **A choice the GM makes once for the whole campaign is a campaign rule, not a step.** The ability score method (standard array, point buy, rolled) is set in the campaign settings through `campaignRules` in the system block; the wizard reads it with `campaignRule ("Ability scores")` and says which method the GM chose. Test it with `campaignRule "Ability scores" "Point buy"` among the draft's values in `TestHelpers.Wizards`.
+9. **Values only the wizard needs**, such as the ability method or the equipment option picked, go in a table with `visible = none` on the character, each with `default = ""`.
 
 Test a wizard in the app repo like `Web/tests/DndWizardTests.elm` does. It loads the system from the corpus, builds a small library from JSON, sets the draft's values, and checks each step's options, `blocked` reason, picks, `result` and `add`, and when `available` holds. `Web/tests/WizardPageTests.elm` tests the wizard dialog itself. Then try it in minikube: run the creation wizard to the end, and open the other wizards from the bar above the sheet.
 

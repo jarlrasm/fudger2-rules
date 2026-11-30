@@ -92,6 +92,7 @@ A reference is looked up in the current table first, then each enclosing table, 
 | `replace (old, new, text)` | Replace all |
 | `toString (n)`, `toInt (text)` | Convert (bad numbers become `0`) |
 | `distance (n)`, `distances (text)` | A distance in `distanceUnit` as text in the campaign's chosen unit (`"30 ft"` or `"9 m"`), and a text with every "30 ft", "30 feet" and "30-foot" rewritten that way. Use them in `render`. |
+| `campaignRule (name)` | The option the GM chose for that campaign rule (see `campaignRules` in the system block), or its first option when the GM has not chosen. `""` when the system has no rule of that name. Use it in wizards, `value`s and messages, e.g. `if campaignRule ("Ability scores") == "Point buy" then ...`. |
 | `toList (record)` | Record to list of `{Key, Value}` |
 | `intValueFromEnumString (values, text)` | Index of `text` in the list `values` |
 | `bonusFrom (listOfTextLists, regex, n)` | `n` if any text matches `regex`, else `0` |
@@ -316,6 +317,7 @@ Fudge = system
 | `distanceUnit` | Optional. The unit `reach`, `range` and other rule distances are written in, e.g. `"ft"`, `"m"` or `"yd"`. A battlemap in another unit converts them (5 ft = 1.5 m, 1 yd = 0.9 m). |
 | `squareSize` | Optional. How far a square is, in `distanceUnit`, on a map that never had its scale set. Without it such maps are 1 m. |
 | `distanceUnits` | Optional. Makes the unit sheets show distances in a campaign setting, e.g. `["ft", "m"]`. The first is the default. The campaign stores its choice as `distance` in its configuration. |
+| `campaignRules` | Optional. Rule choices the GM makes once per campaign in its settings, such as how ability scores are set: a list of `campaignRule { name = "Ability scores"  text = "How players set their scores."  options = [{ name = "Standard array"  text = "15, 14, 13, 12, 10 and 8." }, "Point buy"] }`. Options are texts or `{ name  text }`; the first is the default. Rules read the choice with `campaignRule ("Ability scores")`. The campaign stores it as `rule.<name>` in its configuration. Lists merge, so an extension can add rules. |
 | `hints` | Optional. Getting-started notes shown in the create campaign dialog, grouped by `topic` (default "Getting started"): a list of `hint { title = "Checks"  topic = "Play"  text = ["paragraph", "paragraph"] }`. `deck = "Drama deck"` adds a tick box that puts that built-in deck in the new campaign. Keep them in step with `guide.md` when rolls change. |
 
 ### Styling a sheet
