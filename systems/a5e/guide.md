@@ -1,6 +1,6 @@
 # Level Up Advanced 5th Edition: play guide
 
-Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy game with more choices at character creation, expertise dice, combat maneuvers and a fuller exploration pillar. Its open rules are the A5E SRD (CC BY 4.0); the built-in library holds the SRD's combat maneuvers, spells, feats, backgrounds, weapons and armor.
+Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy game with more choices at character creation, expertise dice, combat maneuvers and a fuller exploration pillar. Its open rules are the A5E SRD (CC BY 4.0); the built-in library holds the SRD's classes, heritages, cultures, destinies, backgrounds, combat maneuvers, spells, feats, weapons and armor.
 
 ## Tests
 
@@ -30,9 +30,15 @@ Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy g
 - **Supply** is a day's food and water, about 5 sp, and a hero carries as much as their STR score. Track it under Exploration.
 - Travel pace: fast needs fatigue 2 or less, normal 3 or less. Each traveller picks a **journey activity** (scout, forage, chronicle, busk and others); the Narrator sets the DCs by the region's tier.
 
+## Making and levelling characters
+
+- The **Create character** wizard follows the book's order: heritage and its gift, culture, background, destiny, class, ability scores (4d6 keep three, the standard array 15, 14, 13, 12, 10, 8, or 27-point buy with scores 8 to 15), the background's +1 to its ability and +1 to another, background and class skills, two combat traditions and the maneuvers for a fighter, cantrips and spells for a caster, and a class equipment set with the gold left over (or the class gold), plus the background's gear.
+- Classes, heritages, cultures and destinies are library items, so a Narrator's own appear in the wizard; give them the same fields (hit die, saves, skills, spells by level, maneuvers by level, equipment sets).
+- XP for each level: 300, 900, 2,700, 6,500, 14,000, 23,000, 34,000, 48,000, 64,000, 85,000, 100,000, 120,000, 140,000, 165,000, 195,000, 225,000, 265,000, 305,000, 355,000. When a hero's XP reaches the next level, the **Level up** wizard raises the level by one and asks for what it brings: the archetype, combat traditions and maneuvers, an ability score improvement (+2 to one score or +1 to two, 20 at most) or a feat at 4th, 8th, 12th, 16th and 19th level, cantrips and spells, and the paragon gift at 10th. Hit points rise by the hit die's average plus CON on their own.
+
 ## The sheet
 
-- Pick the **class** and **level**: they set PB, hit dice, HP, save proficiencies, spellcasting and the exertion pool (adept, berserker, fighter, herald, marshal, ranger, rogue). Pick **heritage** (speed and darkvision), **culture** and **destiny**, attach a **background** and **feats** under Origins, and write heritage, culture and destiny features under Traits.
+- Pick the **class** and **level**: they set PB, hit dice, HP, save proficiencies, spellcasting and the exertion pool (adept, berserker, fighter, herald, marshal, ranger, rogue). Pick **heritage** (speed and darkvision) and its **gift**, **culture** and **destiny**, attach the heritage, culture, **background**, destiny and **feats** items under Origins for their text, and write anything else under Traits. Gear that is not in the library goes under Other gear.
 - Tick proficient skills and set each skill's **expertise die**; write skill specialties beside them.
 - Equipped weapons make rows under Attacks with to hit, damage and critical damage, usable on the battlemap with their reach and range. Worn armor and shield set the AC.
 - **Spellcasting** shows the casting ability, save DC (8 + PB + modifier), the spell attack, slots (herald and ranger as half casters) or the warlock's spell points (2, 3, 5, 6 or 7 for spells of 1st to 5th level), and spell attack and save rows for the battlemap.
