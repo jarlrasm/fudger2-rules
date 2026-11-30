@@ -4,10 +4,12 @@
 Five Torches Deep takes 5e's core (d20 roll-high, advantage and disadvantage, proficiency bonus) and plays it as an old-school dungeon crawl: low hit points, hard-hitting monsters, torches that burn out, gear that breaks, and treasure carried home as experience (one XP per gold piece). Clever planning beats character abilities. Characters go from level 1 to 9.
 
 ## Characters
-- **Races**: Human (3d6 per ability, may swap two), Dwarf, Elf, Halfling (13 in two abilities, 2d6+3 for the rest). Races have no other powers.
+- **Races**: Human (3d6 per ability in order, may swap two; any class), Dwarf (CON and STR 13; a thief needs 13 DEX, a mage 13 INT), Elf (DEX and INT 13; a warrior needs 13 STR, a zealot 13 WIS), Halfling (WIS and CHA 13; a warrior needs 13 STR, a mage 13 INT). Non-humans roll 2d6+3 for their other four abilities. Races have no other powers.
 - **Classes**: Warrior (Barbarian, Fighter, Ranger), Thief (Assassin, Bard, Rogue), Zealot (Cleric, Druid, Paladin) and Mage (Sorcerer, Warlock, Wizard). The archetype is picked at level 3, with another feature from it at level 7. Class features come at 1, 2, 5 and 9; levels 4, 6 and 8 give +1 to an ability.
 - **Abilities** give modifiers from -4 to +4. An ability at 0 kills. Each class is proficient in two abilities and a few named checks (the Proficient checks list).
+- **Hit points**: Warrior 6, Zealot 5, Thief and Mage 4, plus the CON modifier, at level 1; each level adds 1d10 (Warrior), 1d8 (Zealot) or 1d6 (Thief, Mage) plus CON, at least 1.
 - **Proficiency bonus**: +2, +3 from level 5, +4 at level 9.
+- **Wizards**: the creation wizard goes race, abilities, class, proficient checks, equipment, Supply, then cantrips and a 1st level spell for casters. The Level up wizard shows once XP reaches the next level: hit points, +1 ability at 4, 6 and 8, the archetype and its checks at 3, the feature of the level, and new spells by the spells known table.
 
 ## Checks
 Roll **d20 + modifier (+ proficiency if proficient)** against a **DC, 11 by default** (5 to 20). Saves are ability checks. Use the Roll slider for advantage or disadvantage. A natural 1 when resisting a damaging effect doubles the damage. Carrying more Load than your STR gives disadvantage on every check (the sheet applies it).
