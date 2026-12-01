@@ -18,4 +18,4 @@ GUMSHOE sword and sorcery: the heroes are adventurers in a corrupt, sorcery-haun
 Bind Wounds and Leechcraft restore Health, Sway restores Morale (1 per point on yourself, 2 on another). Every pool refreshes at the end of an adventure (the End of adventure button).
 
 ## On the sheet
-Leverage holds the secrets and debts a hero holds over people; Allegiances the factions that help or hunt them. Factions are their own entity type. Sorcery adds Corruption; track it on the Hero block.
+Leverage holds the secrets and debts a hero holds over people; Allegiances the factions that help or hunt them. Factions are their own entity type, with their members and holdings. Sorcery adds Corruption; track it on the Hero block.

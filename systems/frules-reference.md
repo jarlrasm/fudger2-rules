@@ -457,7 +457,7 @@ A Names item in a library JSON file:
 | `generator.variants` | The variants a GM picks from, in order. The first is the default. Variants that aren't listed but have templates come after. |
 | `generator.templates` | For each variant, a list of templates. One is picked at random, by weight. |
 | `generator.parts` | Named parts that templates fill in, see below |
-| `generator.kinds` | Optional. What the names are for: `Person` (characters and creatures), `Place` (locations), `Item` (library items), or an entity type name such as `Spaceships`. Without a name setting, the picker offers only the generators whose kinds fit, or all of them when none fit. |
+| `generator.kinds` | Optional. What the names are for: `Person` (characters and creatures), `Place` (locations), `Faction` (factions), `Item` (library items), or an entity type name such as `Spaceships`. Without a name setting, the picker offers only the generators whose kinds fit, or all of them when none fit. |
 | `generator.scripts` | Optional. Ways of writing the same names, e.g. `["Pinyin", "Characters"]`, or the five languages of `viking.json`. The first is the default. Words then hold one spelling per script, separated by `\|`: `"Wang\|王"`. |
 | `generator.joiner` | Optional. Per script, what replaces the spaces in templates, e.g. `{ "Characters": "" }` |
 
@@ -513,7 +513,7 @@ DND = system
 }
 ```
 
-- Keys are type names: `characters`, `creatures`, `Location`, `Other`, an `extraEntityTypes` name, or a library type such as `'Melee weapons'`. Library creatures use `creatures`.
+- Keys are type names: `characters`, `creatures`, `Location`, `Factions`, `Other`, an `extraEntityTypes` name, or a library type such as `'Melee weapons'`. Library creatures use `creatures`.
 - A value is one `generator` or a list. A list shows as buttons in the picker, and the first is chosen when it opens.
 - `library` is the name of a `Names` item. It must be in one of the system's `libraries`, or in the campaign's own libraries.
 - `variant` is optional and is an expression. It is evaluated against the entity being named, in that type's ruleset, so `Class.Race` gives a D&D dwarf dwarf names. A result that isn't one of the generator's variants, an empty one (a new entity) or a missing `variant` uses the generator's first variant.
