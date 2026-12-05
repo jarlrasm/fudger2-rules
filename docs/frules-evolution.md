@@ -147,7 +147,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. Good errors (3.9) would use the same position data.
 10. **Use case.** Explaining a house rule or an edition difference next to the formula it changes.
 
-### 3.3 String interpolation — **Small.**
+### 3.3 String interpolation — **Small. Built.** The corpus had no string with a brace, and a corpus test keeps it that way for any brace that is not an interpolation.
 
 1. **Problem.** The 1,593 `+ toString (…) +` chains.
 2. **Today.** Not supported.
@@ -543,7 +543,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 1 | `let … in` | Names, less repetition, better explanations | Low (**done**) |
 | 2 | `//` comments (**done**), then attaching `///` docs for tools | Rules can explain themselves | Low |
 | 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low (**done**) |
-| 4 | String interpolation | Removes the `toString` chains | Low (after a corpus scan) |
+| 4 | String interpolation | Removes the `toString` chains | Low (**done**) |
 | 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
 | 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium |
 | 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium |

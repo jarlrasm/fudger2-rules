@@ -28,7 +28,7 @@ TypeName = constructor { field = value  other = value }
 | Kind | Syntax |
 |---|---|
 | Integer | `3`, `-2`, `+6` |
-| String | `"Fair"` (no escapes, no `"` inside) |
+| String | `"Fair"` (no escapes, no `"` inside), `"{successes} successes"` (see [Text with values in it](#text-with-values-in-it)) |
 | Bool | `true`, `false` |
 | List | `["a", "b"]`, `[1d20, 1d6]`, `[]` |
 | Dice | `1d20`, `2d6+1`, `3d6-2`, `4df` (Fudge dice). Max 50 dice. |
@@ -53,6 +53,18 @@ TypeName = constructor { field = value  other = value }
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
+
+### Text with values in it
+
+An expression in braces inside a string is worked out and written into the text, as `toString` writes it:
+
+```
+Text = "{successes} successes, {banes} banes"
+Summary = "{natural + bonus} vs DC {dc}"
+Attack = "Attack {withSign (bonus)}"
+```
+
+`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`.
 
 ### Defining functions
 
