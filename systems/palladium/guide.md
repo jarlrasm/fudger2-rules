@@ -15,6 +15,7 @@ The Palladium World, ten thousand years after the Elf-Dwarf wars: human kingdoms
 - The defender can **parry** (free for anyone with hand to hand training) or **dodge** (costs an attack), 1d20 + bonus; equal to or above the strike succeeds, ties go to the defender. **Roll with impact** halves damage from blows and falls.
 - **Armour Rating**: a strike that hits and is above the target's A.R. gets past the armour and does damage to S.D.C., then hit points. A strike that hits but is at or under the A.R. strikes the armour instead, which loses that much of its own S.D.C.; at 0 the armour is broken. Against a **natural A.R.** (trolls, monsters, magic) such a strike does nothing.
 - The strike roll asks for a bonus or penalty and the target's A.R., then offers a damage button (doubled on a critical).
+- **Resolving attacks**: in a session the target can parry or dodge, and holds on a tie; a critical rolls double damage dice. Applying damage reads the strike from the attack: above the target's A.R. (or with no A.R. answered) it comes off S.D.C. and then hit points; at or under it, worn armour loses that much S.D.C. and natural A.R. takes nothing.
 
 ## Damage and healing
 - Damage comes off **S.D.C.** first, then **hit points**. At 0 hit points the character is in a coma and dies at a negative number equal to PE, unless the coma and death roll (treatment's chance + PE bonus) succeeds.

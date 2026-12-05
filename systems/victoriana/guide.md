@@ -16,6 +16,7 @@ Gaslight fantasy in an alternate 1867: Queen Victoria rules an empire of steam a
 - The defender rolls **Defence** (Dexterity plus Dodge). The attacker's roll asks for black dice and then the defender's successes. More successes than the defender is a hit; the roll window then offers the **damage roll**: the weapon's damage dice plus one for each success beyond the one that hit. Count the successes on the damage dice and take off the target's Armour value; the rest come off Health.
 - Fists and clubs that only bruise go to Vitality. A character whose Vitality is used up is knocked out; at no Health left they are dying, and five past it they are dead.
 - Rests: Catch your breath clears Vitality, a Day of rest heals one Health pip.
+- **Resolving attacks**: in a session the attack and the target's Defence roll against each other (an undefended target is hit by any success). The damage roll gets one die for each success beyond the one that hit; applying it takes off the Armour value and adds the rest to Health lost. Move bruising to Vitality by hand.
 
 ## Magic
 Thaumaturgy, Divine Magic, Hedge Magic, Sigil Magic, Necromancy and Diabolism are skills of their own. Each spell lists its Difficulty in successes; the Castings list rolls the right magic skill, asks for black dice and fills in the successes needed. Magic draws suspicion in polite society and can drag the caster towards Entropy.

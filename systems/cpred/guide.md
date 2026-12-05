@@ -15,6 +15,7 @@ Roll **Initiative** (REF + 1d10) to join the tracker; highest goes first. Each t
 2. Damage dice from the weapon; subtract the SP of the armor where it hit (Head or Body), and the armor's SP drops by 1 each time it is penetrated. Headshots double the damage that gets through.
 3. Below half HP a character is **Seriously Wounded** (−2 to actions). At 0 HP they are **Mortally Wounded** (−4 to actions) and make a **Death Save** (roll under BODY) every turn; each earlier save adds 1 to the roll. The sheet takes the wound penalty off skills and attacks, and adds **Death Saves made** to the Death Save.
 4. Rolling two or more 6s on damage dice is a Critical Injury.
+5. **Resolving attacks**: in a session the target can defend with Evasion, and the higher total wins (the defender on a tie). Applying damage takes off the Body SP, or the Head SP (doubling what gets through) when the attack or damage text mentions the head, takes it off HP and lowers that SP by 1. Add a Critical Injury's damage yourself.
 
 ## Netrunning and cyberware
 Netrunners use Interface (their role ability) to move through a NET architecture and run Programs. Cyberware costs **Humanity**; EMP drops by 1 for every 10 Humanity lost.

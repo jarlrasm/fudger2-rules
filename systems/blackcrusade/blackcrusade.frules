@@ -155,9 +155,9 @@ hatredResult (n) =
     Outcome = "Critical"
 }
 
-damageResult (total, soak, hatred) =
+damageResult (total, soak, hatred, tag) =
 {
-    Text = toString (total) + " damage" + afterSoak (total, soak) + (if hatred then ", Zealous Hatred: roll 1d5 on the critical table; a horde loses 1 more Magnitude" else "")
+    Text = toString (total) + " damage" + afterSoak (total, soak) + tag + (if hatred then ", Zealous Hatred: roll 1d5 on the critical table; a horde loses 1 more Magnitude" else "")
     Value = total
     Outcome = if hatred then "Critical" else ""
     Push = if hatred then hatredDice else 0
@@ -166,11 +166,42 @@ damageResult (total, soak, hatred) =
 
 keptSum (rolls, tearing) = sum (rolls) - (if tearing and count (rolls) > 1 then min (rolls) else 0)
 
-damageDice (diceCount, dieSize, armourLeft, tearing) = ([dice { number = diceCount + (if tearing then 1 else 0)  sides = dieSize }],
-    ((baseline, throws)->damageResult (baseline + keptSum (first (throws).rolls, tearing), armourLeft + asked, hasHatred (first (throws).rolls))))
+damageDice (diceCount, dieSize, armourLeft, tearing, tag) = ([dice { number = diceCount + (if tearing then 1 else 0)  sides = dieSize }],
+    ((baseline, throws)->damageResult (baseline + keptSum (first (throws).rolls, tearing), armourLeft + asked, hasHatred (first (throws).rolls), tag)))
 
 bcDamage (diceCount, dieSize, pen, tearing) =
-    ask ("Target's armour", 0, (armour)->ask ("Target's Toughness bonus", 0, damageDice (diceCount, dieSize, max (0, armour - pen), tearing)))
+    ask ("Target's armour", 0, (armour)->ask ("Target's Toughness bonus", 0, damageDice (diceCount, dieSize, max (0, armour - pen), tearing, penTag (pen))))
+
+penTag (pen) = if pen > 0 then ", Pen " + toString (pen) else ""
+
+struckLocation (attack) =
+    if contains (attack, "on the Head") then "Head"
+    else if contains (attack, "on the Right Arm") then "Right Arm"
+    else if contains (attack, "on the Left Arm") then "Left Arm"
+    else if contains (attack, "on the Right Leg") then "Right Leg"
+    else if contains (attack, "on the Left Leg") then "Left Leg"
+    else "Body"
+
+armourAt (place, head, rightArm, leftArm, body, rightLeg, leftLeg) =
+    switch place
+        case "Head" then head
+        case "Right Arm" then rightArm
+        case "Left Arm" then leftArm
+        case "Right Leg" then rightLeg
+        case "Left Leg" then leftLeg
+        else body
+
+limbArmour (text, place) =
+    if contains (place, "Arm") and contains (text, "Arms") then bonusWithValue ([[text]], "Arms ([0-9]+)")
+    else if contains (place, "Leg") and contains (text, "Legs") then bonusWithValue ([[text]], "Legs ([0-9]+)")
+    else if contains (text, "All") then bonusWithValue ([[text]], "All ([0-9]+)")
+    else bonusWithValue ([[text]], "^ *([0-9]+) *$")
+
+armourFromText (text, place) = if contains (text, place) then bonusWithValue ([[text]], place + " ([0-9]+)") else limbArmour (text, place)
+
+penOf (damage) = bonusWithValue ([[damage]], "Pen ([0-9]+)")
+
+woundsFrom (amount, armour, damage, toughness) = max (0, amount - max (0, armour - penOf (damage)) - toughness)
 
 initiativeRoll = ([1d10], ((baseline, throws)->baseline + first (first (throws).rolls)))
 
@@ -198,6 +229,13 @@ skill (base, untrained) = custom
     Level = string { description = "Untrained skills test at -20; Forbidden Lore and some Operate fields can't be used untrained. Known tests at the characteristic, Trained +10, Experienced +20, Veteran +30." default = "Untrained"  keys = ["Untrained", "Known", "Trained", "Experienced", "Veteran"] }
     Misc = integer { default = 0 }
     Target = integer { description = "The characteristic plus the skill's rank, or -20 untrained. Roll d100 at or under it." value = skillTarget (base, Level, untrained) + Misc  valuedice = bcInfamyTest (characterTable)  editable = none }
+}
+
+defendingSkill (base, untrained) = custom
+{
+    Level = string { description = "Untrained skills test at -20; Forbidden Lore and some Operate fields can't be used untrained. Known tests at the characteristic, Trained +10, Experienced +20, Veteran +30." default = "Untrained"  keys = ["Untrained", "Known", "Trained", "Experienced", "Veteran"] }
+    Misc = integer { default = 0 }
+    Target = integer { description = "The characteristic plus the skill's rank, or -20 untrained. Roll d100 at or under it." value = skillTarget (base, Level, untrained) + Misc  valuedice = bcInfamyTest (characterTable)  editable = none  defend = true }
 }
 
 noStats = { Stats = { Damage = "" } }
@@ -345,7 +383,16 @@ bcPower (rating, sustained, blocked) = ask ("Manifest", psyModes, 0, (mode)->ask
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Status, Characteristics, Infamy, Corruption, Attacks] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Status, Characteristics, Infamy, Corruption, Attacks]
+        takeDamage = changes
+        {
+            (root.Status.Wounds) = max (0, Status.Wounds - woundsFrom (amount, armourAt (struckLocation (attack), Armour.Head, Armour.'Right Arm', Armour.'Left Arm', Armour.Body, Armour.'Right Leg', Armour.'Left Leg'), damage, Characteristics.Toughness.Bonus))
+            (root.Status.'Critical damage') = Status.'Critical damage' + max (0, woundsFrom (amount, armourAt (struckLocation (attack), Armour.Head, Armour.'Right Arm', Armour.'Left Arm', Armour.Body, Armour.'Right Leg', Armour.'Left Leg'), damage, Characteristics.Toughness.Bonus) - Status.Wounds)
+        }
+    }
     Heretic = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -385,7 +432,7 @@ characterTable = ruleset
         Command = skill (Characteristics.Fellowship.Total, true)
         'Common Lore' = skill (Characteristics.Intelligence.Total, true)
         Deceive = skill (Characteristics.Fellowship.Total, true)
-        Dodge = skill (Characteristics.Agility.Total, true)
+        Dodge = defendingSkill (Characteristics.Agility.Total, true)
         'Forbidden Lore' = skill (Characteristics.Intelligence.Total, false)
         Inquiry = skill (Characteristics.Fellowship.Total, true)
         Interrogation = skill (Characteristics.Willpower.Total, true)
@@ -395,7 +442,7 @@ characterTable = ruleset
         Medicae = skill (Characteristics.Intelligence.Total, true)
         Navigate = skill (Characteristics.Intelligence.Total, true)
         Operate = skill (Characteristics.Agility.Total, true)
-        Parry = skill (Characteristics.'Weapon Skill'.Total, true)
+        Parry = defendingSkill (Characteristics.'Weapon Skill'.Total, true)
         Psyniscience = skill (Characteristics.Perception.Total, true)
         'Scholastic Lore' = skill (Characteristics.Intelligence.Total, true)
         Scrutiny = skill (Characteristics.Perception.Total, true)
@@ -615,16 +662,20 @@ creatureTable = ruleset
     {
         important = [Profile, Status, Attacks, 'Ranged attacks']
         defaultImage = "/systems/blackcrusade/daemon.svg"
+        takeDamage = changes
+        {
+            (root.Status.Wounds) = max (0, Status.Wounds - woundsFrom (amount, armourFromText (Status.Armour, struckLocation (attack)), damage, Status.'Toughness bonus'))
+        }
     }
     Profile = table
     {
         description = "Characteristics. Unnatural characteristics multiply the bonus; note them under Traits."
         tableLayout = layout { columns = 5  size = wide }
-        WS = integer { default = 35  valuedice = bcTest }
+        WS = integer { default = 35  valuedice = bcTest  defend = true }
         BS = integer { default = 35  valuedice = bcTest }
         S = integer { default = 35  valuedice = bcTest }
         T = integer { default = 35  valuedice = bcTest }
-        Ag = integer { default = 35  valuedice = bcTest }
+        Ag = integer { default = 35  valuedice = bcTest  defend = true }
         Int = integer { default = 30  valuedice = bcTest }
         Per = integer { default = 35  valuedice = bcTest }
         WP = integer { default = 35  valuedice = bcTest }

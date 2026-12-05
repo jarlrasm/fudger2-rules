@@ -16,6 +16,7 @@ Roll **Initiative** (REF + 1d10); highest goes first. A turn is a move (SPD metr
 3. **Damage**: roll the weapon's damage (melee adds the BODY bonus). Take off the SP of the location hit, then multiply: head x3, torso x1, limbs x1/2. Armour that is penetrated loses 1 SP. A blocking weapon or shield loses 1 reliability.
 4. **Critical wounds**: beat the defence by 7, 10, 13 or 15 for a simple, complex, difficult or deadly critical (+3, +5, +8 or +10 damage). On a random location roll 2d6 for where it lands (12 head, 11 head lesser, 9-10 torso, 6-8 torso lesser, 4-5 arm, 2-3 leg). Note it under Critical Wounds; it is stabilised and then treated with First Aid or Healing Hands.
 5. **Down**: at 0 HP or less a character is dying and rolls a **Death Save** each turn: a d10 under STUN, 1 harder for each earlier save. Stun effects call for a **Stun save**: a d10 under STUN, minus the penalty the effect names.
+6. **Resolving attacks**: in a session the attack and the defence roll against each other (Dodge/Escape, Athletics, Brawling, Melee or a blade or staff skill; creatures pick from their skills); beating the defence by 7 or more suggests a critical. The damage loses the SP of the location named in the attack, is multiplied for the location and comes off HP, and penetrated armour loses 1 SP. Add a critical's extra damage yourself.
 
 Non-lethal damage comes off Stamina. Bleeding, poison, fire and the other conditions are on the sheet with their effects.
 

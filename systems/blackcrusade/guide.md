@@ -51,6 +51,7 @@ Each endeavour of the warband is a **Compact**: one heretic is the **Anointed** 
 - **Damage**: the weapon's damage (plus Strength bonus in melee). The damage roll asks the target's armour on that location (less the weapon's Penetration) and Toughness bonus, and takes them off. Tearing weapons roll an extra die and drop the lowest.
 - **Zealous Hatred**: a natural 10 on a damage die. Roll 1d5 (the roll window's button) and apply that result from the critical table for the location and damage type, even if no damage got through.
 - Damage past 0 wounds is **critical damage**: read the critical effects by location and damage type. Targets may **Dodge** or **Parry**.
+- **Resolving attacks**: the gamemaster can ask the target to Dodge or Parry (creatures roll WS or Ag). Answer 0 to the damage roll's armour questions: on a hit the location's armour (less the Pen in the damage text) and the Toughness bonus come off the damage, the rest off Wounds and any excess goes to Critical damage.
 
 ## Hordes
 Masses of cultists, mutants and guardsmen are **Hordes**. A horde has **Magnitude** instead of Wounds. Each hit that does any damage takes 1 Magnitude; the attack result counts the hits, adding a weapon's Blast value; Zealous Hatred takes 1 more. A horde's attacks add 1d10 damage per 10 Magnitude, up to 2d10 (the sheet adds them). Once it has lost a quarter of its Magnitude, a horde that is not Fearless tests Willpower or breaks.

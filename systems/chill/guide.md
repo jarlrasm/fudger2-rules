@@ -15,6 +15,8 @@ Keep the table's tokens on a Case (Light and Dark counts). An envoy turns a Ligh
 ## Combat
 Initiative is a Reflexes check: better degrees act first (colossal, high, low, failure, botch). Attacks are specific checks with Close Quarters Combat (Stamina) or Ranged Weapons (Reflexes). A hit deals the weapon's damage; the Chill Master makes a better degree of success hurt more. Mark injury levels on the target's Stamina track.
 
+**Resolving attacks**: there is no defence roll. After a hit the weapon's damage is offered as it stands (add levels for a better success if you like); applying Injury ticks the target's injury boxes (a creature also loses 10 Stamina a level), and Stamina loss, such as unarmed blows, is entered as Stamina spent.
+
 ## Stamina and Willpower
 - Each injury level takes 10 from Stamina; at 0 the envoy is exhausted, and the sixth level is lethal. Rest restores spent Stamina; treatment heals one injury level at a time.
 - Facing the Unknown calls for a **fear check** against current Willpower. Failures and botches cause trauma (horror, terror or revulsion), each level taking 10 from Willpower and maybe a moment of panic, flight or retching. At 0 the envoy is overwhelmed. Integration heals trauma.

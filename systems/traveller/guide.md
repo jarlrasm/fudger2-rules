@@ -14,6 +14,7 @@ Roll **Initiative** (2d6 + DEX DM) to join the tracker. A round is 6 seconds: on
 1. Attack with Gun Combat (+DEX) or Melee (+STR) against 8. Add the attack's Effect to the weapon's damage.
 2. Armour subtracts from damage. The first hit comes off **END**; once END is 0, damage comes off STR or DEX (the player's choice). Two characteristics at 0 means unconscious, all three means dead.
 3. Medic checks and rest restore lost characteristics.
+4. **Resolving attacks**: the attack is judged against 8 (there is no defence roll). Applying damage adds the attack's Effect, takes off Armour, and takes the rest off END, then STR, then DEX (move points between STR and DEX by hand if the player chooses otherwise); creatures lose Hits.
 
 ## Ships and trade
 Starships are their own entity type (Spaceships) with Hull, Structure, Thrust and Jump. Jumps take a week. Travellers pay their way with freight, passengers and speculative trade, and the ship's mortgage is always due.

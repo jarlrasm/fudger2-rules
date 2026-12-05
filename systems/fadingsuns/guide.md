@@ -27,6 +27,7 @@ A feudal far future: noble houses, the Universal Church and the merchant guilds 
 - The troupe leader chooses who acts first, and each actor then chooses the next; characters with an initiative edge go first. The battle tracker's Initiative (d20 + Wits, +20 with an edge) is only a convenience for ordering tokens.
 - Attacks roll Melee, Fight or Shoot with the weapon's characteristic and goal modifier, ask the target's Resistance, and give damage = weapon damage + 1 per 2 VP left.
 - Energy shields block a hit whose damage lies between their low and high thresholds, using one charge.
+- **Resolving attacks**: the attacker still enters the target's Resistance; there is no defence roll. A success suggests the damage from the attack (weapon damage plus 1 per 2 VP left), ready to apply. Applying it takes it off Vitality, unless the target's energy shield blocks it and loses a charge.
 
 ## Vitality
 

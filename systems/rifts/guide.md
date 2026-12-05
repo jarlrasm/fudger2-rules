@@ -13,6 +13,7 @@ Rifts Earth, three centuries after the apocalypse: ley lines crackle with magic,
 - **Strike**: 1d20 + strike bonus; 5 or more hits. A natural 20 is a **critical** (double damage), or a natural roll in the character's Critical range (18-20 or 19-20 for some hand-to-hand skills); a natural 1 misses.
 - The defender can **parry** (free for trained fighters) or **dodge** (costs an attack). Ties go to the defender.
 - **Roll with impact** halves damage from explosions and falls; **pull punch** controls damage.
+- **Resolving attacks**: in a session the target can parry or dodge and holds on a tie; a critical rolls double damage dice. Applying damage reads M.D. from the damage roll: mega-damage comes off armor M.D.C. (or a creature's M.D.C.) and what gets through is 100 S.D.C. a point; S.D.C. damage can't hurt M.D.C. armor and otherwise comes off S.D.C., then hit points.
 
 ## Damage
 - **S.D.C.** (Structural Damage Capacity) goes first, then **hit points**. At 0 hit points a character is in a coma and dies at minus PE.

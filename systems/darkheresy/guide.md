@@ -28,6 +28,7 @@ A characteristic's **bonus** is its tens digit; Strength bonus adds to melee dam
 - **Damage**: roll the weapon's damage (add Strength bonus in melee; unarmed is 1d5-3 plus Strength bonus, Primitive), subtract the location's armour (less the weapon's penetration) and the Toughness bonus. What is left comes off **Wounds**. A natural 10 on a damage die is **Righteous Fury**: confirm with another attack test, then deal critical damage.
 - Damage past 0 wounds is **critical damage**, read on the critical tables by location and damage type.
 - Targets may **Dodge** (Agility) or **Parry** (Weapon Skill) once per turn.
+- **Resolving attacks**: the gamemaster can ask the target to Dodge or Parry (creatures roll WS or Ag); a hit takes the location's armour (less the damage roll's Pen) and the Toughness bonus off the damage, and the rest comes off Wounds, any excess going to Critical damage.
 
 ## Fate, corruption and insanity
 - **Fate points** return each session. Spend one to reroll a test (a failed test's roll window offers *Spend Fate: reroll* and takes the point off the sheet), add a degree of success, heal 1d5 wounds or act first; burn one permanently to survive certain death.
