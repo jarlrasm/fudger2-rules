@@ -26,6 +26,10 @@ Most heroes have 3 Health boxes; small monsters have 1 and bosses more. When eve
 
 A hero card has a normal **Attack**, a **Special action** used instead of it, and a **Bonus ability** that works by itself. Equipment cards say when they help (always, once per fight, once per adventure). Skills help in exploration. A **pet** has its own small card with dice, Health and an ability, and acts on its owner's turn. Monster cards list their dice, Health and abilities; make monsters scary but beatable, and let the heroes win most fights.
 
+## Making a hero
+
+A player picks a hero card, or an older player builds a hero: 4 dice shared among Melee, Ranged, Magic and Armor, where the first Ranged die and the first Magic die cost 2 dice each; 3 Health boxes; a normal attack, a special action and a bonus ability agreed with the gamemaster; one health potion. The **Character (wizard)** entry in the add menu walks through it, offering the `Hero cards` in the campaign's libraries (the built-in library has six simple ones). Hero Kids has no levels or experience, so there is no level up wizard: heroes grow by finding equipment cards and potions.
+
 ## Sheet fields that matter
 
 `Dice pools` (Melee, Ranged, Magic, Armor with their Attack, Defend and Test rolls), `Health` (Health boxes, Damage, Potions), `Hero` (Attack, Special action, Bonus ability) and `Turn` (Initiative). Monsters and pets have the same dice and a Health number with Damage taken.

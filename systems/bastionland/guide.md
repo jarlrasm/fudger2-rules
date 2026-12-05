@@ -6,6 +6,8 @@ The players are Debtors in Bastion, an endless city of electric wonders, bureauc
 ## Making a Debtor
 Roll 3d6 for STR, DEX and CHA in order (two may be swapped), a d6 for HP and a d6 pounds. The lowest and highest abilities (Career index on the sheet) find the Failed Career. It gives a starting kit, and its two tables give more by the Debtor's pounds and HP: fewer pounds and less HP mean stronger gifts. The career's questions colour the character.
 
+The Create character wizard does this in order: abilities, one swap, HP and pounds, the Failed Career (from the library's Failed Careers, whose kit and tables it reads, or written in from the book when the library has none), the creditor, and a description. There is no advancement wizard: Debtors gain no levels or experience and change only through Scars and what they find.
+
 ## Saves
 Most actions just happen. Call for a **save** only when there is a risk: **d20 equal to or under STR, DEX or CHA** (the Save column). A 1 always succeeds, a 20 always fails.
 - STR: muscle, endurance, poison and sickness. DEX: speed, stealth, aim, acting first. CHA: persuasion, command, nerve, keeping your mind.

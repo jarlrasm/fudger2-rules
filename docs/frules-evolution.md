@@ -59,7 +59,7 @@ There is no static typing. Types show up in two places only:
 | Property access | `expr.Field` on any record |
 | `let … in` | Supported from December 2026 (section 10) |
 | Strings | No escapes, no `"` inside, no interpolation |
-| Comments | None. The corpus has no comments at all, because there is no comment syntax. |
+| Comments | None. The corpus has no comments at all, because there was no comment syntax. `//` comments have since been added (3.2). |
 
 Built-in functions: `map`, `filter`, `fold`, `first`, `item`, `count`, `sort` (numbers only), `reverse`, `concat`, `combine` (joins changes), `toList`, `sum`, `max`, `min`, `mod`, `abs`, `not`, `contains`, `toLower`, `split`, `replace`, `toString`, `toInt`, `numberIn`, `withSign`, `pluralOf`, `firstOr`, `valueAt`, `intValueFromEnumString`, `ask`, `raises`, `distance`, `distances`, `campaignRule`, `bonusFrom`, `bonusWithValue`, `visibleIf`. Missing: `find`, `any`, `all`, `sortBy`, `groupBy`, `join`.
 
@@ -130,7 +130,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. Later features (switch bodies, functions that build `changes`, tests) use it.
 10. **Use case.** `pf2Result` in `pf2e/core.frules` works out `natural + bonus` once and the degree of success once.
 
-### 3.2 Comments and documentation comments — **Small.**
+### 3.2 Comments and documentation comments — **`//` built. `///` doc comments not wanted.**
 
 1. **Problem.** There is no way to explain a rule in the file itself.
 2. **Today.** No comment syntax at all.
@@ -140,14 +140,16 @@ Each proposal gives the brief's ten points in a compact form.
    /// The character's initiative: Dex plus any bonus.
    initiative (char) = char.Dex + char.InitiativeBonus
    ```
-5. **Semantics.** `//` is whitespace. `///` lines attach to the next assignment as its documentation.
+5. **Semantics.** `//` is whitespace. `///` lines attach to the next assignment as its documentation. **Built (December 2026):** `//` and `///` are both comments, wherever whitespace may go, and `#include` is followed only when it starts its line, so a commented-out include is ignored. `///` is only a comment: it isn't attached to anything (see the decision below).
 6. **Fit.** Neutral. Doc comments let the REPL, the editor's autocomplete and an MCP tool describe user functions as they already describe built-ins (`Builtins.documented`).
 7. **Complexity.** Low for `//`, which only replaces `spaces` in the parser. Medium for `///`, which needs a field on `Assignment`.
 8. **Compatibility.** `//` must not break strings or URLs. Strings are lexed first, so `"https://…"` is safe.
 9. **Depends on.** Nothing. Good errors (3.9) would use the same position data.
 10. **Use case.** Explaining a house rule or an edition difference next to the formula it changes.
 
-### 3.3 String interpolation — **Small.**
+**Decision** (December 2026): the user doesn't want `///` doc comments. `//` comments stay, as plain whitespace; nothing attaches them to definitions, and tools describe user functions without them.
+
+### 3.3 String interpolation — **Small. Built.** The corpus had no string with a brace, and a corpus test keeps it that way for any brace that is not an interpolation.
 
 1. **Problem.** The 1,593 `+ toString (…) +` chains.
 2. **Today.** Not supported.
@@ -160,7 +162,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing.
 10. **Use case.** `Text = "{successes} successes, {banes} banes"` in Year Zero rolls.
 
-### 3.4 Better list operations — **Small. All are expressible today.**
+### 3.4 Better list operations — **Small. Built.**
 
 1. **Problem.** `count (filter …)` 385 times and `first (filter …)` 21 times; sorting records needs `fold`.
 2. **Today.** `map`, `filter`, `fold`, `sum`, `sort` (numbers), `count`, `first`, `firstOr`, `concat` and `reverse` exist.
@@ -173,7 +175,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing.
 10. **Use case.** `any ((c)->c.Name == "Prone", Conditions)` instead of `count (filter (…)) > 0`.
 
-### 3.5 Named arguments and default parameters — **Small to medium.**
+### 3.5 Named arguments and default parameters — **Small to medium. Built.** A default becomes `let x = orElse (x as given, default)` inside the function, and named arguments are put in place once the whole system is parsed. A missing argument without a default is a checker warning, not yet an error.
 
 1. **Problem.** Ten positional parameters, bare `true`/`false` arguments, and arguments that go missing without anyone noticing.
 2. **Today.** Positional only. Missing arguments are silently unbound.
@@ -190,7 +192,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Source positions (3.9), for a useful message.
 10. **Use case.** `skillDice (n1, a1, n2, a2, n3, a3, sr, penalty, fate)` in `tde5/tde5.frules` becomes readable at each call.
 
-### 3.6 Optional values — **Small. Partially supported.**
+### 3.6 Optional values — **Small. Built** (`orElse`, `has` and `nothing`; `case nothing` waits for `switch` in Horizon 2).
 
 1. **Problem.** Missing data is represented by `""`, `0`, empty lists, and the evaluator's own "no value".
 2. **Today.** frules already has an absent value: `first ([])`, a missing field and a failing expression all give "no value". `firstOr`, `valueAt`, and the way `max`, `min` and lists skip absent items are built around it.
@@ -221,6 +223,8 @@ Each proposal gives the brief's ten points in a compact form.
 
 ### 3.8 Better errors — **Medium. A prerequisite for much else.**
 
+**Status:** the load-time checker is built (unknown names, unknown functions, argument counts, named arguments, unknown fields of `{ }` records), and so are positions on assignments and a source map: splicing an include leaves `//@file "<url>" <line>` comments that parse errors and warnings read back to name the file and line. Enum literals, absent values in arithmetic and keeping evaluation errors are not.
+
 1. **Problem.** Most failures are silent, and parse errors are hard to read.
 2. **Today.** Parse errors give a row and column in the spliced text and raw parser terms (`ExpectingSymbol`). Evaluation errors have a field path and five problem kinds (`Interpreter/Error.elm`), and are usually swallowed into "no value".
 3. **Missing.** Source positions in the syntax tree; a source map from spliced text back to file and line; errors that are kept instead of swallowed.
@@ -233,7 +237,7 @@ Each proposal gives the brief's ten points in a compact form.
 6. **Fit.** Essential for a language whose users aren't programmers.
 7. **Complexity.** Medium to high: every pass carries positions.
 8. **Compatibility.** Full. The checker starts as warnings.
-9. **Depends on.** Nothing. Named arguments, enums, constraints and `///` docs all depend on it.
+9. **Depends on.** Nothing. Named arguments, enums and constraints depend on it.
 10. **Use case.** A typo `'Abilty scores'.Str` today silently gives nothing. It should say which file, line and table.
 
 ---
@@ -401,7 +405,7 @@ A "policy" is a predicate plus an outcome. That is a function returning a record
 
 Structural typing already gives it: any record with `HP` and `MaxHP` works with `heal`. The useful part of a trait is the *documentation* and the *check* that a record has the fields. Both come from a template used as a shape (4.1), plus the checker. Declaring `implements` would add nominal typing to a language that has none.
 
-### 5.4 Dependency graphs — **Tooling, not syntax. Partially supported.**
+### 5.4 Dependency graphs — **Tooling, not syntax. Built, except drawing.**
 
 The expression tree already holds every dependency, and `Memo.callGraph` already computes function calls. What's missing is a pass that works out, for every field, the fields it reads, so that tools can:
 - report cycles between fields (today only direct self-reference is refused);
@@ -411,11 +415,20 @@ The expression tree already holds every dependency, and `Memo.callGraph` already
 
 This needs no new syntax. It becomes more precise with `let` (local names stay local) and with source positions.
 
-### 5.5 Feature-based composition — **Mostly supported; one gap.**
+**Status: built** (December 2026), in `Web/GameSystemParser/src/Dependencies.elm`. For every field and top-level definition it works out what the formulas name, resolving names the way evaluation does (own record, enclosing tables, top level), with `let` bindings, lambda parameters and record fields kept local. A function given the sheet or part of it (`heal (characterTable)`) is followed: each function is summarised once as the paths it reads from each parameter, worked out to a fixed point over the call graph, so the fields it reads count for the caller. From that:
+- `cycles` finds circles among fields' `value`s (and top-level constants) with Kosaraju's algorithm; other options, such as `visible`, and recursive functions are left out because they don't loop when evaluated;
+- `unused` lists top-level definitions not reachable from the system block or a test, where reaching a ruleset reaches all its fields;
+- `dependents` answers "what depends on Dex?" transitively, including what reads Dex's own fields.
+
+The REPL has `:reads`, `:dependents`, `:cycles` and `:unused`. Drawing the graph is left for later: the data is there, but it needs a page.
+
+### 5.5 Feature-based composition — **Supported. `replace` built.**
 
 Extensions (registered in `rules.json`), same-name merging, `campaignRules` and `removedLibraries` already give optional mechanics, house rules and editions. The gap is **override**: merging only adds, so an extension can't replace a function or remove a list item. Proposal: `replace name = …` at top level, which replaces instead of merging, and is reported by the checker if nothing was there to replace. The `include … optional { … }` syntax from the brief isn't needed: optional parts are extensions, chosen per campaign.
 
-### 5.6 Tests in frules — **Major capability.**
+**Status: built** (December 2026). `replace name = …` at the top level throws away every earlier definition of the name, and a `replace` with nothing before it is a parse error naming it, so it needs no checker. The rules corpus test now reads each extension after its base system, as the app does.
+
+### 5.6 Tests in frules — **Built: `given`, `holds` and `after`.**
 
 1. **Problem.** System tests are written in Elm (`Web/tests/SystemWizards/*.elm`), which rule authors don't write.
 2. **Proposal.**
@@ -429,13 +442,36 @@ Extensions (registered in `rules.json`), same-name merging, `campaignRules` and 
 3. **Property tests.** `forAll` over generated entities is attractive, but generating valid sheets for 234 systems is hard. Defer it until example tests are used.
 4. **Depends on.** Changes (5.1), and checks (4.2), whose `holds` field tests reuse.
 
+**Status: built** (December 2026), in `Web/GameSystemParser/src/RuleTests.elm`. A top-level `'Name' = test { … }` takes:
+- `given`: a record of stored values, written as button targets are (`{ Damage = { Hurt = { realvalue = 1 } } }` for a slot), set on a fresh sheet. A field the sheet doesn't have breaks the test rather than being ignored.
+- `holds`: the condition. It reads the given sheet by its ruleset's name, as fields do.
+- `after (change)`: the whole sheet worked out again with the change applied to the given values, computed fields included. Several `after`s in one `holds` each start from the given values, so two changes can be compared; `combine` chains them.
+- `sheet = "creatures"`: another entity type than `characters`.
+
+A test passes, fails (`holds` is false) or is broken (a value can't be worked out, a change targets a missing field, `holds` isn't true or false), and a broken test says why. `RulesCorpusTests` runs every system's tests, extensions after their base, so a failing frules test fails the app's test suite; the REPL runs them with `:tests`. Fudge has the first three. `after` is a form the test runner replaces before evaluating, not a built-in, so it can't be used in a sheet.
+
+Left out until checks (4.2) are merged: a test that a change is refused because a check fails. Property tests (`forAll`) remain deferred.
+
 ### 5.7 Explainable expressions — **Already supported; improve, don't redesign.**
 
-"Why is this number?" (`Interpreter/Explain.elm`) derives explanations from the expression tree: sums split into labelled terms, terms can be followed into their own formulas, and function arguments are traced back to their source. Provenance doesn't need storing; the tree is enough. Improvements come from the other features: `let` names label terms (already done), doc comments can describe terms, and source positions can link to the rule.
+"Why is this number?" (`Interpreter/Explain.elm`) derives explanations from the expression tree: sums split into labelled terms, terms can be followed into their own formulas, and function arguments are traced back to their source. Provenance doesn't need storing; the tree is enough. Improvements come from the other features: `let` names label terms (already done), and source positions can link to the rule.
 
-### 5.8 Simulation — **Experimental. Keep it out of the core.**
+**Status:** describing terms with `///` doc comments is dropped: the user doesn't want doc comments. Source positions now exist, so linking a term to its rule is possible, but not built.
 
-The roll prompt already estimates odds by evaluating a roll's lambda over many throws (`Web/src/Data/Odds.elm`, which can sample). Combat simulation needs changes (5.1), record update (3.7) and tests (5.6), and then can be a *tool* over the language: run `changes` repeatedly on copies of entities and collect results. It needs no new syntax. Revisit it once changes and tests exist.
+### 5.8 Simulation — **Experimental. Keep it out of the core. Design only.**
+
+The roll prompt already estimates odds by evaluating a roll's lambda over many throws (`Web/src/Data/Odds.elm`, which can sample). Combat simulation needs changes (5.1), record update (3.7) and tests (5.6), and then can be a *tool* over the language: run `changes` repeatedly on copies of entities and collect results. It needs no new syntax.
+
+**Design note** (December 2026; not built). Changes and tests now exist, so the pieces a simulator needs are in place:
+
+- **State is entity data.** A simulated entity is an `EntityData` copy: the sheet's stored values. Nothing in a campaign changes. A round is a list of steps, each a function the rules already have, such as `attack (characterTable, target)` returning a roll, or `takeDamage` and `heal (characterTable)` returning changes.
+- **A step applies changes the way a test's `after` does.** `RuleTests` already evaluates a change against one entity, turns it into updates with `Changes.toUpdates` and applies them with `Character.setValues`. A simulator runs that in a loop: evaluate the step on the current copy, apply its changes, and continue from the new copy. Changes that name another entity (the target of an attack) need a second `root`, such as `target.`; that is the one language addition simulation would ask for, and it can wait until a system needs it.
+- **Dice come from one seeded source.** Rolls inside a step are `Dices` values. Instead of the roll window, the simulator throws them with `Data.Dice.rollAll` under a `Random.Seed`, as `Odds` does when it samples, and feeds the throws to the roll's lambda. One seed per run makes runs repeatable, and the seed is shown so a surprising run can be replayed.
+- **Many runs, then a tally.** Like `Odds.stepBy`, the simulator runs a few hundred fights at a time between frames so the page stays responsive, and tallies a result the author picks (`holds`-style expressions over the final copies: who is still standing, rounds taken, damage dealt) into the same `Odds` shape the roll prompt draws as bars. A stop condition (`until = …`) and a round limit end each run.
+- **It is a tool, not syntax.** The question would be written in frules as a record in the REPL or a tool page: `simulate { sides = [characterTable, creatureTable]  round = …  until = …  measure = … }`, with no new keyword in rule files. Nothing evaluates it on a sheet, so it can't slow sheets down.
+- **Where it would live.** The loop is pure Elm next to `RuleTests.elm` in `GameSystemParser/src`, with sampling and the seed in `Web/src` beside `Data.Odds`, since `Random` and the job stepping are already there. A first version only needs one side against one fixed target.
+
+The risk is cost: a DnD sheet is deep, and a fight evaluates it many times per round. `after` works out the whole sheet; a simulator should read only the fields a step needs, which the dependency analysis (5.4) can tell it in advance.
 
 ---
 
@@ -472,13 +508,11 @@ There is one way to do each thing:
 A system written with everything in Horizons 1 and 2 still reads as frules:
 
 ```
-/// A wound track of 0 to 3.
 wounds = integer { minvalue = 0  maxvalue = 3  editable = live }
 
 damageType = string { keys = ["Physical", "Fire", "Cold"] }
 
 Combat = {
-    /// The result of an attack roll against a target number.
     attack (bonus, natural, target = 0) =
         let
             total = natural + bonus
@@ -514,12 +548,11 @@ Conventions kept: whitespace between fields, `name { … }` for records and temp
 
 ```
 let (done) ──────────────────────┐
-comments (//) ── doc comments ───┤
+comments (//) ───────────────────┤
 list built-ins                   │
 interpolation                    │
 source positions ─┬─ good errors / load-time checker
                   ├─ named & default arguments
-                  ├─ doc comments
                   └─ enums (exhaustiveness) ── switch extensions
 record update ─────────────┐
 qualified calls (modules)  │
@@ -528,7 +561,7 @@ constraints ── checks ─────┼── changes ── tests ── s
                            └──────┴── dependency tooling, explain improvements
 ```
 
-- **Source positions** are the most important prerequisite: errors, named arguments, the checker and doc comments all need them.
+- **Source positions** are the most important prerequisite: errors, named arguments and the checker all need them.
 - **Changes** exist for buttons. Finishing them (refusals, wizards, pushes) is the key Horizon 2 step: enforcing checks, tests and simulation all build on them.
 - `let`, `//` comments, the list built-ins and interpolation have no dependencies and can ship one at a time.
 
@@ -541,12 +574,12 @@ constraints ── checks ─────┼── changes ── tests ── s
 | Order | Feature | Benefit | Complexity |
 |---|---|---|---|
 | 1 | `let … in` | Names, less repetition, better explanations | Low (**done**) |
-| 2 | `//` comments, then `///` docs | Rules can explain themselves | Low |
-| 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low |
-| 4 | String interpolation | Removes the `toString` chains | Low (after a corpus scan) |
-| 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
-| 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium |
-| 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium |
+| 2 | `//` comments (**done**; `///` docs not wanted) | Rules can explain themselves | Low |
+| 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low (**done**) |
+| 4 | String interpolation | Removes the `toString` chains | Low (**done**) |
+| 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium (**done**) |
+| 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium (**done**) |
+| 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium (**done**) |
 
 ### Horizon 2: expressive power
 
@@ -564,11 +597,11 @@ constraints ── checks ─────┼── changes ── tests ── s
 
 | Order | Feature | Depends on | Complexity |
 |---|---|---|---|
-| 1 | Tests in frules | Changes, checks | Medium |
-| 2 | Dependency tooling (cycles, unused, "what depends on") | Positions | Medium |
-| 3 | Explanation improvements (doc comments, links to source) | Docs, positions | Low |
-| 4 | `replace` for overriding in extensions | Checker | Low |
-| 5 | Simulation as a tool | Changes, tests | High; experimental |
+| 1 | Tests in frules (**done**: `given`, `holds`, `after`; checks wait for H2) | Changes, checks | Medium |
+| 2 | Dependency tooling (cycles, unused, "what depends on") (**done**, in the REPL) | — | Medium |
+| 3 | Explanation improvements: links to source (doc comments not wanted) | Positions | Low |
+| 4 | `replace` for overriding in extensions (**done**) | — | Low |
+| 5 | Simulation as a tool (design note in 5.8) | Changes, tests | High; experimental |
 
 Not recommended: a separate `type` keyword, decimals, generics, traits with `implements`, `policy`, `match` with `=>`, `Option`/`Result` wrapper types, and `include … optional` syntax. Each would be a second way to do something the five concepts already do.
 
@@ -604,4 +637,4 @@ Not recommended: a separate `type` keyword, decimals, generics, traits with `imp
 
 ### Next after `let`
 
-`//` comments: also independent and low-risk, and they give a 150,000-line corpus its first way to explain itself.
+`//` comments, also independent and low-risk, have since been built too. Next are the list built-ins (`find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has`).

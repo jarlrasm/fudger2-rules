@@ -13,7 +13,7 @@ Both sides roll their skill. The one with the better margin of success wins.
 2. An attack rolls the weapon skill. The defender may then roll an active defence: Dodge, Block or Parry. Success avoids the hit.
 3. Damage is rolled from the weapon (based on ST for muscle weapons). Subtract the Damage Resistance of the hit location. What is left comes off HP. Cutting and impaling wounds hurt more.
 4. Below 1/3 HP a character moves and dodges at half. At 0 HP they roll HT each turn to stay conscious, and at -1 x HP they roll HT to avoid death.
-- In a session, the gamemaster can ask the target to **Dodge**, **Block** or **Parry** after a hit; a successful defence stops it unless the attack was critical. Applied damage loses torso DR (DR for creatures) before it comes off hit points; apply wounding multipliers to the amount yourself.
+- In a session, the gamemaster can ask the target to **Dodge**, **Block** or **Parry** after a hit; a successful defence stops it unless the attack was critical. Damage rolls name their type, such as "9 cut". Applied damage loses torso DR (DR for creatures), then the wounding multiplier for the torso (cut and pi+ ×1.5, imp and pi++ ×2, pi- ×½, at least 1 if any got through) before it comes off hit points.
 
 ## Movement
 A turn is one second, and a hex is one yard. `Move` under Encumbrance (Basic Move, lowered by the load) is how many hexes a character can move in a turn.

@@ -27,8 +27,11 @@ Using an Arcanum is an action. Each does one strange thing; some have limited us
 ## Enemies
 Monsters have HP, Armour, STR/DEX/WIL and an attack die. **Morale**: a group saves WIL when it has lost half its number (a lone enemy at 0 HP); fail and it flees. **Detachments** are twenty or more fighting as one: their attacks on individuals are enhanced, individuals' attacks on them impaired unless Blast. First reactions: the character in front saves WIL to avoid a bad one.
 
+## Making a character
+The Create character wizard rolls 3d6 STR, DEX and WIL in order, offers one swap, rolls a d6 for HP, then offers the starting packages in the library (type Starting Packages) whose highest-score range and HP match. With none in the library, the player looks the package up in the book and fills it in.
+
 ## Advancement
-After surviving expeditions a character rises in level. Use the Level up roll: a d20 for each ability, +1 where it beats the score, and a d6 more max HP.
+Levels are Novice, Professional (after the first expedition), Expert (three more), Veteran (five more, and an apprentice taken on) and Master (one more with an apprentice of Expert level). Count Expeditions on the sheet and note the apprentice. When a level is due, the sheet shows a Level up wizard: a d20 for each ability, +1 where it beats the score, and a d6 more max HP. The Level up roll does the same rolls without changing the sheet.
 
 ## Other rolls
 A **luck roll** is a d6: high favours the players. Falls and blasts deal d4 to d12, d20 only for something extraordinary.

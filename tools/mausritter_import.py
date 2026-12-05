@@ -3,8 +3,8 @@
 Isaac Williams and Losing Games publish the Mausritter System Reference
 Document under Creative Commons Attribution 4.0 International, as Markdown at
 https://mausritter.com/srd/mausritter-srd-2.3.1.md. This reads its gear,
-weapons, armour, treasure, magic swords, spells and creatures and writes
-items, spells and creatures. The five common Conditions are written in our
+weapons, armour, treasure, magic swords, spells, backgrounds and creatures
+and writes items, spells, backgrounds and creatures. The five common Conditions are written in our
 own words, since the SRD names them without listing their cards.
 
     python3 -I tools/mausritter_import.py mausritter-srd-2.3.1.md systems/mausritter/mausritter.json
@@ -208,6 +208,27 @@ def items():
     return [entity("Items", e["name"], e["description"], "mrItem", {"Stats": e["stats"]}) for e in found.values()]
 
 
+def background_item(text, spell_names):
+    text = clean(text)
+    if text.startswith("Spell:"):
+        wanted = text[len("Spell:"):].strip().lower()
+        return next(n for n in spell_names if n.lower() == wanted)
+    if text.startswith("Hireling:"):
+        return text
+    return re.sub(r"\s*\((?:Light|Medium|Heavy)(?: armour)?(?:, d\d+(?:/d\d+)?)?\)$|\s*\(as rations\)$", "", text)
+
+
+def backgrounds():
+    spell_names = [e["name"] for e in spells()]
+    found = []
+    for row in table_rows(section("Backgrounds", 2)):
+        hp, pips, name = int(row[0]), int(row[1]), clean(row[2])
+        a, b = background_item(row[3], spell_names), background_item(row[4], spell_names)
+        description = "HP " + str(hp) + " and " + str(pips) + " pips. Starts with " + clean(row[3]) + " and " + clean(row[4]) + "."
+        found.append(entity("Backgrounds", name, description, "mrBackground", {"Background": {"HP": hp, "Pips": pips, "Item A": a, "Item B": b}}))
+    return found
+
+
 def spells():
     found = []
     for row in table_rows(section("List of spells", 2)):
@@ -283,10 +304,10 @@ def conditions():
 
 library = {
     "name": "Mausritter",
-    "description": "Gear, weapons, armour, treasure, magic swords, spells and creatures from the Mausritter System Reference Document " + VERSION + " by Isaac Williams and Losing Games, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Converted from https://mausritter.com/srd/. The Condition cards are written by Fudger. This work is based on Mausritter, a product of Losing Games and Isaac Williams.",
+    "description": "Gear, weapons, armour, treasure, magic swords, spells, backgrounds and creatures from the Mausritter System Reference Document " + VERSION + " by Isaac Williams and Losing Games, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Converted from https://mausritter.com/srd/. The Condition cards are written by Fudger. This work is based on Mausritter, a product of Losing Games and Isaac Williams.",
     "url": "/systems/mausritter/mausritter.json",
     "gamemaster": "",
-    "entities": items() + spells() + creatures() + conditions(),
+    "entities": items() + spells() + backgrounds() + creatures() + conditions(),
 }
 
 Path(OUT).write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

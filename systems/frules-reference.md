@@ -15,6 +15,7 @@ TypeName = constructor { field = value  other = value }
 - `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
+- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. A commented-out `// #include` is not followed: an include must start its line. Errors and warnings in an included file name that file and its own line, such as "Line 12 of /systems/pf2e/core.frules".
 
 ## Names
 
@@ -27,7 +28,7 @@ TypeName = constructor { field = value  other = value }
 | Kind | Syntax |
 |---|---|
 | Integer | `3`, `-2`, `+6` |
-| String | `"Fair"` (no escapes, no `"` inside) |
+| String | `"Fair"` (no escapes, no `"` inside), `"{successes} successes"` (see [Text with values in it](#text-with-values-in-it)) |
 | Bool | `true`, `false` |
 | List | `["a", "b"]`, `[1d20, 1d6]`, `[]` |
 | Dice | `1d20`, `2d6+1`, `3d6-2`, `4df` (Fudge dice). Max 50 dice. |
@@ -53,6 +54,18 @@ TypeName = constructor { field = value  other = value }
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
 
+### Text with values in it
+
+An expression in braces inside a string is worked out and written into the text, as `toString` writes it:
+
+```
+Text = "{successes} successes, {banes} banes"
+Summary = "{natural + bonus} vs DC {dc}"
+Attack = "Attack {withSign (bonus)}"
+```
+
+`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`.
+
 ### Defining functions
 
 ```
@@ -66,6 +79,25 @@ A parameterless assignment like `fudgevalues = ["Terrible", "Poor"]` is a consta
 
 A name can't refer to itself: an option such as `visible = if magus then visible else none`, a parameter named after the option it sets (`strike (reach) = custom { Hit = modifier { reach = reach } }`) and a record field named after a parameter (`{ text = text }`) are parse errors that name the place. Put the choice in a top-level function, or name the parameter something else.
 
+### Default and named arguments
+
+A parameter can have a default, written `name = value`. Parameters with defaults usually come last:
+
+```
+weaponDamage (dice, kind = "slashing", magical = false) =
+    dice + " " + kind + (if magical then " magic" else "")
+```
+
+A call can leave them out, or name any argument after the positional ones:
+
+```
+weaponDamage ("2d6")                        // "2d6 slashing"
+weaponDamage ("2d6", magical = true)        // "2d6 slashing magic"
+weaponDamage (magical = true, dice = "1d8") // named, in any order
+```
+
+A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
+
 ### Name resolution
 
 A reference is looked up in the current table first, then each enclosing table, then the top level. So inside `Damage = table { ... }`, `Hurt.realvalue` refers to the sibling field, and `'Ability scores'.'Con'.Modifier` inside the character ruleset reaches across to another table. `characterTable` (the ruleset's own name) refers to the whole current entity, which is how DND passes the character into helper functions.
@@ -74,9 +106,44 @@ A reference is looked up in the current table first, then each enclosing table, 
 
 <!-- builtins -->
 
-Built-in references: `character`, `campaign`, `live`, `editor`, `none` (used as option values), `secondary` (the entity's attached library items), `library` (the campaign library), `cards` (the campaign's card decks, see [Card decks](#card-decks)).
+Built-in references: `character`, `campaign`, `live`, `editor`, `none` (used as option values), `nothing` (no value, see [Lists and missing values](#lists-and-missing-values)), `secondary` (the entity's attached library items), `library` (the campaign library), `cards` (the campaign's card decks, see [Card decks](#card-decks)).
 
 From `common.frules`: `compare (a, b)`, `nameAndDescription (name, description)`, `entityTypeDescription (name, singular, forEncounters, image, secondaries)`.
+
+### Lists and missing values
+
+`find`, `any`, `all`, `sortBy` and `groupBy` take a lambda and a list:
+
+```
+prone = any ((c)->c.Name == "Prone", Conditions)
+heaviest = first (reverse (sortBy ((i)->i.Weight, Gear)))
+byKind = groupBy ((s)->s.Kind, Spells)
+spellList = join (", ", map ((s)->s.Name, Spells))
+```
+
+`groupBy` gives a list of `{ Key  Items }` records in the order each key first appears, so `map ((g)->g.Key + ": " + toString (count (g.Items)), byKind)` lists each kind with how many spells it has.
+
+A value can be missing: a field that isn't there, a field of a record that isn't there, the first item of an empty list, `find` with no match, an argument left out of a call, and `nothing`. A missing value is left out of lists, `+` and `-` treat it as nothing to add, and `max` and `min` skip it. Test for it with `has (x)` and give a fallback with `orElse (x, fallback)`:
+
+```
+ac = orElse (first (secondary.Armour).data.AC, 10)
+damage = orElse (character.Weapon.Damage, 0)
+bonus (n, extra) = if has (extra) then n + extra else n
+```
+
+`orElse` keeps `0`, `false` and `""`; only a missing value falls back. Use `nothing` for "no value" in your own functions, not `none`, which means hidden or not editable as an option value.
+
+### Warnings
+
+When rules load, a checker looks for mistakes that would otherwise only show as an empty value. It never stops the rules from loading. The rules REPL shows its warnings next to Compile, and the system editor shows them after a save. Each warning gives the file and line where the assignment it is in starts:
+
+- ``Unknown name `Strenght` ``: a name defined nowhere in the system, and not a parameter, a built-in reference or an option word such as `wide` or `hidden`.
+- ``Unknown function `frob` ``: a call to a function that neither the rules nor the built-ins define.
+- `` `f` takes 1 argument but is given 2`` and `` `f (a, b, c)` is missing b, c``: a call to a function of the rules with too many arguments, or without arguments that have no default.
+- `` `f` has no parameter `d` ``: a named argument the function doesn't have. Built-in functions take no named arguments.
+- `` `r` has no field `Strength` ``: reading a field that a record written as `{ ... }` doesn't have.
+
+A name counts as known when it is defined anywhere in the system, so a name from another table is not a warning even where it would have no value.
 
 ## Dice
 
@@ -227,8 +294,11 @@ Weapon lists that come from `secondary` have no rolled fields, so each system bu
 When an attack is used on a token in a running session, Fudger can carry it through to the target's sheet. The gamemaster gets a pop-up with the roll, a suggested outcome and buttons to confirm it, to let the target defend, or to cancel. After a hit, whoever plays the attacker is asked to roll damage, and the gamemaster applies it. Each step only suggests; the gamemaster decides. A system takes part when the target's `rulesetConfiguration` has `defence` or `takeDamage`; other systems roll attacks as before.
 
 - `defence = <expr>` in `rulesetConfiguration`: a number that answers the attack roll's `ask`, so the attacker is not asked for a difficulty. D&D: `defence = Basics.'Armour Class'`.
-- `defend = true` on a rolled field makes it a defence the gamemaster can ask for, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence, so Fudge offers any skill or attribute. It may be an expression: `defend = kind == "melee"`.
-- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical") and `attack` the attack roll's text, for hit locations. Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `defend = true` on a rolled field makes it a defence. When the gamemaster lets the target defend, whoever plays the target picks one of them and rolls it, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence. It may be an expression: `defend = kind == "melee"`. When a sheet's rules resolve attacks (`takeDamage`) without a fixed `defence`, its meta view has a **Defence** tick on each row: when a sheet has ticks, exactly the ticked rows are its defences; with none, the rules' defences are used.
+- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
+- `opposedRolls = true` in `rulesetConfiguration`: attacks on this target and its defences roll without asking for a difficulty, and `combatOutcome` compares the two rolls. Fudge uses it.
+- `automaticDamage = <expr>` in the attacker's `rulesetConfiguration`: the damage of a hit, worked out without a damage roll, from `outcome` and `degree` (the `Degree` of the outcome). The gamemaster sees it ready to apply and can change it. Fudge: `automaticDamage = max (1, degree)`.
 - `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
 - The damage roll is the attack row's rolled field named like "Damage", else its other rolled field that is not a defence, else dice written in a "Damage" text. When it `ask`s with named levels, the level matching the confirmed outcome is picked.
 
@@ -855,13 +925,28 @@ spellStats = ruleset { rulesetConfiguration = { defaultImage = "/images/spell.sv
 characterTable = ruleset { Spells = list { source = secondary.Spells  singular = "Spell"  editable = character } }
 ```
 
-Lists only grow when they merge, so an extension can't take an item out of a base list. To swap a built-in library for another, list the old path in `removedLibraries` and the new one in `libraries`:
+Lists only grow when they merge, so an extension can't take an item out of a base list without replacing the whole list (see [Replacing a definition](#replacing-a-definition)). To swap a built-in library for another, list the old path in `removedLibraries` and the new one in `libraries`:
 
 ```
 Fudge = system { removedLibraries = ["/systems/Fudge/gear.json"]  libraries = ["/systems/Fudge/extensions/scifi-gear.json"] }
 ```
 
-Register it under its base system in `rules.json`:
+### Replacing a definition
+
+Merging only adds. To override a base system's function, list or record instead, write `replace` before the name at the top level of the file. Everything of that name written before it is thrown away, and the new definition takes its place:
+
+```
+replace woundFromPoints (points) = if points >= 6 then "Out" else "Fine"
+
+replace spellPotencies = ["Weak", "Strong"]
+```
+
+- The new definition may take other parameters than the old one.
+- Definitions of the name written after the `replace` merge with the replacement as usual.
+- An extension is read after its base system, so it can replace anything the base defines. When nothing of that name comes before the `replace`, the file doesn't load, and the error names it: `replace malus: there is no malus before it to replace`.
+- Only whole top-level definitions can be replaced. To change one field of a ruleset, replace the function or template that field calls.
+
+Register an extension under its base system in `rules.json`:
 
 ```json
 {
@@ -881,3 +966,38 @@ A large system can be split into files that the entry file pulls in with `#inclu
 `library.'TypeName'` is a list of `{ name, data }` for every library item of that type in the campaign. `data` holds the item's ruleset values, e.g. `x.data.classStats.Stats.HitDie`. Items attached to the entity, `secondary.'TypeName'`, have the same `data`.
 
 A field nobody typed into reads as its `default` (a string with `keys` as its first key), as on the sheet, so `weapon.data.weaponStats.Stats.Range` needs no fallback when Range has a default. Where a path may be missing altogether, read it with `valueAt (weapon.data, "weaponStats.Stats.Range", "")`, which gives the fallback instead of failing. See `DND/Generated/CharacterClasses.frules` for turning library items into records with `map`.
+
+## Tests
+
+A test checks that the rules do what the game says, in frules itself. Write it at the top level of a rules file:
+
+```
+'Healing moves each wound one step down' = test
+{
+    given = { Damage = { Hurt = { realvalue = 1 } } }
+    holds = (after (heal (characterTable))).Damage.Scratch.realvalue == 1
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `given` | Stored values to start from, on a fresh sheet with its defaults. Write them where a button would store them (see [Changes](#changes)): `{ Health = { Wounds = 2 } }`, a slot's `{ realvalue = 1 }`, a keyvalues row's `{ Str = { Value = 14 } }`. Leave it out to test a fresh sheet. A field the sheet doesn't have breaks the test. |
+| `holds` | A condition that must be true. It reads the sheet by its ruleset's name, as a field does (`characterTable.Health.Left`), and can call any function. |
+| `sheet` | The entity type to test, such as `sheet = "creatures"`. `characters` when left out. |
+
+`after (change)` in `holds` is the whole sheet worked out again with the change applied to the given values, computed fields included: `(after (longRest (characterTable))).Hitpoints.Current == 20`. Each `after` starts from the given values, so `holds` can compare two changes; to apply one change after another, `combine` them. `after` only works in a test.
+
+A test passes, fails (`holds` is false) or is broken: a value can't be worked out, a change sets a field the sheet doesn't have, or `holds` isn't true or false. A broken test says why. The rules REPL runs every test with `:tests`, and the app's test suite runs every system's tests, so a rule change that breaks one is caught before it ships. Tests don't show on any sheet.
+
+## Dependencies
+
+The rules REPL can show how a compiled system's fields and definitions depend on each other. Type one of these commands in place of an expression:
+
+| Command | Shows |
+|---|---|
+| `:reads characterTable.Stats.DexMod` | The fields and definitions the field's formulas name: its `value`, `default`, `visible` and other options, buttons' `onClick`, and the fields a function reads when the field passes it the sheet, as in `heal (characterTable)`. |
+| `:dependents characterTable.Stats.Dex` | Everything that depends on the field, directly or through other fields and functions. A table's dependents include those of its fields. |
+| `:cycles` | Fields whose `value`s depend on each other in a circle, such as `A = integer { value = B + 1 }` and `B = integer { value = A + 1 }`. None of them can be worked out. A function that calls itself is not a cycle, and neither is a field whose `visible` reads a field that reads it back. |
+| `:unused` | Top-level definitions that nothing reachable from the system block (or a [test](#tests)) uses: leftover helpers, or a name spelt differently where it is used. Helpers from an included file such as `common.frules` show here when the system doesn't use them. |
+
+Names are full paths from the top level, with quotes around names with spaces: `characterTable.'Ability scores'.Dex`. The analysis reads the formulas, not a sheet, so it can't follow a name built from text, such as a field looked up with `valueAt`.

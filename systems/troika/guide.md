@@ -8,6 +8,10 @@ Troika! is science-fantasy in the New Wave style: travellers from every corner o
 - **Stamina** (2d6+12): health and the fuel for spells. **Luck** (1d6+6): fortune, which wears down as it is tested.
 - **Advanced Skills**: rank + Skill is the total. Spells are advanced skills with a Stamina cost.
 
+## Wizards
+- **Character (wizard)** in the add menu rolls Skill, Stamina, Luck and 2d6 silver pence, adds the standard possessions, rolls a background among the library's (the player may keep it or choose another if you allow) and adds its advanced skills, spells, weapons, armour, possessions and special rules.
+- **Advance skills** shows above the sheet while any advanced skill is ticked. After a rest it tests up to three ticked skills (2d6 over the total, two twelves at 12+), raises the ranks and clears every tick.
+
 ## Rolls (only d6s)
 - **Roll under** (Test): 2d6 equal to or under the total, for unopposed risks. A double six always fails. Spells: pay the cost, roll under; a double one always works, a double six fails and calls for the Oops! table (the roll window offers both buttons).
 - **Roll versus** (Versus): both sides roll 2d6 + total, higher wins. The roll asks for the opponent's total. Ties: nobody wins, though a character may Test their Luck to take it.

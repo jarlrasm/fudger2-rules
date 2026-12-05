@@ -20,3 +20,8 @@ Heroes carry ten equipped and ten carried items; loot gives stat, effort and Def
 
 ## Monsters
 Monsters have hearts, a Defense, a bonus for their rolls, and actions with an attack bonus and an effort die size (the Effort button rolls that die); nasty ones have special actions on a timer.
+
+## Wizards
+**Character (wizard)** makes a hero in the book's order: world, life form (and the stat it gives +1), type, 6 points spread among the stats, effort points if the campaign rule "Effort points" gives them (4 by default), a starting ability and a piece of starting loot of the type, the basic loot, loot bonuses, then one heart (10 HP) and a story. Life forms are Abilities of kind Life Form with a Stat bonus, type abilities are Abilities of kind Starting, Milestone or Mastery with the type's name, and starting loot is Loot with Starting for set to the type's name, or Basic for everyone's. With none in the library, the wizard asks the player to add them by hand.
+
+To award a milestone, add 1 to **Unspent milestones**: the **Milestone** button then lets the player take +1 to a stat or effort (up to +10), a heart, a milestone ability or loot. Players mark **Mastery** for each natural 20; at 20 the **Mastery** button adds a mastery ability and starts the track again, up to three times.
