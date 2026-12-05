@@ -33,3 +33,5 @@ Note the wound under **Location wounds**:
 - **Scratched:** no effect.
 - **Hurt:** -1 to use that part. A hurt sword arm is -1 to fight.
 - **Incapacitated:** the part can't be used. After the battle, decide whether it heals.
+
+In a session, after the gamemaster confirms a hit, the attacker picks Situational, Stunning or Min Mid Max; the relative degree is already filled in, so only the damage factor is asked. Applying the damage marks the wound the roll names, and a stunning blow marks the Stun boxes instead.
