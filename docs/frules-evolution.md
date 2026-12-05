@@ -192,7 +192,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Source positions (3.9), for a useful message.
 10. **Use case.** `skillDice (n1, a1, n2, a2, n3, a3, sr, penalty, fate)` in `tde5/tde5.frules` becomes readable at each call.
 
-### 3.6 Optional values — **Small. Built** (`orElse`, `has` and `nothing`; `case nothing` waits for `switch` in Horizon 2).
+### 3.6 Optional values — **Small. Built** (`orElse`, `has`, `nothing`, and `case nothing` in `switch`).
 
 1. **Problem.** Missing data is represented by `""`, `0`, empty lists, and the evaluator's own "no value".
 2. **Today.** frules already has an absent value: `first ([])`, a missing field and a failing expression all give "no value". `firstOr`, `valueAt`, and the way `max`, `min` and lists skip absent items are built around it.
@@ -208,11 +208,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. The static checker (3.9) can later warn about reading a field that may be absent.
 10. **Use case.** `orElse (first (secondary.Armour).data.AC, 10)`.
 
-### 3.7 Record update — **Small.**
+### 3.7 Record update — **Small. Built.**
 
 1. **Problem.** Building a record that is "this one, but with HP 10" means copying every field.
-2. **Today.** Merging happens only between top-level assignments with the same name.
-3. **Missing.** Merging as an expression.
+2. **Today.** `record with { … }` is built. Nested records combine as same-named tables do; any other value replaces the old one. Unlike top-level merging, lists are replaced rather than joined, since `x with { Tags = [] }` should mean an empty list. The update is written as a call to an internal `#with`, so every pass that reads calls already handles it.
+3. **Missing.** Nothing.
 4. **Syntax.** `character with { HP = 10  TemporaryHP = 0 }`.
 5. **Semantics.** A new record with the fields on the right replacing those on the left, using the same rule as top-level merging for nested records (fields combine). The original is unchanged. Fields of the new record that read siblings see the new values, as in a table.
 6. **Fit.** It is the language's existing merge, made available as an expression.
@@ -244,11 +244,11 @@ Each proposal gives the brief's ten points in a compact form.
 
 ## 4. Medium extensions (Horizon 2)
 
-### 4.1 Constrained types — **Medium. Partially supported.**
+### 4.1 Constrained types — **Medium. `clamp` and `fits` built.**
 
 1. **Problem.** Ranges and allowed values are repeated on every field (`minvalue`/`maxvalue` 4,446 times), and clamping is repeated in expressions (`min (max …)` 102 times).
 2. **Today.** Parameterless field templates are named field types with options, and fields take `minvalue`, `maxvalue` and `keys`. Nothing applies to a value that isn't a field, such as a function's result or a record built in a roll.
-3. **Missing.** Constraints that apply to values as well as fields, and constraints on records.
+3. **Missing.** Constraints on records, which are checks (4.2). `clamp (type, x)` and `fits (type, x)` are built: they read `minvalue` and `maxvalue` (and, for `fits`, `keys`) from a field type or a field. Because Gamma World already defines its own `clamp (n, low, high)`, and defining a function named after a built-in is refused, these two are built-ins a system's own function of the same name overrides.
 4. **Syntax.** Keep the existing words and the template mechanism:
    ```
    hitpoints = integer { minvalue = 0  maxvalue = 100 }
@@ -263,11 +263,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Good errors, for reporting values that don't fit.
 10. **Use case.** One `wounds` type with `minvalue = 0  maxvalue = 3` used by every wound track in a system.
 
-### 4.2 Invariants (checks) — **Medium.**
+### 4.2 Invariants (checks) — **Medium. Built.**
 
 1. **Problem.** Rules that relate several fields (mana at most maximum mana; at most two ticked stances) can only be written as computed fields or wizard `blocked` texts.
-2. **Today.** A wizard step's `blocked = if … then "Too high" else ""` is a check with a message. Nothing like it exists for tables or rulesets.
-3. **Missing.** Checks attached to any record shape.
+2. **Today.** Built as proposed: `checks = [ check { holds  message } ]` on any table, `custom` group, field, field type or ruleset (`Checks.elm` in the app). The gamemaster sees failing checks above the sheet, and a button's or `takeDamage`'s changes that would break a check that holds now are refused with its message. Checks that already fail don't block other changes, so a broken sheet can be repaired step by step. Hand edits aren't stopped.
+3. **Missing.** Enforcement for wizard results and pushes, which apply their changes elsewhere; "unless the change says otherwise".
 4. **Syntax.** The wizard's shape, generalised:
    ```
    Mana = table {
@@ -283,11 +283,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Changes (5.1), for enforcement.
 10. **Use case.** Blades in the Dark: stress can't go above the trauma threshold without taking trauma.
 
-### 4.3 Pattern matching — **Medium. Partially supported via `switch`.**
+### 4.3 Pattern matching — **Medium. Built.**
 
 1. **Problem.** `switch` compares one value with `==`, one value per case.
-2. **Today.** `switch` (1,076 uses) with `case … then … else …`.
-3. **Missing.** Several values per case, a case for absence, and exhaustiveness for enums.
+2. **Today.** `switch` (1,076 uses) with `case … then … else …`. A case can list several values (`case "Fire", "Cold" then …`), and `case nothing` matches a missing value (it is `not (has (value))`, so `""` and `0` don't match). The checker warns about case texts that aren't one of the subject field's keys.
+3. **Missing.** Exhaustiveness: `else` is required in frules, so there is no switch without one to warn about.
 4. **Syntax.** Extend `switch`; no new `match` or `=>`:
    ```
    damageCategory (damage) = switch damage.Type
@@ -303,11 +303,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Enums, for exhaustiveness.
 10. **Use case.** Mapping damage types to resistances in D&D.
 
-### 4.4 Enums — **Medium. Partially supported.**
+### 4.4 Enums — **Medium. Built, without `values (type)`.**
 
 1. **Problem.** String sets are spelled out on every field and compared as plain strings.
 2. **Today.** `string { keys = […] }`, `selector { options = […] }` and `keyvalues` `enum` (which stores the index, not the text).
-3. **Missing.** A named set that fields, `switch` and the checker all know.
+3. **Missing.** `values (damageType)`. Built: the load-time checker reads the `keys` of every field, from the field itself, from the field type it is made from or from a list constant, and warns when `==`, `!=` or a `switch` case compares it with a text that isn't one of them. Names with a definition without literal keys, parameters and names the app binds (a row's `Key`) are skipped, which kept the corpus free of false warnings.
 4. **Syntax.** A field template, which is already how frules names types:
    ```
    damageType = string { keys = ["Physical", "Fire", "Cold", "Poison", "Psychic"] }
@@ -321,11 +321,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** The checker (3.8).
 10. **Use case.** A typo `"Fier"` in a resistance table is reported at load time instead of never matching.
 
-### 4.5 Modules and namespaces — **Medium. Mostly expressible today.**
+### 4.5 Modules and namespaces — **Medium. Built.**
 
 1. **Problem.** Every function in a system shares one namespace, which is a problem for shared libraries of rules.
-2. **Today.** `#include` and same-name merging. A record can hold functions, but `Combat.attack (x)` can't be parsed, because only a name can be called.
-3. **Missing.** Calling a function through a record.
+2. **Today.** `#include`, same-name merging, and calls through records: `Combat.attack (x)` is parsed as a call to an internal `#call` with the record and the field name, which binds the function's parameters in the record's own scope.
+3. **Missing.** Nothing.
 4. **Syntax.** A module is a record:
    ```
    Combat = {
@@ -357,7 +357,7 @@ Roll lambdas already return records (`Text`, `Value`, `Outcome`, `Push`, `PushSe
 
 ## 5. Ambitious capabilities (Horizon 3, except 5.1)
 
-### 5.1 Changes as values — **Major capability. Built for buttons; Horizon 2 finishes it.**
+### 5.1 Changes as values — **Major capability. Built.** Checks are enforced for buttons and `takeDamage`, not yet for wizard results and pushes.
 
 `changes` landed on 5 December 2026 (fudger2 `402b5209`, fudger2-rules `64f3663`), and it already meets most of the brief's goals:
 
@@ -369,9 +369,9 @@ Roll lambdas already return records (`Text`, `Value`, `Outcome`, `Push`, `PushSe
 | Conditional | Built. `if … then changes { … } else changes {}`, or `filter`. |
 | Reusable | Built. D&D's long rest is `combine` of four smaller functions. |
 | Inspectable | Built. It is a list, so `count`, `map` and `filter` read it. |
-| Testable on its own | Partly. Elm tests inspect it (`Web/tests/ChangesTests.elm`). Tests written in frules need 5.6. |
-| Preconditions | Not yet. An empty change greys the button out with "Nothing to change now", but there is no way to say *why*. |
-| One shape everywhere | Not yet. Wizard `result = [set { field  value }]` and roll `PushSets` (path from the ruleset name) are still separate. |
+| Testable on its own | Built. Elm tests inspect it (`Web/tests/ChangesTests.elm`), and tests written in frules apply it with `after` (5.6). |
+| Preconditions | Built. `refused (reason)` is a change that applies nothing and says why; `combine` with a refusal is refused. Buttons, wizard steps, pushes and `takeDamage` show the reason. |
+| One shape everywhere | Built. Wizard `result` and roll `PushSets` take a `changes` value; their old shapes keep working. Wizard `set` can still store lists and records, which `changes` can't yet. |
 
 What remains, in the brief's ten points:
 
@@ -390,7 +390,7 @@ What remains, in the brief's ten points:
 5. **Semantics.**
    - `refused (reason)` is a change that applies nothing and carries its reason, which the button shows on hover as it does for other changes that can't be used. `combine` with a refusal is refused. That is the `requires` of the brief, written as an ordinary value, so `changes` and `transformation` stay one concept.
    - A wizard step's `result` and a roll's `PushSets` accept a `changes` value. Their current shapes keep working, converted to `{ Field  Value }` records with a `root.` path, so all three are applied by the same code.
-   - Applying a change checks the record's `checks` (4.2) on the sheet as it would be afterwards, and refuses with the check's message if one fails.
+   - Applying a change checks the record's `checks` (4.2) on the sheet as it would be afterwards, and refuses with the check's message if one fails. Built for buttons and `takeDamage`.
 6. **Fit.** It finishes "values, not effects" without adding a concept.
 7. **Complexity.** Medium. `refused` is a built-in; wizards and pushes move to `Changes.elm`.
 8. **Compatibility.** Full: the old shapes are converted. `updates { … }` itself is already gone from the corpus.
@@ -585,13 +585,13 @@ constraints ── checks ─────┼── changes ── tests ── s
 
 | Order | Feature | Depends on | Complexity |
 |---|---|---|---|
-| 1 | `switch` with several values per case and `case nothing` | — | Low |
-| 2 | Enums via templates, checked by the checker | H1.6 | Medium |
-| 3 | Record update `with` | — | Low to medium |
-| 4 | Calls through records (modules) | — | Low |
-| 5 | `clamp`/`fits` and value-level constraints | Templates | Medium |
-| 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) | — | Medium |
-| 7 | `checks` on records, enforced when changes are applied | Changes | Medium |
+| 1 | `switch` with several values per case and `case nothing` (**done**) | — | Low |
+| 2 | Enums via templates, checked by the checker (**done**) | H1.6 | Medium |
+| 3 | Record update `with` (**done**) | — | Low to medium |
+| 4 | Calls through records (modules) (**done**) | — | Low |
+| 5 | `clamp`/`fits` and value-level constraints (**done**) | Templates | Medium |
+| 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) (**done**) | — | Medium |
+| 7 | `checks` on records, enforced when changes are applied (**done**) | Changes | Medium |
 
 ### Horizon 3: advanced capabilities
 

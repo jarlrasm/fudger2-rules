@@ -49,8 +49,29 @@ TypeName = constructor { field = value  other = value }
       case "medium" then 2
       else 3
   ```
+
+  A case can list several values, separated by commas. It matches if the value equals any of them:
+
+  ```
+  damageCategory (kind) = switch kind
+      case "Fire", "Cold", "Lightning" then "Elemental"
+      case "Poison" then "Special"
+      else "Physical"
+  ```
+
+  `case nothing` matches a missing value (see [Lists and missing values](#lists-and-missing-values)), such as a field a record doesn't have or the first item of an empty list. It doesn't match `""` or `0`, and it can be listed with other values: `case "None", nothing then 0`.
 - Let: `let total = natural + bonus  degree = degreeOf (total, dc) in toString (total) + degree`. The bindings are written like a table's fields, on one line or their own lines, and `in` ends them. They are seen only inside the `let`, can use each other in any order and can be functions (`let half (n) = n / 2 in half (Max)`). A binding can't refer to itself or be named after a built-in function. "Why is this number" shows the parts by their binding names.
+- Record update: `record with { HP = 10  TemporaryHP = 0 }` is a new record with the fields on the right replacing those of the same name, and any new ones added. The original record is unchanged. A field that is itself a record combines with the old one, as same-named tables do, so `character with { Stats = { Str = 18 } }` keeps the other stats; any other value, a list too, replaces the old one. Fields in the new record see each other's new values, as in a table: if `Half = HP / 2`, then `(x with { HP = 8 }).Half` is 4. A field on the right can read the old record's other fields by name (`x with { HP = Max }`); for the old value of the same field, go through the record (`x with { HP = x.HP + 1 }`), since a field can't refer to itself. Use it to try out "the character after a hit" without changing the sheet: `heal (who, n) = who with { HP = min (who.HP + n, who.MaxHP) }`.
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
+- Call through a record: `Combat.attack (2, 15)` calls the function `attack` kept in the record `Combat`. A record of functions works as a module: it keeps related rules under one name, merges like any other record (so an extension can add to it), and can be passed to a function and called through (`use (m, x) = m.double (x)`). Inside the record, its functions and constants see each other by name. Records nest: `Dice.YearZero.push (pool)`.
+
+  ```
+  Combat = {
+      hits (bonus, target) = bonus + 10 >= target
+      attack (bonus, target) = if hits (bonus, target) then "Hit" else "Miss"
+  }
+  Hit = string { value = Combat.attack (Melee, 15) }
+  ```
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
 
@@ -142,6 +163,15 @@ When rules load, a checker looks for mistakes that would otherwise only show as 
 - `` `f` takes 1 argument but is given 2`` and `` `f (a, b, c)` is missing b, c``: a call to a function of the rules with too many arguments, or without arguments that have no default.
 - `` `f` has no parameter `d` ``: a named argument the function doesn't have. Built-in functions take no named arguments.
 - `` `r` has no field `Strength` ``: reading a field that a record written as `{ ... }` doesn't have.
+- `` "Fier" is not one of the keys of `Type`: Physical, Fire, Cold ``: comparing a field that has `keys` with a text that isn't one of them, with `==`, `!=` or a `switch` case. The keys come from the field, from the field type it is made from, or from a list constant such as `keys = damageTypes`. A field type with `keys` is how a system names an enum:
+
+  ```
+  damageType = string { keys = ["Physical", "Fire", "Cold", "Poison"] }
+  Type = damageType { default = "Physical" }
+  resistant (kind) = switch Type case "Fire", "Cold" then true else false
+  ```
+
+  A name that is also defined somewhere without literal keys, a parameter, and names the app binds itself, such as a row's `Key`, aren't checked. An empty text is always allowed.
 
 A name counts as known when it is defined anywhere in the system, so a name from another table is not a warning even where it would have no value.
 
@@ -202,7 +232,7 @@ A roll lambda can return a number, a text, a list of texts (shown joined), or a 
 | `Color` | A colour for the result, which wins over the outcome's |
 | `Push` | A dice value (`[dice], lambda` or `dice {}`). The roll window shows a button that rolls it, for pushing or rerolling. Make its lambda close over what the first roll kept, e.g. the successes so far |
 | `PushLabel` | The button's text, default `"Push"` |
-| `PushSets` | Sheet changes made when the push button is used: a list of `{ Field = "characterTable.Status.Stress"  Value = stress + 1 }`. `Field` is the path from the ruleset's name, with `.realvalue` at the end for slots; `Value` is the new value, worked out when the first roll was made |
+| `PushSets` | Sheet changes made when the push button is used: a `changes` value, such as `PushSets = stressUp (character)` with `stressUp (c) = changes { (root.Status.Stress) = c.Status.Stress + 1 }`, where `root` is the rolling entity. The values are worked out when the first roll is made. A `PushSets` that is `refused (reason)` greys the push button out with the reason. The older form, a list of `{ Field = "characterTable.Status.Stress"  Value = stress + 1 }` with the path from the ruleset's name, still works |
 
 ```
 yzeResult (successes, banes, pushable, toReroll) = {
@@ -295,7 +325,7 @@ When an attack is used on a token in a running session, Fudger can carry it thro
 
 - `defence = <expr>` in `rulesetConfiguration`: the number, as the sheet writes it, that answers the attack roll's last `ask`, so the attacker is not asked for it. A roll with two asks asks only the first. When the attacker can't see it, the question is left unanswered (`answered` is false) and the gamemaster's pop-up judges the roll. D&D: `defence = Basics.'Armour Class'`.
 - `defend = true` on a rolled field makes it a defence. When the gamemaster lets the target defend, whoever plays the target picks one of them and rolls it, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence. It may be an expression: `defend = kind == "melee"`. When a sheet's rules resolve attacks (`takeDamage`) without a fixed `defence`, its meta view has a **Defence** tick on each row: when a sheet has ticks, exactly the ticked rows are its defences; with none, the rules' defences are used.
-- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied. `refused ("Ghosts can't be hurt by normal weapons")` shows the reason instead, and the damage can't be applied.
 - `damageRolls = [Table.Field, ...]` in the attacker's `rulesetConfiguration`: rolls the attacker chooses from after a hit, when the attack row has no damage of its own. The roll's first `ask` is answered with the relative degree (`Degree`) and any further question is asked as usual. They take precedence over `automaticDamage`, so an extension can bring back rolled damage. Fudge's Combat options lists its Situational, Stunning and Min Mid Max rolls.
 - `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
 - `opposedRolls = true` in `rulesetConfiguration`: attacks on this target and its defences roll without asking for a difficulty, and `combatOutcome` compares the two rolls. Fudge uses it.
@@ -687,7 +717,7 @@ Every part of a step is an expression on the entity the wizard is filling in, wo
 - `choose = choice { field = Table.Field  options = [...] }` shows the options as cards and sets the field to the chosen one's name. An option is a text or `{ name = ...  text = ... }`.
 - `blocks = [Table, ...]` shows those blocks of the sheet, to edit as on the sheet.
 - `pick = pick { type = "Spells"  options = [...]  count = n }` lets the player tick `count` library items of that secondary type. They are added to the entity, and the step is blocked until exactly `count` of the options are ticked.
-- `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step.
+- `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step. `result` can also be a `changes` value (see [Changes](#changes)), such as `result = startingHitpoints (characterTable)`, and a list can mix `set` with changes. A result that is `refused (reason)` blocks the step with that reason, so `if Class.Level > 1 then refused ("Already trained") else changes { ... }` keeps the player on the step.
   A list field can be set too, to a list of records: `set { field = Talents  value = concat (Talents, [{ Name = "Mighty"  Description = "+1 to melee attacks" }]) }` adds a row. Inside a record literal a bare `Table.Field` names the field's definition, not its value, so build the row in a function from parameters, or write `characterTable.Table.Field`.
 - `add = [ items { type = "Gear"  names = [...] }, ... ]` adds those library items when the player leaves the step, unless the entity has an item of that name already.
 - `rolls = [ roll { field = Table.Field  dice = "3d6" }, ... ]` gives the step a Roll button. Pressing it rolls every roll of the step at once, sets each field, and shows the dice and the result next to the field's name. The step is blocked until it is rolled. Each `roll` has:
@@ -813,6 +843,18 @@ A template's `description` can be built from its parameters by adding texts, as 
 
 A top-level field without parameters works as a type too, for any field type: `die = string { default = "d6"  keys = ["d4", "d6", "d8"] }` and then `Damage = die { default = "d8" }`. The field's own options come first, and the template's fill in the rest.
 
+Such a type's limits also apply to values that aren't fields. `clamp (type, x)` moves the number `x` into the type's `minvalue` and `maxvalue`, and `fits (type, x)` says whether it is already inside them; for a type with `keys`, `fits` says whether `x` is one of them. A limit the type doesn't set doesn't limit. One type can then keep a whole system's wound tracks, results and changes in range:
+
+```
+hitpoints = integer { minvalue = 0  maxvalue = 100 }
+Current = hitpoints { default = 10  editable = live }
+heal (c, n) = changes { (root.Hitpoints.Current) = clamp (hitpoints, c.Hitpoints.Current + n) }
+die = string { default = "d6"  keys = ["d4", "d6", "d8"] }
+Valid = bool { value = fits (die, Damage) }
+```
+
+A field works as the type too: `clamp (Hitpoints.Current, x)` uses the limits written on that field. A system that defines its own `clamp` or `fits` keeps it, and it is used instead.
+
 ### Your own section types
 
 Any parameterless assignment that is a table can be used as a type:
@@ -849,9 +891,27 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `tableLayout = layout { }` | `columns` (1 to 5), `rowTitle = hidden`, `size = wide` |
 | `singular` | Label for one entry, used on add buttons |
 | `description` | Hover text on the field's or section's name, e.g. `description = "Raw physical power."`. One short sentence, in our own words. |
+| `checks` | Rules the section or field must keep, as a list of `check { holds = …  message = "…" }`. See [Checks](#checks). |
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
 
 `default` and `value` can reference other fields, e.g. `default = Max`.
+
+### Checks
+
+A check is a rule the sheet must keep that relates several fields, with the message to give when it doesn't: mana at most its maximum, at most two stances ticked, stress no higher than the trauma threshold. Put `checks` on any table, `custom` group, field, field type or ruleset:
+
+```
+Mana = table
+{
+    Current = integer { default = 0  editable = live }
+    Maximum = integer { value = Attributes.Will * 2 }
+    checks = [ check { holds = Current >= 0 and Current <= Maximum  message = "Mana must be between 0 and the maximum" } ]
+}
+```
+
+- **Where names are looked up.** `holds` is worked out like a field in the place the check is written, so a check on a table reads that table's fields by name, and a check on a ruleset can reach every table (`Mana.Current + Stress.Level <= 10`). A check in a field type applies to every field made from it.
+- **The gamemaster sees what fails.** Above the sheet, the gamemaster gets a list of the checks the sheet breaks, with their messages. Players don't see it. A check that can't be worked out is listed too, with why.
+- **Changes are refused.** A button, or the system's `takeDamage`, whose changes would break a check that holds now is greyed out with the check's message, and nothing is applied. A check that already fails doesn't stop other changes, so a sheet that breaks a rule can still be fixed one step at a time. Editing a field by hand isn't stopped; the gamemaster sees the warning instead.
 
 ## Changes
 
@@ -875,6 +935,7 @@ recoverHitpoints (character) = changes
 - **Conditional changes.** Leave changes out with `if` (`else` is required, so give `changes {}`), or drop some with `filter`.
 - **Composition.** `combine (a, b, ...)` joins changes into one, in order. It also joins lists of changes, so `combine ([a, b])` is the same as `combine (a, b)`. If anything it joins can't be worked out, the whole result can't be either.
 - **The same field twice.** When two changes set the same field, the later one wins: a later line in a block, or a later argument to `combine`. This is the only place where order matters, so `combine (defaults (c), overrides (c))` puts the exceptions last.
+- **Refusing.** `refused ("You can't rest in combat")` is a change that applies nothing and says why. A button whose changes are refused is greyed out with the reason on hover, and `combine` with a refusal is refused, so one rule can stop a whole rest: `longRest (c) = if c.Combat.InCombat then refused ("You can't rest in combat") else combine (recoverHitpoints (c), recoverSpells (c))`. The same holds for a wizard step's `result`, a roll's `PushSets` and the system's `takeDamage`, where the gamemaster sees the reason instead of applying the damage. A refusal is a `{ Refused = "reason" }` record in the list, so `count` includes it.
 - **Errors.** A button won't apply changes that can't be used, and says why on hover: a target without `root.`, a table or field the sheet doesn't have, a value that isn't a number, text or true/false, or a right-hand side that fails. Nothing is stored then. A line like `x = 1` inside `changes` isn't a change, and is an error.
 
 Fudge's Heal moves every wound one step down, and does nothing when there are none:
