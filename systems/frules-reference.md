@@ -61,6 +61,15 @@ TypeName = constructor { field = value  other = value }
 - Let: `let total = natural + bonus  degree = degreeOf (total, dc) in toString (total) + degree`. The bindings are written like a table's fields, on one line or their own lines, and `in` ends them. They are seen only inside the `let`, can use each other in any order and can be functions (`let half (n) = n / 2 in half (Max)`). A binding can't refer to itself or be named after a built-in function. "Why is this number" shows the parts by their binding names.
 - Record update: `record with { HP = 10  TemporaryHP = 0 }` is a new record with the fields on the right replacing those of the same name, and any new ones added. The original record is unchanged. A field that is itself a record combines with the old one, as same-named tables do, so `character with { Stats = { Str = 18 } }` keeps the other stats; any other value, a list too, replaces the old one. Fields in the new record see each other's new values, as in a table: if `Half = HP / 2`, then `(x with { HP = 8 }).Half` is 4. A field on the right can read the old record's other fields by name (`x with { HP = Max }`); for the old value of the same field, go through the record (`x with { HP = x.HP + 1 }`), since a field can't refer to itself. Use it to try out "the character after a hit" without changing the sheet: `heal (who, n) = who with { HP = min (who.HP + n, who.MaxHP) }`.
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
+- Call through a record: `Combat.attack (2, 15)` calls the function `attack` kept in the record `Combat`. A record of functions works as a module: it keeps related rules under one name, merges like any other record (so an extension can add to it), and can be passed to a function and called through (`use (m, x) = m.double (x)`). Inside the record, its functions and constants see each other by name. Records nest: `Dice.YearZero.push (pool)`.
+
+  ```
+  Combat = {
+      hits (bonus, target) = bonus + 10 >= target
+      attack (bonus, target) = if hits (bonus, target) then "Hit" else "Miss"
+  }
+  Hit = string { value = Combat.attack (Melee, 15) }
+  ```
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
 

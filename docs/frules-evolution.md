@@ -321,11 +321,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** The checker (3.8).
 10. **Use case.** A typo `"Fier"` in a resistance table is reported at load time instead of never matching.
 
-### 4.5 Modules and namespaces — **Medium. Mostly expressible today.**
+### 4.5 Modules and namespaces — **Medium. Built.**
 
 1. **Problem.** Every function in a system shares one namespace, which is a problem for shared libraries of rules.
-2. **Today.** `#include` and same-name merging. A record can hold functions, but `Combat.attack (x)` can't be parsed, because only a name can be called.
-3. **Missing.** Calling a function through a record.
+2. **Today.** `#include`, same-name merging, and calls through records: `Combat.attack (x)` is parsed as a call to an internal `#call` with the record and the field name, which binds the function's parameters in the record's own scope.
+3. **Missing.** Nothing.
 4. **Syntax.** A module is a record:
    ```
    Combat = {
@@ -588,7 +588,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 1 | `switch` with several values per case (**done**) and `case nothing` | — | Low |
 | 2 | Enums via templates, checked by the checker | H1.6 | Medium |
 | 3 | Record update `with` (**done**) | — | Low to medium |
-| 4 | Calls through records (modules) | — | Low |
+| 4 | Calls through records (modules) (**done**) | — | Low |
 | 5 | `clamp`/`fits` and value-level constraints | Templates | Medium |
 | 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) | — | Medium |
 | 7 | `checks` on records, enforced when changes are applied | Changes | Medium |
