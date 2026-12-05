@@ -1,0 +1,591 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+wlSkillKeys = ["Appraise", "Athletics", "Bargain", "Blunt", "Bow", "Brawling", "Command", "Crossbow", "Diplomacy", "Disguise", "Dodge", "Endurance", "History", "Incantation", "Intimidate", "Language", "Large blade", "Lie", "Medicine", "Navigation", "Ostler", "Persuasion", "Pole arm", "Repair", "Sleight of hand", "Small blade", "Spot", "Stealth", "Streetwise", "Survival", "Swimming", "Thrown"]
+
+wlWeaponSkills = ["Blunt", "Bow", "Brawling", "Crossbow", "Large blade", "Pole arm", "Small blade", "Thrown"]
+
+wlBasicCareers = ["Agitator", "Beggar", "Boatman", "Bodyguard", "Bounty Hunter", "Entertainer", "Footpad", "Gambler", "Grave Robber", "Hunter", "Initiate", "Mercenary", "Militiaman", "Miner", "Noble", "Outlaw", "Pedlar", "Raconteur", "Rat Catcher", "Road Warden", "Soldier", "Thief", "Tomb Robber", "Wizards Apprentice"]
+
+wlAdvancedCareers = ["Assassin", "Bravo", "Charlatan", "Explorer", "Freelance", "Highwayman", "Mercenary Captain", "Merchant", "Minstrel", "Outlaw Chief", "Priest", "Scholar", "Scout", "Spy", "Veteran Soldier", "Watch Captain", "Wizard"]
+
+wlCareerKeys = concat (wlBasicCareers, wlAdvancedCareers)
+
+wlArmourKinds = ["None", "Light", "Modest", "Heavy"]
+
+wlDamageTypes = ["Crushing", "Piercing", "Slashing", "Blast"]
+
+wlShow (flag) = if flag then visible else none
+
+wlSigned (n) = if n >= 0 then "+" + toString (n) else toString (n)
+
+wlDieCount (text) = if contains (text, "d") then max (1, bonusWithValue ([[text]], "^\s*([0-9]+)\s*d")) else 0
+
+wlDieSize (text) = max (1, bonusWithValue ([[text]], "d\s*([0-9]+)"))
+
+wlDiePlus (text) =
+    if wlDieCount (text) == 0 then bonusWithValue ([[text]], "^\s*([0-9]+)")
+    else bonusWithValue ([[text]], "d\s*[0-9]+\s*\+\s*([0-9]+)") - bonusWithValue ([[text]], "d\s*[0-9]+\s*-\s*([0-9]+)")
+
+wlSkillOf (char, key) = valueOr (valueOr (char.Skills, key, { Unset = 0 }), "Value", 4)
+
+wlCapOf (char, key) = valueOr (valueOr (char.Skills, key, { Unset = 0 }), "Career max", 0)
+
+wlCareerSkillKeys (char) = filter ((k)->wlCapOf (char, k) > 0, wlSkillKeys)
+
+wlCareerSkill (char) =
+    if count (wlCareerSkillKeys (char)) == 0 then 0
+    else (sum (map ((k)->wlSkillOf (char, k), wlCareerSkillKeys (char))) + count (wlCareerSkillKeys (char)) - 1) / count (wlCareerSkillKeys (char))
+
+wlCareerType (career) = if count (filter ((c)->c == career, wlAdvancedCareers)) > 0 then "Advanced" else "Basic"
+
+wlDownState (stamina) = if stamina <= 0 then "Critical" else ""
+
+wlRestHeal (current, maxStamina) = min (maxStamina, current + max (0, maxStamina - current) / 2)
+
+wlTestResult (roll, total, oppRoll, opp, hasOpp) =
+    if hasOpp then
+    {
+        Text = toString (roll + total) + " vs " + toString (oppRoll + opp) + ": " + (if roll + total > oppRoll + opp then "Wins" else if roll + total < oppRoll + opp then "Loses" else "Tie, nobody wins")
+        Outcome = if roll + total > oppRoll + opp then "Success" else if roll + total < oppRoll + opp then "Failure" else "Tie"
+    }
+    else
+    {
+        Text = toString (roll + total) + " vs 20: " + (if roll + total >= 20 then "Success" else "Failure")
+        Outcome = if roll + total >= 20 then "Success" else "Failure"
+    }
+
+wlTestDice (total, opp, hasOpp) = ([1d20, dice { number = if hasOpp then 1 else 0  sides = 20  label = "Opponent"  color = "black" }], ((baseline, throws)->
+    wlTestResult (first (first (throws).rolls), total, firstOr (item (1, throws).rolls, 0), opp, hasOpp)))
+
+wlTest (skill) = ask ("Bonus or penalty", 0, (m)->ask ("Opposing skill", (opp, hasOpp)->wlTestDice (skill + m, opp, hasOpp)))
+
+wlLuckPay = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->{ Text = "Luck lowered by 1" }))
+
+wlLuckResult (roll, total, luck, path) =
+{
+    Text = toString (roll + total) + " vs 20: " + (if roll + total >= 20 then "Lucky" else "Unlucky") + ", now lose 1 Luck"
+    Outcome = if roll + total >= 20 then "Success" else "Failure"
+    Push = wlLuckPay
+    PushLabel = "Lose 1 Luck"
+    PushSets = [{ Field = path  Value = max (0, luck - 1) }]
+}
+
+wlLuckDice (total, luck, path) = ([1d20], ((baseline, throws)->wlLuckResult (first (first (throws).rolls), total, luck, path)))
+
+wlLuck (luck, path) = ask ("Bonus or penalty", 0, (m)->wlLuckDice (luck + m, luck, path))
+
+wlWrathResult (roll, total) =
+{
+    Text = toString (roll + total) + " vs 20: " + (if roll + total >= 20 then "A close call, the spell just fails" else "Miscast, roll d20 on the Miscast table")
+    Outcome = if roll + total >= 20 then "Spell fails" else "Miscast failure"
+}
+
+wlWrath (total) = ([1d20], ((baseline, throws)->wlWrathResult (first (first (throws).rolls), total)))
+
+wlCostText (cost) = if cost > 0 then ", " + toString (cost) + " Stamina" else ""
+
+wlCastResult (roll, total, cost) =
+    if roll == 1 then
+    {
+        Text = "Natural 1: Wrath of the Otherworld, test Incantation again" + wlCostText (cost)
+        Outcome = "Failure"
+        Push = wlWrath (total)
+        PushLabel = "Wrath of the Otherworld"
+    }
+    else
+    {
+        Text = toString (roll + total) + " vs 20: " + (if roll + total >= 20 then "The spell works" else "The spell fails") + wlCostText (cost)
+        Outcome = if roll + total >= 20 then "Success" else "Failure"
+        Push = 0
+    }
+
+wlCastDice (total, cost) = ([1d20], ((baseline, throws)->wlCastResult (first (first (throws).rolls), total, cost)))
+
+wlCast (skill, cost) = ask ("Bonus or penalty", 0, (m)->wlCastDice (skill + m, cost))
+
+wlDamageOf (damage, rolled) = max (0, rolled + wlDiePlus (damage))
+
+wlMeleeResult (roll, total, oppRoll, opp, hasOpp, dmg) =
+    if not (hasOpp) then
+    {
+        Text = "Attack " + toString (roll + total) + ", " + toString (dmg) + " damage if it beats the defender"
+        Outcome = ""
+    }
+    else if roll + total > oppRoll + opp then
+    {
+        Text = toString (roll + total) + " vs " + toString (oppRoll + opp) + ": Hit, " + (if roll + total >= 3 * (oppRoll + opp) then "mighty strike, " + toString (2 * dmg) else toString (dmg)) + " damage less armour"
+        Outcome = "Hit"
+    }
+    else if roll + total < oppRoll + opp then
+    {
+        Text = toString (roll + total) + " vs " + toString (oppRoll + opp) + ": The defender wins and strikes back" + (if oppRoll + opp >= 3 * (roll + total) then " with a mighty strike" else "")
+        Outcome = "Miss"
+    }
+    else
+    {
+        Text = toString (roll + total) + " vs " + toString (oppRoll + opp) + ": Draw, no damage"
+        Outcome = "Draw"
+    }
+
+wlRangedResult (roll, total, oppRoll, opp, hasOpp, dmg) =
+    if not (hasOpp) then
+    {
+        Text = "Attack " + toString (roll + total) + ", " + toString (dmg) + " damage if it beats the target's Dodge"
+        Outcome = ""
+    }
+    else if roll + total > oppRoll + opp then
+    {
+        Text = toString (roll + total) + " vs " + toString (oppRoll + opp) + ": Hit, " + (if roll + total >= 3 * (oppRoll + opp) then "mighty strike, " + toString (2 * dmg) else toString (dmg)) + " damage less armour"
+        Outcome = "Hit"
+    }
+    else
+    {
+        Text = toString (roll + total) + " vs " + toString (oppRoll + opp) + ": Miss"
+        Outcome = "Miss"
+    }
+
+wlAttackDice (total, opp, hasOpp, damage, ranged) = ([1d20, dice { number = if hasOpp then 1 else 0  sides = 20  label = "Defender"  color = "black" }, dice { number = wlDieCount (damage)  sides = wlDieSize (damage)  label = "Damage"  color = "red" }], ((baseline, throws)->
+    if ranged then wlRangedResult (first (first (throws).rolls), total, firstOr (item (1, throws).rolls, 0), opp, hasOpp, wlDamageOf (damage, sum (item (2, throws).rolls)))
+    else wlMeleeResult (first (first (throws).rolls), total, firstOr (item (1, throws).rolls, 0), opp, hasOpp, wlDamageOf (damage, sum (item (2, throws).rolls)))))
+
+wlMelee (skill, damage) = ask ("Bonus or penalty", 0, (m)->ask ("Defender's weapon skill", (opp, hasOpp)->wlAttackDice (skill + 5 + m, opp, hasOpp, damage, false)))
+
+wlRanged (skill, damage) = ask ("Bonus or penalty", 0, (m)->ask ("Target's Dodge", (opp, hasOpp)->wlAttackDice (skill + m, opp, hasOpp, damage, true)))
+
+wlDamageResult (damage, rolled) =
+{
+    Text = toString (wlDamageOf (damage, rolled)) + " damage"
+    Value = wlDamageOf (damage, rolled)
+}
+
+wlDamageRoll (damage) = ([dice { number = wlDieCount (damage)  sides = wlDieSize (damage) }], ((baseline, throws)->wlDamageResult (damage, sum (first (throws).rolls))))
+
+wlArmourCount (kind) = switch kind
+    case "Light" then 1
+    case "Modest" then 1
+    case "Heavy" then 2
+    else 0
+
+wlArmourSides (kind) = if kind == "Light" then 3 else 6
+
+wlArmourDie (kind) = if wlArmourCount (kind) == 0 then "none" else toString (wlArmourCount (kind)) + "d" + toString (wlArmourSides (kind))
+
+wlArmourResult (stopped, dmg, hasDmg) =
+    if hasDmg then
+    {
+        Text = "Armour stops " + toString (stopped) + ": lose " + toString (max (1, dmg - stopped)) + " Stamina"
+        Value = max (1, dmg - stopped)
+    }
+    else
+    {
+        Text = "Armour stops " + toString (stopped)
+        Value = stopped
+    }
+
+wlArmourRoll (kind) = ask ("Damage taken", (dmg, hasDmg)->([dice { number = wlArmourCount (kind)  sides = wlArmourSides (kind)  label = "Armour" }], ((baseline, throws)->wlArmourResult (sum (first (throws).rolls), dmg, hasDmg))))
+
+wlCriticalTable (n) = switch n
+    case 1 then "Crushing"
+    case 2 then "Piercing"
+    case 3 then "Slashing"
+    case 4 then "Blast"
+    else "weapon's"
+
+wlCriticalResult (roll, below, tableNo) =
+{
+    Text = toString (roll + below) + " on the " + wlCriticalTable (tableNo) + " critical table" + (if roll + below >= 10 then ": Dead" else "")
+    Outcome = if roll + below >= 10 then "Fatal failure" else "Injured"
+}
+
+wlCriticalDice (below) = ([1d6], ((baseline, throws)->wlCriticalResult (first (first (throws).rolls), below, asked)))
+
+wlCritical (stamina) = ask ("Damage type", wlDamageTypes, 1, wlCriticalDice (max (0, 0 - stamina)))
+
+wlInitiativeRoll = ([1d6], ((baseline, throws)->first (first (throws).rolls)))
+
+wlWeaponStat (w, field, fallback) = valueAt (w.data, "wlWeapon.Stats." + field, fallback)
+
+wlArmourStat (a, field, fallback) = valueAt (a.data, "wlArmour.Stats." + field, fallback)
+
+wlSpellStat (s, field, fallback) = valueAt (s.data, "wlSpell.Stats." + field, fallback)
+
+wlIsRangedSkill (skill) = skill == "Bow" or skill == "Crossbow" or skill == "Thrown"
+
+wlArmourRank (kind) = switch kind
+    case "Light" then 1
+    case "Modest" then 2
+    case "Heavy" then 3
+    else 0
+
+wlBestArmour (items) = item (max (map ((a)->wlArmourRank (wlArmourStat (a, "Kind", "Light")), items)), wlArmourKinds)
+
+wlShieldBonus (items) = max (map ((a)->if wlArmourStat (a, "Kind", "Light") == "Large shield" then 5 else if wlArmourStat (a, "Kind", "Light") == "Small shield" then 3 else 0, items))
+
+wlAttackRow (name, skillName, skillLevel, damage, kind, reachFt, rangeFt) = custom
+{
+    Name = name
+    Skill = skillName
+    Attack = integer { value = skillLevel  valuedice = if kind == "ranged" then wlRanged (skillLevel, damage) else wlMelee (skillLevel, damage)  action = kind  reach = reachFt  range = rangeFt  editable = none }
+    Damage = damage
+}
+
+wlWeaponRange (w) = if wlWeaponStat (w, "Range", 0) > 0 then wlWeaponStat (w, "Range", 0) else if wlWeaponStat (w, "Skill", "Large blade") == "Thrown" then 30 else 150
+
+wlWeaponAttack (char, w) =
+    if wlIsRangedSkill (wlWeaponStat (w, "Skill", "Large blade")) then
+        wlAttackRow (w.Name, wlWeaponStat (w, "Skill", "Large blade"), wlSkillOf (char, wlWeaponStat (w, "Skill", "Large blade")), wlWeaponStat (w, "Damage", "1d6"), "ranged", 0, wlWeaponRange (w))
+    else
+        wlAttackRow (w.Name, wlWeaponStat (w, "Skill", "Large blade"), wlSkillOf (char, wlWeaponStat (w, "Skill", "Large blade")), wlWeaponStat (w, "Damage", "1d6"), "melee", 5, 0)
+
+wlAttacksOf (char) = concat (
+    [wlAttackRow ("Unarmed", "Brawling", wlSkillOf (char, "Brawling"), "1d6-2", "melee", 5, 0)],
+    map ((w)->wlWeaponAttack (char, w), char.Weapons))
+
+wlSpellRow (name, skillLevel, cost, attack, effect) = custom
+{
+    Name = name
+    Cost = cost
+    Cast = integer { value = skillLevel  valuedice = wlCast (skillLevel, cost)  action = if attack then "ranged" else ""  range = 150  editable = none }
+    Effect = effect
+}
+
+wlSpellUsesOf (char) = map ((s)->wlSpellRow (s.Name, wlSkillOf (char, "Incantation"), wlSpellStat (s, "Cost", 3), wlSpellStat (s, "Attack", false), wlSpellStat (s, "Effect", "")), char.Spells)
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Vitals, Combat, Attacks] }
+
+    Adventurer = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Community = string { description = "Human, Elf, Dwarf or Halfling. It changes how folk treat you, not your numbers; elves and dwarves see by moonlight." keys = ["Human", "Elf", "Dwarf", "Halfling"]  default = "Human" }
+        Career = string { description = "Your current career. Its skills can be raised by advances up to their career maximum." keys = wlCareerKeys  default = "Agitator" }
+        'Career type' = wlCareerType (Career)
+        'Past careers' = string { description = "Careers you have left. Their skills keep the values they reached." default = "" }
+        'Career skill' = integer { description = "The skill named after your career: the average of your career skills, rounded up. Test it for anything the career would know how to do." value = wlCareerSkill (characterTable)  valuedice = wlTest (wlCareerSkill (characterTable))  editable = none }
+        Advances = integer { description = "Advances earned and not yet spent, usually one to three an adventure. Each raises a career skill by 1 up to its maximum; changing career costs five." default = 0  minvalue = 0  editable = live }
+        'Advances taken' = integer { description = "Advances spent so far. Each one also adds 1 to your Stamina." default = 0  minvalue = 0 }
+        Traits = string { description = "Three personality traits that colour how you play." default = "" }
+    }
+
+    Vitals = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Stamina rolled' = integer { description = "2d6 + 12, rolled when the character is made." default = 19  minvalue = 1 }
+        'Stamina max' = integer { description = "Stamina rolled plus one for each advance taken." value = 'Stamina rolled' + Adventurer.'Advances taken'  editable = none }
+        Stamina = integer { description = "Health and endurance. Wounds and spells take it away. At 0 or below roll on the critical table." default = 'Stamina max'  minvalue = -20  editable = live }
+        'Luck max' = integer { description = "1d6 + 7, rolled when the character is made." default = 10  minvalue = 0 }
+        Luck = integer { description = "Test Luck to escape a bad turn of fate: d20 plus Luck, 20 or more. Every test costs 1 Luck, pass or fail." default = 'Luck max'  minvalue = 0  editable = live }
+        'Test Luck' = integer { value = Luck  valuedice = wlLuck (Luck, "characterTable.Vitals.Luck")  editable = none }
+        'Lose Luck' = button { description = "Take 1 off Luck after a Luck test, if the roll's own button wasn't used." editable = live  onClick = updates { (root.Vitals.Luck) = max (0, Luck - 1) } }
+        'Short rest' = button { description = "Half an hour of rest restores half the Stamina you have lost." editable = live  onClick = updates { (root.Vitals.Stamina) = wlRestHeal (Stamina, 'Stamina max') } }
+        'Night of sleep' = button { description = "A full night's sleep restores all Stamina." editable = live  onClick = updates { (root.Vitals.Stamina) = 'Stamina max' } }
+        'New adventure' = button { description = "Luck lost in an adventure comes back for the next one." editable = live  onClick = updates { (root.Vitals.Luck) = 'Luck max' } }
+        State = string { value = wlDownState (Stamina)  visible = none  indicator = "#d64545" }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Adventuring skills start at 4, then ten at 5 and ten at 6. Test: d20 plus the skill, 20 or more succeeds. Opposed: both roll, the higher total wins. Career max is the most your current career lets a skill reach, 0 when it isn't a career skill."
+        tableLayout = layout { columns = 2  size = wide }
+        keys = wlSkillKeys
+        descriptions = {
+            Appraise = "Judging the worth of goods and treasure."
+            Athletics = "Running, climbing, jumping and lifting."
+            Bargain = "Haggling over prices."
+            Blunt = "Clubs, staffs, hammers and maces."
+            Bow = "Shooting bows."
+            Brawling = "Fighting with fists, feet and teeth."
+            Command = "Leading others and giving orders under pressure."
+            Crossbow = "Shooting crossbows."
+            Diplomacy = "Tact, etiquette and smoothing things over."
+            Disguise = "Passing yourself off as someone else."
+            Dodge = "Getting out of the way, above all of missiles."
+            Endurance = "Shrugging off poison, sickness, cold and fatigue."
+            History = "Knowing the past, its kings, wars and ruins."
+            Incantation = "Casting spells from memory, scroll or book."
+            Intimidate = "Frightening people into doing what you want."
+            Language = "Speaking and reading foreign and dead tongues."
+            'Large blade' = "Swords, from the short sword to the two-handed blade."
+            Lie = "Telling falsehoods convincingly."
+            Medicine = "Treating wounds and illness."
+            Navigation = "Finding the way by map, stars and landmarks."
+            Ostler = "Handling and riding horses and other beasts."
+            Persuasion = "Talking people round with argument and charm."
+            'Pole arm' = "Spears, axes and polearms."
+            Repair = "Mending gear, locks and buildings."
+            'Sleight of hand' = "Picking pockets, palming and fine finger work."
+            'Small blade' = "Knives and daggers."
+            Spot = "Noticing what is hidden or out of place."
+            Stealth = "Moving unseen and unheard."
+            Streetwise = "Finding people, goods and gossip in a town."
+            Survival = "Living off the land, tracking and finding shelter."
+            Swimming = "Staying afloat and swimming."
+            Thrown = "Throwing knives, axes, spears and stones."
+        }
+        valueType = custom
+        {
+            Value = integer { default = 4  minvalue = 0  maxvalue = 25 }
+            'Career max' = integer { default = 0  minvalue = 0  maxvalue = 25 }
+            Test = integer { value = Value  valuedice = wlTest (Value)  editable = none }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Each side rolls d6 and the winner's side acts first; then the sides take turns." value = 0  valuedice = wlInitiativeRoll  render = "d6"  editable = none }
+        'Armour worn' = wlBestArmour (Armour)
+        'Armour roll' = integer { description = "Roll the armour die against a hit: it takes that much off the damage, but a hit always costs at least 1 Stamina." value = 0  valuedice = wlArmourRoll (wlBestArmour (Armour))  render = wlArmourDie (wlBestArmour (Armour))  editable = none }
+        Shield = integer { description = "A shield adds to Dodge against missiles: +3 for a small one, +5 for a large one." value = wlShieldBonus (Armour)  editable = none }
+        Critical = integer { description = "At 0 Stamina or below: d6 plus the Stamina below zero on the table for the damage type. 10 or more kills." value = max (0, 0 - Vitals.Stamina)  valuedice = wlCritical (Vitals.Stamina)  editable = none }
+        Conditions = string { description = "Injuries and effects from critical hits, such as dazed or a limp." default = ""  editable = live  indicator = "#e8913a"  indicatorLabel = "Injured" }
+    }
+
+    Attacks = list
+    {
+        description = "Melee is an opposed test: your weapon skill plus 5 against the defender's weapon skill, and whoever wins deals damage. Missiles roll against the target's Dodge. Three times the loser's total is a mighty strike for double damage."
+        tableLayout = layout { size = wide }
+        source = wlAttacksOf (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = wlAttackRow
+    }
+
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character }
+    Armour = list { source = secondary.Armour  singular = "Armour"  editable = character }
+    Possessions = list { source = secondary.Possessions  singular = "Possession"  editable = character }
+
+    Purse = table
+    {
+        tableLayout = layout { columns = 3 }
+        description = "One gold crown is ten silver shillings or a hundred pennies."
+        Gold = integer { default = 0  minvalue = 0  editable = live }
+        Silver = integer { default = 0  minvalue = 0  editable = live }
+        Pennies = integer { default = 0  minvalue = 0  editable = live }
+    }
+
+    Magic = table
+    {
+        tableLayout = layout { columns = 2 }
+        Incantation = integer { description = "Cast a spell: d20 plus Incantation, 20 or more, and pay its Stamina. A natural 1 calls the Wrath of the Otherworld." value = wlSkillOf (characterTable, "Incantation")  valuedice = wlCast (wlSkillOf (characterTable, "Incantation"), 0)  editable = none }
+        Miscast = integer { description = "Roll d20 on the Miscast table when the Wrath of the Otherworld strikes." value = 0  valuedice = 1d20  render = "d20"  editable = none }
+    }
+
+    Spells = list { tableLayout = layout { size = wide }  source = secondary.Spells  singular = "Spell"  editable = character }
+
+    'Spell casting' = list
+    {
+        description = "Each spell you know, cast with Incantation. The roll reminds you of its Stamina cost."
+        tableLayout = layout { size = wide }
+        source = wlSpellUsesOf (characterTable)
+        singular = "Spell"
+        editable = none
+        valueType = wlSpellRow
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true  default = "" }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Creature, Fighting] }
+    Creature = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { description = "What sort of being it is." keys = ["Civilised", "Uncivilised", "Animal", "Monster", "Otherworldly", "Undead"]  default = "Uncivilised" }
+        'Stamina max' = integer { default = 15  minvalue = 1 }
+        Stamina = integer { default = 'Stamina max'  minvalue = -20  editable = live }
+        Actions = integer { description = "Actions it takes each round." default = 1  minvalue = 1 }
+        'Weapon skill' = integer { description = "Used for every attack and to defend in melee." default = 7  minvalue = 0 }
+        Skill = integer { description = "Used for every other test, Dodge included." default = 5  minvalue = 0 }
+        Initiative = integer { value = 0  valuedice = wlInitiativeRoll  render = "d6"  editable = none }
+        State = string { value = wlDownState (Stamina)  visible = none  indicator = "#d64545" }
+    }
+    Fighting = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Weapon = string { default = "Claws" }
+        Damage = string { description = "Weapon dice, such as 2d6+1." default = "1d6" }
+        Armour = string { keys = wlArmourKinds  default = "None" }
+        Attack = integer { description = "Weapon skill plus 5 against the defender's weapon skill." value = Creature.'Weapon skill'  valuedice = wlMelee (Creature.'Weapon skill', Damage)  action = "melee"  reach = 5  editable = none }
+        Defend = integer { description = "Weapon skill test against an attacker's total." value = Creature.'Weapon skill'  valuedice = wlTest (Creature.'Weapon skill')  editable = none }
+        Test = integer { description = "A skill test, Dodge against missiles included." value = Creature.Skill  valuedice = wlTest (Creature.Skill)  editable = none }
+        'Armour roll' = integer { value = 0  valuedice = wlArmourRoll (Armour)  render = wlArmourDie (Armour)  editable = none }
+        Critical = integer { value = max (0, 0 - Creature.Stamina)  valuedice = wlCritical (Creature.Stamina)  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { description = "Special abilities, such as intelligent, flying, spellcaster or fear." multiline = true  default = "" }
+    }
+}
+
+henchmanTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/warlock/henchman.svg"  important = [Henchman, Fighting] }
+    Henchman = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Career = string { keys = wlCareerKeys  default = "Mercenary" }
+        Employer = string { description = "The adventurer who pays them." default = "" }
+        Wage = string { description = "What they are paid, and how often." default = "" }
+        'Stamina max' = integer { default = 16  minvalue = 1 }
+        Stamina = integer { default = 'Stamina max'  minvalue = -20  editable = live }
+        Luck = integer { default = 8  minvalue = 0  editable = live }
+        'Weapon skill' = integer { default = 6  minvalue = 0 }
+        Skill = integer { description = "The career skill, used for every other test." default = 6  minvalue = 0 }
+        Initiative = integer { value = 0  valuedice = wlInitiativeRoll  render = "d6"  editable = none }
+        State = string { value = wlDownState (Stamina)  visible = none  indicator = "#d64545" }
+    }
+    Fighting = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Weapon = string { default = "Short sword" }
+        Damage = string { default = "1d6+3" }
+        Armour = string { keys = wlArmourKinds  default = "Light" }
+        Attack = integer { value = Henchman.'Weapon skill'  valuedice = wlMelee (Henchman.'Weapon skill', Damage)  action = "melee"  reach = 5  editable = none }
+        Test = integer { value = Henchman.Skill  valuedice = wlTest (Henchman.Skill)  editable = none }
+        'Test Luck' = integer { value = Henchman.Luck  valuedice = wlLuck (Henchman.Luck, "henchmanTable.Henchman.Luck")  editable = none }
+        'Armour roll' = integer { value = 0  valuedice = wlArmourRoll (Armour)  render = wlArmourDie (Armour)  editable = none }
+        Critical = integer { value = max (0, 0 - Henchman.Stamina)  valuedice = wlCritical (Henchman.Stamina)  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+wlWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Class" prefix = "" filter = Stats.Class }]
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { description = "The skill used to attack with it. Bow, Crossbow and Thrown weapons shoot at the target's Dodge." keys = wlWeaponSkills  default = "Large blade" }
+        Damage = string { description = "Damage dice, such as 1d6+2 or 2d6." default = "1d6" }
+        'Damage type' = string { description = "Which critical table its hits use." keys = wlDamageTypes  default = "Slashing" }
+        Class = string { description = "Casual weapons are everyday tools; martial ones are made for war." keys = ["Casual", "Martial"]  default = "Martial" }
+        Range = integer { description = "Feet, for missile and thrown weapons. Leave 0 for the usual." default = 0  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+wlArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { description = "Light armour rolls 1d3 against each hit, modest 1d6, heavy 2d6. Shields add to Dodge against missiles." keys = ["Light", "Modest", "Heavy", "Small shield", "Large shield"]  default = "Light" }
+        Cost = string { default = "" }
+    }
+}
+
+wlGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Gear", "Food and drink", "Potion", "Scroll", "Book", "Treasure"]  default = "Gear" }
+        Quantity = integer { default = 1  minvalue = 0  editable = live }
+        Cost = string { default = "" }
+    }
+}
+
+wlSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Cost" prefix = "Cost" filter = Stats.Cost }]
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Cost = integer { description = "Stamina the caster pays to cast it." default = 3  minvalue = 0 }
+        Attack = bool { description = "Ticked for a spell cast at a foe, so it shows as an action on the battlemap." default = false }
+        Effect = string { description = "What it does, in short." default = "" }
+    }
+}
+
+warlockNameSetting = nameSetting
+{
+    name = "Warlock"
+    characters = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }, generator { library = "Old world" variant = "Rogue" }, generator { library = "Fantasy folk" variant = Adventurer.Community }]
+    creatures = [generator { library = "Old world" variant = "Rogue" }, generator { library = "Fantasy folk" variant = "Monster" }]
+    Henchmen = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }]
+    Location = [generator { library = "Old world" variant = "Town" }, generator { library = "Old world" variant = "Inn" }, generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Fantasy places" variant = "Wilds" }]
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+}
+
+Warlock = system
+{
+    hints = [
+        hint
+        {
+            title = "Making an adventurer"
+            topic = "Getting started"
+            text = ["Every skill starts at 4; raise ten of them to 5 and ten to 6. Roll Stamina (2d6 + 12) and Luck (1d6 + 7). Pick a basic career, spend 10 points among its skills and write each one's career maximum in Career max: the Career skill is their average. Weapons, armour, possessions and spells are library items you add to the sheet."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll d20 and add the skill: 20 or more succeeds. Hard tasks take 2 or 4 off. In an opposed test both sides roll and the higher total wins. Every skill roll asks a bonus or penalty and an opposing skill; leave the second empty for a plain test. Testing Luck costs 1 Luck whether it works or not."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Each side rolls d6 for initiative and then the sides take turns. A melee attack is an opposed test: attacker's weapon skill plus 5 against the defender's weapon skill, and whoever wins deals damage; a draw does nothing. Missiles roll against the target's Dodge, plus 3 or 5 for a shield. Beating three times the loser's total is a mighty strike for double damage. Armour rolls its die off the damage, but a hit always costs at least 1 Stamina. At 0 Stamina or below roll d6 plus the Stamina below zero on the critical table."]
+        },
+        hint
+        {
+            title = "Magic, rest and advances"
+            topic = "Play"
+            text = ["Casting is an Incantation test and costs the spell's Stamina. A natural 1 brings the Wrath of the Otherworld: test Incantation again, and on a failure roll d20 on the Miscast table. Half an hour of rest restores half the Stamina lost, a night's sleep the rest. Each adventure earns one to three advances: each raises a career skill by 1 up to its maximum and adds 1 Stamina."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Henchmen = henchmanTable
+    Weapons = wlWeapon
+    Armour = wlArmour
+    Possessions = wlGear
+    Spells = wlSpell
+    secondaryTypes = ["Weapons", "Armour", "Possessions", "Spells"]
+    extraEntityTypes = [entityTypeDescription ("Henchmen", "henchman", true, "/systems/warlock/henchman.svg", [])]
+    description = "Warlock!: British old-school fantasy with careers, skills tested on d20 plus the skill against 20, opposed weapon-skill combat, Stamina and Luck, and perilous spellcasting"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d20, 1d6, 2d6, 1d3, 1d100]
+    cssFiles = ["/systems/warlock/warlock.css"]
+    libraries = ["/systems/names/oldworld.json", "/systems/names/fantasy.json"]
+    nameSettings = [warlockNameSetting, oldWorldNameSetting, fantasyNameSetting]
+}
