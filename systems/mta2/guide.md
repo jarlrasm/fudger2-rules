@@ -40,6 +40,7 @@ Wisdom runs 0 to 10 (Enlightened 8+, Understanding 4-7, Falling 1-3). An **Act o
 - **Initiative**: Dexterity + Composure + d10, highest first.
 - **Melee**: Strength + Brawl or Weaponry, minus the target's Defense. **Ranged**: Dexterity + Firearms. Attack spells roll the cast pool and the target withstands with a trait.
 - **Damage** = successes + the weapon's damage. **Health** = Size + Stamina. The last three boxes give -1 to -3. A full track of bashing knocks a mage out; of lethal, she bleeds out; of aggravated, she dies.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs and familiars mark Damage up to their Health or Corpus.
 - A full night's sleep brings back a Willpower (button).
 
 ## Familiars, cabals and NPCs

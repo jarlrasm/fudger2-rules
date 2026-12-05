@@ -17,6 +17,7 @@ Roll a pool of d10s, usually **attribute + skill**, plus or minus modifiers.
 - **Melee**: Strength + Brawl (unarmed) or Weaponry, minus the target's **Defense** (lower of Wits and Dexterity, + Athletics).
 - **Ranged**: Dexterity + Firearms; Defense doesn't apply unless the target is close or takes cover.
 - **Damage** = successes + the weapon's damage. Armor takes some of it.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs mark Damage up to their Health.
 
 ## Health
 **Health** = Size + Stamina. Damage is **bashing** (fists, falls), **lethal** (blades, bullets) or **aggravated** (fire, the supernatural). When the last three boxes fill, rolls take -1, -2 and -3. A full track of bashing knocks you out; of lethal, you bleed out; of aggravated, you die.

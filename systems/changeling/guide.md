@@ -31,6 +31,7 @@ Pledges are promises sworn on the Wyrd: a **sealing** (a light promise), an **oa
 - **Initiative**: Dexterity + Composure + d10, highest first.
 - **Melee**: Strength + Brawl or Weaponry, minus the target's Defense. **Ranged**: Dexterity + Firearms.
 - **Damage** = successes + the weapon's damage. **Health** = Size + Stamina, filled with bashing, lethal and aggravated damage; the last three boxes give -1 to -3. Cold iron deals aggravated damage to the fae.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs mark Damage up to their Health.
 - The **Night of rest** button clears bashing damage and restores a Willpower.
 
 ## NPCs

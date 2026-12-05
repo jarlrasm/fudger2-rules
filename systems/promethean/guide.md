@@ -9,6 +9,7 @@ The players are the Created: bodies made from dead flesh, clay or metal and woke
 - An unskilled roll takes -1, or -3 for a Mental skill.
 - A pool of 0 or less rolls one **chance die**: only a 10 succeeds, and a 1 is a dramatic failure.
 - Melee attacks also ask for the target's **Defense**. Damage is the successes plus the weapon's rating.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs and Pandorans mark Damage up to their Health.
 - **Initiative** is Dexterity + Composure + 1d10. Highest acts first.
 - **Clash of Wills** is Azoth + Resolve, Stamina or Composure. Pick the attribute in the Azoth block. A lasting effect adds 1 to 4 duration dice.
 

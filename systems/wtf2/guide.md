@@ -95,6 +95,7 @@ Set **Form** on the sheet. Every roll, Health, Defense, Speed and the natural at
 ## Combat and health
 - **Initiative** is Dexterity (in the current form) + Composure + d10, highest first.
 - **Melee**: Strength + Brawl for teeth and claws, or Strength + Weaponry, minus the target's Defense. **Ranged**: Dexterity + Firearms. Damage is successes plus the weapon's damage.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs and spirits mark Damage up to their Health or Corpus.
 - **Health** is Size + Stamina in the current form. The last three boxes give -1 to -3.
 - **Defense** is the lower of Wits and Dexterity, plus Athletics.
 - **Regeneration**: press **Regenerate** each turn. Outside Gauru it heals 1 bashing; in Gauru it heals all bashing and lethal. **Heal lethal** spends 1 Essence to heal a lethal point instead.

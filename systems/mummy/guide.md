@@ -8,6 +8,7 @@ The players are the Arisen: mummies of Irem, a kingdom older than history, bound
 - Unskilled: -1 die, or -3 for Mental skills. A pool of 0 or less rolls one chance die: only a 10 succeeds, a 1 is a dramatic failure.
 - Every roll asks for a dice bonus or penalty (Willpower adds +3). Melee attacks also ask the target's Defense; Utterances whose pool says "vs" ask the target's resistance.
 - Damage is successes + the weapon's rating. Wound penalties (-1 to -3 in the last three health boxes) are taken off every pool.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs mark Damage up to their Health.
 - Initiative is Dexterity + Composure + 1d10, highest first.
 
 ## Who the mummy is
