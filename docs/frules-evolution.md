@@ -357,7 +357,7 @@ Roll lambdas already return records (`Text`, `Value`, `Outcome`, `Push`, `PushSe
 
 ## 5. Ambitious capabilities (Horizon 3, except 5.1)
 
-### 5.1 Changes as values — **Major capability. Built for buttons; Horizon 2 finishes it.**
+### 5.1 Changes as values — **Major capability. Built, except enforcing checks.**
 
 `changes` landed on 5 December 2026 (fudger2 `402b5209`, fudger2-rules `64f3663`), and it already meets most of the brief's goals:
 
@@ -370,8 +370,8 @@ Roll lambdas already return records (`Text`, `Value`, `Outcome`, `Push`, `PushSe
 | Reusable | Built. D&D's long rest is `combine` of four smaller functions. |
 | Inspectable | Built. It is a list, so `count`, `map` and `filter` read it. |
 | Testable on its own | Partly. Elm tests inspect it (`Web/tests/ChangesTests.elm`). Tests written in frules need 5.6. |
-| Preconditions | Not yet. An empty change greys the button out with "Nothing to change now", but there is no way to say *why*. |
-| One shape everywhere | Not yet. Wizard `result = [set { field  value }]` and roll `PushSets` (path from the ruleset name) are still separate. |
+| Preconditions | Built. `refused (reason)` is a change that applies nothing and says why; `combine` with a refusal is refused. Buttons, wizard steps, pushes and `takeDamage` show the reason. |
+| One shape everywhere | Built. Wizard `result` and roll `PushSets` take a `changes` value; their old shapes keep working. Wizard `set` can still store lists and records, which `changes` can't yet. |
 
 What remains, in the brief's ten points:
 
@@ -590,7 +590,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 3 | Record update `with` (**done**) | — | Low to medium |
 | 4 | Calls through records (modules) (**done**) | — | Low |
 | 5 | `clamp`/`fits` and value-level constraints | Templates | Medium |
-| 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) | — | Medium |
+| 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) (**done**) | — | Medium |
 | 7 | `checks` on records, enforced when changes are applied | Changes | Medium |
 
 ### Horizon 3: advanced capabilities
