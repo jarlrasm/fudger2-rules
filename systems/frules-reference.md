@@ -591,6 +591,29 @@ Every part of a step is an expression on the entity the wizard is filling in, wo
 - `pick = pick { type = "Spells"  options = [...]  count = n }` lets the player tick `count` library items of that secondary type. They are added to the entity, and the step is blocked until exactly `count` of the options are ticked.
 - `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step.
 - `add = [ items { type = "Gear"  names = [...] }, ... ]` adds those library items when the player leaves the step, unless the entity has an item of that name already.
+- `rolls = [ roll { field = Table.Field  dice = "3d6" }, ... ]` gives the step a Roll button. Pressing it rolls every roll of the step at once, sets each field, and shows the dice and the result next to the field's name. The step is blocked until it is rolled. Each `roll` has:
+  - `field`, the field it sets, and `label`, the name shown (the field's name if left out).
+  - `dice`, the dice as text, worked out on the draft, so it can depend on an earlier choice: `"3d6"`, `"d8"` (one die), `"1d8+2"`, `"2d6+1d4"`, `"4d6kh3"` (keep the highest 3), `"3d6kl1"` (keep the lowest). Dice text that can't be read blocks the step and says why.
+  - `plus` (0 if left out) and `times` (1 if left out): the field is set to `plus + times * total`. Both are worked out on the draft before the roll, so `plus = Combat.MaxHP` reads the old value.
+  - `min`: the lowest value the field gets, such as 1 hit point.
+
+  A step is rolled once. `rerolls = n` on the step lets the player roll the whole set again n more times; a reroll works from the values as they were before the first roll. The step's `blocked` is checked after rolling, so it can ask for a reroll ("Your scores are too low; roll again"). `result` runs when the player leaves the step, after the rolls, so it can read the rolled values. Going back to a rolled step shows its roll; going back past it undoes the roll, and the step is rolled again.
+
+```
+step {
+    title = "Roll your character"
+    text = "Roll 3d6 for each ability, in order, then your hit points and gold."
+    rerolls = 1
+    rolls = [
+        roll { field = Abilities.STR  dice = "3d6" },
+        roll { field = Abilities.DEX  dice = "3d6" },
+        roll { field = Combat.HP  dice = hitDieOf (Class.Class)  plus = Abilities.ConBonus  min = 1 },
+        roll { field = Wealth.GP  dice = "3d6"  times = 10 }
+    ]
+    blocked = if Abilities.STR + Abilities.DEX < 12 then "Your scores are too low; roll again" else ""
+}
+step { title = "Hit points"  rolls = [ roll { field = Combat.MaxHP  dice = "1d8"  plus = Combat.MaxHP + Abilities.ConBonus  min = Combat.MaxHP + 1 } ] }
+```
 
 Keep values the wizard needs but the sheet doesn't show in a table with `visible = none`. A record field shadows a parameter of the same name, so `{ text = text }` refers to itself; name the parameter something else.
 
