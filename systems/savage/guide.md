@@ -19,7 +19,7 @@ During a rest, a player can draw from the **52-card deck** and tell a short tale
 2. Damage (weapon dice, many add Strength's die; a raise adds +1d6) against **Toughness**. The Damage in each Attacks row rolls it: the Strength die and weapon dice ace, and it asks for the raises on the attack, adding the d6 for one or more: success makes the target **Shaken**, each raise adds a **Wound**. An Extra with any wound is out of the fight.
 3. A Shaken character can only move until they recover (a Spirit roll at the start of their turn, or a Benny).
 4. Wild Cards with more than three wounds are **Incapacitated** and roll Vigor to see whether they are bleeding out.
-5. In a session, an attack on a token is rolled against the target's Parry (the gamemaster judges ranged attacks against 4 instead); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise, and a Wound when it was already Shaken.
+5. In a session, an attack on a token is rolled against the target's Parry in melee and against 4 at range (put range, cover and light in the sheet's Modifier); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise, and a Wound when it was already Shaken.
 
 ## Style
 Fast, furious, fun. Keep scenes moving, describe big action, and hand out Bennies for good roleplaying.

@@ -15,7 +15,7 @@ Savage Worlds rules (Adventure Edition) with the Pathfinder world: ancestries, c
 - Damage is rolled against Toughness. Equal or more is Shaken; each raise is a wound. A Shaken target that is Shaken again takes a wound. Extras are out at one wound, wild cards take three and are Incapacitated by a fourth.
 - A raise on the attack adds a d6 to damage. AP ignores that much armor.
 - Large monsters (Size 4, 8, 12) take one, two or three extra wounds.
-- In a session, an attack on a token is rolled against the target's Parry (the gamemaster judges ranged attacks against 4 instead); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise and one when it was already Shaken, and a wild card past three Wounds is Incapacitated.
+- In a session, an attack on a token is rolled against the target's Parry in melee and against 4 at range (put range, cover and light in the sheet's Modifier); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise and one when it was already Shaken, and a wild card past three Wounds is Incapacitated.
 
 ## Magic
 - Arcane skills: Performance for bards; Faith for clerics, druids, paladins and rangers; Spellcasting for sorcerers and wizards.

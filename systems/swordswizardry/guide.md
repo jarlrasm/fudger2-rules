@@ -1,7 +1,7 @@
 # Playing Swords & Wizardry
 
 ## The table's AC system
-Each sheet has an **AC System**: Descending (unarmoured 9, lower is better) or Ascending (unarmoured 10, higher is better). Pick one for the campaign. Descending AC is always 19 minus ascending AC, and rolls show both, ascending in brackets: `AC 4 [15]`.
+The campaign settings have an **Armour class** rule: Descending (unarmoured 9, lower is better) or Ascending (unarmoured 10, higher is better). Every sheet's AC System follows it. Descending AC is always 19 minus ascending AC, and rolls show both, ascending in brackets: `AC 4 [15]`.
 
 ## Rolling
 - **Attacks:** d20 plus the Base Hit Bonus, plus Strength's To Hit (melee) or Dexterity's Missile (missiles), plus magic. The roll asks first for a bonus or penalty (cover, flanking +1 or +2, an invisible foe -4, -2 per full range increment), then for the target's AC in the sheet's system. With the AC it says Hit or Miss; without, it says which AC the total hits ("hits AC 2 [17] or worse"). The Attack Matrix shows the same numbers as the classic to-hit table. A natural 20 always hits and a natural 1 always misses: a common house rule, not in the book.
@@ -16,7 +16,7 @@ Each sheet has an **AC System**: Descending (unarmoured 9, lower is better) or A
 1. The Referee decides surprise. Spellcasters declare their spells.
 2. Each side rolls **initiative** on a d6; the higher side moves, shoots, casts and fights first, then the other side. Ties act at the same time.
 3. Melee needs the foes within 10 ft. A caster hit before the spell goes off loses it.
-4. Damage comes off HP. At 0 HP a character falls unconscious, and dies at negative HP equal to the level (a 5th level character dies at -5). Monsters are down at 0. Battlemap attacks resolve in a session: the target's AC, in its sheet's AC System, answers the attack's question; when the attacker can't see it, the roll says which AC it hits and the gamemaster's pop-up compares that with the target's AC. Keep every sheet on the same AC System. The damage rolled comes off its HP.
+4. Damage comes off HP. At 0 HP a character falls unconscious, and dies at negative HP equal to the level (a 5th level character dies at -5). Monsters are down at 0. Battlemap attacks resolve in a session: the target's AC, in the campaign's AC system, answers the attack's question; when the attacker can't see it, the roll says which AC it hits and the gamemaster's pop-up compares that with the target's AC. The damage rolled comes off its HP.
 5. Morale isn't numbered: the Referee decides when monsters flee.
 
 ## Healing and rest
