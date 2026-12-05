@@ -15,6 +15,7 @@ TypeName = constructor { field = value  other = value }
 - `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
+- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. `///` before an assignment says what it is for. A commented-out `// #include` is not followed: an include must start its line.
 
 ## Names
 
@@ -48,6 +49,7 @@ TypeName = constructor { field = value  other = value }
       case "medium" then 2
       else 3
   ```
+- Let: `let total = natural + bonus  degree = degreeOf (total, dc) in toString (total) + degree`. The bindings are written like a table's fields, on one line or their own lines, and `in` ends them. They are seen only inside the `let`, can use each other in any order and can be functions (`let half (n) = n / 2 in half (Max)`). A binding can't refer to itself or be named after a built-in function. "Why is this number" shows the parts by their binding names.
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
@@ -220,6 +222,31 @@ Weapon lists that come from `secondary` have no rolled fields, so each system bu
 - Torg rolls Melee Weapons, or Fire Combat, Energy Weapons or Missile Weapons by the weapon's name and notes, with the long band of Range. An Unarmed row is always there. `'Spell uses'` rolls the skill named in each spell's, miracle's or psionic power's Skill (Spirit if none matches), melee for Touch and otherwise ranged with the metres in Range.
 - Dark Conspiracy rolls the weapon's Skill (or, if the character has no skill by that exact name, the part before the brackets) plus DEX, or STR for bludgeon and unarmed, with the number in Range as metres and reach 2 for Melee (a weapon with no Range is melee when its Skill is). An Unarmed row is always there. Creatures roll their `'Attack DM'` for each weapon, and `'Attack DM'` itself is a melee action. `'Talent Uses'` makes each empathic talent a ranged action, rolling Empathy Use plus EMP (creatures roll their Check), with the metres in the talent's Reach.
 - Creatures without weapon lists: Over the Edge's `Fight` and Mothership's creature `Combat` are actions themselves, and Torg creatures get a hidden `'Attack rolls'` list with a row for each combat skill they have.
+
+### Attacks, defences and damage
+
+When an attack is used on a token in a running session, Fudger can carry it through to the target's sheet. The gamemaster gets a pop-up with the roll, a suggested outcome and buttons to confirm it, to let the target defend, or to cancel. After a hit, whoever plays the attacker is asked to roll damage, and the gamemaster applies it. Each step only suggests; the gamemaster decides. A system takes part when the target's `rulesetConfiguration` has `defence` or `takeDamage`; other systems roll attacks as before.
+
+- `defence = <expr>` in `rulesetConfiguration`: a number that answers the attack roll's `ask`, so the attacker is not asked for a difficulty. D&D: `defence = Basics.'Armour Class'`.
+- `defend = true` on a rolled field makes it a defence the gamemaster can ask for, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence, so Fudge offers any skill or attribute. It may be an expression: `defend = kind == "melee"`.
+- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
+- `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
+- The damage roll is the attack row's rolled field named like "Damage", else its other rolled field that is not a defence, else dice written in a "Damage" text. When it `ask`s with named levels, the level matching the confirmed outcome is picked.
+
+```
+rulesetConfiguration =
+{
+    defence = Basics.'Armour Class'
+    takeDamage = changes
+    {
+        (root.Hitpoints.Temporary) = max (0, Hitpoints.Temporary - amount)
+        (root.Hitpoints.Current) = max (0, Hitpoints.Current - max (0, amount - Hitpoints.Temporary))
+    }
+}
+```
+
+The pilot systems are D&D, BRP, RuneQuest (damage on the hit location), Fudge (the wound track) and GURPS.
 
 ### Battlemap indicators
 
@@ -740,7 +767,7 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `selector` | A slider with one position per option. `options = [...]` (the stored text, read with `==`), `default` (an option; unset reads as this), `labels = [...]` (shown text; the first and last sit at the slider ends), `colors = [...]` (`"red"`, `"white"`, `"green"`, `"blue"` or `""`), `hold = [...]` (`"Shift"`, `"Ctrl"`, `"Alt"` or `""`: holding that key picks the option while held). When the selected option is not the default, every dice roll whose dice change because of it is shown in that option's color. Usually `editable = live` and `save = nosave`. Example: `Roll = selector { options = ["Disadvantage", "Normal", "Advantage"] labels = ["Dis", "Normal", "Adv"] colors = ["red", "white", "green"] hold = ["Ctrl", "", "Shift"] default = "Normal" editable = live save = nosave }`, then `if char.Basics.Roll == "Advantage" then ...` |
 | `slots` | Checkboxes. `number` (how many), `value` (computed fill), `labels = [...]` (a label under each box, e.g. harm levels), `allowedchange = increase` or `increaseAndClear`, `overflow = allow`, `overflowValue` (what spills into the next track). The stored count is `Name.realvalue`. |
 | `clock` | A progress clock: a circle of `segments` (or `number`) parts. Each click fills one, and Clear empties it. Stored and read like slots (`Name.realvalue`), and it takes the same options, including `indicator`. |
-| `button` | `onClick = updates { (Field.realvalue) = expr ... }`. Each line sets the field on the left. Targets are relative to the button's table; start a target with `root.` to reach any table of the entity, e.g. `(root.Hitpoints.Current) = Hitpoints.Max`. |
+| `button` | `onClick = changes { (root.Table.Field) = expr ... }`, or any expression that gives changes, such as `onClick = longRest (characterTable)`. See [Changes](#changes). The button is shown greyed out, with the reason on hover, when there is nothing to change or the changes can't be used. |
 
 ### Options on any section or field
 
@@ -754,6 +781,69 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
 
 `default` and `value` can reference other fields, e.g. `default = Max`.
+
+## Changes
+
+A `changes` value describes what a button sets on the sheet. It is data: making it changes nothing, and a button applies it when clicked. A function can return one, so a rest or a heal can be written once, built from smaller pieces and used by any button.
+
+```
+recoverHitpoints (character) = changes
+{
+    (root.Hitpoints.Current) = character.Hitpoints.Max
+    (root.Hitpoints.Temporary) = 0
+    (root.Hitpoints.'Hit dice'.realvalue) = 0
+}
+
+'Long rest' = button { editable = live  onClick = recoverHitpoints (characterTable) }
+```
+
+- **Targets.** Each line sets the field on the left. A target always starts with `root.`, the entity, and names the field as it is stored: integers, strings and bools at `root.Table.Field`, slots and clocks at `root.Table.Field.realvalue`, keyvalues rows at `root.Table.Key.Field`, and a field inside a `custom` group at `root.Table.Group.Field`. A radio-group bool also stores the picked name under the group: set `root.Table.group` too. List rows can't be targets. Write one change per line.
+- **Values are worked out first.** Every right-hand side is worked out from the sheet as it is before the click, so no change sees another's result. In `(root.Damage.Scratch.realvalue) = character.Damage.Hurt.realvalue` the old Hurt is moved down, even when a later line clears Hurt. Inline in a button, names are looked up from the button's table as usual; in a function, read the sheet through a parameter (pass `characterTable`).
+- **A list of records.** `changes { ... }` gives a list with one `{ Field = "root.Hitpoints.Current"  Value = 12 }` record per line, in order. List functions work on it, so a rule or a test can look at changes without applying them: `count (longRest (characterTable))`, `map ((c)->c.Field, heal (characterTable))`. A record written by hand works too, which lets a path be built as text: `map ((level)->{ Field = "root.Spells." + level + ".Slots.realvalue"  Value = 0 }, spellLevels)`.
+- **Nothing to change.** `changes {}` is the empty list. A button whose changes are empty is greyed out with "Nothing to change now".
+- **Conditional changes.** Leave changes out with `if` (`else` is required, so give `changes {}`), or drop some with `filter`.
+- **Composition.** `combine (a, b, ...)` joins changes into one, in order. It also joins lists of changes, so `combine ([a, b])` is the same as `combine (a, b)`. If anything it joins can't be worked out, the whole result can't be either.
+- **The same field twice.** When two changes set the same field, the later one wins: a later line in a block, or a later argument to `combine`. This is the only place where order matters, so `combine (defaults (c), overrides (c))` puts the exceptions last.
+- **Errors.** A button won't apply changes that can't be used, and says why on hover: a target without `root.`, a table or field the sheet doesn't have, a value that isn't a number, text or true/false, or a right-hand side that fails. Nothing is stored then. A line like `x = 1` inside `changes` isn't a change, and is an error.
+
+Fudge's Heal moves every wound one step down, and does nothing when there are none:
+
+```
+woundBoxes (char) = char.Damage.Scratch.realvalue + char.Damage.Hurt.realvalue + char.Damage.'Very hurt'.realvalue + char.Damage.Incapacitated.realvalue + char.Damage.'Near death'.realvalue
+
+heal (char) =
+    if woundBoxes (char) == 0 then changes {}
+    else changes
+        {
+        (root.Damage.Scratch.realvalue) = char.Damage.Hurt.realvalue
+        (root.Damage.Hurt.realvalue) = char.Damage.'Very hurt'.realvalue
+        (root.Damage.'Very hurt'.realvalue) = char.Damage.Incapacitated.realvalue
+        (root.Damage.Incapacitated.realvalue) = char.Damage.'Near death'.realvalue
+        (root.Damage.'Near death'.realvalue) = 0
+        }
+
+Heal = button { editable = live  onClick = heal (characterTable) }
+```
+
+D&D's Long rest is built from smaller pieces, each usable on its own:
+
+```
+recoverExhaustion (character) =
+    if character.Conditions.Exhaustion > 0 then changes { (root.Conditions.Exhaustion) = character.Conditions.Exhaustion - 1 }
+    else changes {}
+
+longRest (character) =
+    combine (
+        recoverHitpoints (character),
+        recoverExhaustion (character),
+        recoverResources (character),
+        recoverSpellSlots (character)
+    )
+
+'Long rest' = button { editable = live  onClick = longRest (characterTable) }
+```
+
+An unset slots or clock reads `realvalue` as 0.
 
 ## Extensions and multi-file systems
 
