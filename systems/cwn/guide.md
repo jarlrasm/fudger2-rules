@@ -30,5 +30,10 @@ Roll **d20** at or over the save: Physical, Evasion, Mental or Luck, each 16 min
 ## Drones and vehicles
 Make each drone a **Drones** entity and each car a **Vehicles** entity; picking the model fills in the numbers. A drone's Attack Bonus is the pilot's Drone Attack (shown on the character sheet), or +2 for weapons it fires itself. Drones and vehicles shrug off Traumatic Hits from weapons that couldn't wreck them. Vehicle checks add the vehicle's Speed; vehicle Armor comes off each hit after the Trauma multiplier.
 
+## Making and advancing characters
+**Character (wizard)** in the add menu makes an operator the book's way: 3d6 in order with one score changed to 14, or the 14, 12, 11, 10, 9, 7 array (the gamemaster picks under *Attribute scores* in the campaign settings); a background from the library with its free skill and either its quick skills, two Learning picks or three rolls on Growth and Learning; contacts; two Edges and a focus (two with Focused) with their bonus skills; a free skill pick; hit points; and $500 of gear plus one item up to $1,000. No skill starts above level-1.
+
+When XP reaches the next level (fast or slow track, set under *Advancement* in the campaign settings) a **Level up** button appears above the sheet. It rerolls hit points, offers a third Edge at level 5 and a focus level at levels 2, 5, 7 and 10 (a new focus's bonus skill gets three skill points), and checks the skill points spent: 3 a level (+1 with Educated), a skill level costs its new level plus one, level-2 skills need character level 3, level-3 level 6, level-4 level 9, and attribute boosts cost 1 to 5 points. Unspent points are kept in Skill Points.
+
 ## Style
 The party are operators taking jobs in a city run by megacorps. Give missions a clear objective, a fixer and a complication, and let reputations, Contacts and enemies carry over between jobs.
