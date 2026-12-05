@@ -19,7 +19,7 @@ A Godbound has **level + 1 Effort** (plus Effort of the Word). Gifts and miracle
 - **Fray die:** every round, for free, a Godbound deals its Fray die (1d8) on the chart to one **lesser foe** in sight: a creature with no more hit dice than the Godbound's level, or a mob. Worthy foes and other Godbound ignore it.
 - **Divine Wrath:** commit Effort to strike one foe in sight with level d8s on the chart. **Corona of Fury:** half that (rounded up) on every foe within 30 feet of a point.
 - Damage removes **hit dice** from NPCs; an HD 2 creature dies after 2 damage. Overkill can cleave into another foe in reach.
-- **Resolving attacks** in a session: attacks roll without asking for the AC and the gamemaster's pop-up compares the total with 20 minus the target's AC. The damage roll's chart result comes off a Godbound's HP or a creature's hit dice; the Fray die, Divine Wrath and Corona of Fury hit at once with the damage they rolled.
+- **Resolving attacks** in a session: the target's AC answers the attack's question; when the attacker can't see it, the roll says the worst AC it hits and the gamemaster's pop-up compares that with the target's AC. The damage roll's chart result comes off a Godbound's HP or a creature's hit dice; the Fray die, Divine Wrath and Corona of Fury hit at once with the damage they rolled.
 - At 0 HP a Godbound is out and regains 1 HP after an hour, dying only if struck again first. **Divine Fury** (once per level) lets them keep fighting.
 - A night's rest restores all hit points and Effort (**New day**).
 

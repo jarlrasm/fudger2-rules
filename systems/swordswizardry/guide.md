@@ -16,7 +16,7 @@ Each sheet has an **AC System**: Descending (unarmoured 9, lower is better) or A
 1. The Referee decides surprise. Spellcasters declare their spells.
 2. Each side rolls **initiative** on a d6; the higher side moves, shoots, casts and fights first, then the other side. Ties act at the same time.
 3. Melee needs the foes within 10 ft. A caster hit before the spell goes off loses it.
-4. Damage comes off HP. At 0 HP a character falls unconscious, and dies at negative HP equal to the level (a 5th level character dies at -5). Monsters are down at 0. Battlemap attacks resolve in a session: when the attacker leaves the target's AC empty, the gamemaster's pop-up compares the total with the target's ascending AC, and the damage rolled comes off its HP.
+4. Damage comes off HP. At 0 HP a character falls unconscious, and dies at negative HP equal to the level (a 5th level character dies at -5). Monsters are down at 0. Battlemap attacks resolve in a session: the target's AC, in its sheet's AC System, answers the attack's question; when the attacker can't see it, the roll says which AC it hits and the gamemaster's pop-up compares that with the target's AC. Keep every sheet on the same AC System. The damage rolled comes off its HP.
 5. Morale isn't numbered: the Referee decides when monsters flee.
 
 ## Healing and rest
