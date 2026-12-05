@@ -27,6 +27,8 @@ Fights go in **exchanges**. Everyone secretly picks an **approach**:
 
 Roll the approach: 10+ use two techniques, 7-9 one, 6- one and then mark fatigue or a condition. **Techniques** come from your training (bending, weapons, technology), your playbook and the universal list. They inflict fatigue, conditions, shifts in balance or positioning on NPCs.
 
+In a session, a battlemap attack (Advance and Attack) is resolved without a defence roll: a hit strikes for 2 fatigue, which the GM can change for the techniques used. The target marks fatigue; once its fatigue is full the rest marks conditions (a character marks Afraid, Angry, Guilty, Insecure, Troubled in turn, so swap them for the fitting one, and is taken out when none is left; an NPC adds to its marked conditions). On a miss the GM makes a move instead.
+
 ## NPCs
 Minor NPCs have 3 fatigue and 2 conditions, major ones 5 and 3, legendary ones 10 and 5, and groups 6 and 3 (the sheet sets them by kind); major and legendary ones have principles and balance too. An NPC is out of the fight when it runs out of fatigue and conditions, or gives up.
 

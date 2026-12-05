@@ -22,6 +22,8 @@ Fulfilled vows, forged bonds and finished expeditions mark a reward on the **que
 ## Combat
 **Enter the Fray** (the Initiative roll, with the Fray Stat picked for the situation) decides the position. **In control**, Strike (Iron close, Edge at range) and Gain Ground; **in a bad spot**, Clash or React Under Fire. Strike marks progress twice on the objective with a hit; Clash twice on a strong hit and once on a weak hit. **Take Decisive Action** rolls progress; in a bad spot a strong hit without a match drops to a weak hit and a weak hit to a miss. Foes don't roll: their attacks come as harm (1 minor, 2 serious, 3 major) when the characters miss.
 
+In a session, a battlemap attack is resolved without a defence roll: a character's hit marks progress twice on the foe (once for a weak Clash, which the GM can change), each mark worth the ticks of the foe's rank. A foe's blow deals its suggested harm, which the character takes off Health, as with Endure Harm. On a miss the foe strikes back instead.
+
 ## Starships
 The command vehicle is a Spaceship entity. **Withstand Damage** rolls integrity; at 0 a miss can mark battered or cursed. Attach modules and support vehicles as assets. While aboard, tick the ship's troubles under Current Vehicle on the character sheet.
 

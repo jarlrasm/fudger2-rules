@@ -18,6 +18,7 @@ There is no initiative and no turns: the spotlight moves between players.
 - **Hack and Slash** (STR, or DEX with a precise weapon) in melee: on a 10+ deal damage and avoid the enemy's attack, or take it to deal +1d6. On a 7–9 deal damage and the enemy attacks you.
 - **Volley** (DEX) at range: on a 7–9 choose to be in danger, lose ammo, or deal less damage.
 - Damage rolls the class's damage die (weapons tagged damage +1 add to it), minus the target's armor. Monster damage is written like d10+2, b[2d8] (roll two, keep the best) or w[2d6] (keep the worst); the sheet's Damage Roll reads it. A weapon tagged both close or reach and near or far gets a Hack and Slash and a Volley row. At 0 HP make the **Last Breath** move.
+- In a session, a battlemap attack is resolved without a defence roll: a hit (7+) asks for the weapon's damage roll, a monster's attack is its damage roll, and the damage less the target's armor (none if it ignores armor) comes off HP. On a miss the gamemaster makes a move instead.
 
 ## Advancement
 Mark XP on every miss. At the end of a session, mark XP for alignment and bonds. When XP fills the track (level + 7), level up during a rest.

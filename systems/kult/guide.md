@@ -18,6 +18,8 @@ Some advantages and disadvantages roll 2d10 with no attribute.
 ## Harm and wounds
 Weapons deal **harm**. When a character is hurt, they roll **Endure Injury**: the roll asks for the harm and takes it off. A high result shrugs it off; lower results mean **serious wounds** (up to four) and then a **critical wound**, which kills unless it is **stabilized** soon. Until the wounds are stabilized, a serious wound gives -1 to every roll and a critical wound -1 more. The battlemap's attack rows roll Engage in Combat and show the weapon's harm.
 
+In a session, a battlemap attack (Engage in Combat) can be met with **Avoid Harm**, which the target rolls as its defence (a complete success avoids it, a partial one only lessens it); a hit counts as one wound, which the GM changes after the target's Endure Injury roll against the weapon's harm. A character marks serious wounds, a fifth becomes the critical wound, and new wounds are no longer stabilized; a creature adds them to its wounds taken.
+
 ## Stability
 Shocks, horror and violence call for **Keep It Together**. Failures drop **stability** from Composed through **moderate**, **serious** and **critical stress** to **Broken**. Stress makes ordinary actions harder, but opens the senses to what lies behind the Illusion: moderate stress (Uneasy, Unfocused) gives -1 to disadvantage rolls; from Shaken on, Keep It Together takes -1 (Shaken, Distressed), -2 (Neurotic, Anxious) or -3 (Irrational, Unhinged), and See Through the Illusion gains +1 (Distressed to Anxious) or +2 (Irrational, Unhinged). Conditions such as Angry or Guilt-ridden can be noted beside it.
 

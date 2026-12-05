@@ -16,6 +16,8 @@ Weapon moves: **Engage in a Melee** (Might), **Grapple an Enemy** (Might), **Tar
 ## Harm
 Three tracks, usually four boxes each: **Injury**, **Exhaustion** and **Depletion** (supplies). Items have **wear** boxes, marked to use some weapon skills or to absorb harm. A full injury or exhaustion track takes the vagabond **out** of the scene. Rest clears exhaustion (the sheet's button), resupplying clears depletion, and injury heals with care and time.
 
+In a session, a vagabond's battlemap attack is resolved without a defence roll: a hit (7+) inflicts 1 injury, which the GM can change for the weapon and the skills used, less an NPC's armor. The target marks injury boxes. NPC attacks roll nothing, so the GM marks the vagabond's harm by hand.
+
 ## Reputation
 Each faction tracks the vagabond's **prestige** (help) and **notoriety** (harm). Enough of either moves their **reputation** from -3 to +3, which adds to dealings with that faction, or brings hunters.
 

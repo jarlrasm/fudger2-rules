@@ -19,6 +19,7 @@ Urban Shadows is a Powered by the Apocalypse game of urban fantasy politics. The
 - Weapons deal harm (1 to 3, more for monsters), less armor unless the weapon is ap. Mark one box per harm: faint, serious, serious, critical, critical. Past the last box the character dies unless they take a scar.
 - **Time passes** heals faint and serious harm a box at a time; critical harm needs medical or magical care (**Medical care** clears a box).
 - NPCs have a harm capacity; when their harm reaches it they are out of action.
+- In a session, a battlemap attack (turn to violence) is resolved without a defence roll: on a hit (7+) the attacker deals the harm of their best weapon or attack, which the MC can change (an ap weapon ignores armor, so add it back). The target's armor comes off, a character marks the rest on the harm track and an NPC adds it to its harm. On a miss the MC makes a move instead.
 
 ## Corruption and advancement
 - Each playbook has a corruption trigger; some moves (let it out, escapes, refusing Debts) also mark corruption. Five marks give a **corruption advance**: a dark new power. After the fifth corruption advance the character is lost to the MC.

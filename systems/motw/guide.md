@@ -18,6 +18,7 @@ There is no initiative: move the spotlight. **Kick Some Ass** (Tough) is an exch
 
 - Harm is the attack's harm minus armour. A hunter's track runs to 8: at 4 or more they are **unstable** and get worse unless treated; at 8 they die. Tick the sheet's Unstable box when that happens and clear it once someone stabilises the injury; a day of rest heals one harm only while the box is clear.
 - Monsters have a harm capacity; when their harm reaches it, they die (if the weakness was used, where needed).
+- In a session, a battlemap attack is resolved without a defence roll: on a hit (7+) the attacker deals the harm of their best weapon or attack, which the gamemaster can change, less the target's armour. A hunter marks it on the harm track and becomes unstable at 4; a monster adds it to its harm. On a miss the Keeper makes a move instead.
 
 ## Luck
 Each hunter has 7 Luck. Spend one to turn a roll into a 12 or to make an injury count as 0 harm. When Luck runs out the hunter is **doomed**.

@@ -19,6 +19,8 @@ Momentum runs from −6 to the maximum (10 minus each marked debility). After a 
 ## Combat
 Whoever has **initiative** acts. Strike (Iron for close, Edge at range) on a hit inflicts harm, which marks progress on the foe; a strong hit keeps initiative. Clash when the foe has initiative. **End the Fight** with a progress roll. Foes inflict harm by rank (1 to 5): suffer it with **Endure Harm**, lowering Health.
 
+In a session, a battlemap attack is resolved without a defence roll: a hit inflicts the attacker's harm (the Fight table's Harm, or a foe's harm by rank), which the GM can change (+1 on a strong Strike). Each harm marks one progress on a foe by its rank; a character loses that much Health, as with Endure Harm. On a miss the foe strikes back instead.
+
 ## Solo and co-op play
 Without a GM, the oracles answer questions. **Ask the Oracle** picks the odds and rolls d100 for yes or no. **Action** and **Theme** give ideas, and the other oracles give places, people, names and twists. With a GM, the GM uses them for inspiration.
 

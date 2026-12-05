@@ -17,6 +17,8 @@ There are no hit points. Conditions are hard feelings, and each gives -2 to one 
 
 NPCs take Conditions too. Set how many Conditions defeat each one (1 for a minion, up to 5 for a nemesis). A formidable NPC who takes a Condition answers with a GM move that fits the feeling.
 
+In a session, a battlemap attack (Fight) is resolved without a defence roll: an up or mixed beat inflicts one Condition, which the GM can change. The target marks its first unmarked Conditions in the order Angry, Frightened, Guilty, Hopeless, Insecure (swap them for the feeling the fiction calls for); a PC who must mark a sixth is Defeated. On a down beat the GM makes a move instead.
+
 ## Strings
 A String is emotional influence over someone. Spend one to offer them XP for doing something, learn what it would take to get them to do what you want, add 1 to your roll against them, or add or take 1 from a roll they make. A fourth String on one person is a String Advance: learn a deep truth, keep one String and gain 2 XP. The GM has one generic String per player each session, and NPCs keep the Strings they gain.
 
