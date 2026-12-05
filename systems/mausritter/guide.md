@@ -34,5 +34,9 @@ Spells are spirits held in carved tablets, carried in a slot. Pick a **power** u
 ## Advancement
 1 XP per pip of treasure brought home to a settlement, and 1 per 10 pips spent for the community. Levels at 1,000, 3,000 and 6,000 XP, then every 5,000. On a new Level roll d20 per attribute (higher raises it by 1) and the new Hit Dice: higher than HP replaces it, otherwise HP goes up by 1. From Level 2 a mouse has **Grit**: that many Conditions can be put in the Grit space and ignored until cleared.
 
+## Wizards
+- **Create character** follows the book: roll STR, DEX and WIL (3d6, keep the two highest) and swap two if wished; roll d6 HP and d6 pips; pick the background those give (from the library's Backgrounds, so a GM's own show too); choose a weapon; if the highest attribute is 9 or less, roll the background table again for one extra item (both at 7 or less); then the gear is written into the slots and its cards added, and birthsign, coat and look are rolled. A background hireling goes into the notes, to make on a hireling sheet.
+- **Level up** shows above the sheet while XP has reached the next Level: d20 per attribute (higher raises it by 1), then the new Hit Dice for HP, and the Grit gained.
+
 ## Hirelings and factions
 Hirelings cost a day of asking and a WIL save (or 20p); they have six slots and make WIL saves for morale. Factions roll d6 between sessions, plus their relevant resources, minus a targeted rival's: 4-5 is one progress mark, 6+ two.
