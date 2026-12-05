@@ -45,3 +45,7 @@ These need the app from branch `claude/engine-ergonomics` or later, so rules tha
 ## Wizard rolls
 
 `rolls` in a wizard step is read by `stepRolls` in the app's `Web/GameSystemParser/src/Wizard.elm`; the dice text is parsed by `WizardDice.elm`. The dialog keeps each step's roll in the wizard form (`rolled`, keyed by step index) with the draft from before the first roll. Test them like `Web/tests/WizardRollsTests.elm` (given faces, no randomness: `Wizard.applyRolls specs [[3, 4, 5], ...]`) and the dialog in `WizardPageTests.elm` (send `WizardRolled stepIndex faces`). Rolls are not posted to the dice log. They need the app from branch `claude/w2-engine` or later.
+
+## Changes
+
+`changes { }`, `combine` and buttons that take changes need the app from branch `claude/changes` or later, and that app no longer runs `updates { }`, so the app and the rules that use `changes` ship together. The engine side is `Interpreter/Eval.elm` (`evaluateChanges`, and `combine`, which is worked out there so a failing part fails the whole), and `GameSystemParser/src/Changes.elm`, which checks and applies them for the button in `Web/src/Sheet/Editor.elm`. Test changes as values in `Web/tests/ChangesTests.elm`, clicks in `RestButtonsTests.elm`, and every button of the corpus in `ButtonsCorpusTests.elm`.

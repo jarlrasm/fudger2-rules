@@ -20,6 +20,7 @@ Skills get a **category modifier** (Agility, Communication, Knowledge, Magic, Ma
 - An attack rolls the weapon skill; the defender may parry or dodge. A **special** success impales, slashes or crushes for extra damage; a **critical** does maximum special damage and ignores armor.
 - Roll **d20 for hit location**: 1-4 right leg, 5-8 left leg, 9-11 abdomen, 12 chest, 13-15 right arm, 16-18 left arm, 19-20 head. Armor on the location absorbs damage; the rest comes off the location and the total hit points.
 - A limb at 0 hit points is useless; at twice its points it is severed or maimed. Head, chest or abdomen at 0 and the adventurer is down. Total hit points at 0 or less means death without healing magic.
+- In a session, the gamemaster can ask the target to **Dodge** or **parry**, then confirm the outcome. Applied damage goes to the hit location the attack rolled, less that location's armor (not on a critical).
 
 ## Magic
 - **Magic points** equal POW and come back over a day.
