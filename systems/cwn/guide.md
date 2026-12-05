@@ -10,7 +10,7 @@ Roll **2d6 + skill level + attribute modifier** against a difficulty: 6 a simple
 - **Shock:** many melee weapons deal their Shock on a miss when the target's Melee AC is at or under the Shock's AC. A hit never deals less than the Shock.
 - **Damage Soak:** armor soaks that much damage per fight before HP. Track it in Soak Used; End of Fight refreshes it.
 - **Grenades** target AC 10.
-- **Resolving attacks** in a session: the attacker is asked only the Trauma Target; the target's AC fills in the AC (Ranged AC for a character), or, when the attacker can't see it, the gamemaster's pop-up compares the total with it, and the damage the attack roll already worked out, Trauma included, is applied: a character's armor soaks what it has left first, a vehicle's Armor comes off each hit.
+- **Resolving attacks** in a session: the attacker is asked only the Trauma Target; the target's AC fills in the AC (a character's Melee AC against melee attacks, its Ranged AC against the rest), or, when the attacker can't see it, the gamemaster's pop-up compares the total with it, and the damage the attack roll already worked out, Trauma included, is applied: a character's armor soaks what it has left first, a vehicle's Armor comes off each hit.
 - **Veteran's Luck** turns a miss into a hit once per scene; the roll offers it.
 
 ## Down and dying

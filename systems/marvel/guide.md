@@ -17,7 +17,8 @@ Every check rolls three six-sided dice: two normal dice and the red **Marvel die
 - Each turn: one standard action, one movement action and a reaction.
 - **Damage** = Marvel die × the attacker's rank + the attack's ability score, doubled on a Fantastic success. Physical damage (Melee, Agility) reduces **Health**, mental (Ego, Logic) reduces **Focus**, each after damage reduction.
 - At 0 Health a character is knocked out; at 0 Focus demoralized. Deep negative Health means dying.
-- In a session, the attacker enters the target's Defense for the attacking ability (Melee Defense against Melee, Agility Defense against Agility, and so on). The damage in the roll's text (already doubled on a Fantastic success) is ready to apply without a damage roll: Melee and Agility hits lose Health damage reduction and come off **Health**, Ego and Logic hits lose Focus damage reduction and come off **Focus**.
+- Attacks are rolled from the sheet's **Attacks** table; ability checks ask for a TN.
+- In a session, the target's Defense for the attacking ability answers the attack (Melee Defense against a Melee attack, Agility Defense against an Agility attack, and so on). When the attacker can't see it, the roll shows its total and the gamemaster's pop-up compares it with that Defense. The damage in the roll's text (already doubled on a Fantastic success) is ready to apply without a damage roll: Melee and Agility hits lose Health damage reduction and come off **Health**, Ego and Logic hits lose Focus damage reduction and come off **Focus**.
 
 ## Karma
 Each character has Karma equal to their rank. Spend one to gain an edge on a roll. Karma recovers each session and on Fantastic initiative.
