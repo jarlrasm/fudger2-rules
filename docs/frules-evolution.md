@@ -413,9 +413,11 @@ The expression tree already holds every dependency, and `Memo.callGraph` already
 
 This needs no new syntax. It becomes more precise with `let` (local names stay local) and with source positions.
 
-### 5.5 Feature-based composition — **Mostly supported; one gap.**
+### 5.5 Feature-based composition — **Supported. `replace` built.**
 
 Extensions (registered in `rules.json`), same-name merging, `campaignRules` and `removedLibraries` already give optional mechanics, house rules and editions. The gap is **override**: merging only adds, so an extension can't replace a function or remove a list item. Proposal: `replace name = …` at top level, which replaces instead of merging, and is reported by the checker if nothing was there to replace. The `include … optional { … }` syntax from the brief isn't needed: optional parts are extensions, chosen per campaign.
+
+**Status: built** (December 2026). `replace name = …` at the top level throws away every earlier definition of the name, and a `replace` with nothing before it is a parse error naming it, so it needs no checker. The rules corpus test now reads each extension after its base system, as the app does.
 
 ### 5.6 Tests in frules — **Major capability.**
 
@@ -569,7 +571,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 1 | Tests in frules | Changes, checks | Medium |
 | 2 | Dependency tooling (cycles, unused, "what depends on") | Positions | Medium |
 | 3 | Explanation improvements (doc comments, links to source) | Docs, positions | Low |
-| 4 | `replace` for overriding in extensions | Checker | Low |
+| 4 | `replace` for overriding in extensions (**done**) | — | Low |
 | 5 | Simulation as a tool | Changes, tests | High; experimental |
 
 Not recommended: a separate `type` keyword, decimals, generics, traits with `implements`, `policy`, `match` with `=>`, `Option`/`Result` wrapper types, and `include … optional` syntax. Each would be a second way to do something the five concepts already do.

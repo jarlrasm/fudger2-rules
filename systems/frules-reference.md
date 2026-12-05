@@ -925,13 +925,28 @@ spellStats = ruleset { rulesetConfiguration = { defaultImage = "/images/spell.sv
 characterTable = ruleset { Spells = list { source = secondary.Spells  singular = "Spell"  editable = character } }
 ```
 
-Lists only grow when they merge, so an extension can't take an item out of a base list. To swap a built-in library for another, list the old path in `removedLibraries` and the new one in `libraries`:
+Lists only grow when they merge, so an extension can't take an item out of a base list without replacing the whole list (see [Replacing a definition](#replacing-a-definition)). To swap a built-in library for another, list the old path in `removedLibraries` and the new one in `libraries`:
 
 ```
 Fudge = system { removedLibraries = ["/systems/Fudge/gear.json"]  libraries = ["/systems/Fudge/extensions/scifi-gear.json"] }
 ```
 
-Register it under its base system in `rules.json`:
+### Replacing a definition
+
+Merging only adds. To override a base system's function, list or record instead, write `replace` before the name at the top level of the file. Everything of that name written before it is thrown away, and the new definition takes its place:
+
+```
+replace woundFromPoints (points) = if points >= 6 then "Out" else "Fine"
+
+replace spellPotencies = ["Weak", "Strong"]
+```
+
+- The new definition may take other parameters than the old one.
+- Definitions of the name written after the `replace` merge with the replacement as usual.
+- An extension is read after its base system, so it can replace anything the base defines. When nothing of that name comes before the `replace`, the file doesn't load, and the error names it: `replace malus: there is no malus before it to replace`.
+- Only whole top-level definitions can be replaced. To change one field of a ruleset, replace the function or template that field calls.
+
+Register an extension under its base system in `rules.json`:
 
 ```json
 {
