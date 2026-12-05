@@ -30,6 +30,7 @@ Unknown Armies is horror in the occult underground of the modern world. The play
 - Fists and feet: wounds equal to the two dice added (a 0 is 10). Crit: the target is out or dead. Matched failure: -10% next roll.
 - Melee weapons: the dice added, +3 each for big, heavy or cleaving weapons (cleaving deals 1 wound on a miss). Matched success: wounds equal to the roll. Crit: the target dies. Matched failure: disarmed. Fumble: 20 wounds to yourself.
 - Guns need an identity that uses firearms; without one, only suppressive fire with Struggle. A hit deals wounds equal to the roll, up to the gun's damage cap; a crit the full cap; a fumble jams the gun. Full auto removes the cap: see the book.
+- In a session, the attacker answers whether the target is dodging, and the wounds in the attack's text are ready to apply without a damage roll; they add to the target's wounds, and a crit that kills or knocks out sets the wounds to the threshold (or nine tenths of it).
 - Wounds count up against the wound threshold (50, or an identity's): sore at half, badly hurt at three quarters, unconscious at nine tenths, dead at the threshold. Seeing or doing violence is a Violence shock.
 
 ## Magick

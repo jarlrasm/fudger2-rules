@@ -11,7 +11,7 @@ An edge, such as good gear, help or a clever plan, gives a bonus die: roll one m
 Set a difficulty by how hard the task is, about 7 for ordinary, 9 for hard, 11 for very hard. Each roll asks for it and says whether the total meets it. In conflicts, leave it blank: both sides roll and the higher total wins.
 
 ## Harm
-Mark Strikes when a character is hurt. Three strikes take a character out of the action. Let a trouble cause problems now and then: it is the hook that makes the character interesting.
+Mark Strikes when a character is hurt. Three strikes take a character out of the action. In a session, attacks and defences roll without a difficulty: the gamemaster can let the target defend with Fight or one of its traits, and the higher total wins (a tie goes to the defender; an undefended attack needs 7). A hit is one strike, ready to apply. Let a trouble cause problems now and then: it is the hook that makes the character interesting.
 
 ## Movement
 There are no distances in the rules. Movement is told as story: say who can reach whom before something happens, and use a Fight roll for a contested chase. On a battlemap, about 5 squares a round of walking and 15 of running is a fair rule of thumb if a square is a metre.

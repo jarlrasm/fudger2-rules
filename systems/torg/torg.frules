@@ -94,7 +94,15 @@ calculate(n)=
 
 flatten (lists) = fold ([], (acc, x)->concat (acc, x), lists)
 
-weaponAttack (name, skill, damage, kind, distance, rollWith) = custom
+torgDamageValue (text, strength) = (if text == "" or contains (toLower (text), "str") then strength else 0) + numberIn (text)
+
+torgDamageRoll (text, strength) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = toString (torgDamageValue (text, strength)) + " damage"  Value = torgDamageValue (text, strength) }))
+
+torgShock (amount, toughness) = if amount >= toughness + 5 then 2 else if amount >= toughness then 1 else 0
+
+torgWounds (amount, toughness) = if amount >= toughness + 5 then 1 + (amount - toughness - 5) / 5 else 0
+
+weaponAttack (name, skill, damage, kind, distance, rollWith, strength) = custom
 {
     Name = name
     Attack = integer
@@ -104,9 +112,12 @@ weaponAttack (name, skill, damage, kind, distance, rollWith) = custom
         action = kind
         range = distance
     }
-    Damage = string
+    Damage = integer
     {
-        value = damage
+        value = torgDamageValue (damage, strength)
+        render = if damage == "" then "STR" else damage
+        valuedice = torgDamageRoll (damage, strength)
+        editable = none
     }
 }
 
@@ -117,7 +128,7 @@ creatureSkill (creature, skill) =
 
 creatureAttack (creature, skill, kind) =
     if creatureSkill (creature, skill) > 0 then
-        [weaponAttack (skill, creatureSkill (creature, skill), "", kind, 0, creatureRoll (creature))]
+        [weaponAttack (skill, creatureSkill (creature, skill), "", kind, 0, creatureRoll (creature), valueOr (valueOr (creature.Attributes, "Strength", noSkill), "Score", 8))]
     else
         []
 
@@ -196,13 +207,21 @@ spellUsesFor (char) =
 
 attacksFor (char) =
     flatten ([
-        [weaponAttack ("Unarmed", char.'Combat Skills'.'Unarmed Combat'.'Skill value', "STR", "melee", 0, charRoll (char))],
-        map ((weapon)->weaponAttack (weapon.Name, char.'Combat Skills'.'Melee Weapons'.'Skill value', valueOr (weapon.data.meleeStats.Stats, "Damage", ""), "melee", 0, charRoll (char)), char.'Melee Weapons'),
-        map ((weapon)->weaponAttack (weapon.Name, rangedSkillValue (char, rangedSkill (weapon)), valueOr (weapon.data.rangedStats.Stats, "Damage", ""), "ranged", longRange (valueOr (weapon.data.rangedStats.Stats, "Range", "")), charRoll (char)), char.'Ranged Weapons')])
+        [weaponAttack ("Unarmed", char.'Combat Skills'.'Unarmed Combat'.'Skill value', "STR", "melee", 0, charRoll (char), char.Attributes.Strength.Score)],
+        map ((weapon)->weaponAttack (weapon.Name, char.'Combat Skills'.'Melee Weapons'.'Skill value', valueOr (weapon.data.meleeStats.Stats, "Damage", ""), "melee", 0, charRoll (char), char.Attributes.Strength.Score), char.'Melee Weapons'),
+        map ((weapon)->weaponAttack (weapon.Name, rangedSkillValue (char, rangedSkill (weapon)), valueOr (weapon.data.rangedStats.Stats, "Damage", ""), "ranged", longRange (valueOr (weapon.data.rangedStats.Stats, "Range", "")), charRoll (char), char.Attributes.Strength.Score), char.'Ranged Weapons')])
 
 creatureTable = ruleset
 {
-  rulesetConfiguration = { important = [Basics, 'Combat skills', 'Attack rolls'] }
+  rulesetConfiguration =
+  {
+    important = [Basics, 'Combat skills', 'Attack rolls']
+    takeDamage = changes
+    {
+      (root.Basics.'Shocks taken') = Basics.'Shocks taken' + torgShock (amount, numberIn (Basics.Tough))
+      (root.Basics.'Wounds taken'.realvalue) = min (8, Basics.'Wounds taken'.realvalue + torgWounds (amount, numberIn (Basics.Tough)))
+    }
+  }
   'Attributes' = keyvalues
   {
     description = "The five attributes. Roll d20 on the bonus chart and add it to the value."
@@ -223,7 +242,7 @@ creatureTable = ruleset
     Move = integer { description = "Spaces moved per turn." }
     Tough = string { description = "Toughness: the damage needed to hurt the creature, and its armor." }
     Shock = integer { description = "Shock the creature can take before it is knocked out." }
-    'Shocks taken' = integer { description = "Shock taken." editable = live  indicator = "#d4b106"  indicatorLabel = "Shock" }
+    'Shocks taken' = integer { description = "Shock taken." default = 0  editable = live  indicator = "#d4b106"  indicatorLabel = "Shock" }
     'End of scene' = button { description = "Shock goes away when the scene ends."  editable = live  onClick = changes { (root.Basics.'Shocks taken') = 0 } }
     Wounds = integer { description = "Wounds the creature can take before it is defeated." }
     'Wounds taken' = slots
@@ -615,7 +634,15 @@ creatureTable = ruleset
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { important = ['Damage', 'Possibilities', 'Combat Skills', Attacks] }
+    rulesetConfiguration =
+    {
+        important = ['Damage', 'Possibilities', 'Combat Skills', Attacks]
+        takeDamage = changes
+        {
+            (root.Damage.Shock) = Damage.Shock + torgShock (amount, Damage.Toughness)
+            (root.Damage.Wounds.realvalue) = min (6, Damage.Wounds.realvalue + torgWounds (amount, Damage.Toughness))
+        }
+    }
     Basics = table
   {
     Race = string {}
@@ -663,7 +690,7 @@ characterTable = ruleset
   'Damage' = table
       {
           Shock = integer
-          { description = "Shock taken. When it reaches your Spirit, you are knocked out."  editable=live  indicator = "#d4b106" }
+          { description = "Shock taken. When it reaches your Spirit, you are knocked out."  default = 0  editable=live  indicator = "#d4b106" }
           Wounds = slots
           {
             description = "Wounds taken. Each gives -1 to actions; more than three and you are defeated."

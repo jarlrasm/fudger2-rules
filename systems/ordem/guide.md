@@ -15,6 +15,7 @@ Agents of the Ordo Realitas investigate and fight the paranormal in modern Brazi
 - Initiative: Iniciativa (Agilidade dice plus the skill). Highest acts first. Each turn has a standard action and a move action.
 - Melee attacks roll Luta with Força dice; ranged attacks roll Pontaria with Agilidade dice. The attack hits if the total is at least the target's Defesa (10 + Agilidade + protection).
 - A **critical**: the kept die is at or above the weapon's margin (20, or 19 or 18 for keen weapons) and the attack hits. Multiply the damage **dice** by the weapon's multiplier (x2 to x4); flat bonuses are not multiplied. The Ataques list has a Dano and a Dano critico roll for each weapon.
+- In a session, the gamemaster's own attacks are judged against the target's **Defesa** (a player enters it, or leaves it blank for the gamemaster to judge). After a hit the attacker rolls Dano, with twice the dice on a critical (raise it by hand for x3 and x4 weapons, or roll Dano critico), and applying it takes temporary PV first, then PV (not below 0).
 - Melee and thrown weapons add Força to damage. Firearms and bows do not.
 - Ranges: Curto 9 m, Médio 18 m, Longo 36 m, Extremo 90 m. A square is 1.5 m.
 - Resistances (RD) subtract from each hit of their damage type.

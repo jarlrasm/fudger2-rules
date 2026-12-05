@@ -34,25 +34,29 @@ attackRoll (ocv) = ([3d6], ((baseline, throws)->attackResult (ocv, sum (first (t
 
 bodyOf (x) = if x == 1 then 0 else if x == 6 then 2 else 1
 
-normalDamage (dieCount, half) = ([dice { number = max (0, dieCount)  sides = 6 }, dice { number = if half then 1 else 0  sides = 6  color = "blue"  label = if half then "Half die" else "" }],
-    ((baseline, throws)->normalResult (first (throws).rolls, item (1, throws).rolls)))
+normalDamage (dieCount, half) = normalDamageNoted (dieCount, half, "")
+
+normalDamageNoted (dieCount, half, note) = ([dice { number = max (0, dieCount)  sides = 6 }, dice { number = if half then 1 else 0  sides = 6  color = "blue"  label = if half then "Half die" else "" }],
+    ((baseline, throws)->normalResult (first (throws).rolls, item (1, throws).rolls, note)))
 
 halfStun (rolls) = sum (map ((x)->(x + 1) / 2, rolls))
 
 halfBody (rolls) = count (filter ((x)->x >= 3, rolls))
 
-normalResult (rolls, halfRolls) =
+normalResult (rolls, halfRolls, note) =
 {
-    Text = toString (sum (rolls) + halfStun (halfRolls)) + " STUN, " + toString (sum (map ((x)->bodyOf (x), rolls)) + halfBody (halfRolls)) + " BODY"
+    Text = toString (sum (rolls) + halfStun (halfRolls)) + " STUN, " + toString (sum (map ((x)->bodyOf (x), rolls)) + halfBody (halfRolls)) + " BODY" + note
     Value = sum (rolls) + halfStun (halfRolls)
 }
 
-killingDamage (dieCount, half) = ([dice { number = max (0, dieCount)  sides = 6 }, dice { number = if half then 1 else 0  sides = 6  color = "blue"  label = if half then "Half die" else "" }, dice { number = 1  sides = 3  color = "red"  label = "STUN multiple" }],
-    ((baseline, throws)->killingResult (sum (first (throws).rolls) + halfStun (item (1, throws).rolls), first (item (2, throws).rolls))))
+killingDamage (dieCount, half) = killingDamageNoted (dieCount, half, "")
 
-killingResult (body, multiple) =
+killingDamageNoted (dieCount, half, note) = ([dice { number = max (0, dieCount)  sides = 6 }, dice { number = if half then 1 else 0  sides = 6  color = "blue"  label = if half then "Half die" else "" }, dice { number = 1  sides = 3  color = "red"  label = "STUN multiple" }],
+    ((baseline, throws)->killingResult (sum (first (throws).rolls) + halfStun (item (1, throws).rolls), first (item (2, throws).rolls), note)))
+
+killingResult (body, multiple, note) =
 {
-    Text = toString (body) + " BODY, " + toString (body * multiple) + " STUN (x" + toString (multiple) + ")"
+    Text = toString (body) + " BODY, " + toString (body * multiple) + " STUN (x" + toString (multiple) + ")" + note
     Value = body
 }
 
@@ -62,7 +66,24 @@ hasHalf (text) = contains (text, "1/2") or contains (text, "½")
 
 isKilling (text) = bonusFrom ([[text]], "[0-9]\s*[Kk]\b|HKA|RKA", 1) > 0
 
-damageFor (text) = if isKilling (text) then killingDamage (dieCountOf (text), hasHalf (text)) else normalDamage (dieCountOf (text), hasHalf (text))
+energyNote (text) = if contains (toLower (text), "energy") then ", energy" else ""
+
+damageFor (text) = if isKilling (text) then killingDamageNoted (dieCountOf (text), hasHalf (text), energyNote (text)) else normalDamageNoted (dieCountOf (text), hasHalf (text), energyNote (text))
+
+heroStunIn (damage, amount) = if contains (damage, "STUN") then bonusWithValue ([[damage]], "([0-9]+) STUN") else amount
+
+heroBodyIn (damage, amount) = if contains (damage, "BODY") then bonusWithValue ([[damage]], "([0-9]+) BODY") else amount
+
+heroEnergy (damage) = contains (damage, "energy")
+
+heroKillingHit (damage) = contains (damage, "(x")
+
+heroBodyLoss (damage, amount, pd, rpd, ed, red) =
+    max (0, heroBodyIn (damage, amount) - (if heroKillingHit (damage) then (if heroEnergy (damage) then red else rpd) else (if heroEnergy (damage) then ed else pd)))
+
+heroStunLoss (damage, amount, pd, ed) = max (0, heroStunIn (damage, amount) - (if heroEnergy (damage) then ed else pd))
+
+heroResistant (text) = bonusWithValue ([[text]], "/ *([0-9]+)")
 
 speedPhases (spd) =
     switch spd
@@ -137,7 +158,17 @@ strengthDamage (str) = toString (str / 5) + (if mod (str, 5) >= 3 then " 1/2" el
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { important = [Health, Combat, Attacks] }
+    rulesetConfiguration =
+    {
+        important = [Health, Combat, Attacks]
+        defence = Combat.DCV
+        takeDamage = changes
+        {
+            (root.Health.BODY) = Health.BODY - heroBodyLoss (damage, amount, Combat.PD, Combat.rPD, Combat.ED, Combat.rED)
+            (root.Health.STUN) = Health.STUN - heroStunLoss (damage, amount, Combat.PD, Combat.ED)
+            (root.Health.Stunned) = Health.Stunned or heroStunLoss (damage, amount, Combat.PD, Combat.ED) > Characteristics.CON
+        }
+    }
     Character = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -295,7 +326,17 @@ characterTable = ruleset
 
 creatureTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/armour.svg"  important = [Stats, Attacks] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        important = [Stats, Attacks]
+        defence = Stats.DCV
+        takeDamage = changes
+        {
+            (root.Stats.BODY) = Stats.BODY - heroBodyLoss (damage, amount, numberIn (Stats.PD), heroResistant (Stats.PD), numberIn (Stats.ED), heroResistant (Stats.ED))
+            (root.Stats.STUN) = Stats.STUN - heroStunLoss (damage, amount, numberIn (Stats.PD), numberIn (Stats.ED))
+        }
+    }
     Stats = table
     {
         tableLayout = layout { columns = 6  size = wide }

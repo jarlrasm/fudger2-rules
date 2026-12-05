@@ -20,16 +20,54 @@ mmCheck (dc) = ([1d20], ((baseline, throws)->mmResult (first (first (throws).rol
 
 mmDice = ask ("DC", [5, 10, 15, 20, 25, 30, 35, 40], mmCheck (0))
 
-attackResult (natural, total, defence) =
+rankText (natural, total, defence, rank) =
+    if rank < 1 or natural == 1 or (defence > 0 and natural != 20 and total < 10 + defence) then ""
+    else if natural == 20 then ", damage rank " + toString (rank + 5) + " (critical +5)"
+    else ", damage rank " + toString (rank)
+
+attackResult (natural, total, defence, rank) =
 {
-    Text = toString (total) + (if defence > 0 then " vs " + toString (10 + defence) + (if natural == 20 then ": critical hit" else if natural == 1 then ": miss" else if total >= 10 + defence then ": hit" else ": miss") else (if natural == 20 then ", natural 20" else ""))
+    Text = toString (total) + (if defence > 0 then " vs " + toString (10 + defence) + (if natural == 20 then ": critical hit" else if natural == 1 then ": miss" else if total >= 10 + defence then ": hit" else ": miss") else (if natural == 20 then ", natural 20" else "")) + rankText (natural, total, defence, rank)
     Value = total
     Outcome = if natural == 20 then "Critical hit" else if natural == 1 then "Miss" else if defence < 1 then "" else if total >= 10 + defence then "Hit" else "Miss"
 }
 
-attackAsked = ([1d20], ((baseline, throws)->attackResult (first (first (throws).rolls), baseline + first (first (throws).rolls), asked)))
+attackAsked (rank) = ([1d20], ((baseline, throws)->attackResult (first (first (throws).rolls), baseline + first (first (throws).rolls), asked, rank)))
 
-attackDice = ask ("Dodge or Parry", attackAsked)
+attackDice (rank) = ask ("Dodge or Parry", attackAsked (rank))
+
+damageRankIn (text) = bonusWithValue ([[text]], "damage rank ([0-9]+)")
+
+toughnessFailures (defence) =
+    if contains (defence.Text, "no effect") then 0
+    else if defence.Value >= bonusWithValue ([[defence.Text]], "DC ([0-9]+)") then 0
+    else 1 + (bonusWithValue ([[defence.Text]], "DC ([0-9]+)") - defence.Value - 1) / 5
+
+resisted (attack, defence) =
+    if toughnessFailures (defence) == 0 then { Outcome = "Defended"  Text = attack.Text + "; Toughness " + defence.Text  Degree = 0 }
+    else { Outcome = "Hit"  Text = attack.Text + "; Toughness " + defence.Text  Degree = toughnessFailures (defence) }
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Miss" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "" then { Outcome = ""  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = attack.Outcome  Text = attack.Text + "; let the target resist with Toughness against DC " + toString (15 + damageRankIn (attack.Text))  Degree = 1 }
+    else resisted (attack, defence)
+
+mmCreatureDamage (amount, bruised, dazed, staggered, incapacitated, minion) = changes
+{
+    (root.Stats.Bruised) = bruised + (if amount >= 1 and amount <= 3 then 1 else 0)
+    (root.Stats.Dazed) = dazed or amount == 2
+    (root.Stats.Staggered) = staggered or amount == 3
+    (root.Stats.Incapacitated) = incapacitated or amount >= 4 or (amount == 3 and staggered) or (amount >= 1 and minion)
+}
+
+mmTakeDamage (amount, bruised, dazed, staggered, incapacitated) = changes
+{
+    (root.Condition.Bruised) = bruised + (if amount >= 1 and amount <= 3 then 1 else 0)
+    (root.Condition.Dazed) = dazed or amount == 2
+    (root.Condition.Staggered) = staggered or amount == 3
+    (root.Condition.Incapacitated) = incapacitated or amount >= 4 or (amount == 3 and staggered)
+}
 
 damageCondition (degrees) =
     if degrees > 0 then "no effect"
@@ -69,7 +107,12 @@ defence (abilityRank) = custom
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { important = [Abilities, Defenses, Condition, Powers] }
+    rulesetConfiguration =
+    {
+        important = [Abilities, Defenses, Condition, Powers]
+        automaticDamage = max (1, degree)
+        takeDamage = mmTakeDamage (amount, Condition.Bruised, Condition.Dazed, Condition.Staggered, Condition.Incapacitated)
+    }
     Hero = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -104,7 +147,7 @@ characterTable = ruleset
         Dodge = defence (Abilities.Agility.Rank)
         Parry = defence (Abilities.Fighting.Rank)
         Fortitude = defence (Abilities.Stamina.Rank)
-        Toughness = modifier { description = "Resisting damage: Stamina plus protection, minus each bruise." value = Abilities.Stamina.Rank + Protection - Condition.Bruised  valuedice = toughnessDice  editable = none }
+        Toughness = modifier { description = "Resisting damage: Stamina plus protection, minus each bruise." value = Abilities.Stamina.Rank + Protection - Condition.Bruised  valuedice = toughnessDice  editable = none  defend = true }
         Will = defence (Abilities.Awareness.Rank)
         Protection = integer { description = "Ranks of the Protection effect, added to Toughness." default = 0  minvalue = 0 }
         Initiative = modifier { description = "Initiative: Agility, plus 4 per rank of Improved Initiative." value = Abilities.Agility.Rank + 4 * 'Improved Initiative'  valuedice = mmCheck (0)  editable = none }
@@ -171,7 +214,7 @@ characterTable = ruleset
         {
             Name = string {}
             Ranged = bool { default = false }
-            Attack = modifier { default = 0  valuedice = attackDice  action = if Ranged then "ranged" else "melee"  reach = 5  range = if Ranged then Rank * 100 else 0 }
+            Attack = modifier { default = 0  valuedice = attackDice (Rank)  action = if Ranged then "ranged" else "melee"  reach = 5  range = if Ranged then Rank * 100 else 0 }
             Effect = string { default = "Damage" }
             Rank = integer { default = 0 }
         }
@@ -225,7 +268,13 @@ pointsSpent (char) =
 
 creatureTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/armour.svg"  important = [Stats, Attacks] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        important = [Stats, Attacks]
+        automaticDamage = max (1, degree)
+        takeDamage = mmCreatureDamage (amount, Stats.Bruised, Stats.Dazed, Stats.Staggered, Stats.Incapacitated, Stats.Minion)
+    }
     Stats = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -233,7 +282,7 @@ creatureTable = ruleset
         Minion = bool { description = "Minions are out with any failed Toughness check." default = false }
         Dodge = integer { description = "Defense against ranged and area attacks." default = 6 }
         Parry = integer { description = "Defense against close attacks." default = 6 }
-        Toughness = modifier { description = "Damage resistance." default = 6  valuedice = toughnessDice }
+        Toughness = modifier { description = "Damage resistance." default = 6  valuedice = toughnessDice  defend = true }
         Fortitude = modifier { description = "Resistance to poison, disease and fatigue." default = 6  valuedice = mmDice }
         Will = modifier { description = "Resistance to mental attacks." default = 6  valuedice = mmDice }
         Initiative = modifier { default = 2  valuedice = mmCheck (0) }
@@ -250,7 +299,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Attack = modifier { default = 8  valuedice = attackDice  action = melee  reach = 5 }
+            Attack = modifier { default = 8  valuedice = attackDice (Rank)  action = melee  reach = 5 }
             Effect = string { default = "Damage" }
             Rank = integer { default = 8 }
         }

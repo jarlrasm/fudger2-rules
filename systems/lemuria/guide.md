@@ -21,6 +21,7 @@ Sword and sorcery in a savage prehistoric world: mighty-thewed barbarians, schem
 - **Attacks**: 2d6 + Agility + Melee (or Ranged), minus the target's **Defence**. The roll asks for the target's Defence. A carried shield adds 1 to Defence.
 - **Damage**: small weapons roll d6L (two dice, keep the lower), medium weapons d6, large two-handed weapons d6H (two dice, keep the higher). Add Strength for melee and thrown weapons. Unarmed blows do d3 + Strength.
 - **Armour** rolls its protection (light d6-3, medium d6-2, heavy d6-1, +1 for a helmet) and takes it off the damage; the rest comes off Lifeblood.
+- In a session, the attacker enters the target's Defence; after a hit the attacker rolls damage. The target rolls its armour's **Protection** and the gamemaster takes it off the amount before applying it to **Lifeblood** (not below 0); rabble go down to any hit.
 - **Lifeblood** is 10 + Strength. At 0 a hero is out of action and dying until helped. The Healed button restores it after rest and care.
 - **Foes**: rabble go down to any solid hit and come in crowds; toughs can take a blow or two; villains are a match for a hero and carry Villain Points.
 

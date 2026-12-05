@@ -18,6 +18,7 @@ On the sheet, a Skill's roll asks first for the Description bonus and then the D
 - **Defence** is 10 + Reflexes + Outfit, plus Cover: Light +2, Heavy +4, Entrenched +6. vs Impair adds Strength, vs Psionic adds Focus; vs Stealth is 10 + Perception.
 - **Damage:** a hit takes the Weapon's Endurance damage less the target's Armour from its Endurance. Endurance is 10 + 5 per Strength plus Outfit. Recovery (Focus) is regained with the Recover button.
 - **Critical Hits:** spend a Strong Hit, at most the Weapon's Rate of Fire per Attack, to deal Critical damage less Armour straight to a random Attribute (1d6: 1 Strength, 2 Reflexes, 3 Movement, 4 Focus, 5 Intelligence, 6 Perception). A target with no Endurance takes a Critical Hit from every successful Attack. Critical Boost adds 1 Critical damage against targets at 0 Endurance. The roll's red dice give the location.
+- In a session, the gamemaster's own attacks are rolled against the target's **Defence** without asking for it (a player enters it, or leaves it blank for the gamemaster to judge). The Endurance damage in the attack's text is ready to apply: it loses Armour and comes off **Endurance** (not below 0), and on a critical hit, or when the target is already at 0 Endurance, the Critical damage less Armour goes to the Attributes the red dice named.
 - **Death:** a character dies when any Attribute reaches -5; an NPC at 0. Medicine heals Attribute damage.
 
 ## Resources and Influence

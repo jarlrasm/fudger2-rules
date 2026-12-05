@@ -13,6 +13,7 @@ There is no initiative roll. Each round, flip a Drama card: it says which side a
    - below Toughness: no effect, or one Shock with a strong hit
    - equal or more: a Shock
    - 5 or more over: a wound and two Shock, and every further 5 adds a wound
+   - In a session, the attacker enters the target's defence as the DN. After a hit the attacker rolls the weapon's Damage (its damage value, with STR worked out), and the gamemaster adds the attack's bonus to it before applying it: Fudger compares it with Toughness (the number in a creature's Tough) and adds the Shock and Wounds.
 3. Track Shock and Wounds taken on the sheet. Shock equal to the Shock value knocks a character out. Too many wounds kill.
 4. Stymied and Weakened are conditions that give penalties until cleared.
 

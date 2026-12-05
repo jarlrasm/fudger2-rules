@@ -18,7 +18,7 @@ The **NODE** is **stat + skill** (Violence, Brains, Chutzpah, Mechanics; skills 
 Accusations, overheard opinions and failed orders earn **Treason Stars**. At five, Internal Security terminates the citizen on sight. **XP points** come from pleasing the Computer and buy gear, clearance and replacement clones.
 
 ## Combat
-No initiative: the GM decides, usually whoever speaks first. Attack with Violence + Guns, Melee or Throw, or Mechanics + Demolitions for explosives. A hit wounds by the weapon's damage: **Hurt**, **Injured** (-1 NODE), **Maimed** (-2 NODE), **Dead**. A dead clone is replaced (Next clone on the sheet). Armor and cover raise the Difficulty.
+No initiative: the GM decides, usually whoever speaks first. Attack with Violence + Guns, Melee or Throw, or Mechanics + Demolitions for explosives. A hit wounds by the weapon's damage: **Hurt**, **Injured** (-1 NODE), **Maimed** (-2 NODE), **Dead**. In a session, the attacker enters the Difficulty; after a hit the weapon's wound is rolled as its damage (1 Hurt to 4 Dead), and applying it sets the target's Wounds to that level, or one level worse when it is already as badly wounded. A dead clone is replaced (Next clone on the sheet). Armor and cover raise the Difficulty.
 
 ## Secrets
 Secret society, mutant power and secret orders stay in the editor view and private notes; never say them aloud unless it's funny.

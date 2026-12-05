@@ -30,10 +30,10 @@ isUltimate (rolls, marvel, mode) = keptMarvel (rolls, marvel, mode) == 1 and kep
 
 marvelRerollText (rolls, marvel, mode) = if rerollsMarvel (rolls, marvel, mode) then ", Marvel die rerolled" else ""
 
-d616Text (total, marvel, tn, damage, ultimate) =
+d616Text (total, marvel, tn, damage, ultimate, pool) =
     toString (total)
     + (if tn > 0 then " vs " + toString (tn) + ": " + (if ultimate then "Ultimate Fantastic success" else if total >= tn and isFantastic (marvel) then "Fantastic success" else if total >= tn then "success" else "failure") else if isFantastic (marvel) then " (Marvel die M)" else "")
-    + (if damage > 0 and (tn == 0 or total >= tn) then ", damage " + toString (if isFantastic (marvel) and tn > 0 then damage * 2 else damage) else "")
+    + (if damage > 0 and (tn == 0 or total >= tn) then ", " + pool + "damage " + toString (if isFantastic (marvel) and tn > 0 then damage * 2 else damage) else "")
 
 d616Outcome (total, marvel, tn, ultimate) =
     if tn == 0 then (if isFantastic (marvel) then "Fantastic" else "")
@@ -42,30 +42,32 @@ d616Outcome (total, marvel, tn, ultimate) =
     else if total >= tn then "Success"
     else "Failure"
 
-d616Kept (bonus, normal, marvel, tn, rank, damageBonus, ultimate, note) =
+d616Kept (bonus, normal, marvel, tn, rank, damageBonus, ultimate, note, pool) =
 {
-    Text = d616Text (bonus + normal + marvelValue (marvel), marvel, tn, if rank > 0 then marvelValue (marvel) * rank + damageBonus else 0, ultimate) + note
+    Text = d616Text (bonus + normal + marvelValue (marvel), marvel, tn, if rank > 0 then marvelValue (marvel) * rank + damageBonus else 0, ultimate, pool) + note
     Value = bonus + normal + marvelValue (marvel)
     Outcome = d616Outcome (bonus + normal + marvelValue (marvel), marvel, tn, ultimate)
 }
 
-d616Result (bonus, rolls, marvel, tn, rank, damageBonus, mode) =
-    d616Kept (bonus, keptNormal (rolls, marvel, mode), keptMarvel (rolls, marvel, mode), tn, rank, damageBonus, isUltimate (rolls, marvel, mode), marvelRerollText (rolls, marvel, mode))
+d616Result (bonus, rolls, marvel, tn, rank, damageBonus, mode, pool) =
+    d616Kept (bonus, keptNormal (rolls, marvel, mode), keptMarvel (rolls, marvel, mode), tn, rank, damageBonus, isUltimate (rolls, marvel, mode), marvelRerollText (rolls, marvel, mode), pool)
 
-d616 (tn, rank, damageBonus, mode) = ([dice { number = if mode == "Normal" then 2 else 3  sides = 6  color = if mode == "Edge" then "green" else if mode == "Trouble" then "red" else ""  label = if mode == "Normal" then "" else mode }, dice { number = 1  sides = 6  color = "red"  label = "Marvel"  faces = ["M", "2", "3", "4", "5", "6"] }],
-    ((baseline, throws)->d616Result (baseline, first (throws).rolls, first (item (1, throws).rolls), if tn < 0 then asked else tn, rank, damageBonus, mode)))
+d616Pooled (tn, rank, damageBonus, mode, pool) = ([dice { number = if mode == "Normal" then 2 else 3  sides = 6  color = if mode == "Edge" then "green" else if mode == "Trouble" then "red" else ""  label = if mode == "Normal" then "" else mode }, dice { number = 1  sides = 6  color = "red"  label = "Marvel"  faces = ["M", "2", "3", "4", "5", "6"] }],
+    ((baseline, throws)->d616Result (baseline, first (throws).rolls, first (item (1, throws).rolls), if tn < 0 then asked else tn, rank, damageBonus, mode, pool)))
+
+d616 (tn, rank, damageBonus, mode) = d616Pooled (tn, rank, damageBonus, mode, "")
 
 d616Check (char) = ask ("TN", d616 (-1, 0, 0, char.Hero.Roll))
 
-d616Attack (char, damageBonus) = ask ("Defense", d616 (-1, char.Hero.Rank, damageBonus, char.Hero.Roll))
+d616Attack (char, damageBonus, pool) = ask ("Defense", d616Pooled (-1, char.Hero.Rank, damageBonus, char.Hero.Roll, pool))
 
 plainD616 = d616 (0, 0, 0, "Normal")
 
-ability (attack, kind) = custom
+ability (attack, kind, pool) = custom
 {
     Score = integer { description = "Ability score, added to d616 rolls." default = 0  minvalue = -3  maxvalue = 20 }
     Defense = integer { description = "What attackers must roll to hit you with this ability: score plus 10." value = Score + 10  editable = none }
-    Check = modifier { description = "Roll d616 plus the score. A 6 on the Marvel die is a fantastic success." value = Score  valuedice = if attack then d616Attack (characterTable, Score) else d616Check (characterTable)  action = kind  reach = 1  range = if kind == "ranged" then 20 else 0  editable = none }
+    Check = modifier { description = "Roll d616 plus the score. A 6 on the Marvel die is a fantastic success." value = Score  valuedice = if attack then d616Attack (characterTable, Score, pool) else d616Check (characterTable)  action = kind  reach = 1  range = if kind == "ranged" then 20 else 0  editable = none }
 }
 
 downState (health, focus) =
@@ -73,9 +75,20 @@ downState (health, focus) =
     else if focus <= 0 then "Demoralized"
     else ""
 
+marvelDamage (text) = bonusWithValue ([[text]], "damage ([0-9]+)")
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Failure" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else { Outcome = if attack.Outcome == "" then "Hit" else attack.Outcome  Text = attack.Text  Degree = marvelDamage (attack.Text) }
+
 characterTable = ruleset
 {
-    rulesetConfiguration = { important = [Abilities, Status, Powers] }
+    rulesetConfiguration =
+    {
+        important = [Abilities, Status, Powers]
+        automaticDamage = max (0, degree)
+        takeDamage = if contains (attack, "focus damage") then changes { (root.Status.Focus) = Status.Focus - max (0, amount - Status.'Focus damage reduction') } else changes { (root.Status.Health) = Status.Health - max (0, amount - Status.'Health damage reduction') }
+    }
     Hero = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -92,12 +105,12 @@ characterTable = ruleset
     {
         description = "The six MARVEL abilities. Melee, Agility, Ego and Logic also attack."
         tableLayout = layout { columns = 3  size = wide }
-        Melee = ability (true, "melee")
-        Agility = ability (true, "ranged")
-        Resilience = ability (false, "")
-        Vigilance = ability (false, "")
-        Ego = ability (true, "ranged")
-        Logic = ability (true, "ranged")
+        Melee = ability (true, "melee", "")
+        Agility = ability (true, "ranged", "")
+        Resilience = ability (false, "", "")
+        Vigilance = ability (false, "", "")
+        Ego = ability (true, "ranged", "focus ")
+        Logic = ability (true, "ranged", "focus ")
     }
 
     Status = table
