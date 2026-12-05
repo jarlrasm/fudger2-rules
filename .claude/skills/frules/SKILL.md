@@ -154,7 +154,7 @@ Parsing only proves the syntax. Names that don't resolve and values of the wrong
 
 ## Gotchas that break files
 
-- **No comments.** The language has no comment syntax. Don't add any.
+- **No comments.** The language has `//` comments, but don't add any to rule files.
 - **No `#include` text in strings**, and put every `#include` at the top of the file. The include resolver looks for `#include` anywhere in the file. Other `#` characters, such as colours like `"#d64545"`, are fine.
 - **Bare names are letters and digits only.** No `_` or `-`. Anything else needs single quotes: `'Very hurt'`. Quoted names allow only letters, digits and spaces.
 - **Strings use double quotes and have no escapes.** A string can't contain `"`. Backslashes are kept as-is, which is handy for regexes.
