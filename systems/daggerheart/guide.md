@@ -19,6 +19,7 @@ Attacks roll the weapon trait against the adversary's Difficulty (adversaries ro
 - **Armor slots** can each reduce the HP marked by one.
 - Stress is marked for strain and some features. With no Stress left to mark, mark HP instead.
 - When the last HP is marked, the character makes a **death move**: blaze of glory, avoid death (with a scar), or risk it all.
+- In a session, an attack on a token is rolled against the target's **Evasion** (a player's) or **Difficulty** (an adversary's) without asking for it. Applied damage marks 1, 2 or 3 HP by the target's thresholds; a player who marks an armor slot reduces it by hand.
 
 ## Rest
 A short rest lets each character take two downtime moves (clear some HP, Stress or armor, or gain Hope). A long rest clears more and allows projects. Use Countdowns for clocks of looming events.

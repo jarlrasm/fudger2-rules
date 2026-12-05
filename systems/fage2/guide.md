@@ -17,6 +17,7 @@ Heroic fantasy on Green Ronin's Adventure Game Engine. Heroes are envoys, mages,
 - **Stunt Attack** (on each attack row): a hit does no damage but gives 2 SP, or the Stunt Die if higher on doubles.
 - Rogues add +1d6 with Pinpoint Attack and warriors with Expert Strike when the power applies (Class Damage). From level 6 a hero adds the weapon focus to melee or ranged damage (Veteran Damage).
 - At 0 Health a hero is defeated: the attacker chooses dying, helpless or unconscious. Mark Conditions on the sheet; they show on the map token.
+- In a session, an attack on a token is rolled against the target's **Defense** without asking for it, and applied damage loses the Armor Rating (not when the damage text says penetrating) before it comes off Health, or Fortune with that extension.
 
 ## Magic
 

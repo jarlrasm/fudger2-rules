@@ -16,6 +16,8 @@ Players and NPCs alternate: any player who hasn't acted may go, then the GM acti
 2. Heat over the Heat Cap clears heat, loses a point of **Stress**, and you roll **Overheat Roll** for the overheating result.
 3. At 0 Structure the mech is destroyed; at 0 Stress the reactor melts down.
 
+In a session, an attack on a token is rolled against the target's **Evasion** without asking for it (judge tech attacks against E-Defense yourself). Applied damage loses Armor (not for AP or burn), takes the Overshield first, then HP; damage that empties HP marks off a Structure and resets HP. Heat damage goes on Heat and burn adds to Burn.
+
 ## Downtime
 Between missions pilots take downtime actions: power at a cost, get a damn drink, buy some time, and gather information. License Level rises after each mission.
 

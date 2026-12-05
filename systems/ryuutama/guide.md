@@ -31,6 +31,8 @@ An attack rolls the weapon's two stats against the target's initiative: light bl
 
 At 0 HP a traveler is unconscious; at 0 MP they faint.
 
+In a session, an attack on a token is judged against the target's **Defense** (a traveler's current initiative or shield dodge value, a monster's initiative). A critical hit rolls two damage dice; applied damage loses the target's defense points and comes off HP.
+
 ## Experience
 Travelers gain experience for the hardest terrain target crossed in a session (5-7: 100, 8-10: 200, 11-13: 300, 14+: 500), ten times the level of the strongest monster beaten, and 50 each time the Ryuujin uses a benediction.
 

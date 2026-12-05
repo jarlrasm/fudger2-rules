@@ -27,6 +27,7 @@ Roll **3d6**, one of them the red **Stunt Die**, add the **ability** (Accuracy, 
 - The target takes off **armor** (impact or ballistic rating; penetrating damage ignores armor) and **Toughness** where the mode lets it, and loses the rest from **Health** (never below 0).
 - Dying characters perish in 2 + Constitution rounds without first aid (Intelligence (Medicine) TN 11, heals Stunt Die + Intelligence).
 - Minor NPCs can simply be taken out at 0 Health.
+- In a session, an attack on a token is rolled against the target's **Defense** without asking for it. The damage roll names its source (impact, ballistic, penetrating); applied damage loses the matching armor and Toughness where the mode lets it, and comes off Health (or Fortune with that extension). A creature's Armor Rating holds both, and penetrating damage ignores it.
 
 ## Recovery
 A **breather** after a fight restores 6 + Constitution Health, but not at 0 Health. A night's rest restores everything, including power points.
