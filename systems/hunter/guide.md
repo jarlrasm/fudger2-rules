@@ -19,6 +19,8 @@ Failed hunts and losses raise Desperation; it falls when the cell wins.
 ## Combat
 Conflicts run in turns the GM orders. Attacks are contested: Strength + Brawl or Melee, Composure (or Dexterity) + Firearms, against the target's defense pool. The **margin plus the weapon's damage** is the damage. Mortal weapons do superficial damage to people (firearms and blades aggravated to mortals per the GM); monsters' claws and fangs are often aggravated, and many monsters halve or ignore some damage.
 
+In a session attacks and defences roll without a Difficulty. The gamemaster can let the target defend with Athletics (dodge), Brawl or Melee (a creature with its Physical pool); the attack hits by the margin of successes (an undefended attack by all of them), and the hunter's damage roll adds the weapon's modifier and says whether it is superficial or aggravated. A creature's attacks do the margin. Applied damage fills the Health track, superficial turning aggravated once it is full; halve it by hand for monsters that shrug off mortal weapons.
+
 ## Health and Willpower
 **Health** = Stamina + 3 boxes, **Willpower** = Composure + Resolve, each with superficial and aggravated damage. A full health track leaves the hunter **impaired** (-2 dice to physical pools; a full willpower track gives -2 to social and mental ones, and the sheet takes both off); aggravated damage filling the health track means death. Superficial willpower heals each session (higher of Composure or Resolve); superficial health heals with rest, Stamina points per day (the *Day of rest* button), aggravated with weeks of care.
 

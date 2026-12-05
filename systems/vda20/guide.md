@@ -30,6 +30,7 @@ New Cainites are 12th Generation (11 blood points, one a turn); the Generation b
 - **Damage**: roll the weapon's dice (Strength + bonus in melee) plus one die for each attack success past the first, which the damage roll asks for. Each 6 or more is a health level; 1s don't cancel and damage can't botch. Potence adds its dots as automatic successes to Strength damage.
 - **Soak**: Cainites soak bashing and lethal with Stamina + Fortitude + armor, and halve the bashing that gets through; only Fortitude soaks aggravated (fire, sunlight, claws, fangs). Mortals soak only bashing, with Stamina and armor.
 - **Health**: seven levels from Bruised to Incapacitated. Past Incapacitated a vampire falls into torpor; aggravated damage past it is Final Death.
+- **In a session**: the gamemaster can let the target defend with a dodge (Athletics), block (Brawl) or parry (Melee) roll, a creature with any of its dice pools; its successes take off the attack's, and each attack success left past the first adds a damage die. Damage rolls carry their kind (bashing, lethal, aggravated). The target rolls Soak, the gamemaster takes its successes off and applies the rest as health levels, halving bashing for Cainites; aggravated levels are also counted as aggravated.
 
 ## Retainers
 Ghouls, mortal servants and revenants are the Retainers entity type: domitor, blood bond stage (three drinks on three nights bind), Willpower, vitae, Potence and Fortitude, soak, initiative and a few dice pools. A ghoul burns a point of vitae a month (Month passes button) and ages without it.

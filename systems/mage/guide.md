@@ -24,6 +24,7 @@ Roll **Arete**. The effect needs dots in the right **Spheres** (Correspondence, 
 - **Attacks**: Dexterity + Brawl, Melee or Firearms (difficulty 6, or the weapon's; the prompt starts at the weapon's).
 - **Damage**: roll the weapon's damage dice (Strength + bonus in melee), difficulty 6; each success is a health level. The target soaks with Stamina (bashing, and lethal with the right magick).
 - **Health**: seven levels from Bruised to Incapacitated. Damage is bashing, lethal or aggravated.
+- **In a session**: the gamemaster can let the target defend with a dodge (Athletics), block (Brawl, Martial Arts) or parry (Melee) roll, a creature with any of its dice pools; its successes take off the attack's, and each attack success left past the first adds a damage die (asked on the damage roll). The target rolls its soak, the gamemaster takes its successes off and applies the rest as health levels (aggravated ones also counted as aggravated).
 
 ## Recovery
 Willpower returns by a point a night and by acting on the Nature. Bashing damage heals in hours, lethal in days, aggravated in weeks, unless Life magick helps.

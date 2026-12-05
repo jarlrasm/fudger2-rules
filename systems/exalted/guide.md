@@ -17,6 +17,7 @@ Charms cost **motes**: personal motes quietly, peripheral motes with a flare of 
 - **Withering attacks** (Dexterity + Melee/Brawl/Archery + weapon accuracy) against the target's **Defense** (Parry or Evasion): extra successes add to damage dice (Strength + weapon damage, less soak, never fewer than the weapon's Overwhelming); the damage is taken from the target's initiative and given to the attacker. The Damage roll asks for the extra successes and the soak. **10s don't count twice on damage rolls**, withering or decisive.
 - **Decisive attacks** roll the attacker's **initiative** as damage dice against health levels and reset the attacker to 3. Hardness stops weak decisive attacks.
 - An attack row asks for the target's Defense and says how many extra successes hit.
+- In a session an attack on a token is judged against the target's better Defense (Parry or Evasion) without asking. On a hit the attacker's player rolls the withering damage (giving the extra successes and the target's soak), and applying it takes that much from the target's current initiative; add the same to the attacker's initiative by hand (plus 1), and mark decisive damage on health by hand.
 
 ## Health
 Seven health levels: -0, -1, -1, -2, -2, -4, Incapacitated. Ox-Body Technique and the like add -1 and -2 levels (the sheet's *Extra 1 levels* and *Extra 2 levels*), which push the later penalties back. Bashing, lethal and aggravated damage fill them; the wound penalty comes off every pool and defense.

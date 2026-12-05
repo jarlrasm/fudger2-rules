@@ -26,6 +26,7 @@ Generation sets the **Blood Pool** (10 at 13th, 15 at 8th, up to 100), how much 
 - **Damage**: roll the weapon's dice (Strength + bonus in melee) plus one die for each attack success past the first, which the damage roll asks for. Each 6 or more is a health level; 1s don't cancel and damage can't botch. Potence adds its dots as automatic successes to Strength damage.
 - **Soak**: vampires soak bashing and lethal with Stamina + Fortitude (+ armor), and halve the bashing that gets through; only Fortitude soaks aggravated (fire, sunlight, claws, fangs). Bullets do bashing to vampires, except head shots. Mortals soak only bashing, with Stamina.
 - **Health**: seven levels from Bruised to Incapacitated. Past Incapacitated a vampire falls into torpor; aggravated damage past it is Final Death.
+- **In a session**: the gamemaster can let the target defend with a dodge (Athletics), block (Brawl) or parry (Melee) roll, a creature with any of its dice pools; its successes take off the attack's, and each attack success left past the first adds a damage die. Damage rolls carry their kind (bashing, lethal, aggravated). The target rolls Soak, the gamemaster takes its successes off and applies the rest as health levels, halving bashing for vampires; aggravated levels are also counted as aggravated.
 
 ## Recovery
 Willpower returns at the end of a story (End of story button) and when the character acts on the Nature. Blood heals wounds as above. Experience buys traits after each story.
