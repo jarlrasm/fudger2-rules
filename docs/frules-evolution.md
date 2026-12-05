@@ -147,7 +147,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. Good errors (3.9) would use the same position data.
 10. **Use case.** Explaining a house rule or an edition difference next to the formula it changes.
 
-### 3.3 String interpolation — **Small.**
+### 3.3 String interpolation — **Small. Built.** The corpus had no string with a brace, and a corpus test keeps it that way for any brace that is not an interpolation.
 
 1. **Problem.** The 1,593 `+ toString (…) +` chains.
 2. **Today.** Not supported.
@@ -160,7 +160,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing.
 10. **Use case.** `Text = "{successes} successes, {banes} banes"` in Year Zero rolls.
 
-### 3.4 Better list operations — **Small. All are expressible today.**
+### 3.4 Better list operations — **Small. Built.**
 
 1. **Problem.** `count (filter …)` 385 times and `first (filter …)` 21 times; sorting records needs `fold`.
 2. **Today.** `map`, `filter`, `fold`, `sum`, `sort` (numbers), `count`, `first`, `firstOr`, `concat` and `reverse` exist.
@@ -173,7 +173,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing.
 10. **Use case.** `any ((c)->c.Name == "Prone", Conditions)` instead of `count (filter (…)) > 0`.
 
-### 3.5 Named arguments and default parameters — **Small to medium.**
+### 3.5 Named arguments and default parameters — **Small to medium. Built.** A default becomes `let x = orElse (x as given, default)` inside the function, and named arguments are put in place once the whole system is parsed. A missing argument without a default is a checker warning, not yet an error.
 
 1. **Problem.** Ten positional parameters, bare `true`/`false` arguments, and arguments that go missing without anyone noticing.
 2. **Today.** Positional only. Missing arguments are silently unbound.
@@ -190,7 +190,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Source positions (3.9), for a useful message.
 10. **Use case.** `skillDice (n1, a1, n2, a2, n3, a3, sr, penalty, fate)` in `tde5/tde5.frules` becomes readable at each call.
 
-### 3.6 Optional values — **Small. Partially supported.**
+### 3.6 Optional values — **Small. Built** (`orElse`, `has` and `nothing`; `case nothing` waits for `switch` in Horizon 2).
 
 1. **Problem.** Missing data is represented by `""`, `0`, empty lists, and the evaluator's own "no value".
 2. **Today.** frules already has an absent value: `first ([])`, a missing field and a failing expression all give "no value". `firstOr`, `valueAt`, and the way `max`, `min` and lists skip absent items are built around it.
@@ -220,6 +220,8 @@ Each proposal gives the brief's ten points in a compact form.
 10. **Use case.** Simulating "the character after a hit" when working out encounter odds.
 
 ### 3.8 Better errors — **Medium. A prerequisite for much else.**
+
+**Status:** the load-time checker is built (unknown names, unknown functions, argument counts, named arguments, unknown fields of `{ }` records), and so are positions on assignments and a source map: splicing an include leaves `//@file "<url>" <line>` comments that parse errors and warnings read back to name the file and line. Enum literals, absent values in arithmetic and keeping evaluation errors are not.
 
 1. **Problem.** Most failures are silent, and parse errors are hard to read.
 2. **Today.** Parse errors give a row and column in the spliced text and raw parser terms (`ExpectingSymbol`). Evaluation errors have a field path and five problem kinds (`Interpreter/Error.elm`), and are usually swallowed into "no value".
@@ -542,11 +544,11 @@ constraints ── checks ─────┼── changes ── tests ── s
 |---|---|---|---|
 | 1 | `let … in` | Names, less repetition, better explanations | Low (**done**) |
 | 2 | `//` comments (**done**), then attaching `///` docs for tools | Rules can explain themselves | Low |
-| 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low |
-| 4 | String interpolation | Removes the `toString` chains | Low (after a corpus scan) |
-| 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
-| 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium |
-| 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium |
+| 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low (**done**) |
+| 4 | String interpolation | Removes the `toString` chains | Low (**done**) |
+| 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium (**done**) |
+| 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium (**done**) |
+| 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium (**done**) |
 
 ### Horizon 2: expressive power
 

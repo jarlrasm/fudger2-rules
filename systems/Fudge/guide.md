@@ -16,7 +16,7 @@ Roll 4dF (four Fudge dice, each -1, 0 or +1) and move that many steps along the 
 4. Mark the box in Damage. A full box spills into the next level. Hurt gives -1 to actions, Very hurt -2; only the worst wound counts, and the sheet takes it off every trait roll.
 
 The Heal button moves every wound one level down.
-- In a session, the gamemaster can let the target defend with **any skill or attribute** after an attack. The relative degree is worked out from the two rolls, and applied damage marks the wound box its points reach.
+- In a session, attacks and defences roll without a difficulty. The gamemaster can let the target defend, and its player picks **any skill or attribute** to roll. The relative degree comes from the two rolled levels (an undefended attack is against Fair), the damage is that degree (at least 1) without a damage roll, and armour's Damage Capacity comes off before the wound box its points reach is marked.
 
 ## Movement
 Fudge has no fixed distance. A combat round is a few seconds. As a rule of thumb, a character can walk about 5 metres and still act, or run about 15 metres and do nothing else. Raise or lower that a step for fast or slow characters (a Great Dex or a Running skill, or a heavy load). In a chase, roll opposed Dex or Running.
