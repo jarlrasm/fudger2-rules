@@ -12,12 +12,12 @@ Roll the **Feat die** (d12) and a number of **Success dice** (d6) equal to the s
 ## Combat
 Each round heroes choose a stance: forward, open, defensive or rearward. Forward heroes act first, then open, defensive and rearward; adversaries act after the heroes. The sheet's Stance sets the hero's Initiative. Forward attacks are favoured and defensive ones ill-favoured.
 
-1. A hero attacks with a combat proficiency. The TN is their **Strength TN plus the enemy's Parry**; the sheet asks for Hope dice and the Parry. Brawling uses the best proficiency less one die.
+1. A hero attacks with a combat proficiency. The TN is their **Strength TN plus the enemy's Parry**; the sheet asks for Hope dice and the Parry, which an adversary's sheet fills in a session. Brawling uses the best proficiency less one die.
 2. A hit deals the weapon's Damage in Endurance. A Feat die of 10 or the Rune on a hit (10 or the Eye for an adversary) is a **Piercing Blow**: the target rolls Armour (plus a helm) against the weapon's Injury, or is wounded.
 3. An adversary's attack TN is the hero's **Parry**. Adversaries spend Hate or Resolve on fell abilities.
 4. At 0 Endurance a hero drops unconscious. A wounded hero hit again by a piercing blow is dying.
 
-In a session, an adversary's attack is rolled against the hero's **Parry** without asking; a hero's attack asks for the enemy's Parry. A hit deals the weapon's Damage, applying it lowers Endurance, and a Piercing Blow is named in the suggestion so the target can roll Armour against the Injury.
+In a session, an adversary's attack is rolled against the hero's **Parry** without asking; a hero's attack asks only for Hope dice, and the adversary's Parry is added to the TN (when the player can't see it, the gamemaster's pop-up judges the roll against Strength TN plus the Parry). A hit deals the weapon's Damage, applying it lowers Endurance, and a Piercing Blow is named in the suggestion so the target can roll Armour against the Injury.
 
 ## Journeys and the Shadow
 Journeys use roles (guide, hunter, look-out, scout) and Travel rolls to resist fatigue. Shadow points come from dread, greed, misdeeds and sorcery; when Shadow reaches Hope a hero is **Miserable**, and a bout of madness may follow.

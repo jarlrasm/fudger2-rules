@@ -20,7 +20,7 @@ Sword World 2.5 is Group SNE's fantasy game of adventurers in the world of Raxia
 
 - Initiative: one adventurer rolls Scout or Warleader + Agility against the monsters' Initiative. Reaching it lets the party act first. Double 6 counts only as 12 here.
 - A turn has a move (limited 3 m, normal up to Agility in metres, or full up to three times Agility with Evasion -4) and one major action.
-- Attack: Accuracy (warrior class + Dexterity + weapon) against Evasion. The roll asks for the target's Defense and Evasion.
+- Attack: Accuracy (warrior class + Dexterity + weapon) against Evasion. The roll asks for the target's Evasion; its Defense comes off the damage when it is applied.
 - Damage: roll 2d on the weapon's power row of the power table and add extra damage (warrior class + Strength + weapon), less the target's Defense. If the 2d reach the weapon's critical value (usually 10, never below 8), roll again and add the new table result; the roll window offers Critical: roll again. A first damage roll of double 1 does no damage.
 - Monsters deal 2d plus their damage value, less the adventurer's Defense.
 - Magic: magic power is the wizard class level + Intelligence bonus. Cast against the target's Willpower. Damage spells roll the power table with the spell's power, add magic power and ignore Defense; a resisted "Half" spell does half damage and cannot be critical. Metal armour gives -4 to casting.
