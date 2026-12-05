@@ -16,6 +16,7 @@ Roll 1d20, add a modifier, and compare with a Difficulty Class (DC): 5 very easy
 4. Damage comes off Hitpoints (Current). At 0 hit points a character falls unconscious and makes death saving throws. A creature usually dies.
 
 Battlemap squares are 5 feet (1.5 m), so a Speed of 30 ft (9 m) is 6 squares. New maps start at 5 ft a square, or 1.5 m in a campaign whose Distances setting is m. Reach and range follow the map's unit either way.
+- In a session, an attack on a token is rolled against the target's **Armour Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage, and applying it takes temporary hit points first, then hit points.
 
 ## Movement
 Speed on the sheet is per turn, usually 30 ft (9 m) for characters. The campaign's Distances setting picks feet or metres for the sheet's Speed and creature reach. With 5 ft squares that is Speed ÷ 5 squares (6 for 30 ft).

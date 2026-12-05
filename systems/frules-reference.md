@@ -222,6 +222,30 @@ Weapon lists that come from `secondary` have no rolled fields, so each system bu
 - Dark Conspiracy rolls the weapon's Skill (or, if the character has no skill by that exact name, the part before the brackets) plus DEX, or STR for bludgeon and unarmed, with the number in Range as metres and reach 2 for Melee (a weapon with no Range is melee when its Skill is). An Unarmed row is always there. Creatures roll their `'Attack DM'` for each weapon, and `'Attack DM'` itself is a melee action. `'Talent Uses'` makes each empathic talent a ranged action, rolling Empathy Use plus EMP (creatures roll their Check), with the metres in the talent's Reach.
 - Creatures without weapon lists: Over the Edge's `Fight` and Mothership's creature `Combat` are actions themselves, and Torg creatures get a hidden `'Attack rolls'` list with a row for each combat skill they have.
 
+### Attacks, defences and damage
+
+When an attack is used on a token in a running session, Fudger can carry it through to the target's sheet. The gamemaster gets a pop-up with the roll, a suggested outcome and buttons to confirm it, to let the target defend, or to cancel. After a hit, whoever plays the attacker is asked to roll damage, and the gamemaster applies it. Each step only suggests; the gamemaster decides. A system takes part when the target's `rulesetConfiguration` has `defence` or `takeDamage`; other systems roll attacks as before.
+
+- `defence = <expr>` in `rulesetConfiguration`: a number that answers the attack roll's `ask`, so the attacker is not asked for a difficulty. D&D: `defence = Basics.'Armour Class'`.
+- `defend = true` on a rolled field makes it a defence the gamemaster can ask for, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence, so Fudge offers any skill or attribute. It may be an expression: `defend = kind == "melee"`.
+- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical") and `attack` the attack roll's text, for hit locations. Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
+- The damage roll is the attack row's rolled field named like "Damage", else its other rolled field that is not a defence, else dice written in a "Damage" text. When it `ask`s with named levels, the level matching the confirmed outcome is picked.
+
+```
+rulesetConfiguration =
+{
+    defence = Basics.'Armour Class'
+    takeDamage = changes
+    {
+        (root.Hitpoints.Temporary) = max (0, Hitpoints.Temporary - amount)
+        (root.Hitpoints.Current) = max (0, Hitpoints.Current - max (0, amount - Hitpoints.Temporary))
+    }
+}
+```
+
+The pilot systems are D&D, BRP, RuneQuest (damage on the hit location), Fudge (the wound track) and GURPS.
+
 ### Battlemap indicators
 
 A bool, integer, modifier, string or slots field with `indicator = "<colour>"` shows as a badge on the entity's battlemap token while it is set: a ticked bool, a number or slots above 0, or text that isn't empty. Use the colours of the built-in presets so badges look alike: `"#e8913a"` (Prone, Grappled), `"#8e5cc4"` (Frightened, Charmed), `"#3a7bd5"` (Invisible, Concentrating), `"#d4b106"` (Stunned), `"#3fa34d"` (Poisoned), `"#555555"` (Blinded, Unconscious) and `"#d64545"` (wounds, damage).
