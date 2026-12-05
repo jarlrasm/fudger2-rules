@@ -6,6 +6,11 @@ Gonzo post-apocalyptic adventure on the DCC rules. Millennia after the Great Dis
 ## The Rite of Passage
 Play starts with each player running three or four **level-0** tribesfolk. Roll 3d6 in order for Strength, Agility, Stamina, Personality, Intelligence and Luck, then hunter or gatherer, a birth sign (what the Luck modifier applies to), two extra pieces of gear and a genotype. Level-0 mutants, manimals and plantients only look strange; their real mutations come at level 1. Survivors take a class: **healer**, **rover**, **sentinel** or **shaman** for pure strain humans, or the **mutant**, **manimal** or **plantient** class of their genotype. They may also join an **Archaic Alignment**, a secret society that follows an ancient AI.
 
+The creation wizard (Character (wizard) in the add menu) rolls one tribesperson at a time: abilities, 1d4 hit points, birth sign, hunter or gatherer, two pieces of gear, genotype and sub type, then the Archaic Alignment.
+
+## Levels
+XP marks progress as in DCC: 10 XP for level 1, then 50, 110, 190, 290, 410, 550, 710, 890 and 1090 for level 10 (the sheet's Next level). Each level rolls the class's hit die plus Stamina and raises the attack, action dice, crit die, saves and artifact check from the class table. When XP reaches Next level, the Level up wizard above the sheet does all this; at level 1 it asks mutants, manimals and plantients to roll their mutations and shamans to choose their patron AI and programs.
+
 ## Rolls
 - Roll the **action die** (usually d20) plus modifiers against a DC. The **dice chain** moves dice up or down: d3, d4, d5, d6, d7, d8, d10, d12, d14, d16, d20, d24, d30. Untrained skill checks roll d10.
 - **Ability modifiers**: 3 is -3, 4-5 -2, 6-8 -1, 9-12 0, 13-15 +1, 16-17 +2, 18-19 +3, and on to +6 at 24, since mutations can push scores past 18.
