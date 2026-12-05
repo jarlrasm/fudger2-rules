@@ -208,11 +208,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. The static checker (3.9) can later warn about reading a field that may be absent.
 10. **Use case.** `orElse (first (secondary.Armour).data.AC, 10)`.
 
-### 3.7 Record update — **Small.**
+### 3.7 Record update — **Small. Built.**
 
 1. **Problem.** Building a record that is "this one, but with HP 10" means copying every field.
-2. **Today.** Merging happens only between top-level assignments with the same name.
-3. **Missing.** Merging as an expression.
+2. **Today.** `record with { … }` is built. Nested records combine as same-named tables do; any other value replaces the old one. Unlike top-level merging, lists are replaced rather than joined, since `x with { Tags = [] }` should mean an empty list. The update is written as a call to an internal `#with`, so every pass that reads calls already handles it.
+3. **Missing.** Nothing.
 4. **Syntax.** `character with { HP = 10  TemporaryHP = 0 }`.
 5. **Semantics.** A new record with the fields on the right replacing those on the left, using the same rule as top-level merging for nested records (fields combine). The original is unchanged. Fields of the new record that read siblings see the new values, as in a table.
 6. **Fit.** It is the language's existing merge, made available as an expression.
@@ -587,7 +587,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 |---|---|---|---|
 | 1 | `switch` with several values per case (**done**) and `case nothing` | — | Low |
 | 2 | Enums via templates, checked by the checker | H1.6 | Medium |
-| 3 | Record update `with` | — | Low to medium |
+| 3 | Record update `with` (**done**) | — | Low to medium |
 | 4 | Calls through records (modules) | — | Low |
 | 5 | `clamp`/`fits` and value-level constraints | Templates | Medium |
 | 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) | — | Medium |
