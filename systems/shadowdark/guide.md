@@ -16,7 +16,7 @@ Torches and lanterns burn for **one hour of real time**. The Torch clock on the 
 ## Combat
 1. Everyone rolls **initiative** (d20 + DEX), and the highest goes first; then play continues **clockwise** around the table.
 2. On a turn: move up to near (30 ft) and take an action, or move twice.
-3. Attacks: d20 + STR (melee) or DEX (ranged and finesse weapons) against AC. Thrown weapons also get a ranged "(thrown)" attack with STR or DEX, whichever is better. Monster attacks ask for the target's AC and are ranged when their Range is Near or Far. Damage comes off HP.
+3. Attacks: d20 + STR (melee) or DEX (ranged and finesse weapons) against AC. Thrown weapons also get a ranged "(thrown)" attack with STR or DEX, whichever is better. Monster attacks ask for the target's AC and are ranged when their Range is Near or Far. Damage comes off HP. Battlemap attacks resolve in a session: the target's AC answers the attack, a natural 20 is a critical hit that rolls the weapon's damage dice twice, and the damage comes off the target's HP.
 4. At 0 HP a character is **dying**: they die in 1d4 + CON modifier rounds unless stabilised. Each turn they roll a d20, and a 20 brings them back with 1 HP.
 
 ## Advancement

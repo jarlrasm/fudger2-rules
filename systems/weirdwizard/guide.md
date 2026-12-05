@@ -24,6 +24,7 @@ Fantasy adventure in the borderlands, a wild frontier settled by refugees fleein
 ## Damage and Health
 - Damage adds up against **Health**. With damage of half your Health you are **injured**; with damage equal to your Health you are **incapacitated**.
 - While incapacitated, more damage makes you lose Health instead, and at the end of each round you make a luck roll: on a failure you lose 1d6 Health. At **0 Health you die**.
+- In a session, attacks resolve on the battlemap: the attack is judged against the target's Defense, a hit asks the attacker for the damage roll, and the damage adds to the target's Damage up to its Health; what goes past it comes off Health.
 - Some effects (poison, fire, hunger) make you **lose Health** directly; lost Health comes back slowly.
 - **Rest**: six hours of uninterrupted rest heal all damage, give back a tenth of your normal Health and restore spell castings and most talent uses.
 

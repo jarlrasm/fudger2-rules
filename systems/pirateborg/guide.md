@@ -13,6 +13,7 @@ Players roll everything; enemies do not roll to hit.
 - **Attack:** melee uses Strength, ranged and black powder use Presence, DR12. A crit deals double damage and drops the target's armour a tier; a fumble breaks or drops the weapon. Black powder needs reloading and ignores armour.
 - **Defend:** test Agility (Defence) DR12. A failure takes the enemy's damage minus armour; a fumble doubles it.
 - **Armour:** tier 1 −d2, tier 2 −d4 (Agility and Defence DR+2), tier 3 −d6 (Agility DR+4, Defence DR+2, sinks you in water). A metal lined hat or morion takes 1 more off.
+- In a session, attacks resolve on the battlemap: a player's attack is judged against DR12 and a hit asks for the damage roll (dice doubled on a crit). An enemy's attack is its damage roll; the target tests its Defence, and on a failure (double on a fumble) the damage comes off HP, less 1 for a metal lined hat or morion. The gamemaster rolls the armour die and takes it off the amount before applying it.
 - **Morale:** when the leader dies, half the group falls or a lone enemy drops to a third of its HP, roll 2d6 against Morale. Higher, and it flees (1–3 on d6) or surrenders. No Morale means it fights to the end.
 - **Reaction:** roll 2d6 when meeting someone not yet hostile: low is hostile, 7–8 indifferent, high helpful.
 

@@ -16,6 +16,7 @@ Players roll everything. Enemies do not roll to hit.
 - **Autofire:** a hit lets you attack again, up to three times.
 - **Defence:** test Agility DR12. On a failure take the damage minus armour; a crit gives a free attack back, a fumble doubles the damage and drops your armour a tier.
 - **Armour:** −d2 light, −d4 medium, −d6 heavy (Agility and Defence DR+2), −d8 exo-suit.
+- In a session, attacks resolve on the battlemap: a player's attack is judged against DR12 and a hit asks for the damage roll (dice doubled on a crit). An enemy's attack is its damage roll; the target tests its Defence, and on a failure (double on a fumble) the damage comes off HP. The gamemaster rolls the armour die and takes it off the amount before applying it.
 - **Initiative:** roll **Which Side** each round: 1-3 the enemies go first, 4-6 the punks. Inside a side, each rolls d6 + Agility.
 - **Morale:** roll 2d6 against an enemy's Morale when its leader falls or half the group is down. Higher and it flees or surrenders.
 

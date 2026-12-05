@@ -14,7 +14,7 @@ Time passes in 10-minute **turns** in dungeons. Rest one turn in six. Torches la
 ## Combat
 1. Each side rolls **initiative** with a d6 (or each character, using the optional rule: roll the Initiative field, d6 plus the DEX initiative modifier of -2 to +2). The higher side acts first, each round.
 2. Order in a round: morale checks, movement, missile attacks, spells, melee.
-3. Damage comes off HP. At 0 HP a character is dead. A full day of rest heals 1d3 HP. Daggers, hand axes, spears and warhammers can be thrown: the Attacks list has a thrown row for them.
+3. Damage comes off HP. At 0 HP a character is dead. Battlemap attacks resolve in a session: the roll shows the ascending total (d20, modifiers and 19 minus THAC0), the gamemaster's pop-up compares it with the target's 19 minus AC, and the damage rolled comes off the target's HP. A full day of rest heals 1d3 HP. Daggers, hand axes, spears and warhammers can be thrown: the Attacks list has a thrown row for them.
 4. Spells are memorised each day in the slots shown and are gone once cast.
 
 ## Making a character

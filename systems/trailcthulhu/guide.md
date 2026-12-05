@@ -19,6 +19,7 @@ GUMSHOE investigation in the 1930s. Investigators are defined by abilities with 
 - An attack is a test against the target's **Hit Threshold** (3, or 4 with Athletics 8+). Cover changes it by -1 (open), 0 (partial) or +1 (hard).
 - On a hit, roll the weapon's **Damage**: d6 plus its modifier (fist -2, knife -1, club or light firearm 0, sword or heavy firearm +1). Firearms ask for the range band. Fighting with no rating deals 2 less. Armour takes points off each hit.
 - Health 0 to -5 is **hurt**, -6 to -11 **seriously wounded** (no actions, losing a point every half hour until stabilised), -12 **dead**. Crossing into 0 or -6 calls for a Consciousness test (the Health Test, against how far below 0 you are).
+- In a session, an attack on a token is judged against the target's **Hit Threshold**. Applied damage loses the target's armour (against bullets for a firearm's damage, against blades otherwise; a creature's Armour number) and comes off its Health pool, down to -12 (a creature's to 0).
 
 ## Stability and Sanity
 - Horror calls for a **Stability test** against 4 (5 for a Mythos horror); a failure loses Stability points by the incident. Stability 0 to -5 is **shaken**, -6 to -11 **mind blasted** (lose 1 Stability rating, maybe a mental illness), -12 permanently insane.

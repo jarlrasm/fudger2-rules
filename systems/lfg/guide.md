@@ -18,6 +18,7 @@ Luck replaces saving throws; it starts each adventure at 10 plus half the level,
 - The **crit range** (20, or 19-20 and 18-20 from features) hits for **maximum damage**. A **natural 19** also triggers the weapon's or monster's special effect (disarm, knock prone, an injury). A **natural 1** fumbles; firing into melee on a 1 may hit an ally.
 - **Exploits**: fighters and others can try stunts on top of damage (minor, major, rescue). Judge them as the class feature says; usually a Luck save for the target.
 - **0 HP**: the character drops and rolls on the **Injuries and Setbacks** table; no healing takes effect for 1d3 minutes. Whether they are dead is found out only after the fight. Write lasting results in Effects.
+- In a session, the gamemaster's pop-up judges an attack on a token against the target's **AC** and confirms it. The attacker rolls damage (maximum on a critical hit), and applying it takes it off HP, down to 0.
 
 ## Rests
 - **Short rest**: 5 minutes, up to three a day. Each is a WIL check per benefit: regain half the missing HP plus CON modifier, one class ability use, or one reroll die. Buttons do the HP and reroll benefits.

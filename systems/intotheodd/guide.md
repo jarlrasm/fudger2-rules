@@ -15,6 +15,7 @@ Players act before enemies. When the characters might be surprised, use Call for
 - **Impaired** (through cover, while grappled, blinded): d4. **Enhanced** (a helpless target, after a daring stunt): d12. **Two weapons**: roll both, keep the best. Several attackers on one target do the same: roll all, keep the highest.
 - **Blast** weapons hit everything in the area; roll for each target.
 - Damage comes off **HP** first. HP is how well you avoid harm, not health. Past 0 HP, the rest comes off **STR**, and the target saves STR (with the new score) or takes **Critical Damage**: it cannot act until an ally tends it and it takes a short rest, and dies within the hour if left alone. Monsters with Critical Damage are dead or out.
+- In a session, attacks resolve on the battlemap: they always hit, so the attack roll is the damage, ready to apply. Applying it takes off the target's Armour (unless the roll already did) and HP, and what goes past 0 HP comes off STR; the Referee calls for the STR save against Critical Damage.
 - STR 0 is death, DEX 0 paralysis, WIL 0 a broken mind until a full rest.
 
 ## Rest

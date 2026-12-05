@@ -10,6 +10,7 @@ Call for a check only when failure is interesting. The player rolls **2d6 + skil
 - **Shock:** many melee weapons list Shock such as 2/AC 15. On a miss against a target with AC at or under that number, it still takes the Shock (plus the attribute modifier). "−" means any AC. A shield ignores the first Shock each round; Total Defense ignores it all. A hit never does less than the Shock would have.
 - **Veteran's Luck:** once per scene a full Warrior turns their own miss into a hit (the attack roll offers it) or an enemy's hit on them into a miss.
 - The **Attacks** list builds a row for every weapon on the sheet, plus Unarmed (1d2 + Punch skill) and a thrown row for throwable weapons. Reach is 5 ft, 10 ft for Long weapons; ranges are the long range in feet.
+- **Resolving attacks** in a session: the target's AC answers the attack roll, and the damage rolled comes off its HP. Shock on a miss is the gamemaster's to apply.
 - Trauma Dice are not used: the SRD keeps them as an option whose numbers live in another book.
 
 ## Damage, healing and strain

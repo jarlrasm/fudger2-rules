@@ -17,6 +17,7 @@ Roll **3d6**, one of them the **Drama die** (red), and add the **ability** (Accu
 - **Damage**: the weapon's dice, plus Strength (melee) or Perception (ranged). The target takes off **Toughness** (Constitution) and **armor**.
 - The rest comes off **Fortune**. Without enough Fortune the target can accept **Injured** (and later **Wounded**) to shed 1d6 damage each; damage that still gets through takes them out.
 - Minor NPCs have no Fortune: one good hit takes them out.
+- In a session, an attack on a token is rolled against the target's **Defense** without asking for it. Applied damage loses Toughness and armor and comes off Fortune; what Fortune can't hold ticks Injured, then Wounded, then Dying (a creature: Taken Out, at once for a Minor one).
 
 ## Recovery
 Fortune comes back in **interludes** between scenes (the sheet's Interlude button restores it and clears fatigue). Injured and Wounded need treatment and rest.

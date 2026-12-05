@@ -23,3 +23,5 @@ A hit deals the weapon's damage plus the attribute (Strength for heavy weapons, 
 
 ## Adversaries
 Adversaries are minions, rivals or bosses with fixed defenses, skills and attacks. Minions fall at the first hit that damages them.
+
+In a session, an attack on a token is rolled against the target's **Physical** defense without asking for it. Applied damage loses the target's deflect and comes off health; a minion it gets through to falls at once.

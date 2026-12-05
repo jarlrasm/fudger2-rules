@@ -37,6 +37,7 @@ A system that only parses is a draft. Before calling it done, check each of thes
 - **Every extra entity type has its own icon**: a simple SVG drawn for it (see `starwars/spaceship-entity.svg` and the app's `/images/*.svg`), never a placeholder such as `/images/armour.svg`, an AI-made raster or official art.
 - **Initiative**: a rolled `Initiative` field, `initiativeDeck` for card initiative, or `initiativeRolls`, and `initiativeCompare` in the game's order.
 - **Battlemap actions** for every attack, with `reach` and `range` in the system's `distanceUnit`, and `squareSize` where the game uses a grid.
+- **Attack resolution** for those attacks: `defence` (a fixed number such as AC) or `defend` rows (Dodge, Parry), `takeDamage` with `changes`, and `combatOutcome`, `opposedRolls`, `automaticDamage` or `damageDiceCount` where the game needs them (see [Attacks, defences and damage](reference.md#attacks-defences-and-damage) and the fudger2 `attack-resolution` skill). Test `takeDamage` on characters and creatures separately.
 - **Indicators** for conditions, wounds and down states, in the shared colours.
 - **`important`** in each ruleset's `rulesetConfiguration`: what the GM needs in the session sidebar.
 - **`editable = live`** on everything that changes in play (HP, stress, conditions, ammo, resources), and a heal or reset `button` where the game has rests.

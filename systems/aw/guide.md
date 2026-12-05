@@ -19,6 +19,8 @@ The basic moves are on the sheet: do something under fire (Cool), go aggro and s
 ## Harm
 Weapons inflict their **harm** minus the target's **armor**. A character who suffers harm marks the countdown and rolls **suffer harm**: 2d6 plus the harm suffered. Here high is bad: on 10+ the MC picks something serious (out of action, worse than it looked), on 7–9 something smaller (lose footing, grip or track of something), on a miss the MC may still pick one but the harm is 1 less.
 
+In a session, a battlemap attack is resolved without a defence roll: on a hit (7+) the attacker inflicts the harm of their best weapon or attack (a vehicle its massive), which the MC can change, less the target's armor. A character marks it on the countdown and then rolls suffer harm; a threat, gang or vehicle adds it to its harm. On a miss the MC makes a move instead.
+
 The countdown runs 3:00, 6:00, 9:00, 10:00, 11:00, 12:00. Harm up to 6:00 heals with time (the **Heal with time** button). Past 9:00 it gets worse unless someone **stabilizes** it. At 12:00 life becomes untenable: come back with −1 Hard, come back with +1 Weird, change playbook, or die.
 
 ## Threats, gangs and vehicles

@@ -25,6 +25,7 @@ Hits come from BODY on each location: head = BODY, torso = twice BODY, each limb
 3. **Attack**: REF + skill + WA + MV + 1d10 (Mecha Gunnery for beams and guns, Mecha Missiles for missiles, Mecha Fighting for hands and melee weapons; personal weapons use their own skill). The roll asks for the **defender's roll**: REF + Dodge and Escape (on foot) or Mecha Piloting + MV (in a mecha) + 1d10. The attacker must beat it. Win by **10 or more** and the hit ignores armor. A burst weapon hits with as many shots as the margin, up to its **BV**.
 4. **Damage** rolls the location too: 1 head, 2-6 torso, 7 right arm, 8 right leg, 9 left arm, 10 left leg. Hands and melee weapons add the torso class's melee bonus.
 5. **Destroyed servos**: head, -6 on all rolls and its weapons are gone; an arm loses its weapons; a leg drops the mecha and stops it walking; the torso destroys the mecha, and the pilot rolls **Eject** (REF + 1d10 against 10).
+6. **Resolving attacks** (on foot): the gamemaster can ask the target to roll Dodge and Escape, and the attack must beat it; by 10 or more it is a special hit that ignores armor. Applying damage puts the hits, less the SP there, on the location the damage roll names.
 
 **Full repair** on the Mecha sheet clears all damage and ablation once the techs have had their time (Mecha Tech rolls).
 

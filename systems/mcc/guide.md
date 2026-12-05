@@ -21,6 +21,7 @@ XP marks progress as in DCC: 10 XP for level 1, then 50, 110, 190, 290, 410, 550
 - **Initiative**: d20 + Agility; sentinels add their level, mutants add their horror die. Highest first.
 - **Attacks**: action die + attack bonus + Strength (melee) or Agility (missile) against AC. A **natural 20** is a critical hit: roll the crit die on the class's crit table and add Luck. A **natural 1** is a fumble: roll the armor's fumble die, minus Luck. Monsters roll their own action dice (Act) and simply miss on a 1.
 - **Sentinels** add an extra **artifact weapon die** to attacks with artifact weapons (the sheet's Artifact attacks).
+- **Resolving attacks**: in a session, a battlemap attack is compared with the target's AC, and the damage rolled comes off its HP (to 0). Crits and fumbles are still rolled on their tables.
 - **Hit points**: a level-0 character at 0 HP dies. Higher levels bleed out over as many rounds as their level.
 
 ## Artifacts

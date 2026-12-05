@@ -23,7 +23,7 @@ Labyrinth Lord is a retro-clone of the classic Basic and Expert fantasy rules. T
 1. Each side declares, then rolls 1d6 for initiative; the higher side acts first (the optional rule rolls per character with DEX).
 2. Movement, then missiles, then spells, then melee. The other side then does the same.
 3. Combat rounds are 10 seconds; movement per round is a third of the turn rate.
-4. At 0 HP a character dies.
+4. At 0 HP a character dies. Battlemap attacks resolve in a session: they roll without asking for the AC and show 20 minus the lowest AC they hit, the gamemaster's pop-up compares that with 20 minus the target's AC, and the damage rolled comes off its HP.
 5. Clerics turn undead: ask for the undead's hit dice (10 for demons and the like). The table gives a number to beat on 2d6, T for turned or D for destroyed; on a success roll 2d6 for the hit dice affected.
 
 ## Magic

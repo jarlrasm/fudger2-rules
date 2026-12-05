@@ -13,6 +13,7 @@ Roll **d20 + modifier** against a **DC** set by the GM: meet or beat it to succe
 - **Touch AC** ignores armor, shield and natural armor; **flat-footed AC** loses the Dex and dodge bonuses.
 - **Combat maneuvers** (trip, grapple, bull rush, disarm…) roll CMB against the target's CMD.
 - Shaken, frightened and sickened give −2 to attacks, saves and checks.
+- In a session, an attack on a token is rolled against the target's **AC** without asking for it. The gamemaster confirms the hit or the critical, the attacker rolls damage (twice the dice on a critical; add more for ×3 and ×4 weapons), and applying it takes it off HP.
 
 ## Damage and healing
 At 0 HP a character is disabled; below 0 dying, losing 1 HP a round unless a DC 10 Con check stabilizes them; at negative Con score they are dead. Rest restores 1 HP per level per night. Nonlethal damage knocks out when it exceeds current HP.

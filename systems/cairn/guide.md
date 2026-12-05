@@ -17,6 +17,8 @@ Roll a **save** only when a choice is risky: **d20 equal to or under STR, DEX or
 ## Combat order
 Player characters act first. In the **first round** each must pass a **DEX save** to act. Then the enemies, and so on. Enemies check **morale** (a WIL save) at their first casualty and at half their number.
 
+In a session, attacks resolve on the battlemap: they always hit, so the attack roll is the damage, ready to apply. Applying it takes off the target's Armor (unless the roll already did) and HP, and what goes past 0 HP comes off STR; the Warden calls for the STR save against critical damage.
+
 ## Inventory and Fatigue
 **Ten slots**: four on the body and in the hands, six in the backpack. Bulky items take two, petty ones none. A full inventory drops you to 0 HP. **Fatigue** fills a slot until a full night's rest (Full rest button). Being **deprived** for more than a day adds Fatigue each day. A week's rest with a healer restores lost attributes.
 

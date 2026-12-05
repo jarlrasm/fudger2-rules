@@ -16,6 +16,7 @@ HackMaster (Kenzer & Company, 5th edition and HackMaster Basic) is gritty old-sc
 - **Ranged attacks** roll d20p, d20p-4, d20p-6 or d20p-8 by range band; the defender rolls d20p if moving or d12p if standing, with no modifiers. Small and large targets change the effective range.
 - **Damage** dice penetrate. Armor's Damage Reduction comes off each wound. A defender with a shield who wins the defense still takes half the damage dice on the shield (hacking weapons the smaller die, crushing the larger, piercing just 1 point plus bonuses); the shield's DR and then the armor's come off that. Damage of 5 points per size step (T 5, S 10, M 15, L 20, H 25, G 30) knocks the target back 5 feet; double that knocks it prone.
 - **Threshold of Pain.** A single wound over the ToP (30% of max HP plus 1% a level, 2% for fighters) calls for a trauma check: d20 at or under half Constitution, or the character falls in agony for 5 seconds per point missed. Monsters use 40% of max HP and roll their ToP save on d20. A helpless foe can be slain in 10 seconds (coup de grace).
+- **Resolving attacks** in a session: the attack rolls without asking, the gamemaster asks the target to defend with one of its weapons' Defense rolls, and the higher total hits (ties to the defender, natural 20s as above). The damage roll, less the armor's Damage Reduction, becomes a new wound on a character, or comes off a creature's or henchman's HP.
 - **Death** comes at 0 hit points.
 
 ## Saves and magic

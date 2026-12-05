@@ -14,7 +14,7 @@ Dolmenwood is a B/X-style game in a huge, ancient forest of fairy-tale menace: m
 1. Declare spells, runes and retreats, then each side rolls 1d6 for initiative every round; the higher side acts first. Humans win ties.
 2. Each side in turn: movement, missiles, magic, then melee.
 3. Charging gives +2 to hit and -1 AC; parrying adds STR (at least +1) to AC. Attacks from behind ignore shields. Fleeing melee gives foes +2.
-4. At 0 HP a character dies. Non-lethal damage is tracked as Subdual Damage and knocks out at current HP.
+4. At 0 HP a character dies. Battlemap attacks resolve in a session: the attack total is compared with the target's Armour Class, and the damage rolled comes off its HP. Non-lethal damage is tracked as Subdual Damage and knocks out at current HP.
 5. Clerics and friars turn undead with 2d6, adjusted by 2 per level of difference.
 
 ## Magic

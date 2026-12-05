@@ -24,6 +24,8 @@ There are no hit points. Heroes mark conditions, each giving −2 to certain mov
 
 Each condition is cleared by a specific action (running away, breaking something, apologising…). A hero with all five marked is taken out.
 
+In a session, a battlemap attack (Directly Engage a Threat) is resolved without a defence roll: a hit inflicts one condition, which the GM can change. The target marks its first unmarked conditions in the order Afraid, Angry, Guilty, Hopeless, Insecure (swap them for the one the fiction calls for); a villain who must mark a condition with all five marked is taken out. On a miss the GM makes a move instead.
+
 ## The team
 The **Team pool** holds points the heroes spend to help each other (+1 to a roll) or act selflessly. NPC villains have conditions and drives instead of stats; when they mark enough conditions or the story says so, they are taken out.
 

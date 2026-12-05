@@ -13,6 +13,7 @@ Monsterhearts 2 by Avery Alder (Buried Without Ceremony) is a Powered by the Apo
 - **Conditions**: social labels others pin on you. Anyone taking advantage of one in a move against you adds 1. A Condition goes when you act to alleviate it.
 - **Darkest Self**: write what you become and how you escape; tick Active while you are it.
 - **Harm**: four boxes. A hit usually deals 1 harm, more with weapons, gangs or Strings. Marking the fourth means death unless you **skirt death**: erase all harm and either become your Darkest Self (the Skirt death button) or lose all your Strings on everybody (Erase harm, then clear the Strings list).
+- **In a session** a battlemap attack (Lash Out Physically) is resolved without a defence roll: on a hit it deals 1 harm (2 from a side character's gang), which the MC can raise for weapons or Strings, and the target marks that many harm boxes. On a miss the MC makes a move instead.
 - **Healing**: once per session, tending your own wounds heals 1 harm (Tend wounds); if someone tends them delicately and intimately, heal 2 (Tended by someone).
 - **Experience**: mark one whenever you fail a roll and when a move says so. At five an indicator says "Advance ready": tick an advance (+1 to a stat, two more skin moves, two moves from any skin, or the skin's own sixth advance) and click Take advance.
 - **Moves**: attach skin moves from the library; a move whose Roll names a stat gets a roll in Move Rolls. Write others under Other Moves.

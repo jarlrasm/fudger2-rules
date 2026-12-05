@@ -38,6 +38,7 @@ A characteristic's **bonus** is its tens digit (times an Unnatural multiplier, a
 - **Damage**: the weapon's damage (plus Strength bonus in melee). The damage roll asks the target's armour on that location (less the weapon's Penetration) and Toughness bonus, and takes them off. The attack's degrees of success may replace the lowest damage die (the result names it). Tearing weapons roll an extra die and drop the lowest.
 - **Righteous Fury**: a natural 10 on a damage die. Roll 1d5 (the roll window's button) and apply that critical effect for the location and damage type; at least 1 damage gets through. Against a vehicle the hit must damage it.
 - Damage past 0 wounds is **critical damage**: read the critical effects by location and damage type. Targets may **Dodge** or **Parry** once a turn.
+- **Resolving attacks**: the gamemaster can ask the target to Dodge or Parry (creatures roll WS or Ag). Answer 0 to the damage roll's armour questions: on a hit the location's armour (less the Pen in the damage text) and the Toughness bonus come off the damage, the rest off Wounds and any excess goes to Critical damage.
 
 ## Comrades and orders
 A Comrade is a soldier who follows its Guardsman. It has no wounds or tests of its own:

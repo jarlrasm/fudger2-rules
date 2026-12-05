@@ -30,6 +30,7 @@ A characteristic's **bonus** is its tens digit (times an Unnatural multiplier, w
 - **Damage**: the weapon's damage (plus Strength bonus in melee and for thrown weapons). The damage roll asks the target's armour on that location (less the weapon's Penetration) and Toughness bonus, and takes them off. Armour counts double against Primitive weapons. Tearing weapons roll an extra die and drop the lowest.
 - **Righteous Fury**: a natural 10 on a damage die. Test the attack again; if it hits, add 1d10 (the roll window's button), and again on another 10.
 - **Defence**: a target may Dodge (Agility) or Parry (Weapon Skill) once a turn to cancel a hit.
+- **Resolving attacks**: the gamemaster can ask the target to Dodge or parry with Weapon Skill (creatures roll WS or Ag). Answer 0 to the damage roll's armour questions: on a hit the location's armour (doubled against Primitive weapons, halved for Primitive armour, less the Pen in the damage text) and the Toughness bonus come off the damage, the rest off Wounds and any excess goes to Critical damage.
 - Damage past 0 wounds is **critical damage**: read the critical effects by hit location and damage type (Energy, Impact, Rending, Explosive). Write lasting effects in *Critical effects*.
 
 ## Fate

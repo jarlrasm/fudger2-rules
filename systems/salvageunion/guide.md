@@ -28,6 +28,8 @@ Mechs have Structure Points (SP), Pilots and creatures Hit Points (HP). SP damag
 
 Pilots spend Ability Points (AP) on Abilities, Mechs spend Energy Points (EP) on Systems and Modules. A weapon's damage is in its profile; the sheet's Actions list rolls each one and names the damage, doubled on a 20.
 
+In a session, an attack on a token is judged by its band alone (Nailed It is a critical hit, Success and Tough Choice hit, lower misses), and the damage it names is suggested with no damage roll. Applied, SP damage counts double against HP and HP damage half against SP.
+
 ## Salvage, Scrap and Tech Levels
 
 Everything has a Tech Level from 1 to 6 and a Salvage Value. Scrap is counted by Tech Level, and crafting a part costs its Salvage Value in Scrap of its Tech Level or higher. Area Salvage (1 AP or 1 EP, an hour) rolls on a table for Scrap from a cleared area, Mech Salvage picks one part out of a wreck. A Mech hauls 6 Cargo Slots unless its Chassis or Systems say more; Scrap takes one slot each, a part its Salvage Value.

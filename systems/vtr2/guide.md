@@ -30,6 +30,7 @@ Clan Disciplines are cheaper; three dots at the start, two of them in clan. **Ce
 - **Initiative**: Dexterity + Composure + d10, highest first.
 - **Melee**: Strength + Vigor + Brawl or Weaponry, minus the target's Defense. **Ranged**: Dexterity + Firearms.
 - **Damage** = successes + the weapon's damage. **Health** = Size + Stamina + Resilience. The last three boxes give -1 to -3.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal (Kindred take both as bashing), and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs and ghouls mark Damage up to their Health.
 - Kindred take ordinary bullets and blades as **bashing**, and a full track of bashing never knocks them out. A track full of **lethal** sends them into **torpor**; a track full of **aggravated** is **Final Death**. **Fire** and **sunlight** deal aggravated damage; the sun burns harder at higher Blood Potency and lower Humanity. A stake through the heart (5 damage on a called shot) means torpor while it stays.
 
 ## Ghouls and NPCs

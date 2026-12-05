@@ -11,6 +11,7 @@ Players roll everything. Monsters do not roll to hit.
 - **Attack:** melee is Strength, ranged is Presence, normally DR12. A hit deals the weapon's damage; a crit deals double and damages the target's armour.
 - **Defend:** when a monster attacks, the player tests **Agility** (the Defence field), DR12. On a failure they take the monster's damage minus their armour. A fumble damages their armour.
 - **Armour** reduces damage by a die: −d2 light, −d4 medium, −d6 heavy, and heavier armour raises Agility and Defence DRs.
+- In a session, attacks resolve on the battlemap: a player's attack is judged against DR12 and a hit asks for the damage roll (dice doubled on a crit). An enemy's attack is its damage roll; the target tests its Defence, and on a failure the damage comes off HP, less 1 for a shield. The gamemaster rolls the armour die and takes it off the amount before applying it.
 - **Initiative:** roll d6 each round; 1–3 the enemies act first, 4–6 the players.
 - **Morale:** when a monster's leader dies or it loses half its HP, roll 2d6 against Morale. Higher means it flees or surrenders.
 

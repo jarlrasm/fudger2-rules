@@ -22,6 +22,7 @@ Beyond the Wall and Other Adventures is an old-school fantasy game about young p
 - **Armour class** counts up: 10 + DEX bonus + armour (leather +2, chain +4) + shield (+1). A greater bear starts at 13, a fox at 12.
 - **Stances** each round: Aggressive (+2 to hit, -4 AC), Defensive (+2 AC, -4 to hit), Protective (+2 AC, no attack, may take a hit for a friend), Commanding (-6 AC, no attack, a CHA check gives all companions +2 to hit).
 - **Hit points**: full hit die plus CON at level 1 (warrior d10, rogue d8, mage d6), then a roll per level. At 0 HP a character is dying and loses 1 HP a round until tended; at -10 they die.
+- **Resolving attacks** in a session: the target's AC answers the attack roll, and the damage rolled comes off its HP (to -10 for characters and allies, 0 for monsters).
 - **Healing**: a night's rest heals 1 HP, 2 with care or a Healing skill.
 - **Monsters** have hit dice, AC, attacks with their own to-hit bonus, alignment, XP and traits (Swift: several attacks against several foes; True Name; Vulnerable to Iron). They save as warriors of their hit dice.
 

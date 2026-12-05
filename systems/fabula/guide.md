@@ -18,6 +18,7 @@ Status effects step attribute dice down (never below d6): **Slow** (Dex), **Daze
 - **Accuracy checks** use the weapon's attributes against the target's **Defense** (based on Dexterity plus armor). **Magic checks** target **Magic Defense** (Insight-based).
 - Damage types (physical, air, bolt, dark, earth, fire, ice, light, poison) meet **affinities**: vulnerable (double), resistant (half), immune or absorb.
 - At half HP or less a character is in **Crisis**. At 0 HP they must surrender (and suffer a setback) or make a heroic sacrifice.
+- In a session, an attack on a token is rolled against the target's **Defense** without asking for it. A hit's damage (HR + the weapon's damage, and its type) comes from the attack roll, with no damage roll; applied, it comes off HP, and an NPC's affinity to the type doubles, halves, stops or absorbs it.
 
 ## Resources
 **HP** and **MP** are five times the Might and Willpower dice plus level. **IP** (Inventory Points) pay for potions and tools. **Fabula Points** are spent to invoke traits and bonds for rerolls, or to alter the story.

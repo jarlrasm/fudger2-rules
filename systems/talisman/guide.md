@@ -19,6 +19,7 @@ Talisman Adventures is the roleplaying game of the Talisman board game (Pegasus 
 - Attack Rolls: a failure misses and the hero takes the foe's damage; a standard success hits but the foe hits back; a great success hits cleanly; an extraordinary success adds a strong effect.
 - Damage: the weapon's damage plus Physical DM (Strength) for melee and thrown weapons; spells add Psychic DM (Craft). Enemy damage is on their Attacks block ("Deal Damage" rolls it).
 - Damage first crosses off armour points, then comes off Life. At 0 Life each further hit is a wound; at 5 wounds the hero is dying and makes death tests (Mettle at -8, one worse each time). These steps are sheet choices.
+- In a session, attacks resolve on the battlemap: a hero's attack is judged by its own roll and a hit asks for the damage roll. An enemy's attack is its damage roll; the hero may defend with a Brawn or Agility test, and a success stops it. Damage crosses off armour points first, then comes off Life, and a hit past 0 Life adds a wound. A standard success's hit back is the enemy's own attack.
 - Initiative: 3d6 plus Agility, highest first (sheet choice; the game is player-facing and may not use rolled initiative).
 - Distances are in metres, 2 m a square (sheet choice).
 

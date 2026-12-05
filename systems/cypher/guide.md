@@ -18,6 +18,7 @@ Damage comes off **Might** first, then Speed, then Intellect.
 
 - When a pool hits 0 the character moves down the **damage track**: Hale, Impaired (Effort costs more, no minor or major effects), Debilitated (can only move), then Dead.
 - **Recovery rolls** (1d6 + tier) restore points to the pools. They come in order: one action, ten minutes, one hour, ten hours.
+- In a session, an attack on a creature is a task at the creature's **level**, answered without asking. A character targeted can roll **Speed Defense**. An attack's damage is the row's Damage (add the special roll's bonus by hand); applied, it loses Armor and comes off Might, then Speed, then Intellect, and each pool that reaches 0 moves the character a step down the damage track. A creature loses it, less Armor, from its health.
 
 ## Cyphers and XP
 Cyphers are one-use powers; a character can only carry as many as their limit. XP comes from discoveries and intrusions, and pays for advancement (4 XP for each step).

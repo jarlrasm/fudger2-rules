@@ -8,6 +8,7 @@ The players are Sin-Eaters, the Bound: people who died, met a geist (a ghost gro
 - Unskilled: -1 die, or -3 for Mental skills. A pool of 0 or less rolls one chance die: only a 10 succeeds, a 1 is a dramatic failure.
 - Every roll asks for a dice bonus or penalty. Melee attacks also ask the target's Defense; resisted Haunts ask the target's resistance (an attribute + Synergy).
 - Damage is successes + the weapon's rating. Wound penalties (-1 to -3 in the last three health boxes) are taken off every pool.
+- **Attacks on the battlemap** resolve in a session: the target doesn't roll; its Defense is already off a melee pool, and successes plus the weapon's damage go to the gamemaster ready to apply. General armor takes off its rating, then the damage fills the health track: unarmed blows are bashing, weapons and NPC pools lethal, and damage past a full track upgrades bashing to lethal, then lethal to aggravated. Fix other damage kinds by hand. NPCs and ghosts mark Damage up to their Health or Corpus.
 - Initiative is Dexterity + Composure + 1d10, highest first.
 
 ## Synergy and Plasm

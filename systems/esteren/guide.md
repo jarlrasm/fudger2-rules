@@ -21,6 +21,7 @@ A dark, quiet horror game on the misty peninsula of Tri-Kazel. Keep rolls rare: 
 2. **Attitude**: each round pick a Fighting Attitude. Offensive adds Potential to Attack and takes it off Defense; Defensive does the reverse; Quick adds it to Speed; Movement adds it to Defense but forbids attacking.
 3. **Attack**: Attack + 1d10 must reach the target's Defense. Each attack row asks for the target's Protection and Defense.
 4. **Damage**: total + weapon Damage, minus Defense, minus Protection, is the number of damage points.
+5. **Resolving attacks**: in a session leave the attack's Protection and Defense at 0; the gamemaster's pop-up judges the total against the target's Defense and suggests total + weapon Damage, and applying it takes off the target's Defense and Protection and ticks the rest as damage points (creatures lose Health).
 
 ## Health
 Tick a box in the Health Condition chart per damage point (enter them in **Damage**). Good has 5 boxes, Okay 5 (-1 to every roll), Bad 4 (-2), Critical 4 (-3) and Agony 1. In Agony the character collapses and dies within 1d10 minutes unless a Difficult (17) First Aid or Medicine roll saves them. A Complicated (14) Science, Demorthen Mysteries or Natural Environment roll just after an injury heals 1 point. Rest heals up to 3 points per day: a night's sleep, proper care and a day of rest each give one. NPCs and creatures write health as thresholds, such as 19(G)/14(O)/9(B)/5(C).

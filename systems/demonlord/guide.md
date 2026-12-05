@@ -16,6 +16,7 @@ Damage adds up against **Health**. At half Health you are **injured**; with dama
 
 - **Catch your breath** once a day to heal your **healing rate** (a quarter of Health).
 - A night's **rest** heals your healing rate again, ends fatigue and restores spell castings.
+- In a session, attacks resolve on the battlemap: the attack is judged against the target's Defense, a hit asks the attacker for the damage roll (add the extra 1d6 yourself on 20 or more that beats it by 5), and the damage adds to the target's Damage, up to its Health.
 
 ## Insanity and corruption
 Horror adds **Insanity**; when it reaches your Will, you go mad for a while. Dark deeds and dark magic add **Corruption**, which leaves marks of darkness and changes your fate when you die.

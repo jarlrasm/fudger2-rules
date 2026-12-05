@@ -8,6 +8,8 @@ Initiative is a Dexterity test (less the armor penalty) at the start of combat; 
 
 An attack is a test against the target's **Defense** (10 + Dexterity + shield). Melee weapons use Strength (axes, bludgeons, heavy blades, polearms, spears) or Dexterity (brawling, light blades, staves); bows use Dexterity. A hit deals the weapon's dice plus Strength (melee) or Perception (ranged), minus the target's **armor rating**. Worn armor's **armor penalty** comes off Speed and every Dexterity test, Dexterity attacks and Initiative included. Weapon groups not trained give −2 to hit and half damage. Doubles on a hit give stunt points: Lightning Attack (an extra attack), Pierce Armor, Knock Prone, Mighty Blow (+1d6 damage) and so on.
 
+In a session, an attack on a token is rolled against the target's **Defense** without asking for it, and applied damage loses the armor rating (not when the damage text says penetrating) before it comes off Health.
+
 ## Health and rest
 At 0 Health a character is dying and dies after Constitution rounds (minimum 1) unless helped. After a fight a **breather** heals 5 + Constitution + level. A night's rest restores Health and mana.
 

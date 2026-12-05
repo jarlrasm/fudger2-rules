@@ -21,6 +21,7 @@ Roll **d20 + modifier (+ proficiency if proficient)** against a **DC, 11 by defa
 - **Weapons**: simple d6, martial d10, one die larger when two-handed. A one-handed weapon held in two hands rolls twice and keeps the better. The damage roll asks for Normal, Critical, Two hands, or both.
 - **0 HP**: unconscious, dead within a minute or at the end of the fight unless stabilised. A stabilised character rolls on the **Injury table** (d20): 1 dies, 20 heals 1d8 HP, anything else loses 1d6 from an ability.
 - **Retreat** costs the turn and fails if the character is hit or blocked.
+- In a session, an attack on a token is rolled against the target's **AC** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (doubled on a critical hit), and applying it takes it off HP.
 
 ## Supply, Load and Fatigue
 - **Supply (SUP)**: up to your INT score. Spend it to restock torches, arrows, rations and tools during a delve instead of tracking each one. Foraging (DC 11, an hour) can restore it.

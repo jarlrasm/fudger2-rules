@@ -20,6 +20,7 @@ Tormenta20 is Jambô Editora's Brazilian d20 fantasy game, set in the world of A
 - Melee damage adds Força; thrown weapons (arremesso) add Força; fired weapons (disparo) and firearms do not.
 - Ranges: curto 9 m, médio 30 m, longo 90 m. Squares are 1.5 m; speed is usually 9 m. Weapons can shoot to double range at -5.
 - Defesa is 10 + Destreza + armour + shield. Heavy armour removes Destreza and costs 3 m of speed.
+- In a session, the gamemaster's pop-up judges an attack on a token against the target's **Defesa** (a crítico is a critical hit) and confirms it. The damage is rolled or typed in, and applying it takes PV temporários first, then PV, down to where the character dies; a threat's RD comes off first and it stops at 0 PV.
 
 ## Damage, dying and healing
 

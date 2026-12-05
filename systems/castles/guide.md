@@ -13,6 +13,7 @@ Old-school fantasy on the SIEGE engine. The Castle Keeper (GM) describes the wor
 - Each round everyone rolls d10 initiative (monster groups roll once); the highest acts first, ties to higher DEX.
 - Attack: d20 + BtH + STR modifier (melee) or DEX modifier (missiles) + magic, meeting or beating the target's ascending AC. Monsters add their hit dice. The sheet treats a natural 20 as a critical hit and a natural 1 as a fumble; the effect is the Castle Keeper's call.
 - Damage is the weapon's dice plus the STR modifier for melee and thrown weapons.
+- Battlemap attacks resolve in a session: the target's AC is compared with the attack total, and the damage rolled comes off its HP (down to -10 for characters and retainers, 0 for monsters).
 - AC is 10 plus armour, shield and helm and the DEX modifier. Monks use their level's AC instead of 10.
 - Spellcasting is interrupted when a caster is hurt before the spell goes off, unless the Castle Keeper allows a CON save.
 
