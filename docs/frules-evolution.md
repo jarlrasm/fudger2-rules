@@ -244,11 +244,11 @@ Each proposal gives the brief's ten points in a compact form.
 
 ## 4. Medium extensions (Horizon 2)
 
-### 4.1 Constrained types — **Medium. Partially supported.**
+### 4.1 Constrained types — **Medium. `clamp` and `fits` built.**
 
 1. **Problem.** Ranges and allowed values are repeated on every field (`minvalue`/`maxvalue` 4,446 times), and clamping is repeated in expressions (`min (max …)` 102 times).
 2. **Today.** Parameterless field templates are named field types with options, and fields take `minvalue`, `maxvalue` and `keys`. Nothing applies to a value that isn't a field, such as a function's result or a record built in a roll.
-3. **Missing.** Constraints that apply to values as well as fields, and constraints on records.
+3. **Missing.** Constraints on records, which are checks (4.2). `clamp (type, x)` and `fits (type, x)` are built: they read `minvalue` and `maxvalue` (and, for `fits`, `keys`) from a field type or a field. Because Gamma World already defines its own `clamp (n, low, high)`, and defining a function named after a built-in is refused, these two are built-ins a system's own function of the same name overrides.
 4. **Syntax.** Keep the existing words and the template mechanism:
    ```
    hitpoints = integer { minvalue = 0  maxvalue = 100 }
@@ -589,7 +589,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 2 | Enums via templates, checked by the checker | H1.6 | Medium |
 | 3 | Record update `with` (**done**) | — | Low to medium |
 | 4 | Calls through records (modules) (**done**) | — | Low |
-| 5 | `clamp`/`fits` and value-level constraints | Templates | Medium |
+| 5 | `clamp`/`fits` and value-level constraints (**done**) | Templates | Medium |
 | 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) (**done**) | — | Medium |
 | 7 | `checks` on records, enforced when changes are applied | Changes | Medium |
 

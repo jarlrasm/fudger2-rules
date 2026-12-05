@@ -832,6 +832,18 @@ A template's `description` can be built from its parameters by adding texts, as 
 
 A top-level field without parameters works as a type too, for any field type: `die = string { default = "d6"  keys = ["d4", "d6", "d8"] }` and then `Damage = die { default = "d8" }`. The field's own options come first, and the template's fill in the rest.
 
+Such a type's limits also apply to values that aren't fields. `clamp (type, x)` moves the number `x` into the type's `minvalue` and `maxvalue`, and `fits (type, x)` says whether it is already inside them; for a type with `keys`, `fits` says whether `x` is one of them. A limit the type doesn't set doesn't limit. One type can then keep a whole system's wound tracks, results and changes in range:
+
+```
+hitpoints = integer { minvalue = 0  maxvalue = 100 }
+Current = hitpoints { default = 10  editable = live }
+heal (c, n) = changes { (root.Hitpoints.Current) = clamp (hitpoints, c.Hitpoints.Current + n) }
+die = string { default = "d6"  keys = ["d4", "d6", "d8"] }
+Valid = bool { value = fits (die, Damage) }
+```
+
+A field works as the type too: `clamp (Hitpoints.Current, x)` uses the limits written on that field. A system that defines its own `clamp` or `fits` keeps it, and it is used instead.
+
 ### Your own section types
 
 Any parameterless assignment that is a table can be used as a type:
