@@ -192,7 +192,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Source positions (3.9), for a useful message.
 10. **Use case.** `skillDice (n1, a1, n2, a2, n3, a3, sr, penalty, fate)` in `tde5/tde5.frules` becomes readable at each call.
 
-### 3.6 Optional values — **Small. Built** (`orElse`, `has` and `nothing`; `case nothing` waits for `switch` in Horizon 2).
+### 3.6 Optional values — **Small. Built** (`orElse`, `has`, `nothing`, and `case nothing` in `switch`).
 
 1. **Problem.** Missing data is represented by `""`, `0`, empty lists, and the evaluator's own "no value".
 2. **Today.** frules already has an absent value: `first ([])`, a missing field and a failing expression all give "no value". `firstOr`, `valueAt`, and the way `max`, `min` and lists skip absent items are built around it.
@@ -357,7 +357,7 @@ Roll lambdas already return records (`Text`, `Value`, `Outcome`, `Push`, `PushSe
 
 ## 5. Ambitious capabilities (Horizon 3, except 5.1)
 
-### 5.1 Changes as values — **Major capability. Built, except enforcing checks.**
+### 5.1 Changes as values — **Major capability. Built.** Checks are enforced for buttons and `takeDamage`, not yet for wizard results and pushes.
 
 `changes` landed on 5 December 2026 (fudger2 `402b5209`, fudger2-rules `64f3663`), and it already meets most of the brief's goals:
 
@@ -369,7 +369,7 @@ Roll lambdas already return records (`Text`, `Value`, `Outcome`, `Push`, `PushSe
 | Conditional | Built. `if … then changes { … } else changes {}`, or `filter`. |
 | Reusable | Built. D&D's long rest is `combine` of four smaller functions. |
 | Inspectable | Built. It is a list, so `count`, `map` and `filter` read it. |
-| Testable on its own | Partly. Elm tests inspect it (`Web/tests/ChangesTests.elm`). Tests written in frules need 5.6. |
+| Testable on its own | Built. Elm tests inspect it (`Web/tests/ChangesTests.elm`), and tests written in frules apply it with `after` (5.6). |
 | Preconditions | Built. `refused (reason)` is a change that applies nothing and says why; `combine` with a refusal is refused. Buttons, wizard steps, pushes and `takeDamage` show the reason. |
 | One shape everywhere | Built. Wizard `result` and roll `PushSets` take a `changes` value; their old shapes keep working. Wizard `set` can still store lists and records, which `changes` can't yet. |
 
