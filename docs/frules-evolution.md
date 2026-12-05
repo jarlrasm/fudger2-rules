@@ -426,7 +426,7 @@ Extensions (registered in `rules.json`), same-name merging, `campaignRules` and 
 
 **Status: built** (December 2026). `replace name = …` at the top level throws away every earlier definition of the name, and a `replace` with nothing before it is a parse error naming it, so it needs no checker. The rules corpus test now reads each extension after its base system, as the app does.
 
-### 5.6 Tests in frules — **Major capability.**
+### 5.6 Tests in frules — **Built: `given`, `holds` and `after`.**
 
 1. **Problem.** System tests are written in Elm (`Web/tests/SystemWizards/*.elm`), which rule authors don't write.
 2. **Proposal.**
@@ -440,9 +440,21 @@ Extensions (registered in `rules.json`), same-name merging, `campaignRules` and 
 3. **Property tests.** `forAll` over generated entities is attractive, but generating valid sheets for 234 systems is hard. Defer it until example tests are used.
 4. **Depends on.** Changes (5.1), and checks (4.2), whose `holds` field tests reuse.
 
+**Status: built** (December 2026), in `Web/GameSystemParser/src/RuleTests.elm`. A top-level `'Name' = test { … }` takes:
+- `given`: a record of stored values, written as button targets are (`{ Damage = { Hurt = { realvalue = 1 } } }` for a slot), set on a fresh sheet. A field the sheet doesn't have breaks the test rather than being ignored.
+- `holds`: the condition. It reads the given sheet by its ruleset's name, as fields do.
+- `after (change)`: the whole sheet worked out again with the change applied to the given values, computed fields included. Several `after`s in one `holds` each start from the given values, so two changes can be compared; `combine` chains them.
+- `sheet = "creatures"`: another entity type than `characters`.
+
+A test passes, fails (`holds` is false) or is broken (a value can't be worked out, a change targets a missing field, `holds` isn't true or false), and a broken test says why. `RulesCorpusTests` runs every system's tests, extensions after their base, so a failing frules test fails the app's test suite; the REPL runs them with `:tests`. Fudge has the first three. `after` is a form the test runner replaces before evaluating, not a built-in, so it can't be used in a sheet.
+
+Left out until checks (4.2) are merged: a test that a change is refused because a check fails. Property tests (`forAll`) remain deferred.
+
 ### 5.7 Explainable expressions — **Already supported; improve, don't redesign.**
 
 "Why is this number?" (`Interpreter/Explain.elm`) derives explanations from the expression tree: sums split into labelled terms, terms can be followed into their own formulas, and function arguments are traced back to their source. Provenance doesn't need storing; the tree is enough. Improvements come from the other features: `let` names label terms (already done), doc comments can describe terms, and source positions can link to the rule.
+
+**Status:** not started in Horizon 3. Showing a `///` comment with its term needs the doc comments that Horizon 1 attaches to definitions, which aren't on master yet.
 
 ### 5.8 Simulation — **Experimental. Keep it out of the core.**
 
@@ -575,9 +587,9 @@ constraints ── checks ─────┼── changes ── tests ── s
 
 | Order | Feature | Depends on | Complexity |
 |---|---|---|---|
-| 1 | Tests in frules | Changes, checks | Medium |
+| 1 | Tests in frules (**done**: `given`, `holds`, `after`; checks wait for H2) | Changes, checks | Medium |
 | 2 | Dependency tooling (cycles, unused, "what depends on") (**done**, in the REPL) | — | Medium |
-| 3 | Explanation improvements (doc comments, links to source) | Docs, positions | Low |
+| 3 | Explanation improvements (doc comments, links to source) (waits for H1's `///` docs) | Docs, positions | Low |
 | 4 | `replace` for overriding in extensions (**done**) | — | Low |
 | 5 | Simulation as a tool | Changes, tests | High; experimental |
 

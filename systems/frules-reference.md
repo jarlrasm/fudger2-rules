@@ -967,6 +967,28 @@ A large system can be split into files that the entry file pulls in with `#inclu
 
 A field nobody typed into reads as its `default` (a string with `keys` as its first key), as on the sheet, so `weapon.data.weaponStats.Stats.Range` needs no fallback when Range has a default. Where a path may be missing altogether, read it with `valueAt (weapon.data, "weaponStats.Stats.Range", "")`, which gives the fallback instead of failing. See `DND/Generated/CharacterClasses.frules` for turning library items into records with `map`.
 
+## Tests
+
+A test checks that the rules do what the game says, in frules itself. Write it at the top level of a rules file:
+
+```
+'Healing moves each wound one step down' = test
+{
+    given = { Damage = { Hurt = { realvalue = 1 } } }
+    holds = (after (heal (characterTable))).Damage.Scratch.realvalue == 1
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `given` | Stored values to start from, on a fresh sheet with its defaults. Write them where a button would store them (see [Changes](#changes)): `{ Health = { Wounds = 2 } }`, a slot's `{ realvalue = 1 }`, a keyvalues row's `{ Str = { Value = 14 } }`. Leave it out to test a fresh sheet. A field the sheet doesn't have breaks the test. |
+| `holds` | A condition that must be true. It reads the sheet by its ruleset's name, as a field does (`characterTable.Health.Left`), and can call any function. |
+| `sheet` | The entity type to test, such as `sheet = "creatures"`. `characters` when left out. |
+
+`after (change)` in `holds` is the whole sheet worked out again with the change applied to the given values, computed fields included: `(after (longRest (characterTable))).Hitpoints.Current == 20`. Each `after` starts from the given values, so `holds` can compare two changes; to apply one change after another, `combine` them. `after` only works in a test.
+
+A test passes, fails (`holds` is false) or is broken: a value can't be worked out, a change sets a field the sheet doesn't have, or `holds` isn't true or false. A broken test says why. The rules REPL runs every test with `:tests`, and the app's test suite runs every system's tests, so a rule change that breaks one is caught before it ships. Tests don't show on any sheet.
+
 ## Dependencies
 
 The rules REPL can show how a compiled system's fields and definitions depend on each other. Type one of these commands in place of an expression:
@@ -976,6 +998,6 @@ The rules REPL can show how a compiled system's fields and definitions depend on
 | `:reads characterTable.Stats.DexMod` | The fields and definitions the field's formulas name: its `value`, `default`, `visible` and other options, buttons' `onClick`, and the fields a function reads when the field passes it the sheet, as in `heal (characterTable)`. |
 | `:dependents characterTable.Stats.Dex` | Everything that depends on the field, directly or through other fields and functions. A table's dependents include those of its fields. |
 | `:cycles` | Fields whose `value`s depend on each other in a circle, such as `A = integer { value = B + 1 }` and `B = integer { value = A + 1 }`. None of them can be worked out. A function that calls itself is not a cycle, and neither is a field whose `visible` reads a field that reads it back. |
-| `:unused` | Top-level definitions that nothing reachable from the system block (or a test) uses: leftover helpers, or a name spelt differently where it is used. Helpers from an included file such as `common.frules` show here when the system doesn't use them. |
+| `:unused` | Top-level definitions that nothing reachable from the system block (or a [test](#tests)) uses: leftover helpers, or a name spelt differently where it is used. Helpers from an included file such as `common.frules` show here when the system doesn't use them. |
 
 Names are full paths from the top level, with quotes around names with spaces: `characterTable.'Ability scores'.Dex`. The analysis reads the formulas, not a sheet, so it can't follow a name built from text, such as a field looked up with `valueAt`.
