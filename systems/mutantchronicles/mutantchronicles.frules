@@ -94,11 +94,13 @@ mcAttr (char, name) =
 
 mcUntrained (expertise) = if expertise == 0 then 1 else 0
 
-mcSkill (attributeName) = custom
+mcSkill (attributeName) = mcSkillDefending (attributeName, false)
+
+mcSkillDefending (attributeName, guards) = custom
 {
     Expertise = integer { description = "Expertise, 0 to 5: added to the attribute for the target number. Untrained tests (Expertise 0) have a repercussion on 19 or 20." default = 0  minvalue = 0  maxvalue = 5 }
     Focus = integer { description = "Focus, 0 to 5: each d20 at or under it is two successes." default = 0  minvalue = 0  maxvalue = 5 }
-    TN = integer { description = "Attribute plus Expertise. Roll 2d20 at or under it; the roll asks for bonus d20s and the Difficulty." value = mcAttr (characterTable, attributeName) + Expertise  valuedice = mcTest (mcAttr (characterTable, attributeName) + Expertise, Focus, characterTable.Status.'Repercussion range' + mcUntrained (Expertise), characterTable.Status.'Chronicle points')  editable = none }
+    TN = integer { description = "Attribute plus Expertise. Roll 2d20 at or under it; the roll asks for bonus d20s and the Difficulty." value = mcAttr (characterTable, attributeName) + Expertise  valuedice = mcTest (mcAttr (characterTable, attributeName) + Expertise, Focus, characterTable.Status.'Repercussion range' + mcUntrained (Expertise), characterTable.Status.'Chronicle points')  editable = none  defend = guards }
 }
 
 mcNoRecord = { Unset = 0 }
@@ -183,6 +185,35 @@ mcPowerFor (char, power) =
 
 mcShowWhenAny (rows) = if count (rows) > 0 then visible else none
 
+mcLocation (text) =
+    if contains (text, "Head") then "Head"
+    else if contains (text, "Right Arm") then "Right Arm"
+    else if contains (text, "Left Arm") then "Left Arm"
+    else if contains (text, "Right Leg") then "Right Leg"
+    else if contains (text, "Left Leg") then "Left Leg"
+    else "Torso"
+
+mcBodyStat (char, location, field) = valueOr (valueOr (char.Body, location, mcNoRecord), field, 0)
+
+mcHarm (char, text, amount) = max (0, amount - mcBodyStat (char, mcLocation (text), "Soak"))
+
+mcOverflows (char, text, amount) = mcHarm (char, text, amount) > max (0, mcBodyStat (char, mcLocation (text), "Max light") - mcBodyStat (char, mcLocation (text), "Light"))
+
+mcLight (char, location, text, amount) =
+    if mcLocation (text) == location then min (mcBodyStat (char, location, "Max light"), mcBodyStat (char, location, "Light") + mcHarm (char, text, amount))
+    else mcBodyStat (char, location, "Light")
+
+mcSeriousAt (char, location, text, amount) = mcBodyStat (char, location, "Serious") == true or (mcLocation (text) == location and mcOverflows (char, text, amount))
+
+mcNewSerious (char, text, amount) = if mcOverflows (char, text, amount) then 1 else 0
+
+mcStruggle (strike, guard) =
+    if guard == "" then (if strike.Outcome == "Success" then { Outcome = "Hit"  Text = strike.Text  Degree = 0 } else { Outcome = "Miss"  Text = strike.Text  Degree = 0 })
+    else if strike.Value > guard.Value then { Outcome = "Hit"  Text = mcPlural (strike.Value, "success", "successes") + " against " + toString (guard.Value) + ": the attack gets through"  Degree = strike.Value - guard.Value }
+    else { Outcome = "Miss"  Text = mcPlural (strike.Value, "success", "successes") + " against " + toString (guard.Value) + ": the defence holds"  Degree = 0 }
+
+combatOutcome (strike, guard) = mcStruggle (strike, guard)
+
 mcLocationWounds (key) = if key == "Torso" then 3 else 2
 
 mcHarmState (critical, maxCritical, serious) =
@@ -193,7 +224,28 @@ mcHarmState (critical, maxCritical, serious) =
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Status, Attributes, Attacks, Body] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Status, Attributes, Attacks, Body]
+        takeDamage = changes
+        {
+            (root.Body.Head.Light) = mcLight (characterTable, "Head", damage, amount)
+            (root.Body.'Right Arm'.Light) = mcLight (characterTable, "Right Arm", damage, amount)
+            (root.Body.'Left Arm'.Light) = mcLight (characterTable, "Left Arm", damage, amount)
+            (root.Body.Torso.Light) = mcLight (characterTable, "Torso", damage, amount)
+            (root.Body.'Right Leg'.Light) = mcLight (characterTable, "Right Leg", damage, amount)
+            (root.Body.'Left Leg'.Light) = mcLight (characterTable, "Left Leg", damage, amount)
+            (root.Body.Head.Serious) = mcSeriousAt (characterTable, "Head", damage, amount)
+            (root.Body.'Right Arm'.Serious) = mcSeriousAt (characterTable, "Right Arm", damage, amount)
+            (root.Body.'Left Arm'.Serious) = mcSeriousAt (characterTable, "Left Arm", damage, amount)
+            (root.Body.Torso.Serious) = mcSeriousAt (characterTable, "Torso", damage, amount)
+            (root.Body.'Right Leg'.Serious) = mcSeriousAt (characterTable, "Right Leg", damage, amount)
+            (root.Body.'Left Leg'.Serious) = mcSeriousAt (characterTable, "Left Leg", damage, amount)
+            (root.Status.'Serious wounds') = min (Status.'Max serious', Status.'Serious wounds' + mcNewSerious (characterTable, damage, amount))
+            (root.Status.'Critical wounds') = Status.'Critical wounds' + (if Status.'Serious wounds' + mcNewSerious (characterTable, damage, amount) > Status.'Max serious' then 1 else 0)
+        }
+    }
     Character = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -227,10 +279,10 @@ characterTable = ruleset
     {
         description = "Each skill has Expertise (added to the target number) and Focus (dice at or under it are two successes), 0 to 5."
         tableLayout = layout { columns = 2 }
-        Acrobatics = mcSkill ("AGI")
+        Acrobatics = mcSkillDefending ("AGI", true)
         'Animal Handling' = mcSkill ("PER")
         Athletics = mcSkill ("STR")
-        'Close Combat' = mcSkill ("AGI")
+        'Close Combat' = mcSkillDefending ("AGI", true)
         Command = mcSkill ("PER")
         Education = mcSkill ("INT")
         Gunnery = mcSkill ("COO")
@@ -401,7 +453,12 @@ mcAttributeNames = ["Agility", "Awareness", "Coordination", "Intelligence", "Men
 
 creatureTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Profile, Attributes, Attacks] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Profile, Attributes, Attacks]
+        takeDamage = changes { (root.Profile.Wounds) = Profile.Wounds + (if amount > Profile.Soak then 1 else 0) }
+    }
     Profile = table
     {
         tableLayout = layout { columns = 4  size = wide }

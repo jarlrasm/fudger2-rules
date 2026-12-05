@@ -19,6 +19,8 @@ Attributes (STR, AGL, INT, EMP) and skills are rated **A to D**: A is a d12, B a
 - Extra successes add damage or effects. Damage counts against **hit capacity** ((STR die + AGL die) / 4); at it the character is **broken** and rolls a critical injury.
 - Being shot at forces a **suppression** roll with coolness under fire, or the character gains stress and may be pinned.
 
+In a session, the gamemaster can let the target defend in melee with **Close Combat** (an NPC with an attack that uses no ammo): each of its successes cancels one of the attacker's. A hit deals the weapon's damage plus one for each extra success, and applying it adds to Damage after torso armor (the NPC's Armor). Adjust it for other hit locations and ammo dice before applying.
+
 ## Stress and radiation
 Stress counts against **stress capacity** ((INT die + EMP die) / 4). **Rads** build up from fallout; some become permanent and bring radiation sickness.
 

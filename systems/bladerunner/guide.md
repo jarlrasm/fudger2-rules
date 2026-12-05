@@ -19,5 +19,7 @@ Attributes and skills are rated A to D, which is a die: A d12, B d10, C d8, D d6
 - Hand to hand: Strength + Hand to Hand Combat. Shooting: Agility + Firearms. Range bands: Engaged, Short, Medium, Long, Extreme.
 - A hit deals the weapon's **damage**, less the target's **armor rating**. With as many successes as the weapon's **Crit** value, add a critical injury.
 
+In a session, the gamemaster can let the target defend with **Hand to Hand Combat**: each of its successes cancels one of the attacker's. A hit deals the weapon's damage plus one for each extra success, and applying it takes off the armor rating before lowering Health.
+
 ## Points
 **Promotion points** reward closing cases the department's way; **Humanity points** reward acting on one's humanity; **Chinyen** is money. Each can be spent between cases.

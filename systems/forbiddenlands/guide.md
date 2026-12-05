@@ -19,6 +19,8 @@ Initiative is drawn: add the Initiative Cards deck to the session and use **Deal
 
 Monsters do not roll for attacks the same way: roll 1d6 on the monster's attack table (the Monster Attack field), then roll the attack's dice.
 
+In a session, the gamemaster can let the target parry with **Melee** or dodge with **Move**: each of its successes cancels one of the attacker's. A hit deals the weapon's damage plus one for each extra success, and applying it lowers current Strength, or Current Strength for monsters. Roll armour yourself and lower the amount before applying it.
+
 ## Journeys
 Travel hex by hex in quarter days. Each day one player leads the way, one keeps watch, and others forage, hunt, fish or make camp. Food and water are resource dice (d6 to d12): roll when used, and on a 1 or 2 the die steps down. Each shift of rest restores one point to every damaged attribute, except that hunger blocks Strength, thirst Strength and Agility, sleeplessness Wits, and cold Strength and Wits.
 

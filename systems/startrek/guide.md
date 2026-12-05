@@ -18,6 +18,8 @@ Players and NPCs alternate: a player acts first, then the initiative passes. Spe
 2. Damage is a fixed number, with no dice: the weapon's **Severity** plus the attacker's Security. Spend Momentum to raise it.
 3. Damage minus Protection is taken as **Stress**. Damage of 5 or more, or past the last point of Stress, is an **Injury**, which takes the character out unless they avoid it with Determination or Momentum.
 
+In a session, the gamemaster can let the target oppose a melee attack with its **Target** task roll (set it to Daring + Security first), which the attack must beat. Damage is the fixed amount, and applying it adds it, less Protection, to Stress; five or more, or more than the Stress left, ticks **Injured**.
+
 ## Starships
 Make a Spaceships entity for the crew's ship. Ship tasks use a **system** (Comms, Computers, Engines, Sensors, Structure, Weapons) plus a department; a ship weapon's attack is Weapons plus Security, and its damage is fixed. Shield damage drops Shields; damage past them, or a single hit of 5 or more, causes a **breach**. More breaches than Scale destroy the ship.
 

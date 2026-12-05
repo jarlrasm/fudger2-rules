@@ -17,6 +17,8 @@ Each round heroes choose a stance: forward, open, defensive or rearward. Forward
 3. An adversary's attack TN is the hero's **Parry**. Adversaries spend Hate or Resolve on fell abilities.
 4. At 0 Endurance a hero drops unconscious. A wounded hero hit again by a piercing blow is dying.
 
+In a session, an adversary's attack is rolled against the hero's **Parry** without asking; a hero's attack asks for the enemy's Parry. A hit deals the weapon's Damage, applying it lowers Endurance, and a Piercing Blow is named in the suggestion so the target can roll Armour against the Injury.
+
 ## Journeys and the Shadow
 Journeys use roles (guide, hunter, look-out, scout) and Travel rolls to resist fatigue. Shadow points come from dread, greed, misdeeds and sorcery; when Shadow reaches Hope a hero is **Miserable**, and a bout of madness may follow.
 

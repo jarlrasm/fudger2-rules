@@ -28,6 +28,8 @@ Everyone rolls **Initiative** (D6 plus Agility); highest acts first. Each round 
 
 Guns use a bullet for each shot, and bullets are also the Zone's money. Threats (creatures) roll their Dice field for skills and attacks.
 
+In a session, the gamemaster can let the target defend with **Fight**: each of its successes cancels one of the attacker's. A hit deals the weapon's damage plus one for each extra success, and applying it lowers current Strength, or Current Strength for threats. Roll armour yourself and lower the amount before applying it.
+
 ## The Ark
 Make an **Ark** entity for the group. Its development levels (Food Supply, Culture, Technology, Warfare) rise when the people finish **projects** (library items with work points the players earn by rolling skills between expeditions) or bring home **artifacts** with a DEV bonus. Bosses rule the Ark with their gangs and want things from the player characters. **Vehicles** have resilience, armour, fuel and a gear bonus for the driver's Move roll.
 

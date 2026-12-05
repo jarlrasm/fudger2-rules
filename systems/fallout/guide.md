@@ -22,6 +22,8 @@ Characters start each session with Luck points equal to their Luck (the *New ses
 - At **0 HP** a character is dying: unconscious, testing END + Survival each turn (Difficulty = injuries) or dying. Radiation lowers **maximum** HP (the *Rads* field) until RadAway clears it.
 - Healing: a stimpak heals 4 HP or one injury. First aid is INT + Medicine. Six hours of sleep restores all HP (*Rest* button); injuries need medical care.
 
+In a session, the gamemaster sees the target's **Defense** as the Difficulty. The damage roll names its type and hit location, and applying it takes that location's resistance to that type off (Poison DR for poison, the creature's DR by type), lowers HP (radiation adds Rads instead), and five or more ticks **Injured** at that location, or adds an injury for creatures.
+
 ## NPCs and creatures
 Creatures use **Body** (for STR, END, AGI) and **Mind** (for PER, CHA, INT) with a few skills. Their attacks list a TN, a rank for criticals, combat dice and effects. Creatures are Normal, Mighty or Legendary; human NPCs Normal, Notable or Major. Each enemy is worth XP to every player character.
 

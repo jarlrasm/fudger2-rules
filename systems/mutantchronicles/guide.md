@@ -17,6 +17,8 @@ The solar system's megacorporations (Bauhaus, Capitol, Mishima, Imperial, Cybert
 - What is left fills the location's light wound boxes. Damage beyond them, or a single big hit, is a serious wound (tick Serious on the location: its tests are harder). When serious wounds pass Physique + Resistance, wounds become critical, each with a lasting injury; a full critical track is death.
 - Mental damage from fear, horror and the Dark Symmetry fills Mental Wounds (after morale soak). When they are full, the character gains Dread, 0 to 4, which lingers until treated with Psychotherapy.
 
+In a session, the gamemaster can let the target dodge with **Acrobatics** or parry with **Close Combat**, making it a struggle that the attack wins only with more successes. Applied damage loses the soak at the hit location the damage roll names and fills its light wounds; damage past them ticks Serious there and adds a serious wound (a critical one past the track). For NPCs a hit through Soak adds a wound.
+
 ## NPCs
 - Troopers are mooks: a serious wound takes one out, and they often act in groups. Elites have a few wounds. Nemeses have full wound tracks and Dark Symmetry spends of their own.
 - NPC skills come in six fields: Combat, Fortitude, Movement, Senses, Social, Technical, each with Expertise and Focus.

@@ -9,6 +9,8 @@ Momentum is shared by the group (up to six) and spent to get more information, c
 ## Combat
 The heroes act first; after each character's turn the action passes to the other side, unless someone spends Momentum or Threat to keep it. Melee attacks are Agility + Fighting, ranged attacks Coordination + Fighting, usually Difficulty 1 (more at long range or against cover). Damage is rolled on Challenge dice (1, 2, blank, blank, 1+Effect, 1+Effect) and comes off Stress after Protection; Effects trigger weapon qualities. A single hit of 5 or more, or one that empties Stress, also inflicts an Injury. A character with an untreated Injury who takes another is out of the fight. Fear and Mythos horrors deal mental damage the same way, reduced by Courage.
 
+In a session, the gamemaster confirms the hit against the attack's Difficulty, the attacker rolls the Challenge dice, and applied damage loses Protection before it comes off Stress; five or more in one hit, or emptying Stress, adds an Injury.
+
 ## Recovery
 A pause between scenes restores Stress. Injuries need first aid or medical care (a Medicine test) and leave lasting effects or scars.
 
