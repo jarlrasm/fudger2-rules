@@ -15,6 +15,7 @@ TypeName = constructor { field = value  other = value }
 - `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
+- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. `///` before an assignment says what it is for. A commented-out `// #include` is not followed: an include must start its line.
 
 ## Names
 
@@ -228,7 +229,8 @@ When an attack is used on a token in a running session, Fudger can carry it thro
 
 - `defence = <expr>` in `rulesetConfiguration`: a number that answers the attack roll's `ask`, so the attacker is not asked for a difficulty. D&D: `defence = Basics.'Armour Class'`.
 - `defend = true` on a rolled field makes it a defence the gamemaster can ask for, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence, so Fudge offers any skill or attribute. It may be an expression: `defend = kind == "melee"`.
-- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical") and `attack` the attack roll's text, for hit locations. Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
 - `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
 - The damage roll is the attack row's rolled field named like "Damage", else its other rolled field that is not a defence, else dice written in a "Damage" text. When it `ask`s with named levels, the level matching the confirmed outcome is picked.
 
