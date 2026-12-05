@@ -15,7 +15,7 @@ TypeName = constructor { field = value  other = value }
 - `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
-- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. A commented-out `// #include` is not followed: an include must start its line.
+- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. A commented-out `// #include` is not followed: an include must start its line. Errors and warnings in an included file name that file and its own line, such as "Line 12 of /systems/pf2e/core.frules".
 
 ## Names
 
@@ -135,7 +135,7 @@ bonus (n, extra) = if has (extra) then n + extra else n
 
 ### Warnings
 
-When rules load, a checker looks for mistakes that would otherwise only show as an empty value. It never stops the rules from loading. The rules REPL shows its warnings next to Compile, and the system editor shows them after a save. Each warning gives the line where the assignment it is in starts:
+When rules load, a checker looks for mistakes that would otherwise only show as an empty value. It never stops the rules from loading. The rules REPL shows its warnings next to Compile, and the system editor shows them after a save. Each warning gives the file and line where the assignment it is in starts:
 
 - ``Unknown name `Strenght` ``: a name defined nowhere in the system, and not a parameter, a built-in reference or an option word such as `wide` or `hidden`.
 - ``Unknown function `frob` ``: a call to a function that neither the rules nor the built-ins define.
