@@ -302,15 +302,23 @@ def item(type_name, ruleset, name, stats, description=""):
             "rulesets": [{"system": SYSTEM, "implementation": {ruleset: {"Stats": stats}}}]}
 
 
+def price_cp(cost):
+    """The cost in copper pieces, for the creation wizard's shopping step: "2,000 gp" is 200000, "20+ gp" 2000."""
+    m = re.match(r"\s*([\d,]+)\+?\s*(gp|sp|cp)", cost)
+    if not m:
+        return 0
+    return int(m.group(1).replace(",", "")) * {"gp": 100, "sp": 10, "cp": 1}[m.group(2)]
+
+
 def gear():
     out = []
     for name, dmg, weight, cost, kind, rof, incr, notes in WEAPONS:
-        out.append(item("Weapons", "weaponStats", name, {"Damage": dmg, "Kind": kind, "Rate of Fire": rof, "Range Increment": incr, "Weight": weight, "Cost": cost}, notes))
+        out.append(item("Weapons", "weaponStats", name, {"Damage": dmg, "Kind": kind, "Rate of Fire": rof, "Range Increment": incr, "Weight": weight, "Cost": cost, "PriceCP": price_cp(cost)}, notes))
     for name, bonus, weight, cost in ARMOUR:
-        out.append(item("Armour", "armourStats", name, {"AC Bonus": bonus, "Weight": weight, "Cost": cost},
+        out.append(item("Armour", "armourStats", name, {"AC Bonus": bonus, "Weight": weight, "Cost": cost, "PriceCP": price_cp(cost)},
                         "Effect on AC -" + str(bonus) + " [+" + str(bonus) + "]. Magical armour weighs half normal."))
     for name, cost, weight, notes in GEAR:
-        stats = {"Cost": cost}
+        stats = {"Cost": cost, "PriceCP": price_cp(cost)}
         if weight:
             stats["Weight"] = int(weight)
         out.append(item("Equipment", "equipmentStats", name, stats, notes))
