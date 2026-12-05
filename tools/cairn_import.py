@@ -3,8 +3,9 @@
 Yochai Gal publishes the text of Cairn under the Creative Commons
 Attribution-ShareAlike 4.0 International license, as Markdown at
 https://github.com/yochaigal/cairn. This reads the second edition's
-marketplace, spellbooks, reliquary and bestiary and writes items, spellbooks,
-relics and monsters.
+marketplace, backgrounds, spellbooks, reliquary and bestiary and writes items,
+backgrounds (with their starting gear as items), spellbooks, relics and
+monsters.
 
     python3 -I tools/cairn_import.py <checkout>/second-edition systems/cairn/cairn.json
 """
@@ -165,12 +166,124 @@ def monsters():
     return found
 
 
+def gear_line(line):
+    label = clean(line)
+    notes = re.search(r"\(([^)]*)\)?", label)
+    name = label[:notes.start()].strip() if notes else label
+    details = notes.group(1) if notes else ""
+    return name, details, label
+
+
+def gear_stats(details, label):
+    stats = {}
+    damage = re.search(r"(?<![\dd])(d\d+)", details)
+    if damage and "STR" not in details:
+        stats["Damage"] = damage.group(1)
+        stats["Kind"] = "Weapon"
+    armor = re.search(r"(\+?\d) Armor", details)
+    if armor:
+        stats["Armor"] = armor.group(1)
+        stats["Kind"] = "Armor"
+    stats.setdefault("Kind", "Gear")
+    uses = re.search(r"(\d+) uses?", details)
+    if uses:
+        stats["Uses"] = uses.group(1)
+    if "bulky" in details and "when pulled" not in details:
+        stats["Bulky"] = True
+    if "petty" in details:
+        stats["Petty"] = True
+    return stats
+
+
+def table_results(lines):
+    results = []
+    for row in table_rows("\n".join(lines)):
+        if len(row) < 2 or not re.match(r"^(\*\*)?\d+(\*\*)?$", row[0]):
+            continue
+        cells = [clean(c) for c in row[1:] if clean(c)]
+        results.append(cells[0] + (": " + " ".join(cells[1:]) if len(cells) > 1 else ""))
+    return results
+
+
+def background_names():
+    names = {}
+    for row in table_rows(text("players-guide/character-creation.md")):
+        for cell in row:
+            link = re.match(r"\[([^\]]+)\]\(/second-edition/backgrounds/([a-z-]+)/?\)", cell)
+            if link:
+                names[link.group(2)] = link.group(1)
+    return names
+
+
+def backgrounds(market):
+    known = {}
+    for item in market:
+        if item["rulesets"][0]["implementation"]["cairnItem"]["Stats"]["Kind"] != "Hireling":
+            known[item["name"].lower()] = item["name"]
+    spellbook_names = {book["name"].lower(): book["name"] for book in spellbooks()}
+    found = []
+    gear = {}
+    for slug, name in sorted(background_names().items(), key=lambda pair: pair[1]):
+        markdown = text("backgrounds/" + slug + ".md")
+        intro = next((clean(l.lstrip("> ")) for l in markdown.splitlines() if l.startswith(">")), "")
+        parts = dict((title, lines) for title, lines in sections(markdown, 2))
+        names = clean(" ".join(parts.get("Names", [])))
+        bullets = []
+        for line in parts.get("Starting Gear", []):
+            if line.startswith("- "):
+                bullets.append(line[2:].strip())
+            elif line.strip() and bullets:
+                bullets[-1] += " " + line.strip()
+        items, books, armor, listed = [], [], 0, []
+        for bullet in bullets:
+            label = clean(bullet)
+            if re.search(r"gold pieces", label, re.I):
+                continue
+            listed.append(label)
+            item_name, details, _ = gear_line(bullet)
+            if item_name.lower() == "spellbook":
+                book = details.split(":")[0].strip().lower()
+                if book in spellbook_names:
+                    books.append(spellbook_names[book])
+                continue
+            stats = gear_stats(details, label)
+            if "Armor" in stats:
+                armor += int(stats["Armor"].lstrip("+"))
+            match = known.get(item_name.lower()) or known.get(item_name.lower().rstrip("s")) or known.get(item_name.lower() + "s")
+            if match:
+                items.append(match)
+                continue
+            if item_name.lower() not in gear:
+                stats["Background"] = name
+                gear[item_name.lower()] = entity("Items", item_name, label, "cairnItem", {"Stats": stats})
+            items.append(gear[item_name.lower()]["name"])
+        tables = [(title, lines) for title, lines in sections(markdown, 2) if title not in ("Names", "Starting Gear")]
+        question = lambda i: re.sub(r"\s*Roll 1d6:?\s*$", "", clean(tables[i][0])) if i < len(tables) else ""
+        results = lambda i: table_results(tables[i][1]) if i < len(tables) else []
+        found.append(entity("Backgrounds", name, intro, "cairnBackground", {"Background": {
+            "Summary": intro,
+            "Names": names,
+            "Starting gear": ", ".join(listed),
+            "Starting items": items,
+            "Starting spellbooks": books,
+            "Armor": min(3, armor),
+            "First question": question(0),
+            "First table": results(0),
+            "Second question": question(1),
+            "Second table": results(1),
+        }}))
+    return found, list(gear.values())
+
+
+market = items()
+background_list, background_gear = backgrounds(market)
+
 library = {
     "name": "Cairn",
-    "description": "Items, spellbooks, relics and the bestiary of Cairn 2nd edition by Yochai Gal, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from https://github.com/yochaigal/cairn (commit " + COMMIT[:7] + ") and shared under the same licence.",
+    "description": "Items, backgrounds, spellbooks, relics and the bestiary of Cairn 2nd edition by Yochai Gal, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from https://github.com/yochaigal/cairn (commit " + COMMIT[:7] + ") and shared under the same licence.",
     "url": "/systems/cairn/cairn.json",
     "gamemaster": "",
-    "entities": items() + spellbooks() + relics() + monsters(),
+    "entities": market + background_gear + spellbooks() + relics() + monsters() + background_list,
 }
 
 Path(OUT).write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

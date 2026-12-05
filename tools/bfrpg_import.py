@@ -180,6 +180,8 @@ def spells():
             "Duration": duration.group(1).strip() if duration else "",
             "Range": range_.group(1).strip() if range_ else "",
             "Reversible": reversible,
+            "Cleric Level": next((int(l) for c, l in lists if c == "Cleric"), 0),
+            "Magic User Level": next((int(l) for c, l in lists if c == "Magic-User"), 0),
         }))
     return result
 

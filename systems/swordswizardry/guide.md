@@ -22,8 +22,11 @@ Each sheet has an **AC System**: Descending (unarmoured 9, lower is better) or A
 ## Healing and rest
 A day of uninterrupted rest heals 1 HP (the **Day of Rest** button, which also resets the spell slots used); four weeks of rest heal fully. Magic heals the rest.
 
+## Making a character
+The **Character (wizard)** entry in the add menu follows the book: roll 3d6 for each ability in order, choose a race (dwarves and halflings can be Fighters or Thieves, elves Fighters, Magic-Users or Thieves), a class, an alignment (Paladins are Lawful), roll the first hit die plus the Constitution bonus, roll 3d6 x 10 gold and buy gear with it, and, for a Magic-User, choose the first level spells in the spellbook. Class minimum scores from the Complete rules are left to the Referee.
+
 ## Advancement
-1 XP per gold piece of treasure brought home and the listed XP for monsters. The **XP Bonus** is 5% each for the class's prime attribute at 13+, Wisdom 13+ and Charisma 13+. Enter the XP earned in **Gain XP**: it adds the bonus, and Add to XP writes the new total. When XP reach the next level, roll another hit die, and take the new attack bonus, save and spells.
+1 XP per gold piece of treasure brought home and the listed XP for monsters. The **XP Bonus** is 5% each for the class's prime attribute at 13+, Wisdom 13+ and Charisma 13+. Enter the XP earned in **Gain XP**: it adds the bonus, and Add to XP writes the new total. When XP reach the next level, a **Level up** button shows above the sheet: it rolls another hit die (fixed hit points after 9th), and shows the new attack bonus, save and spells.
 
 ## The sheet's numbers
 Base hit bonus, saving throw, XP needed, hit dice and spell slots fill in from the class and level, and thief skills from the Complete thief table. They are defaults: type the book's number over any that differ in your edition. Paladins, Rangers and Fighters use the Fighter tables, Magic-Users their own, and the other classes the Cleric tables (Paladins save 2 better than Fighters). Strength, Dexterity and Constitution give -1 at 3 to 8 and +1 at 13 to 18.

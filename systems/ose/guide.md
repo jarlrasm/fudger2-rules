@@ -17,8 +17,11 @@ Time passes in 10-minute **turns** in dungeons. Rest one turn in six. Torches la
 3. Damage comes off HP. At 0 HP a character is dead. A full day of rest heals 1d3 HP. Daggers, hand axes, spears and warhammers can be thrown: the Attacks list has a thrown row for them.
 4. Spells are memorised each day in the slots shown and are gone once cast.
 
+## Making a character
+Roll 3d6 for each ability in order (STR, INT, WIS, DEX, CON, CHA), choose a class (Dwarf, Elf and Halfling are classes of their own and need 9 in CON, INT, or CON and DEX), and optionally lower STR, INT or WIS (not below 9) by two points to raise a prime requisite by one. Roll the class's hit die plus the CON modifier for hit points (at least 1), choose an alignment, and buy gear with 3d6 x 10 gold. The creation wizard (Character (wizard) in the add menu) walks through these steps and fills in THAC0, saves, class abilities, thief skills, spell slots, Armour Class and the prime requisite XP bonus. Whether a 1 or 2 on the first hit die may be rolled again is a campaign setting.
+
 ## Advancement
-Experience comes mainly from treasure brought back to safety (1 XP per gold piece) and from defeating monsters. A high prime requisite adjusts the XP gained.
+Experience comes mainly from treasure brought back to safety (1 XP per gold piece) and from defeating monsters. A high prime requisite adjusts the XP gained. When XP reaches the next level, the Level up wizard (a button above the sheet) rolls the new hit die (a fixed number of hit points after 9th level), and updates THAC0, saves, title, thief skills and spell slots; magic-users and elves add the new spells to their spell books.
 
 ## Style
 Rulings over rules. Describe the world, ask what the players do, and let their choices and the dice decide. Fights are deadly, so clever players avoid fair ones.

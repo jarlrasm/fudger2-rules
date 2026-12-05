@@ -22,3 +22,6 @@ Player characters act first. In the **first round** each must pass a **DEX save*
 
 ## Magic
 **Spellbooks** hold one spell each. Read one aloud with both hands and add a Fatigue. Given time and safety the effect can be enhanced; under pressure the Warden may ask for a WIL save. **Scrolls** are single-use and cause no Fatigue. **Relics** have charges and a recharge condition.
+
+## Wizards
+The **Create character** wizard follows the book's order: choose a background (from the library, so a Warden's own backgrounds show too), take its starting gear and roll 3d6 gold, roll a d6 on each of the background's two tables (the answers go in the notes), roll 3d6 STR, DEX and WIL in order and swap two if you like, roll a d6 for Hit Protection, then age (2d20 + 10), traits, bonds and the youngest character's omen. Cairn has no levels or experience: characters change through scars and what they do in the world, so there is no advancement wizard.

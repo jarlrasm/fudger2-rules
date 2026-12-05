@@ -5,6 +5,8 @@ Labyrinth Lord is a retro-clone of the classic Basic and Expert fantasy rules. T
 ## Characters
 - Six abilities, 3d6 each: STR, INT, WIS, DEX, CON, CHA. Modifiers run from -3 at 3 to +3 at 18. STR adds to melee hits and damage and opening doors, DEX to missile hits, armour class and optional initiative, CON to hit points per die, WIS to saves against magic, CHA to the number and morale of retainers.
 - Classes: Cleric, Fighter, Magic-User and Thief for humans; Dwarf, Elf and Halfling are race and class together, with level limits (12, 10 and 8). The sheet fills in hit dice, the attack matrix, saving throws, thief skills and the experience needed from the class and level.
+- The **Create character** wizard follows the book: roll the abilities (3d6 in order by default; the gamemaster can allow arranging them or 4d6 drop lowest in the campaign settings), choose a class (checking the minimum scores), trade 2 points of STR, INT or WIS for 1 point of a prime requisite (never below 9), roll the first hit die plus CON (optionally rerolling 1 and 2), choose an alignment, fill a magic-user's or elf's spellbook with two 1st level spells and one 2nd level spell, and roll 3d8 x 10 gp to buy gear.
+- When XP reach the next level, a **Level up** button shows above the sheet: it raises the level, rolls the hit die plus CON (fixed hit points after 9th level), and sets a magic-user's or elf's spell slots; clerics and companion classes set their slots by hand.
 - With the Advanced Edition Companion extension, race and class are chosen apart and the assassin, druid, illusionist, monk, paladin and ranger join (see its guide).
 
 ## Rolling

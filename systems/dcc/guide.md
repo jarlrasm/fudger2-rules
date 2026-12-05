@@ -6,6 +6,11 @@ Old-school sword and sorcery in the style of the pulp fantasy that inspired the 
 ## The funnel
 Play usually starts with each player running three or four **level-0** peasants. Roll 3d6 in order for Strength, Agility, Stamina, Personality, Intelligence and Luck, then an occupation (which gives a weapon and trade goods) and a birth augur (which says what the Luck modifier applies to). Most will die. Survivors pick a class at level 1: cleric, thief, warrior, wizard, dwarf, elf or halfling.
 
+The creation wizard (Character (wizard) in the add menu) rolls one peasant at a time: abilities, birth augur, 1d4 hit points, occupation with its weapon and trade good, a d24 piece of equipment and 5d12 copper, then the alignment.
+
+## Levels
+XP marks progress: 10 XP for level 1, then 50, 110, 190, 290, 410, 550, 710, 890 and 1090 for level 10 (the sheet's Next level). Each level rolls the class's hit die plus Stamina and raises the attack, action dice, crit die and saves from the class table. A dwarven, elven or halfling occupation leads to that class; other survivors choose cleric, thief, warrior or wizard. When XP reaches Next level, the Level up wizard above the sheet does all this, with thief skills by alignment and spells known for clerics, wizards and elves.
+
 ## Rolls
 - Roll the **action die** (usually d20) plus modifiers against a DC. Some effects move the die up or down the **dice chain**: d3, d4, d5, d6, d7, d8, d10, d12, d14, d16, d20, d24, d30.
 - **Ability modifiers**: 3 is -3, 4-5 is -2, 6-8 is -1, 9-12 is 0, 13-15 is +1, 16-17 is +2, 18 is +3.
