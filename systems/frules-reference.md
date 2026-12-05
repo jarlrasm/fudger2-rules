@@ -58,6 +58,8 @@ TypeName = constructor { field = value  other = value }
       case "Poison" then "Special"
       else "Physical"
   ```
+
+  `case nothing` matches a missing value (see [Lists and missing values](#lists-and-missing-values)), such as a field a record doesn't have or the first item of an empty list. It doesn't match `""` or `0`, and it can be listed with other values: `case "None", nothing then 0`.
 - Let: `let total = natural + bonus  degree = degreeOf (total, dc) in toString (total) + degree`. The bindings are written like a table's fields, on one line or their own lines, and `in` ends them. They are seen only inside the `let`, can use each other in any order and can be functions (`let half (n) = n / 2 in half (Max)`). A binding can't refer to itself or be named after a built-in function. "Why is this number" shows the parts by their binding names.
 - Record update: `record with { HP = 10  TemporaryHP = 0 }` is a new record with the fields on the right replacing those of the same name, and any new ones added. The original record is unchanged. A field that is itself a record combines with the old one, as same-named tables do, so `character with { Stats = { Str = 18 } }` keeps the other stats; any other value, a list too, replaces the old one. Fields in the new record see each other's new values, as in a table: if `Half = HP / 2`, then `(x with { HP = 8 }).Half` is 4. A field on the right can read the old record's other fields by name (`x with { HP = Max }`); for the old value of the same field, go through the record (`x with { HP = x.HP + 1 }`), since a field can't refer to itself. Use it to try out "the character after a hit" without changing the sheet: `heal (who, n) = who with { HP = min (who.HP + n, who.MaxHP) }`.
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
@@ -161,6 +163,15 @@ When rules load, a checker looks for mistakes that would otherwise only show as 
 - `` `f` takes 1 argument but is given 2`` and `` `f (a, b, c)` is missing b, c``: a call to a function of the rules with too many arguments, or without arguments that have no default.
 - `` `f` has no parameter `d` ``: a named argument the function doesn't have. Built-in functions take no named arguments.
 - `` `r` has no field `Strength` ``: reading a field that a record written as `{ ... }` doesn't have.
+- `` "Fier" is not one of the keys of `Type`: Physical, Fire, Cold ``: comparing a field that has `keys` with a text that isn't one of them, with `==`, `!=` or a `switch` case. The keys come from the field, from the field type it is made from, or from a list constant such as `keys = damageTypes`. A field type with `keys` is how a system names an enum:
+
+  ```
+  damageType = string { keys = ["Physical", "Fire", "Cold", "Poison"] }
+  Type = damageType { default = "Physical" }
+  resistant (kind) = switch Type case "Fire", "Cold" then true else false
+  ```
+
+  A name that is also defined somewhere without literal keys, a parameter, and names the app binds itself, such as a row's `Key`, aren't checked. An empty text is always allowed.
 
 A name counts as known when it is defined anywhere in the system, so a name from another table is not a warning even where it would have no value.
 

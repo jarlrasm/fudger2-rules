@@ -283,11 +283,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Changes (5.1), for enforcement.
 10. **Use case.** Blades in the Dark: stress can't go above the trauma threshold without taking trauma.
 
-### 4.3 Pattern matching — **Medium. Several values per case built.**
+### 4.3 Pattern matching — **Medium. Built.**
 
 1. **Problem.** `switch` compares one value with `==`, one value per case.
-2. **Today.** `switch` (1,076 uses) with `case … then … else …`, and a case can list several values (`case "Fire", "Cold" then …`).
-3. **Missing.** A case for absence, and exhaustiveness for enums.
+2. **Today.** `switch` (1,076 uses) with `case … then … else …`. A case can list several values (`case "Fire", "Cold" then …`), and `case nothing` matches a missing value (it is `not (has (value))`, so `""` and `0` don't match). The checker warns about case texts that aren't one of the subject field's keys.
+3. **Missing.** Exhaustiveness: `else` is required in frules, so there is no switch without one to warn about.
 4. **Syntax.** Extend `switch`; no new `match` or `=>`:
    ```
    damageCategory (damage) = switch damage.Type
@@ -303,11 +303,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Enums, for exhaustiveness.
 10. **Use case.** Mapping damage types to resistances in D&D.
 
-### 4.4 Enums — **Medium. Partially supported.**
+### 4.4 Enums — **Medium. Built, without `values (type)`.**
 
 1. **Problem.** String sets are spelled out on every field and compared as plain strings.
 2. **Today.** `string { keys = […] }`, `selector { options = […] }` and `keyvalues` `enum` (which stores the index, not the text).
-3. **Missing.** A named set that fields, `switch` and the checker all know.
+3. **Missing.** `values (damageType)`. Built: the load-time checker reads the `keys` of every field, from the field itself, from the field type it is made from or from a list constant, and warns when `==`, `!=` or a `switch` case compares it with a text that isn't one of them. Names with a definition without literal keys, parameters and names the app binds (a row's `Key`) are skipped, which kept the corpus free of false warnings.
 4. **Syntax.** A field template, which is already how frules names types:
    ```
    damageType = string { keys = ["Physical", "Fire", "Cold", "Poison", "Psychic"] }
@@ -585,8 +585,8 @@ constraints ── checks ─────┼── changes ── tests ── s
 
 | Order | Feature | Depends on | Complexity |
 |---|---|---|---|
-| 1 | `switch` with several values per case (**done**) and `case nothing` | — | Low |
-| 2 | Enums via templates, checked by the checker | H1.6 | Medium |
+| 1 | `switch` with several values per case and `case nothing` (**done**) | — | Low |
+| 2 | Enums via templates, checked by the checker (**done**) | H1.6 | Medium |
 | 3 | Record update `with` (**done**) | — | Low to medium |
 | 4 | Calls through records (modules) (**done**) | — | Low |
 | 5 | `clamp`/`fits` and value-level constraints (**done**) | Templates | Medium |
