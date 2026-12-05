@@ -740,7 +740,7 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `selector` | A slider with one position per option. `options = [...]` (the stored text, read with `==`), `default` (an option; unset reads as this), `labels = [...]` (shown text; the first and last sit at the slider ends), `colors = [...]` (`"red"`, `"white"`, `"green"`, `"blue"` or `""`), `hold = [...]` (`"Shift"`, `"Ctrl"`, `"Alt"` or `""`: holding that key picks the option while held). When the selected option is not the default, every dice roll whose dice change because of it is shown in that option's color. Usually `editable = live` and `save = nosave`. Example: `Roll = selector { options = ["Disadvantage", "Normal", "Advantage"] labels = ["Dis", "Normal", "Adv"] colors = ["red", "white", "green"] hold = ["Ctrl", "", "Shift"] default = "Normal" editable = live save = nosave }`, then `if char.Basics.Roll == "Advantage" then ...` |
 | `slots` | Checkboxes. `number` (how many), `value` (computed fill), `labels = [...]` (a label under each box, e.g. harm levels), `allowedchange = increase` or `increaseAndClear`, `overflow = allow`, `overflowValue` (what spills into the next track). The stored count is `Name.realvalue`. |
 | `clock` | A progress clock: a circle of `segments` (or `number`) parts. Each click fills one, and Clear empties it. Stored and read like slots (`Name.realvalue`), and it takes the same options, including `indicator`. |
-| `button` | `onClick = updates { (Field.realvalue) = expr ... }`. Each line sets the field on the left. Targets are relative to the button's table; start a target with `root.` to reach any table of the entity, e.g. `(root.Hitpoints.Current) = Hitpoints.Max`. |
+| `button` | `onClick = changes { (root.Table.Field) = expr ... }`, or any expression that gives changes, such as `onClick = longRest (characterTable)`. See [Changes](#changes). The button is shown greyed out, with the reason on hover, when there is nothing to change or the changes can't be used. |
 
 ### Options on any section or field
 
@@ -754,6 +754,69 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
 
 `default` and `value` can reference other fields, e.g. `default = Max`.
+
+## Changes
+
+A `changes` value describes what a button sets on the sheet. It is data: making it changes nothing, and a button applies it when clicked. A function can return one, so a rest or a heal can be written once, built from smaller pieces and used by any button.
+
+```
+recoverHitpoints (character) = changes
+{
+    (root.Hitpoints.Current) = character.Hitpoints.Max
+    (root.Hitpoints.Temporary) = 0
+    (root.Hitpoints.'Hit dice'.realvalue) = 0
+}
+
+'Long rest' = button { editable = live  onClick = recoverHitpoints (characterTable) }
+```
+
+- **Targets.** Each line sets the field on the left. A target always starts with `root.`, the entity, and names the field as it is stored: integers, strings and bools at `root.Table.Field`, slots and clocks at `root.Table.Field.realvalue`, keyvalues rows at `root.Table.Key.Field`, and a field inside a `custom` group at `root.Table.Group.Field`. A radio-group bool also stores the picked name under the group: set `root.Table.group` too. List rows can't be targets. Write one change per line.
+- **Values are worked out first.** Every right-hand side is worked out from the sheet as it is before the click, so no change sees another's result. In `(root.Damage.Scratch.realvalue) = character.Damage.Hurt.realvalue` the old Hurt is moved down, even when a later line clears Hurt. Inline in a button, names are looked up from the button's table as usual; in a function, read the sheet through a parameter (pass `characterTable`).
+- **A list of records.** `changes { ... }` gives a list with one `{ Field = "root.Hitpoints.Current"  Value = 12 }` record per line, in order. List functions work on it, so a rule or a test can look at changes without applying them: `count (longRest (characterTable))`, `map ((c)->c.Field, heal (characterTable))`. A record written by hand works too, which lets a path be built as text: `map ((level)->{ Field = "root.Spells." + level + ".Slots.realvalue"  Value = 0 }, spellLevels)`.
+- **Nothing to change.** `changes {}` is the empty list. A button whose changes are empty is greyed out with "Nothing to change now".
+- **Conditional changes.** Leave changes out with `if` (`else` is required, so give `changes {}`), or drop some with `filter`.
+- **Composition.** `combine (a, b, ...)` joins changes into one, in order. It also joins lists of changes, so `combine ([a, b])` is the same as `combine (a, b)`. If anything it joins can't be worked out, the whole result can't be either.
+- **The same field twice.** When two changes set the same field, the later one wins: a later line in a block, or a later argument to `combine`. This is the only place where order matters, so `combine (defaults (c), overrides (c))` puts the exceptions last.
+- **Errors.** A button won't apply changes that can't be used, and says why on hover: a target without `root.`, a table or field the sheet doesn't have, a value that isn't a number, text or true/false, or a right-hand side that fails. Nothing is stored then. A line like `x = 1` inside `changes` isn't a change, and is an error.
+
+Fudge's Heal moves every wound one step down, and does nothing when there are none:
+
+```
+woundBoxes (char) = char.Damage.Scratch.realvalue + char.Damage.Hurt.realvalue + char.Damage.'Very hurt'.realvalue + char.Damage.Incapacitated.realvalue + char.Damage.'Near death'.realvalue
+
+heal (char) =
+    if woundBoxes (char) == 0 then changes {}
+    else changes
+        {
+        (root.Damage.Scratch.realvalue) = char.Damage.Hurt.realvalue
+        (root.Damage.Hurt.realvalue) = char.Damage.'Very hurt'.realvalue
+        (root.Damage.'Very hurt'.realvalue) = char.Damage.Incapacitated.realvalue
+        (root.Damage.Incapacitated.realvalue) = char.Damage.'Near death'.realvalue
+        (root.Damage.'Near death'.realvalue) = 0
+        }
+
+Heal = button { editable = live  onClick = heal (characterTable) }
+```
+
+D&D's Long rest is built from smaller pieces, each usable on its own:
+
+```
+recoverExhaustion (character) =
+    if character.Conditions.Exhaustion > 0 then changes { (root.Conditions.Exhaustion) = character.Conditions.Exhaustion - 1 }
+    else changes {}
+
+longRest (character) =
+    combine (
+        recoverHitpoints (character),
+        recoverExhaustion (character),
+        recoverResources (character),
+        recoverSpellSlots (character)
+    )
+
+'Long rest' = button { editable = live  onClick = longRest (characterTable) }
+```
+
+An unset slots or clock reads `realvalue` as 0.
 
 ## Extensions and multi-file systems
 
