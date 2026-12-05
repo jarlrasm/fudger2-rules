@@ -221,6 +221,8 @@ Each proposal gives the brief's ten points in a compact form.
 
 ### 3.8 Better errors — **Medium. A prerequisite for much else.**
 
+**Status:** the load-time checker is built (unknown names, unknown functions, argument counts, named arguments, unknown fields of `{ }` records), and so are positions on assignments. Enum literals, absent values in arithmetic and keeping evaluation errors are not.
+
 1. **Problem.** Most failures are silent, and parse errors are hard to read.
 2. **Today.** Parse errors give a row and column in the spliced text and raw parser terms (`ExpectingSymbol`). Evaluation errors have a field path and five problem kinds (`Interpreter/Error.elm`), and are usually swallowed into "no value".
 3. **Missing.** Source positions in the syntax tree; a source map from spliced text back to file and line; errors that are kept instead of swallowed.
@@ -545,7 +547,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low (**done**) |
 | 4 | String interpolation | Removes the `toString` chains | Low (**done**) |
 | 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
-| 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium |
+| 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium (**done**) |
 | 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium (**done**) |
 
 ### Horizon 2: expressive power

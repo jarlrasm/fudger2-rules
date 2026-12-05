@@ -133,6 +133,18 @@ bonus (n, extra) = if has (extra) then n + extra else n
 
 `orElse` keeps `0`, `false` and `""`; only a missing value falls back. Use `nothing` for "no value" in your own functions, not `none`, which means hidden or not editable as an option value.
 
+### Warnings
+
+When rules load, a checker looks for mistakes that would otherwise only show as an empty value. It never stops the rules from loading. The rules REPL shows its warnings next to Compile, and the system editor shows them after a save. Each warning gives the line where the assignment it is in starts:
+
+- ``Unknown name `Strenght` ``: a name defined nowhere in the system, and not a parameter, a built-in reference or an option word such as `wide` or `hidden`.
+- ``Unknown function `frob` ``: a call to a function that neither the rules nor the built-ins define.
+- `` `f` takes 1 argument but is given 2`` and `` `f (a, b, c)` is missing b, c``: a call to a function of the rules with too many arguments, or without arguments that have no default.
+- `` `f` has no parameter `d` ``: a named argument the function doesn't have. Built-in functions take no named arguments.
+- `` `r` has no field `Strength` ``: reading a field that a record written as `{ ... }` doesn't have.
+
+A name counts as known when it is defined anywhere in the system, so a name from another table is not a warning even where it would have no value.
+
 ## Dice
 
 A field rolls when it has `valuedice`. The field's value becomes the baseline of the roll.
