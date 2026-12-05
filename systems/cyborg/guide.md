@@ -33,5 +33,10 @@ A **Short Rest** heals d4, a **Long Rest** d6; each offers a **Heal** button tha
 ## Vehicles and drones
 Make a **Vehicle** for each car, bike, AV or drone. The driver tests Agility plus **Handling**; weapons deal their vehicle damage, minus the vehicle's armour.
 
+## Making a punk and getting better
+Choose a class or play a **Classless Punk** (3d6 for each ability); classes add or take 1 or 2 on some rolls. Totals become modifiers (1–4 −3, 5–6 −2, 7–8 −1, 9–12 0, 13–14 +1, 15–16 +2, 17+ +3). HP is the class die plus Toughness. Then Glitches, 2d6 × 10 credits, a debt (3d6 × 1000, a Burned Hacker 6d10 × 1000) and who you owe, three gear rolls, a weapon with d4 mags and armour by the class's dice. The **Character (wizard)** entry rolls all of this.
+
+When the GM says the punks **get better**, tick **Getting Better** and press **Get better**: 6d10 against max HP (at least: +d6 max HP) and a d6 per ability (a 1 or under the ability: −1, else +1, between −3 and +6).
+
 ## Style
 Cy is a corporate hellscape. Rule zero: the punks are never on the side of the corps, the cops or the system.
