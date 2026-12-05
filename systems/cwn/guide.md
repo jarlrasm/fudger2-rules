@@ -6,11 +6,11 @@ Roll **2d6 + skill level + attribute modifier** against a difficulty: 6 a simple
 ## Combat
 - **Initiative:** each side rolls **1d8 + its best DEX modifier**; higher acts first, PCs win ties. Alert rolls twice and keeps the better; Reaction Booster I adds +2.
 - **Attack:** **d20 + attack bonus + combat skill (Shoot, Stab or Punch) + attribute modifier** against the target's **Ranged AC** or **Melee AC**. Untrained combat skills are −2. Common modifiers: cover −2/−4, beyond normal range −2, one-handed gun or thrown weapon in melee −4. Burst fire costs three rounds for +2 to hit and damage (the sheet has a burst row).
-- **Damage and Trauma:** a hit deals the weapon's damage + attribute modifier. A **lethal** hit also rolls the weapon's **Trauma Die**: if it meets the target's **Trauma Target** (6 for an unarmoured person, more with armour, cyber or Hard To Kill), it is a **Traumatic Hit** and damage is multiplied by the **Trauma Rating**. The attack roll asks for the AC and the Trauma Target (6 if left empty) and rolls damage and trauma with it.
+- **Damage and Trauma:** a hit deals the weapon's damage + attribute modifier. A **lethal** hit also rolls the weapon's **Trauma Die**: if it meets the target's **Trauma Target** (6 for an unarmoured person, more with armour, cyber or Hard To Kill), it is a **Traumatic Hit** and damage is multiplied by the **Trauma Rating**. The attack roll asks for the Trauma Target (6 if left empty) and then the AC, and rolls damage and trauma with it.
 - **Shock:** many melee weapons deal their Shock on a miss when the target's Melee AC is at or under the Shock's AC. A hit never deals less than the Shock.
 - **Damage Soak:** armor soaks that much damage per fight before HP. Track it in Soak Used; End of Fight refreshes it.
 - **Grenades** target AC 10.
-- **Resolving attacks** in a session: when the AC is left empty the gamemaster's pop-up compares the total with the target's AC (Ranged AC for a character), and the damage the attack roll already worked out, Trauma included, is applied: a character's armor soaks what it has left first, a vehicle's Armor comes off each hit.
+- **Resolving attacks** in a session: the attacker is asked only the Trauma Target; the target's AC fills in the AC (Ranged AC for a character), or, when the attacker can't see it, the gamemaster's pop-up compares the total with it, and the damage the attack roll already worked out, Trauma included, is applied: a character's armor soaks what it has left first, a vehicle's Armor comes off each hit.
 - **Veteran's Luck** turns a miss into a hit once per scene; the roll offers it.
 
 ## Down and dying

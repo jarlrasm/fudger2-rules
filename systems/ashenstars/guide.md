@@ -21,7 +21,7 @@ GUMSHOE space opera. The players are lasers: a freelance crew with a ship, hired
 - Attack: Shooting or Scuffling test against the target's Hit Threshold, 3, or 4 with Athletics 8 or more. Damage is d6 plus the weapon's modifier, +2 for a gun at point-blank range; armour takes points off each hit. Fist -2, knife -1, sidearm 0, heavy gun +1.
 - Health 0 or less: hurt. -6: seriously wounded, needs a Medic. -12: dead. Medic points give 2 Health each to another laser, 1 to oneself.
 - Opponents have their own pools; the GM spends them like a player.
-- In a session, an attack on a token is judged against the target's **Hit Threshold**. Applied damage loses the target's armour and comes off its Health pool, down to -12 (a creature's to 0); on a ship it comes off the Shields pool first, then the Hull.
+- In a session, an attack on a token asks only the points to spend and is judged against the target's **Hit Threshold**. Applied damage loses the target's armour and comes off its Health pool, down to -12 (a creature's to 0); on a ship it comes off the Shields pool first, then the Hull.
 
 ## Ships
 

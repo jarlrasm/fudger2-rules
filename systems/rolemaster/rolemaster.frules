@@ -165,13 +165,13 @@ critStart (at) = 75 + 5 * clampAT (at)
 
 approxCrit (total, at) = if total < critStart (at) then "" else item (min (4, (total - critStart (at)) / 10), critLetters)
 
-dbText (db) = if db == 0 then "" else " vs DB " + toString (db)
-
 capText (total, cap) = if total > cap then " (capped at " + toString (cap) + ")" else ""
 
-approxText (total, at, size, tbl) =
-    if approxHits (total, at, size) == 0 then ": a miss against AT " + toString (clampAT (at)) + " (approximate; read the " + tbl + " attack table)"
-    else ": about " + toString (approxHits (total, at, size)) + " hits" + (if approxCrit (total, at) == "" then "" else ", crit " + approxCrit (total, at)) + " against AT " + toString (clampAT (at)) + " (approximate; read the " + tbl + " attack table)"
+approxSummary (total, at, size) =
+    if approxHits (total, at, size) == 0 then "a miss against AT " + toString (clampAT (at))
+    else "about " + toString (approxHits (total, at, size)) + " hits" + (if approxCrit (total, at) == "" then "" else ", crit " + approxCrit (total, at)) + " against AT " + toString (clampAT (at))
+
+approxText (total, at, size, tbl) = ": " + approxSummary (total, at, size) + " (approximate; read the " + tbl + " attack table)"
 
 attackOutcome (total, at, size, ans) =
     if not (ans) then ""
@@ -179,25 +179,36 @@ attackOutcome (total, at, size, ans) =
     else if approxCrit (total, at) == "" then "Hit"
     else "Critical hit"
 
-attackResult (total, db, cap, tbl, size, ans, at) =
+sizeNote (size) = if size == "Light" or size == "Heavy" then " (" + size + " weapon)" else ""
+
+atNote (at) = if at > 0 then " under AT " + toString (clampAT (at)) else ""
+
+knownText (total, db, cap, tbl, size, at) =
+    toString (min (total, cap)) + " vs DB " + toString (db) + capText (total, cap)
+    + (if at > 0 then approxText (min (total, cap), at, size, tbl) else ": read the " + tbl + " attack table")
+
+beforeDbText (total, cap, tbl, size, at) =
+    toString (total) + " before DB, at most " + toString (cap) + " after it" + sizeNote (size) + ": read the " + tbl + " attack table" + atNote (at)
+
+attackResult (total, known, db, cap, tbl, size, at) =
 {
-    Text = toString (min (total, cap)) + dbText (db) + capText (total, cap) + (if ans then approxText (min (total, cap), at, size, tbl) else ": read the " + tbl + " attack table")
-    Value = min (total, cap)
-    Outcome = attackOutcome (min (total, cap), at, size, ans)
+    Text = if known then knownText (total, db, cap, tbl, size, at) else beforeDbText (total, cap, tbl, size, at)
+    Value = if known then min (total, cap) else total
+    Outcome = attackOutcome (min (total, cap), at, size, known and at > 0)
 }
 
-fumbleResult (nat, db) =
+fumbleResult (nat, known, db) =
 {
-    Text = toString (nat) + dbText (db) + ": Fumble, roll on the fumble table"
+    Text = toString (nat) + (if known then " vs DB " + toString (db) else "") + ": Fumble, roll on the fumble table"
     Value = nat
     Outcome = "Fumble"
 }
 
-attackRoll (extra, db, cap, tbl, fumble, size) = ask ("Target's AT", ([dice { number = 1  sides = 100  explode = 96 }],
-    ((baseline, throws)->if first (first (throws).rolls) <= fumble then fumbleResult (first (first (throws).rolls), db)
-        else attackResult (baseline + extra - db + sum (first (throws).rolls), db, cap, tbl, size, answered, asked))))
+attackRoll (extra, at, cap, tbl, fumble, size) = ([dice { number = 1  sides = 100  explode = 96 }],
+    ((baseline, throws)->if first (first (throws).rolls) <= fumble then fumbleResult (first (first (throws).rolls), answered, asked)
+        else attackResult (baseline + extra - asked + sum (first (throws).rolls), answered, asked, cap, tbl, size, at)))
 
-attackAs (extra, cap, tbl, fumble, size) = ask ("Target's DB", 0, (db)->attackRoll (extra, db, cap, tbl, fumble, size))
+attackAs (extra, cap, tbl, fumble, size) = ask ("Target's AT", (at)->ask ("Target's DB", attackRoll (extra, at, cap, tbl, fumble, size)))
 
 critText (ans, sev, roll) =
 {
@@ -211,7 +222,31 @@ critAsk = ask ("Severity", critLetters, 1, critRoll)
 
 approxHitsIn (text) = bonusWithValue ([[text]], "about ([0-9]+) hits")
 
-combatOutcome (attack, defence) = { Outcome = attack.Outcome  Text = attack.Text  Degree = approxHitsIn (attack.Text) }
+capIn (text) = bonusWithValue ([[text]], "at most ([0-9]+)")
+
+atIn (text) = bonusWithValue ([[text]], "under AT ([0-9]+)")
+
+sizeIn (text) = if contains (text, "(Light weapon)") then "Light" else if contains (text, "(Heavy weapon)") then "Heavy" else "Medium"
+
+tableIn (text) = item (1, split (": ", text))
+
+lateAttack (attack) = if attack.Against == "" then false else contains (attack.Text, "before DB")
+
+lateTotal (attack) = min (attack.Value - attack.Against, capIn (attack.Text))
+
+lateText (attack) =
+    toString (lateTotal (attack)) + " vs DB " + toString (attack.Against) + capText (attack.Value - attack.Against, capIn (attack.Text)) + ": "
+    + (if atIn (attack.Text) > 0 then approxSummary (lateTotal (attack), atIn (attack.Text), sizeIn (attack.Text)) + " (approximate; " + tableIn (attack.Text) + ")" else tableIn (attack.Text))
+
+lateResult (attack) =
+    if atIn (attack.Text) > 0 then { Outcome = attackOutcome (lateTotal (attack), atIn (attack.Text), sizeIn (attack.Text), true)  Text = lateText (attack)  Degree = approxHits (lateTotal (attack), atIn (attack.Text), sizeIn (attack.Text)) }
+    else { Outcome = ""  Text = lateText (attack)  Degree = 0 }
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Fumble" then { Outcome = "Fumble"  Text = attack.Text  Degree = 0 }
+    else if lateAttack (attack) then lateResult (attack)
+    else if contains (attack.Text, "approximate") then { Outcome = attack.Outcome  Text = attack.Text  Degree = approxHitsIn (attack.Text) }
+    else { Outcome = ""  Text = attack.Text  Degree = 0 }
 
 penaltyState (penalty) = if penalty < 0 then "Penalty " + toString (penalty) else ""
 
@@ -280,6 +315,7 @@ characterTable = ruleset
     {
         defaultImage = "/images/character.svg"
         important = [Condition, Combat, Attacks, Resistances]
+        defence = Combat.DB
         automaticDamage = degree
         takeDamage = changes { (root.Condition.Hits) = Condition.Hits - amount }
     }
@@ -457,7 +493,7 @@ characterTable = ruleset
 
     Attacks = list
     {
-        description = "Open-ended d100 plus OB, less the target's DB, read on the weapon's attack table under the target's AT. The roll asks both and gives a rough idea of hits and critical."
+        description = "Open-ended d100 plus OB, less the target's DB, read on the weapon's attack table under the target's AT. The roll asks AT and then DB and gives a rough idea of hits and critical."
         tableLayout = layout { size = wide }
         source = concat ([weaponAttack ("Unarmed", skillNamed (characterTable, "Strikes") - characterTable.Combat.Parry + characterTable.Condition.Penalty, 100, "Strikes", "melee", 5, 0, 3, "Light", "Strike")], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
         singular = "Attack"
@@ -540,6 +576,7 @@ creatureTable = ruleset
     {
         defaultImage = "/images/monster.svg"
         important = [Stats, Attacks]
+        defence = Stats.DB
         automaticDamage = degree
         takeDamage = changes { (root.Stats.Hits) = Stats.Hits - amount }
     }
@@ -698,7 +735,7 @@ RolemasterUnified = system
         {
             title = "Combat"
             topic = "Combat"
-            text = ["An attack is open-ended d100 plus OB, less the target's DB, read on the weapon's attack table under the target's armour type. A roll in the weapon's fumble range fumbles. The roll asks DB and AT and gives a rough guess at hits and critical severity; the attack table decides.", "Roll the Critical field at the severity given and read the critical table. Bleed, Stun and Penalty go on the sheet; End of round takes the bleeding off."]
+            text = ["An attack is open-ended d100 plus OB, less the target's DB, read on the weapon's attack table under the target's armour type. A roll in the weapon's fumble range fumbles. The roll asks AT and then DB and gives a rough guess at hits and critical severity; the attack table decides.", "Roll the Critical field at the severity given and read the critical table. Bleed, Stun and Penalty go on the sheet; End of round takes the bleeding off."]
         },
         hint
         {
