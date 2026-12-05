@@ -12,6 +12,7 @@ When someone opposes the test, their attribute modifies it: the target number ch
 - An attack hits on a successful Accurate test against the target's Defense. **Damage** is the weapon's die (plus bonuses) minus the target's **armor** die.
 - Damage reduces **Toughness** (Strong, at least 10). Damage higher than the **pain threshold** (half Strong) lets the attacker knock the target down or impose another effect.
 - At 0 Toughness a character is **dying**: they make a death test each turn: a d20 of 10 or less is a success, higher a failure. Three successes and they stabilise, three failures and they die. A 1 wakes them at once with 1d4 Toughness; a 20 counts as two failures. The sheet's Death test rolls it.
+- On the battlemap a player's attack is answered with the creature's Defense; a creature's attack is answered by the player's **Defense** test. The gamemaster applies the damage to Toughness; armor written as a number comes off, an armor die is rolled and taken off the amount by hand.
 - Armor's **impeding** value lowers Defense and Discreet tests.
 
 ## Corruption

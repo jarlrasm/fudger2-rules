@@ -17,6 +17,7 @@ Act in Initiative order (roll the Initiative field to join the tracker; it uses 
 3. Winning a test gives **Advantage** (+10 to tests per point); losing or taking a wound clears it.
 4. At 0 Wounds a character falls **Prone**, and further damage causes Critical Wounds.
 5. Conditions stack as numbers: each level of Stunned, Fatigued and so on gives −10 to tests. **Bleeding** loses a Wound each round.
+6. On the battlemap attacks and defences roll without a difficulty: the target opposes with Dodge or a melee skill (a creature with WS or Ag), and the higher SL wins. Damage is the weapon's damage plus the SL won by; the gamemaster applies it less the Toughness Bonus and the armour on the hit location (from the reversed attack roll), at least 1 Wound.
 
 ## Style
 The Old World is grim and the characters are ordinary people out of their depth. Let fights be short and dangerous, money scarce, and Chaos close.

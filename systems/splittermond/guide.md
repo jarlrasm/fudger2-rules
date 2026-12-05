@@ -16,6 +16,7 @@ Splittermond is a German fantasy game set in Lorakis. The sheet uses the German 
 - Combat runs on a Tickleiste rather than rounds. At the start everyone rolls Initiative: INI minus 1d6 gives the starting tick, and the lowest tick acts first. In Fudger the initiative list sorts lowest first; after each action, the GM moves the combatant on by the ticks it cost (the weapon speed, WGS, shown in each attack result) by editing their initiative number.
 - An attack rolls the weapon skill plus the weapon's two attributes against the target's VTD. Each EG can buy weapon features or extra damage as the book says.
 - Damage rolls the weapon's dice; the target's SR (armour) is taken off.
+- On the battlemap the gamemaster sees the target's VTD with the attack and the suggested outcome (a Triumph is a critical hit). The gamemaster applies the damage less the target's SR as consumed health (Verzehrt); move it to exhausted by hand for exhausting damage.
 - Active defence (Aktive Abwehr) costs ticks and is rolled with a skill such as Akrobatik, Entschlossenheit, Zähigkeit or the weapon skill; judge it by hand.
 
 ## Health and focus

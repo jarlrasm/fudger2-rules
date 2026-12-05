@@ -16,6 +16,7 @@ Roll **d100 at or under** the skill.
 - **Attack** with a **combat style** (the sheet uses the style whose Weapons name the weapon, or the first style) and roll d20 for the **hit location**. The defender **parries** (weapon size decides how much is blocked) or **evades**.
 - **Special effects**: the side with the better success level gets one or more (Bleed, Impale, Disarm, Trip, Choose Location, Stun Location...).
 - **Damage**: weapon dice plus the **damage modifier** (from STR + SIZ, up to +2d12 at 91-100 and more beyond), minus the location's armor, off its hit points. At 0 HP the location suffers a **Serious Wound**; at minus its HP a **Major Wound** (limb maimed, or death for head, chest and abdomen).
+- **On the battlemap** the target may parry with a melee weapon or evade (a creature parries with its attacks; tick Evade as a defence in its meta view); an equal or better success stops the hit. The gamemaster applies the damage less the armor on the location the attack roll names (the chest when it names none for a creature).
 
 ## Fatigue and healing
 Fatigue grows with exertion: Winded, Tired, Wearied and worse make skills harder, and from Wearied on cost Initiative (-2 per level) and Action Points (-1 per level). Each level takes longer to rest off; a night's rest brings Winded and Tired to Fresh and Wearied to Tired, and restores Magic Points. Wounds heal by the **Healing Rate** per day (minor), week (serious) or month (major).

@@ -16,6 +16,7 @@ There is no initiative roll. Players usually act first. When an enemy could plau
 1. Attacks roll Combat (plus a weapon skill). A hit deals the weapon's damage to Health.
 2. When Health reaches 0, the character takes a Wound, Health resets, and a wound effect follows. At maximum Wounds the character dies.
 3. Armour reduces damage.
+4. On the battlemap there is no defence roll: the attack roll decides, and the gamemaster applies the damage less the target's best armour AP to Health, taking a Wound and resetting Health when it runs out. A creature's damage starts at the average of the dice in its Attack, ready to change.
 
 ## Movement
 The `Speed` stat is rolled to act quickly or win a chase. It is not a distance. In a round a character can move a short distance (about 10 metres, across a room or down a corridor) and still act, or run about twice that and do nothing else. Use Speed checks to see who gets to a door, an airlock or a weapon first.

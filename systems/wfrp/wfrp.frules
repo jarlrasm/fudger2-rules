@@ -84,6 +84,15 @@ skill (base) = custom
     Skill = integer { description = "Skill value. Roll d100 at or under it; each 10 under is a success level." value = base + Advances  valuedice = wfrpDice (characterTable)  editable = none }
 }
 
+defenceSkill (base) = custom
+{
+    Characteristic = base
+    Advances = integer { description = "Advances in the skill, added to the characteristic." default = 0 }
+    Skill = integer { description = "Skill value. Roll d100 at or under it; each 10 under is a success level." value = base + Advances  valuedice = wfrpDice (characterTable)  editable = none  defend = true }
+}
+
+wfrpDamage = ask ("Success levels won by", 0, ([1d1], ((baseline, throws)->{ Text = toString (max (0, baseline + asked)) + " damage"  Value = max (0, baseline + asked) })))
+
 advancedValue (char, entry, fallback, combat) =
     if entry == 0 then fallback
     else if combat then fallback + valueOr (entry, "Advances", 0)
@@ -97,7 +106,7 @@ weaponAttack (name, target, damage, kind, distance) = custom
 {
     Name = name
     Test = integer { value = target  valuedice = wfrpDice (characterTable)  action = kind  reach = 2  range = distance }
-    Damage = damage
+    Damage = integer { value = firstNumber (damage)  render = damage  valuedice = wfrpDamage  editable = none }
 }
 
 weaponStat (weapon, field) = valueOr (weapon.data.weaponStats.Stats, field, "")
@@ -110,6 +119,44 @@ meleeDamage (char, weapon) =
     else weaponStat (weapon, "Damage")
 
 firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+rollOf (text) = firstNumber (text)
+
+targetOf (text) = bonusWithValue ([[text]], "vs ([0-9]+)")
+
+slOf (text) = successLevel (targetOf (text), rollOf (text))
+
+passedOf (text) = passes (targetOf (text), rollOf (text))
+
+attackWins (attack, defence) =
+    if slOf (attack) != slOf (defence) then slOf (attack) > slOf (defence)
+    else if passedOf (attack) and not (passedOf (defence)) then true
+    else if passedOf (defence) and not (passedOf (attack)) then false
+    else targetOf (attack) > targetOf (defence)
+
+hitLabel (text) = if passedOf (text) and isDouble (rollOf (text)) then "Critical hit" else "Hit"
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if passedOf (attack.Text) then { Outcome = hitLabel (attack.Text)  Text = "Not defended: hits with SL " + slText (slOf (attack.Text))  Degree = max (0, slOf (attack.Text)) }
+         else { Outcome = "Miss"  Text = "Not defended, but the test fails"  Degree = 0 })
+    else if attackWins (attack.Text, defence.Text) then { Outcome = hitLabel (attack.Text)  Text = "SL " + slText (slOf (attack.Text)) + " against SL " + slText (slOf (defence.Text)) + ": hit by " + toString (max (0, slOf (attack.Text) - slOf (defence.Text))) + " SL"  Degree = max (0, slOf (attack.Text) - slOf (defence.Text)) }
+    else { Outcome = "Defended"  Text = "SL " + slText (slOf (attack.Text)) + " against SL " + slText (slOf (defence.Text)) + ": the defence holds"  Degree = 0 }
+
+hitLocation (roll) =
+    if roll <= 0 then "body"
+    else if d100Value (roll / 10, mod (roll, 10)) <= 9 then "head"
+    else if d100Value (roll / 10, mod (roll, 10)) <= 44 then "arm"
+    else if d100Value (roll / 10, mod (roll, 10)) <= 79 then "body"
+    else "leg"
+
+armourStat (armour, field) = valueOr (valueOr (valueOr (armour.data, "armourStats", noArmour), "Stats", noArmour.Stats), field, "")
+
+noArmour = { Stats = { Locations = "" } }
+
+armourOn (char, location) = sum (map ((armour)->if contains (toLower (armourStat (armour, "Locations")), location) then firstNumber (armourStat (armour, "Armour Points")) else 0, char.Armour))
+
+woundsLost (amount, toughness, armour) = max (1, amount - toughness - armour)
 
 rangedGroups = ["Blackpowder", "Bow", "Crossbow", "Engineering", "Entangling", "Explosives", "Sling", "Throwing"]
 
@@ -125,7 +172,16 @@ attackFor (char, weapon) =
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { important = [Characteristics, Wounds, Conditions, 'Fate and Fortune', Attacks] }
+    rulesetConfiguration =
+    {
+        important = [Characteristics, Wounds, Conditions, 'Fate and Fortune', Attacks]
+        opposedRolls = true
+        takeDamage = changes
+        {
+            (root.Wounds.Current) = max (0, Wounds.Current - woundsLost (amount, Characteristics.T.Bonus, armourOn (characterTable, hitLocation (rollOf (attack)))))
+            (root.Conditions.Prone) = Conditions.Prone or Wounds.Current - woundsLost (amount, Characteristics.T.Bonus, armourOn (characterTable, hitLocation (rollOf (attack)))) <= 0
+        }
+    }
     Character = table
     {
         tableLayout = layout { columns = 3  size = wide }
@@ -223,7 +279,7 @@ characterTable = ruleset
         Climb = skill (Characteristics.S.Current)
         Cool = skill (Characteristics.WP.Current)
         'Consume Alcohol' = skill (Characteristics.T.Current)
-        Dodge = skill (Characteristics.Ag.Current)
+        Dodge = defenceSkill (Characteristics.Ag.Current)
         Drive = skill (Characteristics.Ag.Current)
         Endurance = skill (Characteristics.T.Current)
         Entertain = skill (Characteristics.Fel.Current)
@@ -233,7 +289,7 @@ characterTable = ruleset
         Intimidate = skill (Characteristics.S.Current)
         Intuition = skill (Characteristics.I.Current)
         Leadership = skill (Characteristics.Fel.Current)
-        'Melee Basic' = skill (Characteristics.WS.Current)
+        'Melee Basic' = defenceSkill (Characteristics.WS.Current)
         Navigation = skill (Characteristics.I.Current)
         'Outdoor Survival' = skill (Characteristics.Int.Current)
         Perception = skill (Characteristics.I.Current)
@@ -319,17 +375,27 @@ characterTable = ruleset
 
 creatureTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/armour.svg"  important = [Characteristics, State, Attacks] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        important = [Characteristics, State, Attacks]
+        opposedRolls = true
+        takeDamage = changes
+        {
+            (root.State.'Current Wounds') = max (0, State.'Current Wounds' - woundsLost (amount, Characteristics.T / 10, 0))
+            (root.State.Prone) = State.Prone or State.'Current Wounds' - woundsLost (amount, Characteristics.T / 10, 0) <= 0
+        }
+    }
     Characteristics = table
     {
         tableLayout = layout { columns = 5  size = wide }
         M = integer { description = "Movement: yards moved per step." default = 4 }
-        WS = integer { default = 30  valuedice = plainD100 }
+        WS = integer { default = 30  valuedice = plainD100  defend = true }
         BS = integer { default = 30  valuedice = plainD100 }
         S = integer { default = 30  valuedice = plainD100 }
         T = integer { default = 30  valuedice = plainD100 }
         I = integer { default = 30  valuedice = plainD100 }
-        Ag = integer { default = 30  valuedice = plainD100 }
+        Ag = integer { default = 30  valuedice = plainD100  defend = true }
         Dex = integer { default = 30  valuedice = plainD100 }
         Int = integer { default = 30  valuedice = plainD100 }
         WP = integer { default = 30  valuedice = plainD100 }
@@ -356,7 +422,8 @@ creatureTable = ruleset
         {
             Name = string {}
             Test = integer { default = 30  valuedice = plainD100  action = melee  reach = 2 }
-            Damage = string {}
+            Damage = string { description = "Damage, such as +7: the creature's Strength Bonus plus the weapon." }
+            'Damage roll' = integer { value = firstNumber (Damage)  valuedice = wfrpDamage  visible = none  editable = none }
         }
     }
     Notes = table

@@ -12,6 +12,7 @@ Set Roll under Checks to Boon (roll 3D6, keep the best two) or Bane (keep the wo
 2. On their turn a character moves about 6 metres and makes one attack. Attacks lists every weapon they carry, plus Unarmed. Guns, thrown weapons and blades use DEX; clubs and fists use STR. 8 or more hits.
 3. Damage is the weapon's dice plus the attack's Effect. Subtract the target's armour Protection.
 4. Damage comes off END first (Current under Characteristics). When END is gone, the rest comes off STR or DEX. Condition shows the result: Wounded at 0 END, Unconscious when STR or DEX is also gone, Dead when all three are.
+5. On the battlemap there is no defence roll. The gamemaster applies the damage (add the attack's Effect) less armour Protection: off END, then STR, then DEX (move it to DEX by hand if the player prefers), or off a creature's Current Hits.
 
 Creatures have Hits instead of characteristics. They attack with Attack DM and roll the Damage next to it for claws, bites and fists, or use the rows in their own Attacks list for weapons they carry. They go down at 0 Current Hits.
 

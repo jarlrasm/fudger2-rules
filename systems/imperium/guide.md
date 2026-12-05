@@ -20,6 +20,7 @@ The players are agents of a Patron, an Imperial servant with plans of their own,
 - The ones digit of the attack gives the hit location: 1 head, 2 left arm, 3 right arm, 4 left leg, 5 right leg, 6 to 0 body.
 - Damage is the weapon's damage plus the SL the attacker won by, less the armour at that location. The result shows damage plus the attack's own SL, so take off the defender's SL when the attack was opposed.
 - Doubles on a successful attack or power test are a Critical. On an attack, roll 1d10 on the critical table for the location (head, arm, body or leg). Doubles on a failure, and 00, are a Fumble.
+- On the battlemap the target opposes with Melee or Reflexes (a creature with WS or Ag) and the higher SL wins. The damage roll is the weapon's damage plus the SL won by; the gamemaster applies it less the armour on the hit location, and a critical hit or wounds past the maximum add a Critical Wound.
 - Superiority is the group's momentum. Being prepared and dropping foes raise it. Critical Wounds, fallen allies and surprises lower it. A character adds it as an SL bonus to one test a turn. When it reaches the foes' Resolve, they flee, surrender or make a last charge.
 
 ## Wounds and healing

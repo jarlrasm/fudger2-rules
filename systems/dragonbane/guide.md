@@ -13,8 +13,9 @@ At the start of each round everyone draws an initiative card from 1 to 10 and ac
 
 1. Attack with a weapon skill; the defender may **parry** (with a weapon, damaging its durability) or **dodge** (Evade) as their action.
 2. Damage is the weapon die plus the STR or AGL damage bonus, minus armor. A Dragon on an attack lets the attacker pick an extra effect.
-3. At 0 HP a character is **dying**: each turn they make a death roll on CON. Three successes stabilise them; three failures and they die. A Healing roll gets them back up.
-4. **Willpower Points** pay for heroic abilities and magic, and come back with rest. A round rest restores some WP, a stretch rest some HP and conditions.
+3. On the battlemap the target may parry with a melee weapon or dodge with Evade (an NPC with its skills; monsters don't defend); a success stops the attack unless it was a dragon. The gamemaster applies the damage less armor and helmet to HP; for a monster or NPC attack the gamemaster enters the damage.
+4. At 0 HP a character is **dying**: each turn they make a death roll on CON. Three successes stabilise them; three failures and they die. A Healing roll gets them back up.
+5. **Willpower Points** pay for heroic abilities and magic, and come back with rest. A round rest restores some WP, a stretch rest some HP and conditions.
 
 ## Style
 Fast, funny and dangerous adventure in a land of ducks, dragons and demons. Encourage bold play and keep the pace up.
