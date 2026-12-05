@@ -25,6 +25,7 @@ Sword World 2.5 is Group SNE's fantasy game of adventurers in the world of Raxia
 - Monsters deal 2d plus their damage value, less the adventurer's Defense.
 - Magic: magic power is the wizard class level + Intelligence bonus. Cast against the target's Willpower. Damage spells roll the power table with the spell's power, add magic power and ignore Defense; a resisted "Half" spell does half damage and cannot be critical. Metal armour gives -4 to casting.
 - At 0 HP or less a character is unconscious and makes a death check (Adventurer Level + Vitality bonus against the negative HP). Failure is death.
+- In a session, an adventurer's attack must beat a monster's fixed Evasion, and a monster's fixed Accuracy hits unless the gamemaster lets the adventurer roll Evasion and it reaches the Accuracy; the attack row's Damage rolls the power table (or 2d plus the monster's damage), and the damage applied, less the target's Defense, comes off HP (spells that ignore Defense are entered by hand).
 
 ## Recovery
 

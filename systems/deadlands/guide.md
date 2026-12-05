@@ -23,6 +23,7 @@ Each round every combatant rolls Quickness (Action Cards on the sheet) against F
 - Damage dice are added together and ace too. STR in a weapon's damage adds a Strength roll: the Strength dice rolled as a trait, keeping the best die (aces count). The Damage roll in Attacks rolls them and a d20 hit location (legs, guts, gizzards, arms, noggin), and asks for the target's Size.
 - Each full Size in damage (6 for a man) is one wound level in that location: Light, Heavy, Serious, Critical, Maimed. Mark it under Wounds. The worst level anywhere is the penalty to every roll. A maimed head or guts kills; a maimed limb is useless.
 - Wounds also cost Wind, as do running, cold and some hexes. Wind is Vigor plus Spirit die types; at 0 the hero drops. A wounded hero may have to make a Vigor check or be Stunned. Catch Your Breath restores Wind after the fight.
+- In a session, the Marshal judges an attack on a token against its TN; the damage roll's hit location and the target's Size set the wound levels the Marshal applies, at that location for a hero (Guts when the damage names none) and as the Wound Level of a creature, up to Maimed; Wind and stun checks stay by hand.
 
 ## Fear and Grit
 Abominations have a Terror number: those who see one roll Guts against it, adding Grit. Failure means fear, fleeing or worse, and gives the Marshal a chip.

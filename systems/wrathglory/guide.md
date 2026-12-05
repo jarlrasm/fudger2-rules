@@ -16,6 +16,7 @@ Heroes and enemies alternate turns: a hero acts, then the GM picks an enemy. The
 2. Damage is the weapon's value (Strength adds to melee) plus its **ED** extra damage dice: 4–5 add 1, 6 adds 2. Click an attack's Damage to roll it.
 3. Damage at or below the target's **Resilience** does nothing; each point over is a **wound**. A hero can roll **Determination** to turn wounds into Shock: each icon converts one.
 4. Wounds equal to Max Wounds means dying; Shock equal to Max Shock means exhausted.
+5. In a session, an attack on a token is rolled against the target's Defence as its DN; the damage roll applied less the target's Resilience is added to its Wounds (a hero's Determination roll is taken off by hand first).
 
 ## Corruption and faith
 Track Corruption for exposure to the warp, and Faith for heroes with the faith keyword.

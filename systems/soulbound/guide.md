@@ -9,6 +9,7 @@ Initiative is a fixed number (Mind plus Awareness and Reflexes Training); highes
 Attacks compare the attacker's **Melee** (or **Accuracy** at range) with the target's **Defence**, each rated Poor, Average, Good, Great, Superb or Extraordinary. Equal ratings give DN 4:1; one step better 3:1, two or more 2:1; one step worse 5:1, two or more 6:1. A hit deals the weapon's damage plus 1 per extra success, less the target's Armour. Damage comes off **Toughness**; at 0 Toughness hits cause wounds (minor, serious, deadly), and when the wounds carried (minor 1, serious 2, deadly 3 each) reach Max Wounds, half of Body + Mind + Soul rounded up, the character falls. Minions fall to any damage.
 
 Ranges are zones: Close is the same zone, Short the next one, then Medium and Long.
+In a session, a hit's damage (the weapon's plus extra successes, from the attack roll) is ready to apply; the target's Armour comes off it and the rest off Toughness, and a hit on a target already at 0 Toughness adds a minor wound (a foe's Wounds), which the gamemaster raises to serious or deadly where the rules say so.
 
 ## Resources
 **Mettle** is per character. The party shares **Soulfire** for heroic deeds (re-roll, extra damage, ignore a wound). The GM tracks **Doom**, which rises as Chaos gains ground and makes foes nastier. Keep Soulfire and Doom in the campaign's notes.

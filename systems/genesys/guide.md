@@ -17,6 +17,7 @@ Initiative is a Cool check (if ready) or Vigilance check (if surprised). Sort by
 1. A turn has one action and one maneuver (moving, aiming, drawing a weapon). Spend strain for a second maneuver.
 2. Attacks are skill checks against a difficulty set by range (melee and brawl: 2; ranged: Short 1, Medium 2, Long 3, Extreme 4, Engaged 2), and the target's Melee or Ranged Defense adds that many setback dice. Fudger asks for both. Melee weapons written +N deal Brawn + N. Each net success adds 1 damage. Spend advantages to trigger a Critical (the weapon's Critical rating) or other effects.
 3. Damage minus Soak becomes wounds. Exceeding the wound threshold incapacitates the target and causes a Critical Injury. Strain over the threshold knocks the character out.
+4. In a session, a hit (one or more net successes) carries the weapon's damage in the attack roll, so the damage to apply is ready: that damage plus the net successes (an adversary's Damage in its skill row, or the gamemaster adds it); the target's Soak comes off and the rest are Wounds. Criticals and strain stay by hand.
 
 ## Style
 The dice tell a story, so ask the players to describe what their advantages, threats, Triumphs and Despairs mean. Genesys fits any setting; choose one and add your own talents and gear.

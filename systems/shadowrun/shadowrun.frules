@@ -42,6 +42,45 @@ edgeSpend (char) = if char.Attributes.'Current Edge' > 3 then [{ Field = "charac
 srDice (char, pool) =
     ask ("Dice bonus or penalty", 0, (n)->ask ("Threshold", srAskedRoll (pool + n - char.'Condition Monitors'.'Wound Modifier', false, edgeSpend (char))))
 
+dvText (damage) = if damage == "" then "" else ", DV " + damage
+
+srAttackResult (rolls, threshold, canReroll, spend, damage) =
+{
+    Text = srText (rolls, threshold) + dvText (damage)
+    Value = hits (rolls)
+    Outcome = srOutcome (rolls, threshold)
+    Push = if canReroll and count (spend) > 0 and count (filter ((x)->x < 5, rolls)) > 0 then srAttackReroll (filter ((x)->x > 4, rolls), count (filter ((x)->x < 5, rolls)), threshold, damage) else 0
+    PushLabel = "Reroll misses (4 Edge)"
+    PushSets = spend
+}
+
+srAttackReroll (kept, misses, threshold, damage) = ([dice { number = misses  sides = 6  label = "Edge reroll" }],
+    ((baseline, throws)->srAttackResult (concat (kept, first (throws).rolls), threshold, false, [], damage)))
+
+srAttackDice (char, pool, damage) =
+    ask ("Dice bonus or penalty", 0, (n)->ask ("Threshold", ([dice { number = max (0, pool + n - char.'Condition Monitors'.'Wound Modifier')  sides = 6 }],
+        ((baseline, throws)->srAttackResult (first (throws).rolls, asked, true, edgeSpend (char), damage)))))
+
+srCreatureAttack (pool, damage) = ([dice { number = max (0, pool)  sides = 6 }],
+    ((baseline, throws)->srAttackResult (first (throws).rolls, 0, false, [], damage)))
+
+dvOf (text) = bonusWithValue ([[text]], "DV ([0-9]+)")
+
+isStun (text) = count (split ("DV", text)) > 1 and contains (item (1, split ("DV", text)), "S")
+
+defenceHits (defence) = if defence == "" then 0 else defence.Value
+
+netHits (attack, defence) = attack.Value - defenceHits (defence)
+
+combatOutcome (attack, defence) =
+    if netHits (attack, defence) > 0 then { Outcome = "Hit"  Text = toString (attack.Value) + " hits against " + toString (defenceHits (defence)) + ": " + toString (netHits (attack, defence)) + " net, damage " + toString (dvOf (attack.Text)) + " plus net hits"  Degree = dvOf (attack.Text) + netHits (attack, defence) }
+    else if defence == "" then { Outcome = "Miss"  Text = "No hits"  Degree = 0 }
+    else { Outcome = "Defended"  Text = toString (attack.Value) + " hits against " + toString (defenceHits (defence)) + ": the defence holds"  Degree = 0 }
+
+stunMax (char) = 8 + (char.Attributes.Willpower + 1) / 2
+
+stunTaken (char, amount, attack) = if isStun (attack) then amount else 0
+
 attributeValue (char, name) =
     switch name
         case "Body" then char.Attributes.Body
@@ -95,7 +134,7 @@ armorBonus (armor) = firstNumber (valueOr (valueOr (valueOr (armor.data, "armorS
 weaponAttack (name, pool, damage, rating, kind, distance) = custom
 {
     Name = name
-    Pool = integer { value = pool  valuedice = srDice (characterTable, pool)  action = kind  reach = 2  range = distance }
+    Pool = integer { value = pool  valuedice = srAttackDice (characterTable, pool, damage)  action = kind  reach = 2  range = distance }
     Damage = damage
     'Attack Rating' = rating
 }
@@ -108,7 +147,17 @@ attackFor (char, weapon) =
 
 characterTable = ruleset
 {
-    rulesetConfiguration = { important = ['Derived Ratings', 'Condition Monitors', Attacks] }
+    rulesetConfiguration =
+    {
+        important = ['Derived Ratings', 'Condition Monitors', Attacks]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes
+        {
+            (root.'Condition Monitors'.Stun.realvalue) = min (stunMax (characterTable), 'Condition Monitors'.Stun.realvalue + stunTaken (characterTable, amount, attack))
+            (root.'Condition Monitors'.Physical.realvalue) = 'Condition Monitors'.Physical.realvalue + amount - stunTaken (characterTable, amount, attack) + max (0, 'Condition Monitors'.Stun.realvalue + stunTaken (characterTable, amount, attack) - stunMax (characterTable))
+        }
+    }
     Runner = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -155,7 +204,7 @@ characterTable = ruleset
         'Judge Intentions' = integer { description = "Pool to read someone's motives: Willpower plus Intuition." value = Attributes.Willpower + Attributes.Intuition  valuedice = srDice (characterTable, Attributes.Willpower + Attributes.Intuition)  editable = none }
         Memory = integer { description = "Pool to recall something: Logic plus Intuition." value = Attributes.Logic + Attributes.Intuition  valuedice = srDice (characterTable, Attributes.Logic + Attributes.Intuition)  editable = none }
         'Lift and Carry' = integer { description = "Pool to lift and carry heavy things: Body plus Willpower." value = Attributes.Body + Attributes.Willpower  valuedice = srDice (characterTable, Attributes.Body + Attributes.Willpower)  editable = none }
-        Defense = integer { description = "Pool to avoid attacks: Reaction plus Intuition." value = Attributes.Reaction + Attributes.Intuition  valuedice = srDice (characterTable, Attributes.Reaction + Attributes.Intuition)  editable = none }
+        Defense = integer { description = "Pool to avoid attacks: Reaction plus Intuition." value = Attributes.Reaction + Attributes.Intuition  valuedice = srDice (characterTable, Attributes.Reaction + Attributes.Intuition)  editable = none  defend = true }
         'Damage Resistance' = integer { description = "Pool to soak damage: Body, plus armor where it applies." value = Attributes.Body  valuedice = srDice (characterTable, Attributes.Body)  editable = none }
         Movement = string { description = "Walking and running speed in metres." default = "10/15" }
     }
@@ -294,7 +343,14 @@ characterTable = ruleset
 
 creatureTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Stats] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes { (root.Stats.'Condition Monitor'.realvalue) = min (10, Stats.'Condition Monitor'.realvalue + amount) }
+    }
     Stats = table
     {
         tableLayout = layout { columns = 5  size = wide }
@@ -310,7 +366,7 @@ creatureTable = ruleset
         Initiative = integer { value = R + I  valuedice = ([1d6], ((baseline, throws)->baseline + sum (first (throws).rolls)))  editable = none }
         'Defense Rating' = integer { description = "Rating compared to the attacker's attack rating to decide edge." default = 3 }
         'Condition Monitor' = slots { description = "Damage boxes." number = 10  editable = live  indicator = "#d64545" }
-        Defense = integer { description = "Pool to avoid attacks." value = R + I  valuedice = srRoll (R + I, 0, false)  editable = none }
+        Defense = integer { description = "Pool to avoid attacks." value = R + I  valuedice = srRoll (R + I, 0, false)  editable = none  defend = true }
     }
     'Dice Pools' = keyvalues
     {
@@ -320,7 +376,7 @@ creatureTable = ruleset
         keys = ["Firearms", "Close Combat"]
         valueType = custom
         {
-            Dice = integer { default = 8  valuedice = srRoll (Dice, 0, false)  action = if Key == "Close Combat" then "melee" else "ranged"  reach = 2  range = 50 }
+            Dice = integer { default = 8  valuedice = srCreatureAttack (Dice, Damage)  action = if Key == "Close Combat" then "melee" else "ranged"  reach = 2  range = 50 }
             Damage = string {}
         }
     }

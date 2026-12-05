@@ -19,6 +19,7 @@ Roll **Initiative** (Reaction + Intuition + initiative dice) to join the tracker
 1. Attack: weapon skill + Agility, against the defender's Reaction + Intuition. Compare Attack Rating (the weapon's rating for the range band: Close, Near, Medium, Far, Extreme) to Defense Rating (Body + armor) for Edge.
 2. Damage = weapon damage + net hits. The defender resists with Body (+ armor where it applies). Each unresisted point fills a box on the Physical (P) or Stun (S) monitor.
 3. A full Stun monitor knocks the character out; more stun overflows to Physical. A full Physical monitor means dying, and overflow beyond Body kills.
+4. In a session, attacks and Defense roll without a threshold and the gamemaster can let the target defend with its Defense pool; net hits plus the weapon's DV (carried in the attack roll) is the damage, ready to apply less the hits of the target's Damage Resistance roll, onto the Stun monitor for S damage (overflowing to Physical) and otherwise Physical; an NPC fills its one Condition Monitor.
 
 ## Matrix and magic
 Deckers hack with Cracking and Electronics; technomancers use Resonance; mages cast with Sorcery and resist **Drain**. Track Essence: it caps Magic and falls with every piece of cyberware.

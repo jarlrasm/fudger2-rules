@@ -18,6 +18,7 @@ Deal an **action card** to each wild card and each group of extras every round, 
 2. Damage (weapon dice, Strength's die for melee; a raise adds +1d6) against **Toughness**, less the weapon's AP off armor. A shotgun's 1-3d6 is rolled as 3d6; take dice off at longer range. Success makes the target **Shaken**, each raise a **Wound**. Extras are out at one wound; wild cards take three and are **Incapacitated** at the fourth.
 3. A Shaken character only moves until they recover with a Spirit roll at the start of their turn, or a Benny.
 4. After a fight use *End of combat*; *Heal a wound* takes one wound off after natural healing, a Healing roll or a miracle.
+5. In a session, an attack on a token is rolled against the target's Parry (the Marshal judges ranged attacks against 4 instead); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise and one when it was already Shaken, and a wild card past three Wounds is Incapacitated.
 
 ## Fear
 Abominations and dreadful sights call for a **Fear Check**: Spirit against 4 at the penalty the Marshal names (the creature's Fear, made worse by the region's **Fear Level**). The Brave Edge adds 2. A bad failure rolls on the **Fear Table**: d20 plus the penalty, from an adrenaline rush to a heart attack. The sheet's table is a summary; use the book's table where it differs.
