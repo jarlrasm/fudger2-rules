@@ -14,6 +14,7 @@ Roll **d20 + modifier** and meet or beat a **DC**. Skill bonus = ranks + ability
 - **Full attack**: two attacks, each at -4.
 - Ranged weapons have a range increment; -2 per increment beyond the first.
 - Weapons use charges or rounds: track them under Ammunition.
+- In a session, an attack on a token still asks for the target's EAC or KAC (leave it blank when only the gamemaster knows it). The gamemaster confirms the hit, the attacker rolls damage, and applying it takes Stamina first, then Hit Points, with what goes past 0 HP added to Damage past 0; a critical hit doubles it.
 
 ## Stamina, Hit Points and Resolve
 Damage comes off **Stamina Points** first, then **Hit Points**. At 0 HP a character is unconscious and **dying**: they lose 1 Resolve Point each round, and die when they have none left. Spending Resolve stabilizes (tick Stable on the sheet); damage past 0 HP equal to max HP kills outright.

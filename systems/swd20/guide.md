@@ -27,6 +27,7 @@ An unofficial guide in our own words for running the 2002 d20 Star Wars game wit
 - On the sheet, type the damage in "Incoming damage" and press "Take hit" or "Critical hit".
 - Rest: an hour gives back vitality equal to the level. A day of rest restores all vitality and one wound point.
 - Force skills cost vitality to use: take it off by hand.
+- In a session, the gamemaster's pop-up judges an attack on a token against the target's **Defense** and confirms it (a critical hit once confirmed). Applying the damage works like Take hit: vitality first, then wound points less DR, which also makes the target fatigued; a critical hit goes straight to wound points.
 
 ## Starships
 - Ships have Defense, shield points, hull points and DR.

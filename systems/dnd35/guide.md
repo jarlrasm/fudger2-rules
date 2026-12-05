@@ -13,6 +13,7 @@ Roll **d20 + modifier** against a **DC** set by the GM: meet or beat it to succe
 - **Touch AC** ignores armor, shield and natural armor; **flat-footed AC** loses the Dex and dodge bonuses.
 - **Grapple**: touch attack to grab, then opposed grapple checks (BAB + Str + grapple size modifier: Small −4, Large +4).
 - Attacks of opportunity: moving out of a threatened square, casting, or ranged attacks next to an enemy provoke one.
+- In a session, an attack on a token is rolled against the target's **AC** without asking for it. The gamemaster confirms the hit or the critical, the attacker rolls damage (twice the dice on a critical; add more for ×3 and ×4 weapons), and applying it takes it off HP, down to −10.
 
 ## Damage and healing
 At 0 HP a character is disabled (one move or standard action a turn); from −1 to −9 dying, losing 1 HP a round with a 10% chance each round to stabilize; at −10 dead. Natural healing restores 1 HP per level for a night's rest (2 per level for a full day of bed rest). Nonlethal damage heals 1 per level each hour. A single hit of 50 damage or more calls for a DC 15 Fortitude save against massive damage.

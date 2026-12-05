@@ -32,6 +32,7 @@ An unofficial guide in our own words for running Spycraft 2.0 (Crafty Games, 200
 - Stress damage (fear, horror, interrogation) and subdual damage (fists, falls, gas) pile up apart from vitality. Each time the total passes another multiple of Wisdom (stress) or Constitution (subdual), make a Will or Fortitude save. A failed stress save gives a condition such as shaken. A failed subdual save knocks the agent out. Both wear off outside combat. Press Calm down when they have.
 - Natural healing: 1 vitality per career level per hour of rest, 1 wound point per day.
 - Standard NPCs have no vitality. Each hit calls for a Damage save, d20 + bonus against 10 + half the damage piled up this scene. A failure takes them out. Damage that is shrugged off lingers until the scene ends.
+- In a session, the gamemaster's pop-up judges an attack on a token against the target's **Defense** and confirms it, as a critical hit when the threat was activated. Applying the damage works like Take hit and Critical hit: less DR, off vitality and then wounds, or straight to wounds on a critical hit. A standard NPC adds it to Damage for its next Damage save, and a critical hit takes it out.
 
 ## Gear, Reputation and Net Worth
 - Each mission's Intel Phase gives gear picks from the class tables (W weapons, E electronics, G gadgets, R resources, S security, T tradecraft, V vehicles), plus or minus the Charisma modifier, and Common Items equal to a third of Wisdom. The mission's Caliber caps the gear.

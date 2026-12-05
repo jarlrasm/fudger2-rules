@@ -42,6 +42,7 @@ Meeting a lord, an Elf-king or Beorn is an audience. One hero introduces the com
 - Attacks come from the hero's equipped weapons, with reach 5 ft (10 with reach) and the range in the weapon's properties. Damage adds the same ability modifier as the attack.
 - At 0 hit points a hero falls and makes death saves (10+ succeeds, three of either decides it). Adversaries die at 0.
 - Many servants of the Shadow hate sunlight; orcs and trolls fight worse in daylight.
+- In a session, an attack on a token is rolled against the target's **Armour Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points.
 
 ## Rest and fellowship
 

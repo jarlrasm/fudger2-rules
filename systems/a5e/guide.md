@@ -17,6 +17,7 @@ Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy g
 - A creature at half its hit points or less is **bloodied**; many monsters change when bloodied. The sheet shows it on the token.
 - **Combat maneuvers**: martial classes know maneuvers from their combat traditions and spend **exertion** on them. The pool is twice the proficiency bonus and refills on any rest; spending a hit die and a minute gives back 1d4. Saves against a maneuver use the **Maneuver DC**, 8 + PB + STR or DEX. Stances last until changed, knocked out, stunned or a long rest begins. Anyone can use the **basic maneuvers** (disarm, grab on, grapple, knock down, shove and the like) without exertion.
 - A critical hit can be turned into a normal hit by sacrificing a shield, or by taking a level of fatigue once per rest.
+- In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points.
 
 ## Damage, dying and rests
 
