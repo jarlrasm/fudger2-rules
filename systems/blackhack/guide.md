@@ -42,7 +42,11 @@ Torches (d6), candles (d4), oil (d6), rations (d8), arrows (d8) and other consum
 
 ## Experience and levels
 
-Experiences come from milestones: beating a named foe, entering a new dungeon level, recovering an artefact, finishing a quest, surviving a deadly threat, a glorious failure. With as many as their level, a character shares them by carousing to gain a level: roll a d20 per attribute (over the score raises it by 1), one extra roll for an attribute the class names, and a Hit Die for max HP (Warriors roll it with advantage and gain a damage die). The sheet's Level up roll does all of it and its button applies it.
+Experiences come from milestones: beating a named foe, entering a new dungeon level, recovering an artefact, finishing a quest, surviving a deadly threat, a glorious failure. With as many as their level, a character shares them by carousing to gain a level: roll a d20 per attribute (over the score raises it by 1), one extra roll for an attribute the class names, and a Hit Die for max HP (Warriors roll it with advantage and gain a damage die). The sheet's Level up roll does all of it and its button applies it. The Level up wizard above the sheet does the same step by step, while the character has enough Experiences.
+
+## Making a character
+
+Roll 3d6 for STR, DEX, CON, INT, WIS and CHA in order; after a 14 or more, the next attribute is 7 instead of rolled. Swap two scores if you like, pick a class, write a Background, roll starting HP, take kit A or B with its coins, and casters choose d4+2 spells or prayers of levels 1 and 2. The creation wizard (Character (wizard) in the add menu) follows these steps.
 
 ## Classes
 
