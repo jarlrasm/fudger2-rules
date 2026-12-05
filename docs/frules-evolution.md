@@ -283,11 +283,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Changes (5.1), for enforcement.
 10. **Use case.** Blades in the Dark: stress can't go above the trauma threshold without taking trauma.
 
-### 4.3 Pattern matching — **Medium. Partially supported via `switch`.**
+### 4.3 Pattern matching — **Medium. Several values per case built.**
 
 1. **Problem.** `switch` compares one value with `==`, one value per case.
-2. **Today.** `switch` (1,076 uses) with `case … then … else …`.
-3. **Missing.** Several values per case, a case for absence, and exhaustiveness for enums.
+2. **Today.** `switch` (1,076 uses) with `case … then … else …`, and a case can list several values (`case "Fire", "Cold" then …`).
+3. **Missing.** A case for absence, and exhaustiveness for enums.
 4. **Syntax.** Extend `switch`; no new `match` or `=>`:
    ```
    damageCategory (damage) = switch damage.Type
@@ -585,7 +585,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 
 | Order | Feature | Depends on | Complexity |
 |---|---|---|---|
-| 1 | `switch` with several values per case and `case nothing` | — | Low |
+| 1 | `switch` with several values per case (**done**) and `case nothing` | — | Low |
 | 2 | Enums via templates, checked by the checker | H1.6 | Medium |
 | 3 | Record update `with` | — | Low to medium |
 | 4 | Calls through records (modules) | — | Low |

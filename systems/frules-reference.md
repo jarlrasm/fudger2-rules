@@ -49,6 +49,15 @@ TypeName = constructor { field = value  other = value }
       case "medium" then 2
       else 3
   ```
+
+  A case can list several values, separated by commas. It matches if the value equals any of them:
+
+  ```
+  damageCategory (kind) = switch kind
+      case "Fire", "Cold", "Lightning" then "Elemental"
+      case "Poison" then "Special"
+      else "Physical"
+  ```
 - Let: `let total = natural + bonus  degree = degreeOf (total, dc) in toString (total) + degree`. The bindings are written like a table's fields, on one line or their own lines, and `in` ends them. They are seen only inside the `let`, can use each other in any order and can be functions (`let half (n) = n / 2 in half (Max)`). A binding can't refer to itself or be named after a built-in function. "Why is this number" shows the parts by their binding names.
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
