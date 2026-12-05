@@ -26,6 +26,10 @@ Roll **d20** equal to or over the save. A natural 1 always fails, a natural 20 a
 - **Effort** fuels arts. Commit it for the scene (back at End of Scene), for the day (back after a Night of Rest), or for as long as the power lasts. Each partial class has its own pool.
 - Spellcasters prepare spells after a night's rest and cast up to Spells per Day; mark them in Cast Today. They can't cast in armor (without Armored Magic) or in a round they took damage.
 
+## Making and advancing characters
+- **Create character** (the Character (wizard) entry in the add menu) follows the SRD: attributes by 3d6 in order with one score set to 14, or the array 14, 12, 11, 10, 9, 7 (the gamemaster picks under Ability scores in the campaign settings, or leaves it to each player); a background from the library with its free skill and two Learning picks or three rolls split between Growth and Learning; class, tradition or two partial classes; foci; hit points; the class's bonus skill and a free skill; starting spells for mages; arts; starting silver (3d6 x 10) or a package; name and goal.
+- **Level up** shows above the sheet when XP reaches the next level on the campaign's fast or slow track (Experience in the campaign settings). It rerolls the hit dice (higher of the roll or old maximum + 1), adds 3 skill points (4 for Experts and Partial Experts) to the sheet's Skill Points, checks what they buy (skill levels 1-5 points, capped by character level; attribute boosts 1, 2, 3... points, five in all), and offers the focus at levels 2, 5, 7 and 10 and the spells mages learn each level. Arts are added by hand from the class's table.
+
 ## Encumbrance
 Readied items up to half STR, Stowed up to STR. Pulling out a Stowed item is a Main Action. The sheet adds up the encumbrance of listed items; the player splits it between Readied and Stowed.
 
