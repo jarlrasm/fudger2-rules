@@ -1,0 +1,644 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+lhSaveOutcome (roll, score) =
+    if roll == 1 then "Success"
+    else if roll == 20 then "Failure"
+    else if roll <= score then "Success"
+    else "Failure"
+
+lhNatural (roll) = if roll == 1 then " (natural 1)" else if roll == 20 then " (natural 20)" else ""
+
+lhSaveResult (roll, score, attrName) =
+{
+    Text = toString (roll) + " vs " + attrName + " " + toString (score) + ": " + lhSaveOutcome (roll, score) + lhNatural (roll)
+    Value = roll
+    Outcome = lhSaveOutcome (roll, score)
+}
+
+lhSave (attrName) = ([1d20], ((baseline, throws)->lhSaveResult (first (first (throws).rolls), baseline, attrName)))
+
+lhInitiativeResult (roll, score) =
+{
+    Text = (if lhSaveOutcome (roll, score) == "Success" then "Ready" else "Too slow") + ": " + toString (roll) + " vs DEX " + toString (score)
+    Value = roll
+    Outcome = lhSaveOutcome (roll, score)
+}
+
+lhInitiative = ([1d20], ((baseline, throws)->lhInitiativeResult (first (first (throws).rolls), baseline)))
+
+lhHorrorTurn = ([dice { number = 0  sides = 20 }], ((baseline, throws)->{ Text = "Horrors"  Value = 0 }))
+
+lhInitiativeRank (text) =
+    if contains (text, "Ready") then 3
+    else if contains (text, "Horrors") then 2
+    else if contains (text, "Too slow") then 1
+    else 0
+
+lhAttackSides (mode, die) = if mode < 0 then 4 else if mode > 0 then 12 else die
+
+lhModeText (mode) = if mode < 0 then " (impaired)" else if mode > 0 then " (enhanced)" else ""
+
+lhHarmWord (stress) = if stress then "Stress" else "damage"
+
+lhGuardWord (stress) = if stress then "Stability" else "Armor"
+
+lhHarmText (roll, guard, given, mode, stress) =
+    toString (max (0, roll - guard)) + " " + lhHarmWord (stress) + lhModeText (mode)
+    + (if given and guard > 0 then " after " + toString (guard) + " " + lhGuardWord (stress) else "")
+
+lhHarmResult (roll, guard, given, mode, stress) =
+{
+    Text = lhHarmText (roll, guard, given, mode, stress)
+    Value = max (0, roll - guard)
+}
+
+lhHarmRoll (dieSides, mode, stress) = ([dice { number = 1  sides = dieSides }], ((baseline, throws)->lhHarmResult (first (first (throws).rolls), asked, answered, mode, stress)))
+
+lhHarm (die, stress) = ask ("Attack", ["Impaired d4", "Normal", "Enhanced d12"], -1, (mode)->ask (if stress then "Target's Stability" else "Target's Armor", 0, lhHarmRoll (lhAttackSides (mode, die), mode, stress)))
+
+lhAttack (die) = lhHarm (die, false)
+
+lhDieOr (sides) = if sides < 2 then 6 else sides
+
+lhDieOf (text) = if text == "" then 6 else lhDieOr (bonusWithValue ([[text]], "d([0-9]+)"))
+
+lhRitualSides (base, level) = min (12, base + 2 * max (0, level))
+
+lhRitualResult (roll, level) =
+{
+    Text = toString (roll) + " Stress to you" + (if level > 0 then " (pushed)" else "") + "; as an attack it deals " + toString (roll) + " damage"
+    Value = roll
+}
+
+lhRitualRoll (base, level) = ([dice { number = 1  sides = lhRitualSides (base, level) }], ((baseline, throws)->lhRitualResult (first (first (throws).rolls), level)))
+
+lhRitual (base) = ask ("Cost", ["Normal", "Pushed one step", "Pushed two steps", "Pushed three steps"], 0, (level)->lhRitualRoll (base, level))
+
+lhPhoneText (roll) =
+    if roll >= 6 then "Everything keeps working"
+    else if roll >= 4 then "Battery dying: one more use"
+    else if roll >= 2 then "Powers down until charged"
+    else "Breaks until repaired"
+
+lhPhoneCheck = ([1d6], ((baseline, throws)->{
+    Text = toString (first (first (throws).rolls)) + ": " + lhPhoneText (first (first (throws).rolls))
+    Value = first (first (throws).rolls)
+    Outcome = if first (first (throws).rolls) >= 4 then "Success" else "Failure"
+}))
+
+lhItemStat (item, field, fallback) = valueAt (item.data, "lhItem.Stats." + field, fallback)
+
+lhItemSlots (item) = if lhItemStat (item, "Bulky", false) == true then 2 else 1
+
+lhConditionSlots (condition) = max (1, valueAt (condition.data, "lhCondition.Stats.Instances", 1))
+
+lhUsedSlots (inventory, rituals, artifacts, fallout, conditions, wounds, fatigue) =
+    sum (map ((item)->lhItemSlots (item), inventory))
+    + count (rituals) + count (artifacts) + count (fallout)
+    + sum (map ((c)->lhConditionSlots (c), conditions))
+    + count (wounds) + max (0, fatigue)
+
+lhGear (inventory, field) = sum (map ((item)->lhItemStat (item, field, 0), inventory))
+
+lhGuard (inventory, field, extra, filming) = min (3, lhGear (inventory, field) + extra + (if filming then 1 else 0))
+
+lhDownState (strength, dexterity, control, critical, hp, slots) =
+    if strength <= 0 then "Dead"
+    else if dexterity <= 0 then "Paralysed"
+    else if control <= 0 then "Lost"
+    else if critical then "Critical damage"
+    else if slots > 10 then "Overloaded"
+    else if hp <= 0 then "0 HP"
+    else ""
+
+lhUse (item) = lhItemStat (item, "Use", "Melee")
+
+lhKindOf (item) = if lhUse (item) == "Melee" then "melee" else "ranged"
+
+lhDistance (item) = if lhUse (item) == "Thrown" then 60 else if lhUse (item) == "Ranged" then 300 else 5
+
+lhWeaponAttack (rowName, die, kind, distance, tags) = custom
+{
+    Name = rowName
+    Damage = integer { value = 0  valuedice = lhAttack (die)  action = kind  reach = 5  range = distance  render = "d" + toString (die)  editable = none }
+    Tags = tags
+}
+
+lhWeapons (inventory) = filter ((item)->lhItemStat (item, "Damage", "") != "", inventory)
+
+lhAttacks (inventory) =
+    concat ([lhWeaponAttack ("Unarmed", 4, "melee", 5, "")],
+        map ((item)->lhWeaponAttack (item.Name, lhDieOf (lhItemStat (item, "Damage", "")), lhKindOf (item), lhDistance (item), lhItemStat (item, "Tags", "")), lhWeapons (inventory)))
+
+lhRitualUse (rowName, base) = custom
+{
+    Name = rowName
+    Cost = integer { value = 0  valuedice = lhRitual (base)  render = "d" + toString (base)  editable = none }
+}
+
+lhRitualBase (ritual) = lhDieOf (valueAt (ritual.data, "lhRitual.Stats.Cost", "d6"))
+
+lhRitualUses (rituals) = map ((r)->lhRitualUse (r.Name, lhRitualBase (r)), rituals)
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Attributes, Protection, Attacks] }
+
+    Investigator = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Background = string { description = "A profession or an archetype, with the gear that comes with it." }
+        Age = integer { default = 30  minvalue = 0 }
+        Pronouns = string {}
+        Style = string { description = "How you look and dress." }
+        Ideology = string { description = "What you believe in." }
+        'The Abyss Stares Back' = string { description = "What the weird has already shown you, or what you fear it will." }
+        Traits = string { description = "Character traits, habits and quirks." multiline = true }
+        Bonds = string { description = "Your tie to another investigator." multiline = true }
+        Connections = string { description = "Two people you can call on, and what they want." multiline = true }
+    }
+
+    Attributes = table
+    {
+        description = "Saves: roll d20 equal to or under the score. A 1 always succeeds, a 20 always fails."
+        tableLayout = layout { columns = 3  size = wide }
+        STR = integer { description = "Strength: physicality, brawn and toughness. Damage past HP comes off STR. At 0 you die." default = 10  minvalue = 0  maxvalue = 18  editable = live }
+        DEX = integer { description = "Dexterity: readiness, grace and precision. At 0 you are paralysed." default = 10  minvalue = 0  maxvalue = 18  editable = live }
+        CTRL = integer { description = "Control: willpower, charm and the weird. Stress past HP comes off CTRL. At 0 you are lost." default = 10  minvalue = 0  maxvalue = 18  editable = live }
+        'Max STR' = integer { default = 10  minvalue = 1  maxvalue = 18 }
+        'Max DEX' = integer { default = 10  minvalue = 1  maxvalue = 18 }
+        'Max CTRL' = integer { default = 10  minvalue = 1  maxvalue = 18 }
+        'STR save' = integer { description = "For physical power, endurance and resisting critical damage." value = Attributes.STR  valuedice = lhSave ("STR")  editable = none }
+        'DEX save' = integer { description = "For speed, subtlety, precision and getting away." value = Attributes.DEX  valuedice = lhSave ("DEX")  editable = none }
+        'CTRL save' = integer { description = "For the weird, luck, people, strain and resisting Fallout." value = Attributes.CTRL  valuedice = lhSave ("CTRL")  editable = none }
+    }
+
+    Protection = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        HP = integer { description = "Hit Protection: how well you avoid serious harm, physical or mental. Damage and Stress both come off it first." default = 'Max HP'  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Max HP' = integer { description = "Rolled on a d6 when you make the investigator." default = 3  minvalue = 1  maxvalue = 20 }
+        Armor = integer { description = "Taken off every hit: your gear's Armor plus any from Fallout, at most 3." value = lhGuard (Inventory, "Armor", 'Extra Armor', false)  editable = none }
+        Stability = integer { description = "Taken off every instance of Stress: your gear's Stability plus any from Fallout, plus 1 while filming the horror, at most 3." value = lhGuard (Inventory, "Stability", 'Extra Stability', Filming)  editable = none }
+        'Extra Armor' = integer { description = "Armor from Fallout or other sources than gear." default = 0  minvalue = 0  maxvalue = 3 }
+        'Extra Stability' = integer { description = "Stability from Fallout or other sources than gear." default = 0  minvalue = 0  maxvalue = 3 }
+        Cash = integer { description = "Dollars on hand. You start with 1d6 x 100." default = 0  minvalue = 0  editable = live }
+        Fatigue = integer { description = "Each Fatigue fills an inventory slot until you rest. A day Deprived adds one." default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#d4b106" }
+        Deprived = bool { description = "Lacking food, water, sleep or another critical need: no HP recovery." default = false  editable = live  indicator = "#e8913a" }
+        'Critical Damage' = bool { description = "Failed the STR save after damage past HP: you can only crawl, and die within the hour without aid." default = false  editable = live  indicator = "#555555" }
+        Filming = bool { description = "Watching the horror through a phone, camera or CCTV: +1 Stability. When Stress beats Stability, make a phone check." default = false  editable = live  indicator = "#3a7bd5" }
+        'Phone check' = integer { description = "Roll when Stress beats your Stability while you watch through a screen." value = 0  valuedice = lhPhoneCheck  render = "d6"  editable = none }
+        Initiative = integer { description = "A DEX save at the start of combat: pass and you act before the horrors, fail and you lose the first round." value = Attributes.DEX  valuedice = lhInitiative  editable = none }
+        'Slots used' = integer { description = "Out of 10: items (bulky ones take two), Rituals, Resonant Artifacts, Fallout, Conditions, Wounds and Fatigue. More than 10 drops HP to 0." value = lhUsedSlots (Inventory, Rituals, 'Resonant Artifacts', Fallout, Conditions, Wounds, Fatigue)  editable = none }
+        State = string { value = lhDownState (Attributes.STR, Attributes.DEX, Attributes.CTRL, 'Critical Damage', HP, 'Slots used')  visible = none  indicator = "#d64545" }
+        'Quick rest' = button
+        {
+            description = "A few moments in a safe place restore all HP, unless you are Deprived. Remove any Stressed condition yourself."
+            editable = live
+            onClick = updates
+            {
+                (root.Protection.HP) = if Deprived then HP else 'Max HP'
+            }
+        }
+        'Night of rest' = button
+        {
+            description = "A full night's sleep somewhere safe clears Fatigue and restores HP, unless you are Deprived."
+            editable = live
+            onClick = updates
+            {
+                (root.Protection.Fatigue) = if Deprived then Fatigue else 0
+                (root.Protection.HP) = if Deprived then HP else 'Max HP'
+            }
+        }
+        'Medical care' = button
+        {
+            description = "Medical attention or an extended rest restores lost STR, DEX and CTRL and ends critical damage. Remove healed Wounds yourself."
+            editable = live
+            onClick = updates
+            {
+                (root.Attributes.STR) = Attributes.'Max STR'
+                (root.Attributes.DEX) = Attributes.'Max DEX'
+                (root.Attributes.CTRL) = Attributes.'Max CTRL'
+                (root.Protection.'Critical Damage') = false
+            }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Attacks always hit: roll the weapon die and take off the target's Armor. Unarmed is d4. The roll asks if the attack is impaired (d4) or enhanced (d12)."
+        tableLayout = layout { size = wide }
+        source = lhAttacks (Inventory)
+        singular = "Attack"
+        editable = none
+        valueType = lhWeaponAttack
+    }
+
+    Inventory = list
+    {
+        description = "Ten slots: one in each hand, two on the body and six in a bag. Bulky items take two."
+        tableLayout = layout { size = wide }
+        source = secondary.Items
+        singular = "Item"
+        editable = character
+    }
+
+    Rituals = list
+    {
+        description = "Each Ritual fills a slot. Using one costs Stress, usually d6; push it up the dice chain for a stronger effect."
+        source = secondary.Rituals
+        singular = "Ritual"
+        editable = character
+    }
+
+    'Ritual Costs' = list
+    {
+        description = "Roll a Ritual's Stress cost. In combat the Ritual deals the same amount as damage."
+        source = lhRitualUses (Rituals)
+        singular = "Ritual"
+        editable = none
+        valueType = lhRitualUse
+    }
+
+    'Resonant Artifacts' = list
+    {
+        description = "Strange objects with an activation and an effect. Each fills a slot."
+        source = secondary.'Resonant Artifacts'
+        singular = "Resonant Artifact"
+        editable = character
+    }
+
+    Fallout = list
+    {
+        description = "What the horrors have changed in you. Each fills a slot for good; ten and you are lost."
+        source = secondary.Fallout
+        singular = "Fallout"
+        editable = character
+    }
+
+    Conditions = list
+    {
+        description = "Stressed, Frightened, Bleeding and the like. Each fills a slot until a rest in a safe place clears it."
+        source = secondary.Conditions
+        singular = "Condition"
+        editable = character
+    }
+
+    Wounds = list
+    {
+        description = "Failed a STR save after damage past HP: a lasting injury that fills a slot until it heals with medical care."
+        singular = "Wound"
+        editable = live
+        valueType = nameAndDescription
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+lhHorror = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, 'Horror Attacks']
+        filters = [filter { name = "Group" prefix = "" filter = Stats.Group }]
+        sortedBy = sort { prefix = "" sort = Stats.Group }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        STR = integer { description = "Physical power. Damage past HP comes off it; 0 kills." default = 10  minvalue = 0  editable = live }
+        DEX = integer { description = "Speed and precision." default = 10  minvalue = 0  editable = live }
+        CTRL = integer { description = "Will and weirdness. Also its morale." default = 10  minvalue = 0  editable = live }
+        HP = integer { description = "3 is average, 6 sturdy, 10 or more a serious threat." default = 4  minvalue = 0  editable = live  indicator = "#d64545" }
+        Armor = integer { default = 0  minvalue = 0 }
+        Stability = integer { default = 0  minvalue = 0 }
+        'STR save' = integer { value = STR  valuedice = lhSave ("STR")  editable = none }
+        'DEX save' = integer { value = DEX  valuedice = lhSave ("DEX")  editable = none }
+        'CTRL save' = integer { description = "Also its morale: at the first casualty, at half its number, and for a lone foe at 0 HP." value = CTRL  valuedice = lhSave ("CTRL")  editable = none }
+        Group = string { description = "Such as Horror, The Bureau or NPC." }
+        'Critical Damage' = bool { default = false  editable = live  indicator = "#555555" }
+        Initiative = integer { description = "Horrors act after the investigators who passed their DEX save." value = 0  valuedice = lhHorrorTurn  render = "After"  editable = none }
+        State = string { value = if STR <= 0 then "Dead" else if HP <= 0 then "0 HP" else ""  visible = none  indicator = "#d64545" }
+    }
+    'Horror Attacks' = list
+    {
+        description = "Each rolls its die minus the target's Armor (or Stability for Stress)."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Attack" }
+            Die = string { description = "The damage or Stress die, such as d6." default = "d6" }
+            Harm = string { description = "Damage comes off HP then STR; Stress off HP then CTRL." keys = ["Damage", "Stress"] }
+            Tags = string { description = "Such as blast, non-lethal or piercing." }
+            Ranged = bool { default = false }
+            Roll = integer { default = 0  valuedice = lhHarm (lhDieOf (Die), Harm == "Stress")  render = if Die == "" then "d6" else Die  action = if Ranged then "ranged" else "melee"  reach = 5  range = 300  editable = none }
+        }
+    }
+    Abilities = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { multiline = true }
+        'On Critical Damage' = string { description = "What happens when it deals critical damage, on top of the Wound." multiline = true }
+    }
+}
+
+lhItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Gear", "Weapon", "Protection", "Explosive", "Pharmaceutical"] }
+        Damage = string { description = "Weapon die, such as d6. Leave empty for items that don't attack." default = "" }
+        Use = string { description = "Melee, ranged or thrown." keys = ["Melee", "Ranged", "Thrown"] }
+        Armor = integer { default = 0  minvalue = 0  maxvalue = 3 }
+        Stability = integer { default = 0  minvalue = 0  maxvalue = 3 }
+        Bulky = bool { description = "Takes two slots." default = false }
+        Tags = string { description = "Such as blast, non-lethal, loud or discreet." }
+        Cost = string { description = "In dollars." }
+    }
+}
+
+lhRitual = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Cost" prefix = "" filter = Stats.Cost }]
+    }
+    Stats = table
+    {
+        Cost = string { description = "The Stress die it costs to use. Blood Rituals cost damage instead." keys = ["d6", "d8", "d10", "d12", "Blood"] }
+    }
+}
+
+lhFallout = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/liminal/fallout.svg"
+        filters = [filter { name = "Source" prefix = "" filter = Stats.Source }]
+    }
+    Stats = table
+    {
+        Source = string { description = "The horror or scenario it comes from." }
+    }
+}
+
+lhCondition = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/liminal/condition.svg" }
+    Stats = table
+    {
+        Instances = integer { description = "Taken more than once, it fills a slot each time." default = 1  minvalue = 1  maxvalue = 10  editable = live }
+    }
+}
+
+lhArtifact = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/liminal/artifact.svg" }
+    Stats = table
+    {
+        Activation = string { description = "How to use it, usually as part of an action." multiline = true }
+        Effect = string { multiline = true }
+    }
+}
+
+lhBackground = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Background", "Archetype"] }
+        Gear = string { description = "What an investigator with this start takes." multiline = true }
+    }
+}
+
+lhDoomStage (filled) =
+    switch filled
+    case 0 then "Not yet begun"
+    case 1 then "Doom 1: Calm before the storm"
+    case 2 then "Doom 2: Omens"
+    case 3 then "Doom 3: The plot thickens"
+    case 4 then "Doom 4: The horror exposed"
+    case 5 then "Doom 5: Nowhere to hide"
+    else "Doom: No turning back"
+
+lhEncounterText (roll) = if roll == 1 then "An encounter, now" else if roll <= 3 then "Signs, an omen or a clue" else "Nothing happens"
+
+lhEncounterDie = ([1d6], ((baseline, throws)->{
+    Text = toString (first (first (throws).rolls)) + ": " + lhEncounterText (first (first (throws).rolls))
+    Value = first (first (throws).rolls)
+}))
+
+lhTensionLeft (pool, total) = pool - total
+
+lhTensionResult (pool, start, total) =
+{
+    Text = (if lhTensionLeft (pool, total) <= 0 then "Encounter! " else "") + "Rolled " + toString (total) + ": tension " + toString (pool) + " to " + toString (max (0, lhTensionLeft (pool, total)))
+    Value = total
+    Outcome = if lhTensionLeft (pool, total) <= 0 then "Failure" else ""
+    Push = ([dice { number = 0  sides = 6 }], ((b, t)->{ Text = "Tension pool set to " + toString (if lhTensionLeft (pool, total) <= 0 then start else lhTensionLeft (pool, total)) }))
+    PushLabel = if lhTensionLeft (pool, total) <= 0 then "Reset the pool" else "Record it"
+    PushSets = [{ Field = "lhCase.Encounters.Tension Pool"  Value = if lhTensionLeft (pool, total) <= 0 then start else lhTensionLeft (pool, total) }]
+}
+
+lhTensionDie (pool, start) = ([dice { number = 1  sides = 6  explode = 6 }], ((baseline, throws)->lhTensionResult (pool, start, sum (first (throws).rolls))))
+
+lhVoidcrawlEntry (roll) =
+    switch roll
+    case 1 then "Day encounter"
+    case 2 then "Clue"
+    case 3 then "Omen"
+    case 4 then "Setback"
+    case 5 then "Horror"
+    else "Night encounter"
+
+lhVoidcrawlCap (level) = if level == 1 then 3 else if level == 2 then 2 else if level == 3 then 4 else 6
+
+lhVoidcrawlResult (roll, level) =
+{
+    Text = toString (roll) + ": " + (if roll > lhVoidcrawlCap (level) then "Nothing happens" else lhVoidcrawlEntry (roll))
+    Value = roll
+}
+
+lhVoidcrawlRoll = ([1d6], ((baseline, throws)->lhVoidcrawlResult (first (first (throws).rolls), asked)))
+
+lhVoidcrawl = ask ("Results used", ["Night or danger: all", "Day: 1 to 3", "Descent level 1: 1 to 2", "Descent level 2: 1 to 4"], 0, lhVoidcrawlRoll)
+
+lhCase = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/liminal/case.svg"  important = [Doom, Encounters] }
+    Case = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Status = string { keys = ["Open", "Solved", "Gone cold", "Doomed"]  editable = live }
+        Location = string {}
+        Horror = string { description = "What is really behind it." }
+        Premise = string { description = "What brings the investigators in." multiline = true }
+    }
+    Doom = table
+    {
+        description = "What happens if nobody acts. Fill a segment when the horror's plans move on."
+        tableLayout = layout { columns = 2  size = wide }
+        'Doom Clock' = clock { segments = 6  editable = live }
+        Stage = string { value = lhDoomStage (max (0, 'Doom Clock'.realvalue))  editable = none }
+        'Doom 1' = string { description = "Calm before the storm: the investigators arrive, the plot hidden." multiline = true }
+        'Doom 2' = string { description = "Omens: the strange shows itself, but can still be explained away." multiline = true }
+        'Doom 3' = string { description = "The plot thickens: more weirdness, people go missing, places change." multiline = true }
+        'Doom 4' = string { description = "The horror exposed: the threat and the stakes become clear." multiline = true }
+        'Doom 5' = string { description = "Nowhere to hide: the horror comes for the investigators." multiline = true }
+        'Doom 6' = string { description = "No turning back: the horror's plan comes to pass." multiline = true }
+    }
+    Encounters = table
+    {
+        description = "Roll when an exploration turn passes or the investigators draw attention."
+        tableLayout = layout { columns = 3  size = wide }
+        Procedure = string { keys = ["Encounter Die", "Tension Die", "Voidcrawl"]  editable = live }
+        'Encounter Die' = integer { description = "d6: 1 an encounter, 2 to 3 signs or an omen, 4 to 6 nothing." value = 0  valuedice = lhEncounterDie  render = "d6"  editable = none }
+        Voidcrawl = integer { description = "d6 on the voidcrawl table; by day or near the surface only the low results count." value = 0  valuedice = lhVoidcrawl  render = "d6"  editable = none }
+        'Tension Pool' = integer { description = "Counts down to an encounter." default = 20  minvalue = 0  editable = live }
+        'Tension Start' = integer { description = "20 is usual; 10 to 15 keeps it tense, 25 or more makes a slow burn." default = 20  minvalue = 1 }
+        'Tension Die' = integer { description = "d6 off the pool, rolling again on a 6. At 0 an encounter happens and the pool resets." value = 0  valuedice = lhTensionDie ('Tension Pool', 'Tension Start')  render = "d6"  editable = none }
+        'Reset Tension' = button
+        {
+            editable = live
+            onClick = updates
+            {
+                (root.Encounters.'Tension Pool') = 'Tension Start'
+            }
+        }
+    }
+    Clues = list { singular = "Clue"  editable = live  valueType = nameAndDescription }
+    'Key People' = list { description = "Each with a description, a goal and a secret." singular = "Person"  editable = live  valueType = nameAndDescription }
+    'Case Fallout' = list { description = "Fallout made for this case's horror." singular = "Fallout"  editable = character  valueType = nameAndDescription }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+lhVehicleState (hp) = if hp <= 0 then "Totaled" else ""
+
+lhVehicle = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/liminal/vehicle.svg"  important = [Vehicle] }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { description = "Such as station wagon, pickup or motorbike." }
+        HP = integer { description = "At 0 the vehicle is totaled, harming those in and around it." default = 'Max HP'  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Max HP' = integer { default = 6  minvalue = 1 }
+        Armor = integer { default = 0  minvalue = 0  maxvalue = 3 }
+        Seats = integer { default = 4  minvalue = 1 }
+        'Ram Damage' = string { description = "Damage depends on the target and the speed; start at d6." default = "d6" }
+        Ram = integer { value = 0  valuedice = lhAttack (lhDieOf ('Ram Damage'))  action = "melee"  reach = 5  render = 'Ram Damage'  editable = none }
+        State = string { value = lhVehicleState (HP)  visible = none  indicator = "#555555" }
+    }
+    Storage = list
+    {
+        description = "Extra items kept in the vehicle, out of reach while you are away from it."
+        source = secondary.Items
+        singular = "Item"
+        editable = character
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+lhNameSetting = nameSetting
+{
+    name = "Liminal places"
+    characters = generator { library = "Liminal places" variant = "Investigator" }
+    creatures = [generator { library = "Liminal places" variant = "Horror" }, generator { library = "Liminal places" variant = "Investigator" }]
+    Location = [generator { library = "Liminal places" variant = "Place" }, generator { library = "Liminal places" variant = "Town" }]
+    Factions = generator { library = "Liminal places" variant = "Group" }
+    Cases = generator { library = "Liminal places" variant = "Case" }
+    Vehicles = generator { library = "Liminal places" variant = "Vehicle" }
+}
+
+LiminalHorror = system
+{
+    hints = [
+        hint
+        {
+            title = "Making an investigator"
+            topic = "Getting started"
+            text = ["Roll 3d6 for STR, DEX and CTRL (swap two if you like) and a d6 for HP. Take a smartphone, 1d6 x 100 dollars, and a background or archetype from the library with its gear. Ten inventory slots hold everything, including Fallout, Wounds and Conditions."]
+        },
+        hint
+        {
+            title = "Saves"
+            topic = "Play"
+            text = ["Roll only when the outcome is risky: d20 equal to or under STR, DEX or CTRL. A 1 always succeeds, a 20 always fails. The one most at risk rolls."]
+        },
+        hint
+        {
+            title = "Damage and Stress"
+            topic = "Combat"
+            text = ["Attacks always hit: roll the weapon die minus the target's Armor; Stress dice go minus Stability. Both come off HP first. Damage past HP comes off STR and calls for a STR save against a Wound; Stress past HP comes off CTRL and calls for a CTRL save against Fallout."]
+        },
+        hint
+        {
+            title = "Rituals"
+            topic = "Play"
+            text = ["A Ritual costs Stress, usually d6. Push it up the dice chain for more effect. In combat it deals the Stress it cost as damage. The Ritual Costs list on the sheet rolls it."]
+        },
+        hint
+        {
+            title = "Who acts first"
+            topic = "Initiative"
+            text = ["At the start of combat each investigator rolls Initiative, a DEX save: Ready acts before the horrors, Too slow loses the first round. After that investigators act, then horrors."]
+        },
+        hint
+        {
+            title = "Cases"
+            topic = "Getting started"
+            text = ["Make a Case for each scenario: its Doom Clock, the encounter procedure (Encounter Die, Tension Die or Voidcrawl), clues, key people and its own Fallout."]
+        }
+    ]
+    distanceUnit = "ft"
+    characters = characterTable
+    creatures = lhHorror
+    Items = lhItem
+    Rituals = lhRitual
+    Fallout = lhFallout
+    Conditions = lhCondition
+    'Resonant Artifacts' = lhArtifact
+    Backgrounds = lhBackground
+    Cases = lhCase
+    Vehicles = lhVehicle
+    secondaryTypes = ["Items", "Rituals", "Resonant Artifacts", "Fallout", "Conditions"]
+    otherLibararyTypes = ["Backgrounds", "Item Tags"]
+    extraEntityTypes = [entityTypeDescription ("Cases", "case", false, "/systems/liminal/case.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/liminal/vehicle.svg", ["Items"])]
+    entityTypeNames = [entityTypeName ("Creature", "Horror", "Horrors")]
+    description = "Liminal Horror: modern folk and cosmic horror on Cairn's rules, with d20 roll-under saves for STR, DEX and CTRL, attacks that always hit, Stress and Fallout, Rituals and ten inventory slots"
+    initiativeCompare (item1, item2) = compare (lhInitiativeRank (item1), lhInitiativeRank (item2))
+    lowRollsAreLucky = [20]
+    quickdice = [1d20, 1d4, 1d6, 1d8, 1d10, 1d12]
+    cssFiles = ["/systems/liminal/liminal.css"]
+    libraries = ["/systems/liminal/liminal.json", "/systems/names/liminal.json", "/systems/names/cosmic.json"]
+    nameSettings = [lhNameSetting, cosmicHorrorNameSetting]
+}
