@@ -3,6 +3,9 @@
 ## The game
 Knave is an old-school dungeon and wilderness game. Characters have no classes: six ability bonuses, two careers and what they carry. Treasure brought home is experience. The GM describes a dangerous world and asks for rolls only when an action is risky and can't be settled by thinking it through.
 
+## Making a character
+Every ability starts at 0; spread 3 points among them. Roll a d6 for max HP and 3d6 x 10 coins, pick or roll two careers and take their items, buy gear within the item slots, and pick traits. The creation wizard (Character (wizard) in the add menu) follows these steps.
+
 ## Checks
 Roll **d20 plus the ability bonus** (0 to 10) against **11 plus a difficulty** of 0 to 10, 5 when unsure (so 16). Against a creature, the difficulty is its matching ability, or its level. Each **advantage** is +5 and each **disadvantage** -5; they cancel out. The check roll asks the net advantages (+1, -1, ...) and the difficulty. A career that fits gives +5 outside combat.
 
@@ -27,7 +30,7 @@ Max HP starts at a d6. Once HP is gone, every further point of damage fills an *
 A **spellbook** holds one spell. A character can cast up to **INT spells a day**, and each book once a day. Spell power grows with INT; as a guide, damage spells deal INT × d6. Targets may resist with WIS. **Relics** grant blessings while carried, at most CHA active.
 
 ## Levels
-XP comes from treasure brought back to safety: 2,000 for level 2, doubling each level to 500,000 for level 10. On a new level, add 1 to three different abilities and use the **HP reroll** (level × d6; if not higher than the old max, the max goes up by 1).
+XP comes from treasure brought back to safety: 2,000 for level 2, doubling each level to 500,000 for level 10. On a new level, add 1 to three different abilities and use the **HP reroll** (level × d6; if not higher than the old max, the max goes up by 1). The Level up wizard shows above the sheet while XP has reached a level not yet taken: it rolls the HP reroll and checks the three raises, one level at a time.
 
 ## Hirelings and morale
 Hirelings cost 300 coins a month, carry 10 slots and avoid danger; mercenaries fight. Monsters and hirelings check **morale** on 2d6: above their Morale they break and flee. Companions never check morale; a character can have at most CHA companions in a lifetime.
