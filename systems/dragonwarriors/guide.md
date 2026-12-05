@@ -17,6 +17,7 @@ Dragon Warriors (Dave Morris and Oliver Johnson; revised edition 2008, now publi
 - Missiles ignore Defence: roll d20 under Attack with modifiers for range, light, cover and moving targets (asked as one number). The bypass die and AF work the same way.
 - Shields: against a melee blow that hits and gets through (or a critical), a 1 on d6 deflects it. No use against missiles.
 - The attack roll asks the target's Defence and Armour Factor. Left empty, it shows what Defence the roll would beat, so the gamemaster can judge.
+- In a session, attacks resolve on the battlemap: the attack roll already holds the bypass and the weapon's damage, so a hit brings the damage ready to apply (none when the armour holds), and it comes off Health Points. The gamemaster rolls the shield's d6 when it matters.
 
 ## Magic, evasion and stealth
 

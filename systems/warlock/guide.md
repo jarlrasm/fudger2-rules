@@ -18,6 +18,7 @@ Warlock! is grim, comic British fantasy in the manner of old gamebooks: rat catc
 - A winning total at least three times the loser's is a mighty strike: double damage.
 - Armour rolls its die against each hit (light 1d3, modest 1d6, heavy 2d6) and takes that off the damage, but a hit always costs at least 1 Stamina. The Armour roll asks the damage and says how much Stamina is lost.
 - At 0 Stamina or below the victim rolls d6, adds the Stamina below zero, and reads the critical table for the damage type (crushing, piercing, slashing or blast). 10 or more is death; lower results are lasting injuries, written in Conditions.
+- In a session, attacks resolve on the battlemap: the attack (with its damage dice) and the target's defence (a weapon skill, Dodge, or a creature's Defend or Test) roll without asking, and the higher total wins. A hit brings the damage ready to apply, doubled for a mighty strike, and it comes off Stamina; the gamemaster rolls the target's Armour roll and takes it off first. When the defender wins a melee exchange it strikes back with its own attack.
 - Creatures have one weapon skill for fighting and one Skill for everything else, a number of actions per round, and their weapon and armour dice.
 
 ## Magic

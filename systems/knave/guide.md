@@ -17,6 +17,7 @@ Roll **d20 plus the ability bonus** (0 to 10) against **11 plus a difficulty** o
 - A round is a move (40') and an action.
 - **Attacks**: melee d20 + STR, ranged d20 + WIS (-5 while in melee), against the target's **AC** (11 + armour points). Monsters, hirelings and NPCs add their level. A **natural 1 breaks the weapon**. A total of **21 or more** also allows a free maneuver (disarm, trip, push).
 - **Damage**: the weapon die (punch d2). A **power attack** rolls the damage dice twice and breaks the weapon. A **sneak attack** on an unaware foe always hits and does **direct damage**, and its damage roll is tripled. Fire also does direct damage, without the tripling.
+- In a session, attacks resolve on the battlemap: the attack is judged against the target's AC, a hit asks the attacker for the damage roll, and the damage comes off the target's HP; past 0 HP each point adds a Wound.
 - **Armour**: seven pieces (gambeson, helmet, shield, mail, breastplate, arm and leg plate), one armour point and one slot each, so AC 18 at most.
 
 ## Hit points and wounds

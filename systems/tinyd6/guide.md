@@ -18,6 +18,8 @@ Everyone rolls 2d6 for **initiative**, highest first, ties to the players. Each 
 - **Focus**: your next attack or test succeeds on 4, 5 or 6 (the prompt starts at 4 while Focused is ticked). It lasts until you use it or the fight ends; untick it after.
 - **Move** about 25 feet, or make another **Test**.
 
+In a session, attacks resolve on the battlemap: a hit (any die on 5 or 6) takes 1 Hit Point from the target, which the GM can change before applying it. An evading character defends with Evade, and a success makes the attack miss.
+
 Light melee weapons reach the next square (5 ft), heavy melee 10 ft; ranged weapons use the range written on the weapon (150 ft if none).
 
 ## Hit Points and rest

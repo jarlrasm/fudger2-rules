@@ -24,6 +24,7 @@ Troika! is science-fantasy in the New Wave style: travellers from every corner o
 - **Hit someone**: roll versus; the winner deals damage, either side can win. **Shoot**: versus the target's Skill or dodge; cover adds +1 to +6 to their roll. Unaware targets: the attacker rolls under instead, and +2 damage.
 - **Damage**: d6 on the weapon's chart, plus bonuses (Luck test +2, unaware +2, opponent fumbled +1, off your feet -2), minus the target's Armour (light 1, modest 2, heavy 3, shield +1), never below 1. Mace, polearm, fusil and pistolet ignore one point of armour. The damage rolls ask for the bonus and the Armour.
 - **Double six** on an attack is a Mighty Blow: it wins and deals double damage (use the Mighty Blow roll). Both rolling it: a clinch that breaks both weapons. **Double one**: a fumble, and the other side adds 1 to its damage roll.
+- In a session, attacks resolve on the battlemap: attack and defence roll versus without asking, the higher total wins (the defender rolls Versus or a weapon's Attack). A win asks the attacker for the damage roll, doubled on a Mighty Blow, and it comes off Stamina. When the defender wins, it deals its damage with its own attack.
 - **0 Stamina**: Test your Luck to survive; failing means dying at the next End of the Round. Below 0: dead.
 
 ## Enemies

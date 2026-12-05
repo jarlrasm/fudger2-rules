@@ -29,6 +29,7 @@ Each Feat can be used once per attack. Roll its save as you use it; on a failure
 ## Damage
 - Damage comes off **GD** first. A hit that leaves exactly **0 GD** gives a **Scar**: roll the die that caused it again and look it up (low results cost SPI or VIG, middle ones CLA, many raise a low Max GD, 11 dooms you for the Season).
 - Damage past GD comes off **VIG** and is a **Wound**. Losing **half or more of your VIG in one hit** is a **Mortal Wound**: down and dying, dead within the hour unless tended (the sheet shows the threshold). VIG taken to 0 by a wound is **Slain**.
+- In a session, attacks resolve on the battlemap: they always hit, so the attack roll is the damage, ready to apply. Applying it takes off the target's Armour (unless the roll already did) and GD, and what goes past GD comes off VIG, marking a Wound, a Mortal Wound for half or more of the VIG, or Slain at 0.
 - Foes check **morale** with a SPI save when wounded or when their side has lost half its number.
 
 ## Rest and recovery

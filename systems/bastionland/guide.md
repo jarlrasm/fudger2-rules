@@ -22,6 +22,7 @@ When a fight starts, Call for initiative: each Debtor rolls a DEX save. Those wh
 - Damage comes off **HP** first. HP is how well you avoid harm, not health.
 - A hit that leaves the target at **exactly 0 HP** gives a **Scar**: the damage dealt is the row on the book's Scars table. The damage roll names the row. Write the Scar on the sheet; some change Max HP (the Max HP roll rerolls a d6 and keeps the higher).
 - Damage past 0 HP comes off **STR**, and the target saves STR (with the new score) or takes **Critical Damage**: it can only crawl until an ally tends it and it rests, and dies within the hour if left untended. Monsters with Critical Damage are dead or out.
+- In a session, attacks resolve on the battlemap: they always hit, so the attack roll is the damage, ready to apply. Applying it takes off the target's Armour (unless the roll already did) and HP, and what goes past 0 HP comes off STR; the Conductor calls for the STR save against Critical Damage.
 - STR 0 is death, DEX 0 paralysis, CHA 0 delirium.
 
 ## Rest

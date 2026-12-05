@@ -19,6 +19,7 @@ Call for a **save** only when the outcome is uncertain and risky: **d20 equal to
 - **Stress** attacks work the same way, minus Stability.
 - **Damage past HP** comes off **STR**; the target makes a STR save or takes **critical damage**: a **Wound** that fills an inventory slot, and the victim can only crawl and dies within the hour without aid. Horrors may have extra effects on critical damage.
 - **Stress past HP** comes off **CTRL**; the investigator makes a CTRL save or takes **Fallout**. A mundane source may give the **Stressed** condition instead (+1 to each later Stress until a rest).
+- In a session, attacks resolve on the battlemap: they always hit, so the attack roll is the damage or Stress, ready to apply. Applying it takes off the target's Armor or Stability (unless the roll already did) and HP; damage past 0 HP comes off STR and Stress off CTRL, and the gamemaster calls for the save.
 - STR 0 is death, DEX 0 paralysis, CTRL 0 means the investigator is lost to the horrors.
 - Horrors check morale with a CTRL save at their first casualty and at half their number; a lone foe at 0 HP. Retreating needs a DEX save and somewhere safe to go.
 
