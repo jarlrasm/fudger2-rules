@@ -642,6 +642,8 @@ rulesetConfiguration =
 
 `important = [...]` in the same block lists the fields shown in the compact "important only" view (the session sidebar) for entities that have not marked their own. Name tables (`Combat`) or single rows (`Combat.HP`). Pick what matters most in combat, e.g. `rulesetConfiguration = { important = [Combat, Attributes, Conditions] }`. Fields among them that are `editable = live` can be edited in that view.
 
+`kind = <expr>` in the same block names what the entity is, such as a race, ancestry or creature type: `kind = Class.Race`. When the gamemaster makes a token unknown to players on a battlemap, its label starts as this text, so players see "Dwarf" instead of the name. Without it the label starts empty and players see "Unknown".
+
 ### Wizards
 
 `wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "Character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button in a bar above the sheet for as long as `available` is true, such as a level up wizard.
