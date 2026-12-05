@@ -85,7 +85,7 @@ Summary = "{natural + bonus} vs DC {dc}"
 Attack = "Attack {withSign (bonus)}"
 ```
 
-`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`.
+`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`. A `{` that doesn't start a whole expression closed by `}`, such as the one in `"use { here"`, stays in the text as it is, and so does a `{` followed by a quote.
 
 ### Defining functions
 
@@ -117,7 +117,7 @@ weaponDamage ("2d6", magical = true)        // "2d6 slashing magic"
 weaponDamage (magical = true, dice = "1d8") // named, in any order
 ```
 
-A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
+A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, including those called through a record (`Combat.attack (target = 15)`) and local functions in a `let`, but not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
 
 ### Name resolution
 
@@ -330,7 +330,7 @@ When an attack is used on a token in a running session, Fudger can carry it thro
 - `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
 - `opposedRolls = true` in `rulesetConfiguration`: attacks on this target and its defences roll without asking for a difficulty, and `combatOutcome` compares the two rolls. Fudge uses it.
 - `automaticDamage = <expr>` in the attacker's `rulesetConfiguration`: the damage of a hit, worked out without a damage roll, from `outcome` and `degree` (the `Degree` of the outcome). The gamemaster sees it ready to apply and can change it. Fudge: `automaticDamage = max (1, degree)`.
-- `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. `attack.Against` is the target's `defence`, or `""` when it has none, for judging a roll made without it (descending AC: hit when the AC the roll reaches is at or below `attack.Against`). Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
+- `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. `attack.Against` is the target's `defence`, or `""` when it has none, for judging a roll made without it (descending AC: hit when the AC the roll reaches is at or below `attack.Against`). When the roll had no outcome of its own, the gamemaster's pop-up has already judged it as Value at or over `Against`, and `attack.Judged` is true: judge it yourself where that rule doesn't fit. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
 - The damage roll is the attack row's rolled field named like "Damage", else its other rolled field that is not a defence, else dice written in a "Damage" text. When it `ask`s with named levels, the level matching the confirmed outcome is picked.
 
 ```
@@ -837,7 +837,7 @@ skill (base) = custom
 Skills = table { Climb = skill (20)  Dodge = skill (Characteristics.DEX.Value / 2) }
 ```
 
-Arguments are worked out where the field ends up, so they can refer to the sheet. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls.
+Arguments are worked out where the field ends up, so they can refer to the sheet. A template's parameters can have defaults and be named, as for any function: with `skill (base, extra = 5) = custom { … }`, `Climb = skill (20)` and `Swim = skill (extra = 2, base = 10)` are both fields. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls.
 
 A template's `description` can be built from its parameters by adding texts, as in `named (what) = integer { description = "How good you are at " + what }`; it must still come out as plain text once the arguments are filled in.
 
@@ -898,7 +898,7 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 
 ### Checks
 
-A check is a rule the sheet must keep that relates several fields, with the message to give when it doesn't: mana at most its maximum, at most two stances ticked, stress no higher than the trauma threshold. Put `checks` on any table, `custom` group, field, field type or ruleset:
+A check is a rule the sheet must keep that relates several fields, with the message to give when it doesn't: mana at most its maximum, at most two stances ticked, stress no higher than the trauma threshold. Put `checks` on any table, `custom` group, field, field type or ruleset, or on the `custom` row type of a `keyvalues` or `list` section, where every row is checked:
 
 ```
 Mana = table
