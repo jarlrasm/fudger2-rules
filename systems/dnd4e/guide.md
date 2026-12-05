@@ -18,7 +18,7 @@ Tactical fantasy on a grid of 5-foot squares. Heroes have roles (controller, def
 - **Healing surges**: each restores the surge value (a quarter of max HP). **Second wind** spends one as a standard action once per encounter and gives +2 to all defenses until the hero's next turn.
 - **Death saving throws** while dying: under 10 is a failure (three before a rest kill), 10-19 nothing, 20 or more spends a surge and the hero wakes.
 - **Conditions** in the Conditions block: dazed (one action), stunned (none), prone (-2 to attack, grants combat advantage to melee), slowed (speed 2), immobilized, restrained, weakened (half damage), marked (-2 to attacks that leave out the marker), ongoing damage at the start of each turn until saved.
-- In a session, an attack on a token still asks for the target's defense (AC, Fortitude, Reflex or Will, as the power says; leave it blank when only the gamemaster knows it). The gamemaster confirms the hit, the attacker rolls damage (a critical hit is maximum damage plus any crit dice, so edit the amount), and applying it takes temporary hit points first, then hit points, down to minus the bloodied value.
+- In a session, an attack on a token asks only for the situational modifier: the target's defense comes from its sheet, the one the power's or monster attack's Defense names (AC for a basic attack). When the attacker can't see the target's sheet, or the power names no defense, the gamemaster compares the total with the right defense. The gamemaster confirms the hit, the attacker rolls damage (a critical hit is maximum damage plus any crit dice, so edit the amount), and applying it takes temporary hit points first, then hit points, down to minus the bloodied value.
 
 ## Rests and milestones
 
