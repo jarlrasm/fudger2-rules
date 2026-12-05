@@ -13,6 +13,7 @@ Hungry and Thirsty, Angry, Tired, Injured, Sick and Dead. Injured and Sick take 
 
 ## Conflicts
 Fights, chases, arguments and journeys are conflicts. Each side rolls for **disposition** (an ability plus a skill, plus successes), then scripts three actions a round: Attack (versus Defend), Defend (restore disposition), Feint (beats Attack) and Maneuver (impede or gain position). A side at 0 disposition loses; the winner pays a compromise depending on how much disposition it lost. Weapons give bonus dice or successes to particular actions.
+- In a session, an attack on a token is the Attack action and rolls without an obstacle. The GM can let the target Defend with Health (Nature for an animal), or any ability its player picks: the successes over the defence come off the target's Disposition. An attack nobody defends against, as against a Feint or Maneuver, takes off all its successes. Add or take off successes for weapons first.
 
 ## The mission
 Each session is the GM's turn (a mission with obstacles: animals, weather, wilderness, mice) followed by the players' turn, where checks buy recovery, research and personal business.

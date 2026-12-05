@@ -18,6 +18,7 @@ Spend a plot point to add another die to the total, keep an extra effect die, or
 
 ## Stress and complications
 The winner's effect die becomes **stress** (physical, mental or emotional) on the loser, or steps up stress already there. Stress stepped past d12 **takes the character out**. Complications are dice the GM adds to opposing pools until recovered.
+- In a session, attacks and defences roll without a difficulty. The GM can let the target defend with any of its skills or pool traits; the attack must beat the defence's total (ties hold), and beating it by 5 or more is heroic and steps the effect die up. The effect die becomes physical stress without a damage roll: it replaces smaller stress, or steps up stress as big or bigger, and past d12 the target is out. Move it to mental or emotional stress by hand when it fits better.
 
 ## Turn order
 No initiative: the GM picks who starts, and each character picks who acts next.

@@ -24,6 +24,7 @@ Judge edges generously and narratively. A losing Lord should change the contest:
 Combat runs in short exchanges. Everyone says what they intend, then the GM narrates. Armed and ranged fights are Warfare against Warfare; wrestling is Strength; a psychic duel is Psyche. Endurance decides who tires first in a long fight. The highest Warfare takes the lead (the sheet's Initiative).
 
 Wounds are a word, not points: Winded, Wounded, Badly wounded, Incapacitated, Dying. Mark them in Condition, with Fatigued for a Lord worn down. Lords heal quickly; Endurance and powers such as Umbra make it faster. **Recover** heals one step after a rest; **Full recovery** after a long one.
+- In a session, contests on the battlemap compare values without asking the opposing value. The GM can let the target answer with Armed combat, Wrestling or a psychic attack (Warfare, Strength or Psyche for others); the higher value wins and a stalemate holds. A win makes the target's Wounds one step worse, two for a clear win (10 or more) and three for an overwhelming one (25 or more), up to Dying (Dead for others).
 
 ## Powers
 

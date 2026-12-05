@@ -21,6 +21,7 @@ A broom adds its bonus (usually to Flight) while the character is riding it; tic
 
 ## Fights and harm
 Fights and duels are contested rolls, usually Fight or a spell against Fight, Flight or a counter-spell. There are no hit points: the GM says how a character is hurt, scared or cursed, what it makes harder, and when they are out of the scene. The school's nurse, strengths and the story decide how they recover.
+- In a session, attacks and defences roll without a difficulty. The GM can let the target defend with a stat roll (Fight, Flight, Grit and the rest), picked by its player; the higher total wins and a tie holds. A hit ticks **Hurt**; a hit on someone already Hurt, or a damage of 2 the GM sets for a crushing blow, also ticks **Out of it**.
 
 ## Staff and creatures
 Professors, staff, other students and magical creatures use the compact sheet: a die for each stat, a casting stat for their magic, and notes on what they teach or guard.

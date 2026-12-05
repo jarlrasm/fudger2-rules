@@ -35,6 +35,7 @@ Each Raise spent to hurt someone deals a Wound. The Death Spiral has 20 boxes; e
 - 4: Helpless. The Hero is down, needs a Hero Point for each Action, and a Villain may spend a point to kill them. Another Hero can spend all their Raises and a Hero Point to save them.
 
 Rest and care clear ordinary Wounds (the Heal button); Dramatic Wounds take longer.
+- In a session, an attack on a token resolves without a defence roll: no Raises misses, and a hit deals a Wound for each Raise, marked on the Death Spiral (every fifth is a Dramatic Wound). A Brute Squad's hit deals its Strength in Wounds for each Raise, and a hit on a squad takes out a brute per Raise. Lower the amount first for Raises the target spends to stop it or that the attacker keeps for other things.
 
 ## Villains and Brute Squads
 

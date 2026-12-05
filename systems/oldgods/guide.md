@@ -16,6 +16,7 @@ The GM gives every task a **level** from 0 to 10, and the target is **level x 3*
 
 ## Combat
 Initiative is a Speed task: characters who beat the foes' target number act before them. Distances: immediate 10 ft, short 50 ft, long 100 ft. Light weapons ease attacks a step and deal 2, medium deal 4, heavy 6. Armor is taken off every hit. A creature's Attack names its level and damage; the target makes a defense task.
+- In a session, a character's attack on a creature is a task at the creature's level, answered for you. A hit asks the attacker to roll the weapon's Damage, with the extra damage from a natural 17 to 20 filled in, and the creature's Armor comes off its Health. A creature's attack hits unless the target's player defends with a Might, Speed or Intellect Defense task and succeeds; then its Damage, less the character's Armor, comes off Might, then Speed, then Intellect, and each pool at 0 moves the character a step down the damage track.
 
 ## Damage and recovery
 Damage comes off Might first, then Speed, then Intellect. When a pool is empty the character moves down the damage track: Hale, Impaired, Debilitated, Dead. Recovery rolls give back 1d6 + tier; the four each day take an action, ten minutes, an hour and ten hours. New day clears them.

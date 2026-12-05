@@ -18,6 +18,7 @@ In downtime, **Indulge Vice** rolls the lowest attribute and clears that much st
 
 ## Harm and armor
 Level 1 harm means less effect, level 2 gives -1d, level 3 means the character needs help to act, and level 4 is fatal. Armor, heavy armor and special armor each absorb one consequence per job; **Next job** clears them. Recovering in downtime fills the Healing clock; **Healed** moves all harm down a level.
+- In a session, a Scrap attack or a threat's Quality roll on a token resolves without a defence roll: a bad outcome misses. A character's hit ticks a threat's Defeat clock by the character's effect (limited 1, standard 2, great 3, one more on a critical). A threat's hit on a character is harm of level 1 on a partial, 2 on a full success and 3 on a critical: it fills the first free box of that level, a full level spills into the next one up, and past level 3 it is fatal. Lower the level first when the character resists or uses armor.
 
 ## The ship
 The ship sheet holds what the crew shares: **gambits**, rep, heat and wanted level, cred and debt, crew XP and the **systems**.

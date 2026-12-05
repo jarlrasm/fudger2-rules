@@ -22,5 +22,7 @@ Turn order in physical conflicts follows Notice, then Athletics, then Physique o
 3. A character who can't absorb a hit is **taken out**, and the attacker decides what happens. A character can **concede** before the roll to choose their own fate and earn fate points.
 4. Stress clears at the end of a scene. Consequences take time to heal.
 
+- In a session, attacks and defences roll without an opposition. The GM can let the target defend, and its player picks a defence: Athletics or Fight for a character, any skill for a creature. The shifts are the attack's total over the defence's (over Mediocre when nobody defends), and apply without a damage roll: they check the stress box of that value (the highest box when they are more), the rest goes on the smallest free consequence that absorbs it, and a hit nothing absorbs takes the character out. A creature soaks with its two boxes, then one mild consequence, and is taken out after that.
+
 ## Style
 Characters are proactive, competent and dramatic. Make the aspects matter, say yes to good ideas, and let failure move the story forward.

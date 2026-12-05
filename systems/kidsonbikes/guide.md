@@ -12,6 +12,7 @@ Six stats: **Brains**, **Brawn**, **Fight**, **Flight**, **Charm**, **Grit**. Ea
 
 ## Fights and harm
 Fights are contested rolls, usually Fight against Fight or Flight. There are no hit points: the GM says how a character is hurt or scared, what it makes harder, and when they are out of the scene. Strengths and the story decide how they recover.
+- In a session, attacks and defences roll without a difficulty. The GM can let the target defend with a stat roll (Fight, Flight, Grit and the rest), picked by its player; the higher total wins and a tie holds. A hit ticks **Hurt**; a hit on someone already Hurt, or a damage of 2 the GM sets for a crushing blow, also ticks **Out of it**.
 
 ## Powered characters
 A character with powers is often played by the whole table, sharing psychic energy tokens; note the power and its cost on the sheet.
