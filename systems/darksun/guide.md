@@ -11,7 +11,7 @@ Athas is a dying desert world under a crimson sun. Sorcerer-kings rule the city-
 - **Percentile**: system shock, resurrection survival and learning spells roll d100 at or under.
 
 ## Combat
-Initiative is d10 plus weapon speed or casting time each round, lowest first. Hit points at 0 mean dying; -10 is death. Thri-kreen attack with four claws and a bite and have natural AC 5; half-giants double their Hit Dice rolls.
+Initiative is d10 plus weapon speed or casting time each round, lowest first. Hit points at 0 mean dying; -10 is death. Battlemap attacks resolve in a session: they roll without asking for the AC and show 20 minus the lowest AC they hit, the gamemaster's pop-up compares that with 20 minus the target's AC, and the damage rolled comes off HP. Thri-kreen attack with four claws and a bite and have natural AC 5; half-giants double their Hit Dice rolls.
 
 ## Magic
 Wizards are defilers or preservers. Defilers kill the plants around them to power spells and are hated everywhere; preservers draw gently. Clerics serve an element (Earth, Air, Fire, Water), druids guard a land, templars draw power from their sorcerer-king and act as his police.

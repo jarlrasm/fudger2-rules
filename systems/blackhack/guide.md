@@ -17,6 +17,7 @@ Old-school dungeon fantasy with very few rules. The players roll every die that 
 - On a turn a creature moves one range band (Close about 5 ft, Nearby up to 30 ft, Faraway up to 60 ft, Distant beyond) and takes one action, or moves twice.
 - **Attack**: melee tests STR, ranged tests DEX. A hit rolls the class's damage: Warriors a pool of d6s equal to their level (Dealer of Death, split among Nearby targets, one test per target), Thieves and Clerics d6 (d4 unarmed), Wizards d4 (1 unarmed). A Thief can always throw a knife.
 - **Defend**: when a foe attacks, the player tests STR (melee) or DEX (ranged). A failure takes the foe's damage by its Hit Dice: 1 d4, 2 d6, 3 2d4, 4 d10, 5 d12, 6 d6+d8, 7 2d8, 8 3d6, 9 2d10, 10 d10+d12. The roll window's push button rolls it.
+- **Resolving attacks** in a session: a character's attack is its STR or DEX test, and its damage roll comes off the creature's HP. A creature's attack is its damage roll; the gamemaster asks the character to Defend (melee or ranged), and a failed defence takes that damage (doubled on a natural 20) off HP, unless the player breaks an Armour Die.
 - **Powerful Foe**: if the foe's HD is higher than the character's level, add the difference to the d20 for attacks, defence and anything else against it. Attack and defend rolls ask for the foe's HD and do this.
 - **Criticals**: a natural 1 when attacking or a natural 20 when defending doubles the damage.
 - **Large weapons** (two-handers, polearms, heavy bows) add d4 to the attack and defence tests and to the damage.

@@ -20,7 +20,7 @@ A grim, old-school fantasy game in the Basic/Expert tradition, set in an early m
 1. **Surprise:** each side rolls a d6; on 1 or 2 it loses the first round (Elves only on a 1, ambushers make it 1 to 4).
 2. **Initiative:** everyone rolls a d6, highest first; ties go to the higher DEX. The referee may roll once per side instead.
 3. Move a third of the combat speed and attack, or move the full speed. Spells are lost if the caster is hurt before they go off.
-4. At 0 HP a character is out; at -3 mortally wounded and dies in 1d10 minutes; at -4 dead.
+4. At 0 HP a character is out; at -3 mortally wounded and dies in 1d10 minutes; at -4 dead. Battlemap attacks resolve in a session: a character's Melee AC (a monster's or retainer's Armor Class) answers the attack, and the damage rolled comes off HP, down to -4 for characters and retainers and 0 for monsters.
 
 ## Encumbrance
 Count items, not weight. The first five regular items are free (ten for a Dwarf); then every five more is a point. Each oversized item is a point, chain a point and plate two; 100 coins are one item. 0 or 1 point moves 120 ft a turn (40 a round), 2 points 90, 3 points 60, 4 points 30, 5 cannot move. Magic-Users can't cast above Lightly encumbered, Elves above Heavily.
