@@ -79,6 +79,25 @@ A parameterless assignment like `fudgevalues = ["Terrible", "Poor"]` is a consta
 
 A name can't refer to itself: an option such as `visible = if magus then visible else none`, a parameter named after the option it sets (`strike (reach) = custom { Hit = modifier { reach = reach } }`) and a record field named after a parameter (`{ text = text }`) are parse errors that name the place. Put the choice in a top-level function, or name the parameter something else.
 
+### Default and named arguments
+
+A parameter can have a default, written `name = value`. Parameters with defaults usually come last:
+
+```
+weaponDamage (dice, kind = "slashing", magical = false) =
+    dice + " " + kind + (if magical then " magic" else "")
+```
+
+A call can leave them out, or name any argument after the positional ones:
+
+```
+weaponDamage ("2d6")                        // "2d6 slashing"
+weaponDamage ("2d6", magical = true)        // "2d6 slashing magic"
+weaponDamage (magical = true, dice = "1d8") // named, in any order
+```
+
+A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
+
 ### Name resolution
 
 A reference is looked up in the current table first, then each enclosing table, then the top level. So inside `Damage = table { ... }`, `Hurt.realvalue` refers to the sibling field, and `'Ability scores'.'Con'.Modifier` inside the character ruleset reaches across to another table. `characterTable` (the ruleset's own name) refers to the whole current entity, which is how DND passes the character into helper functions.

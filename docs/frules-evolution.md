@@ -173,7 +173,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing.
 10. **Use case.** `any ((c)->c.Name == "Prone", Conditions)` instead of `count (filter (…)) > 0`.
 
-### 3.5 Named arguments and default parameters — **Small to medium.**
+### 3.5 Named arguments and default parameters — **Small to medium. Built.** A default becomes `let x = orElse (x as given, default)` inside the function, and named arguments are put in place once the whole system is parsed. A missing argument without a default is a checker warning, not yet an error.
 
 1. **Problem.** Ten positional parameters, bare `true`/`false` arguments, and arguments that go missing without anyone noticing.
 2. **Today.** Positional only. Missing arguments are silently unbound.
@@ -546,7 +546,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 4 | String interpolation | Removes the `toString` chains | Low (**done**) |
 | 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
 | 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium |
-| 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium |
+| 7 | Named and default arguments | Readable calls; no silent arity bugs | Medium (**done**) |
 
 ### Horizon 2: expressive power
 
