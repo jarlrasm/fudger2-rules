@@ -118,6 +118,36 @@ BACKGROUNDS = [
      "Immune to mind-altering effects. Can speak but rarely bothers. Must roll twice and pass both to improve abstract skills such as spells or astrology."),
 ]
 
+# What the creation wizard adds for each background: weapons, armour and
+# spells by library name, possessions as (item, slots), natural armour.
+KITS = {
+    "Claviger": (["Maul"], ["Modest armour"], ["Open", "See Through", "Lock"],
+                 [("Lock picks and fine tools", 1)], 0),
+    "Monkeymonger": (["Club"], [], [],
+                     [("Butcher's knife (fights as a knife)", 1), ("Pocket of monkey treats", 1), ("1d6 small, disobedient monkeys", 0)], 0),
+    "Parchment Witch": (["Sword"], [], ["Protection from Rain", "Callous Strike", "Quench", "True Seeing", "Undo"],
+                        [("1d6 rolls of parchment", 1), ("Pigments, powders and brushes", 1)], 0),
+    "Rhino-Man": (["Spear"], [], [],
+                  [("Horn (damage as a knife)", 0), ("Tiny helmet", 1), ("Knuckle dice", 1), ("Half a firkin of rhino-beer (twenty provisions)", 1)], 2),
+    "Thinking Engine": ([], [], [],
+                        [("Soldering iron", 1), ("One of: detachable hands, a centaur body, a particle detector or a random spell at rank 3", 0)], 1),
+    "Zoanthrop": ([], [], [], [], 0),
+}
+
+SPELL_PREFIX = "Spell - "
+
+
+def skill_row(text):
+    rank, name = text.split(" ", 1)
+    cost = 0
+    if name.startswith(SPELL_PREFIX):
+        spell = name[len(SPELL_PREFIX):]
+        found = [c for n, c, _ in SPELLS if n == spell]
+        if found and found[0].isdigit():
+            cost = int(found[0])
+    return {"Name": name, "Rank": int(rank), "Cost": cost}
+
+
 ENEMIES = [
     ("Alzabo", 10, 21, 4, 1, "Large Beast", "A horse-tall red ghoul-bear that calls its prey in the voices of those it has eaten.", "", "1. Hungry\n2. Confused\n3. Protective\n4. Patient\n5. Watchful\n6. Evasive"),
     ("Boggart", 6, 9, 2, 0, "Modest Beast", "A bristly, proud and dim creature that sprang out of a hole and guards the land around it.", "Fights with a weapon or as a modest beast.", ""),
@@ -159,8 +189,12 @@ def main():
     for name, cost, text in SPELLS:
         entities.append(item("Spells", name, text, {"trSpell": {"Stats": {"Cost": cost}}}))
     for name, text, skills, gear, special in BACKGROUNDS:
-        entities.append(item("Backgrounds", name, text, {"trBackground": {"Stats": {
-            "Source": "Quickstart", "Advanced Skills": "\n".join(skills), "Possessions": "\n".join(gear), "Special": special}}}))
+        weapons, armour, spells, possessions, natural = KITS[name]
+        entities.append(item("Backgrounds", name, text, {"trBackground": {
+            "Stats": {"Source": "Quickstart", "Advanced Skills": "\n".join(skills), "Possessions": "\n".join(gear), "Special": special},
+            "Starting skills": [skill_row(s) for s in skills],
+            "Starting possessions": [{"Item": i, "Slots": n} for i, n in possessions],
+            "Kit": {"Weapons": weapons, "Armour": armour, "Spells": spells, "Natural armour": natural}}}))
     for name, skill, stamina, tokens, armour, chart, text, special, mien in ENEMIES:
         entities.append(item("Creature", name, text, {"creatureTable": {
             "Enemy": {"Skill": skill, "Stamina": stamina, "Max Stamina": stamina, "Armour": armour, "Initiative tokens": tokens,
