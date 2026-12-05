@@ -1,0 +1,591 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+mbSaveOutcome (roll, score) = if roll <= score then "Success" else "Failure"
+
+mbSaveResult (roll, score) =
+{
+    Text = toString (roll) + " vs " + toString (score) + ": " + mbSaveOutcome (roll, score)
+    Value = roll
+    Outcome = mbSaveOutcome (roll, score)
+}
+
+mbSave = ([1d20], ((baseline, throws)->mbSaveResult (first (first (throws).rolls), baseline)))
+
+mbFeatText (feat, virtue, roll, score) =
+    feat + ": " + toString (roll) + " vs " + virtue + " " + toString (score) + ", "
+    + (if mbSaveOutcome (roll, score) == "Success" then "Success, no cost" else "Failure, the Feat still works but you are Fatigued")
+
+mbFeatResult (feat, virtue, roll, score) =
+{
+    Text = mbFeatText (feat, virtue, roll, score)
+    Value = roll
+    Outcome = mbSaveOutcome (roll, score)
+}
+
+mbFeat (feat, virtue) = ([1d20], ((baseline, throws)->mbFeatResult (feat, virtue, first (first (throws).rolls), baseline)))
+
+mbInitiativeResult (roll, score) =
+{
+    Text = toString (roll) + " vs CLA " + toString (score) + ": "
+        + (if mbSaveOutcome (roll, score) == "Success" then "ready, acts before the foe" else "caught unready, loses the first turn")
+    Value = if mbSaveOutcome (roll, score) == "Success" then 2 else 0
+    Outcome = mbSaveOutcome (roll, score)
+}
+
+mbInitiative = ([1d20], ((baseline, throws)->mbInitiativeResult (first (first (throws).rolls), baseline)))
+
+mbFoeInitiative = ([1d6], ((baseline, throws)->{ Text = "acts after the ready Knights"  Value = 1 }))
+
+mbInitiativeRank (text) =
+    if contains (text, "ready, acts before") then 3
+    else if contains (text, "after the ready") then 2
+    else if contains (text, "caught unready") then 1
+    else 0
+
+mbDieSides (text) = bonusWithValue ([[text]], "d([0-9]+)")
+
+mbDieCount (text) = max (1, bonusWithValue ([[text]], "([0-9]+)d"))
+
+mbModeText (mode) =
+    if mode < 0 then ", impaired"
+    else if mode == 1 then ", Smite +d12"
+    else if mode == 2 then ", Smite with Blast"
+    else if mode == 3 then ", charging with trample"
+    else ""
+
+mbGambits (rolls, highest) = count (filter ((r)->r >= 4, rolls)) - (if highest >= 4 then 1 else 0)
+
+mbStrong (rolls, highest, melee) = if melee then count (filter ((r)->r >= 8, rolls)) - (if highest >= 8 then 1 else 0) else 0
+
+mbGambitText (gambits, strong) =
+    if gambits <= 0 then ""
+    else ", " + pluralOf (gambits, "Gambit", "Gambits") + (if strong > 0 then " (" + toString (strong) + " Strong)" else "")
+
+mbAttackText (rolls, armour, answered, mode, blast, melee) =
+    toString (max (0, max (rolls) - armour)) + " damage"
+    + (if answered and armour > 0 then " after " + toString (armour) + " Armour" else "")
+    + mbModeText (mode)
+    + (if blast or mode == 2 then ", Blast: roll for each target in the area" else "")
+    + mbGambitText (mbGambits (rolls, max (rolls)), mbStrong (rolls, max (rolls), melee))
+
+mbAttackResult (rolls, armour, answered, mode, blast, melee) =
+{
+    Text = mbAttackText (rolls, armour, answered, mode, blast, melee)
+    Value = max (0, max (rolls) - armour)
+}
+
+mbAllRolls (throws) = concat (concat (item (0, throws).rolls, item (1, throws).rolls), concat (item (2, throws).rolls, item (3, throws).rolls))
+
+mbMode (mode, melee, impaired) =
+    if impaired then -1
+    else if not (melee) and mode > 0 then 0
+    else mode
+
+mbPool (mode, howMany, dieSides, offSides, trampleSides) = [
+    dice { number = if mode < 0 then 1 else howMany  sides = if mode < 0 then 4 else max (4, dieSides) },
+    dice { number = if mode >= 0 and offSides > 0 then 1 else 0  sides = max (4, offSides)  label = "Off hand" },
+    dice { number = if mode == 1 then 1 else 0  sides = 12  color = "red"  label = "Smite" },
+    dice { number = if mode == 3 and trampleSides > 0 then 1 else 0  sides = max (4, trampleSides)  color = "orange"  label = "Trample" }
+]
+
+mbStrike (mode, howMany, dieSides, offSides, trampleSides, blast, melee) =
+    (mbPool (mode, howMany, dieSides, offSides, trampleSides), ((baseline, throws)->mbAttackResult (mbAllRolls (throws), asked, answered, mode, blast, melee)))
+
+mbAttackModes = ["Impaired d4", "Normal", "Smite +d12", "Smite with Blast", "Mounted charge"]
+
+mbAttack (howMany, dieSides, offSides, trampleSides, blast, melee, impaired) =
+    ask ("Attack", mbAttackModes, -1, (mode)->ask ("Target's Armour", 0, mbStrike (mbMode (mode, melee, impaired), howMany, dieSides, offSides, trampleSides, blast, melee)))
+
+mbDiceText (text) = if mbDieSides (text) > 0 then text else "d4"
+
+mbAttackRow (name, damageText, offSides, trampleSides, blast, ranged, rangeM, impaired) = custom
+{
+    Name = name
+    Damage = integer
+    {
+        value = 0
+        valuedice = mbAttack (mbDieCount (damageText), mbDieSides (damageText), if ranged then 0 else offSides, if ranged then 0 else trampleSides, blast, not (ranged), impaired)
+        action = if ranged then "ranged" else "melee"
+        reach = 2
+        range = max (2, rangeM)
+        render = mbDiceText (damageText)
+        editable = none
+    }
+}
+
+mbItemStat (item, field, fallback) = valueAt (item.data, "mbProperty.Stats." + field, fallback)
+
+mbWeaponsOf (char) = filter ((item)->mbItemStat (item, "Kind", "Other") == "Weapon", char.Property)
+
+mbArmourOf (char) = min (4, sum (map ((item)->mbItemStat (item, "Armour", 0), char.Property)))
+
+mbAttackFor (item, offSides, trampleSides, impaired) =
+    mbAttackRow (item.Name, mbItemStat (item, "Damage", ""), offSides, trampleSides, mbItemStat (item, "Blast", false) == true, mbItemStat (item, "Range", 0) > 0, mbItemStat (item, "Range", 0), impaired)
+
+mbRank (glory) =
+    if glory >= 12 then "Knight-Radiant"
+    else if glory >= 9 then "Knight-Dominant"
+    else if glory >= 6 then "Knight-Tenant"
+    else if glory >= 3 then "Knight-Gallant"
+    else "Knight-Errant"
+
+mbWorthy (glory) =
+    if glory >= 12 then "the City Quest"
+    else if glory >= 9 then "ruling a Seat of Power"
+    else if glory >= 6 then "ruling a Holding"
+    else if glory >= 3 then "a seat in Council or Court"
+    else "leading a Warband"
+
+mbZeroState (vig, cla, spi) =
+    (if vig == 0 then "Exhausted " else "")
+    + (if cla == 0 then "Exposed " else "")
+    + (if spi == 0 then "Impaired" else "")
+
+mbDownState (slain, mortal, wounded) =
+    if slain then "Slain"
+    else if mortal then "Mortal Wound"
+    else if wounded then "Wounded"
+    else ""
+
+mbMortalText (vig) = "Losing " + toString ((vig + 1) / 2) + " or more VIG in one hit is a Mortal Wound"
+
+mbOath = "Seek the Myths. Honour the Seers. Protect the Realm."
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Virtues, Guard, Attacks, Feats] }
+
+    Knighthood = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Knight = string { description = "Which of the Knights you are, such as the Willow Knight. Each Knight has its own Property, Ability and Passion." }
+        Seer = string { description = "The Seer who knighted you." }
+        Age = string { description = "Young, Mature or Old. When an Age passes, reroll your Virtues." keys = ["Young", "Mature", "Old"] }
+        Glory = integer { description = "Gained by resolving Myths, staked duels and jousts, great tournaments and remembered battles, and when an Age passes." default = 0  minvalue = 0  editable = live }
+        Rank = string { description = "Set by Glory: Knight-Errant 0, Gallant 3, Tenant 6, Dominant 9, Radiant 12." value = mbRank (Glory)  editable = none }
+        'Worthy of' = string { description = "What your Rank makes you worthy of. Worthiness is not the seat itself." value = mbWorthy (Glory)  editable = none }
+    }
+
+    Virtues = keyvalues
+    {
+        description = "Saves: roll d20 equal to or under the Virtue. Virtues stay between 0 and 19."
+        keys = ["VIG", "CLA", "SPI"]
+        descriptions = { VIG = "Vigour: strength, toughness and health. Damage past Guard comes off it. At 0 you are Exhausted; slain if a wound takes it to 0." CLA = "Clarity: wits, senses and composure. At 0 you are Exposed and count as having 0 GD." SPI = "Spirit: charm, nerve and faith. At 0 you are Impaired: your attacks roll a single d4." }
+        valueType = custom
+        {
+            Score = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+            Max = integer { default = 10  minvalue = 0  maxvalue = 19 }
+            Save = integer { value = Score  valuedice = mbSave  editable = none }
+        }
+    }
+
+    Guard = table
+    {
+        tableLayout = layout { columns = 2 }
+        GD = integer { description = "Guard: your skill at avoiding wounds. Damage comes off it first; a hit that leaves exactly 0 GD gives a Scar. Back to full after a moment's peace." default = 'Max GD'  minvalue = 0  editable = live }
+        'Max GD' = integer { description = "Rolled at the start (d6 for a young Knight); some Scars raise it." default = 3  minvalue = 0  maxvalue = 20 }
+        Armour = integer { description = "Taken off every attack's damage. A coat, plates, a helm and a shield give 1 each, at most 4. Starts at what your Property gives." default = mbArmourOf (characterTable)  minvalue = 0  maxvalue = 6  editable = live }
+        'Off hand' = string { description = "A die added to your melee attacks: d4 for a shield, or a second one-handed weapon's die." keys = ["None", "d4", "d6", "d8"]  editable = live }
+        'Steed trample' = string { description = "Your steed's trample die, added when you charge foes on foot while mounted." keys = ["None", "d6", "d8", "d10", "d12"] }
+        Initiative = integer { description = "When danger strikes, Knights act first; if they were not ready, a CLA save or lose the first turn." value = Virtues.CLA.Score  valuedice = mbInitiative  editable = none }
+        Fatigued = bool { description = "Failed a Feat's save: no more Feats until you rest." default = false  editable = live  indicator = "#d4b106" }
+        Wounded = bool { description = "Damage got past Guard and took VIG." default = false  editable = live }
+        'Mortal Wound' = bool { description = "Lost half or more of your VIG in one hit: down and dying. Tended, you are patched up in moments; untended, you die within the hour." default = false  editable = live  indicator = "#d64545" }
+        Slain = bool { description = "VIG taken to 0 by a wound." default = false  editable = live  indicator = "#555555" }
+        'Mortal threshold' = string { value = mbMortalText (Virtues.VIG.Score)  editable = none }
+        State = string { value = mbDownState (Slain, 'Mortal Wound', Wounded)  visible = none  indicator = "#d64545" }
+        'At zero' = string { value = mbZeroState (Virtues.VIG.Score, Virtues.CLA.Score, Virtues.SPI.Score)  visible = none  indicator = "#8e5cc4" }
+        Rest = button
+        {
+            description = "A moment's peace once danger has passed: Guard back to full and Fatigue gone."
+            editable = live
+            onClick = updates
+            {
+                (root.Guard.GD) = 'Max GD'
+                (root.Guard.Fatigued) = false
+            }
+        }
+        'New Season' = button
+        {
+            description = "Skipping to a new Season restores every Virtue, Guard and Fatigue."
+            editable = live
+            onClick = updates
+            {
+                (root.Virtues.VIG.Score) = Virtues.VIG.Max
+                (root.Virtues.CLA.Score) = Virtues.CLA.Max
+                (root.Virtues.SPI.Score) = Virtues.SPI.Max
+                (root.Guard.GD) = 'Max GD'
+                (root.Guard.Fatigued) = false
+                (root.Guard.Wounded) = false
+            }
+        }
+    }
+
+    Remedies = table
+    {
+        description = "A Remedy restores one Virtue in full."
+        tableLayout = layout { columns = 1 }
+        Sustenance = button { description = "A generous feast: VIG back to its maximum." editable = live  onClick = updates { (root.Virtues.VIG.Score) = Virtues.VIG.Max } }
+        Stimulant = button { description = "Herbal preparations: CLA back to its maximum." editable = live  onClick = updates { (root.Virtues.CLA.Score) = Virtues.CLA.Max } }
+        Sacrament = button { description = "Ritual or performance: SPI back to its maximum." editable = live  onClick = updates { (root.Virtues.SPI.Score) = Virtues.SPI.Max } }
+    }
+
+    Feats = table
+    {
+        description = "Every Knight knows three Feats, each once per attack. Roll its save when you use it: on a failure it still works, but you are Fatigued."
+        tableLayout = layout { columns = 3  size = wide }
+        Smite = integer { description = "Before a melee attack: it gains +d12 or Blast. VIG save." value = Virtues.VIG.Score  valuedice = mbFeat ("Smite", "VIG")  editable = none }
+        Focus = integer { description = "After rolling an attack: perform a Gambit without spending a die. CLA save." value = Virtues.CLA.Score  valuedice = mbFeat ("Focus", "CLA")  editable = none }
+        Deny = integer { description = "After an attack roll against you or an ally within reach: discard one attack die. SPI save." value = Virtues.SPI.Score  valuedice = mbFeat ("Deny", "SPI")  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "Attacks always hit: roll the weapon's dice with your off hand die, keep the single highest, take off the target's Armour. Other dice of 4 or more buy Gambits, 8 or more Strong Gambits in melee."
+        tableLayout = layout { size = wide }
+        source = concat ([mbAttackRow ("Unarmed", "d4", 0, 0, false, false, 0, true)], map ((item)->mbAttackFor (item, mbDieSides (Guard.'Off hand'), mbDieSides (Guard.'Steed trample'), Virtues.SPI.Score == 0), mbWeaponsOf (characterTable)))
+        singular = "Attack"
+        editable = none
+        valueType = mbAttackRow
+    }
+
+    Calling = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Ability = string { description = "What your Knight alone can do, from the Knight's entry." multiline = true }
+        Passion = string { description = "How your Knight restores SPI, from the Knight's entry." multiline = true }
+        Oath = string { description = "The Oath every Knight swears." value = mbOath  editable = none }
+    }
+
+    Knights = list
+    {
+        description = "Your Knight's entry, with its Property, Ability and Passion."
+        tableLayout = layout { size = wide }
+        source = secondary.Knights
+        singular = "Knight"
+        editable = character
+    }
+
+    Property = list
+    {
+        description = "Weapons, armour, Remedies and everything else you own."
+        tableLayout = layout { size = wide }
+        source = secondary.Property
+        singular = "Item"
+        editable = character
+    }
+
+    Scars = list
+    {
+        description = "A hit that leaves you at exactly 0 GD gives a Scar: roll the die that caused it again and look up the Scar."
+        tableLayout = layout { size = wide }
+        singular = "Scar"
+        editable = character
+        valueType = custom
+        {
+            Roll = integer { description = "The number rolled on the die that caused it." default = 1  minvalue = 1  maxvalue = 12 }
+            Scar = string { description = "Its name, such as Gouge." }
+            Effect = string { description = "What it changed: lost Virtue, raised Max GD, a lasting mark." }
+        }
+    }
+
+    Companions = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Steed = string { description = "Your steed and its nature." multiline = true }
+        Squire = string { description = "Squires, retainers and other companions." multiline = true }
+        Notes = string { description = "Looks, deeds, debts of honour and the Myths you have seen." multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Strikes]
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Person, Beast, Knight or a Myth's creature." keys = ["Person", "Beast", "Knight", "Myth"] }
+        VIG = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        CLA = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        SPI = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        GD = integer { description = "Guard, lost first." default = 'Max GD'  minvalue = 0  editable = live }
+        'Max GD' = integer { default = 2  minvalue = 0 }
+        Armour = integer { default = 0  minvalue = 0  maxvalue = 6 }
+        'VIG save' = integer { value = VIG  valuedice = mbSave  editable = none }
+        'CLA save' = integer { value = CLA  valuedice = mbSave  editable = none }
+        Morale = integer { description = "A SPI save when wounded or when its side has lost half its number: fail and it routs or surrenders." value = SPI  valuedice = mbSave  editable = none }
+        'Mortal Wound' = bool { default = false  editable = live  indicator = "#d64545" }
+        Slain = bool { default = false  editable = live  indicator = "#555555" }
+        State = string { value = mbZeroState (VIG, CLA, SPI)  visible = none  indicator = "#8e5cc4" }
+        Initiative = integer { value = 0  valuedice = mbFoeInitiative  editable = none  visible = none }
+    }
+    Strikes = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Main attack' = string { description = "What it attacks with." default = "claws" }
+        'Main damage' = string { description = "Its dice, such as d8 or 2d6." default = "d6" }
+        'Main kind' = string { keys = ["Melee", "Ranged"] }
+        Strike = integer { value = 0  valuedice = mbAttack (mbDieCount ('Main damage'), mbDieSides ('Main damage'), 0, 0, false, 'Main kind' != "Ranged", SPI == 0)  action = if 'Main kind' == "Ranged" then "ranged" else "melee"  reach = 2  render = 'Main damage'  editable = none }
+        'Second attack' = string { default = "" }
+        'Second damage' = string { default = "" }
+        'Second blast' = bool { description = "The second attack hits everyone in an area." default = false }
+        'Second strike' = integer { value = 0  valuedice = mbAttack (mbDieCount ('Second damage'), mbDieSides ('Second damage'), 0, 0, 'Second blast', true, SPI == 0)  action = "melee"  reach = 2  render = mbDiceText ('Second damage')  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Traits = string { description = "What it does, wants and fears." multiline = true }
+    }
+}
+
+warbandTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mythicbastionland/warband.svg"
+        important = [Warband, Assault]
+    }
+    Warband = table
+    {
+        description = "A score or so of fighters acting as one. Individuals' attacks on it are impaired unless they have Blast; its attacks on individuals gain +d12 and Blast."
+        tableLayout = layout { columns = 4  size = wide }
+        Size = integer { description = "How many fight in it." default = 24  minvalue = 1  editable = live }
+        VIG = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        CLA = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        SPI = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        GD = integer { default = 'Max GD'  minvalue = 0  editable = live }
+        'Max GD' = integer { default = 3  minvalue = 0 }
+        Armour = integer { default = 1  minvalue = 0  maxvalue = 6 }
+        Morale = integer { description = "A SPI save when it has lost half its number: fail and it routs." value = SPI  valuedice = mbSave  editable = none }
+        Routed = bool { default = false  editable = live  indicator = "#8e5cc4" }
+        Broken = bool { description = "Its VIG is gone: the warband is scattered or slain." default = false  editable = live  indicator = "#555555" }
+        Initiative = integer { value = 0  valuedice = mbFoeInitiative  editable = none  visible = none }
+    }
+    Assault = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Weapons = string { default = "spears" }
+        Damage = string { default = "d8" }
+        Volley = integer { description = "Against individuals pick Against individuals: +d12 and Blast." value = 0  valuedice = ask ("Target", ["Another warband", "Against individuals +d12, Blast"], 0, (vs)->ask ("Target's Armour", 0, mbStrike (if vs == 1 then 1 else 0, mbDieCount (Damage), mbDieSides (Damage), 0, 0, vs == 1, true)))  action = "melee"  reach = 2  render = Damage  editable = none }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Leader = string { description = "Who commands it. A Knight-Errant is worthy to lead a warband." }
+        Deeds = string { description = "Its banner, battles and grudges." multiline = true }
+    }
+}
+
+steedTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mythicbastionland/steed.svg"
+        important = [Steed]
+    }
+    Steed = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        VIG = integer { default = 10  minvalue = 0  maxvalue = 19  editable = live }
+        CLA = integer { default = 8  minvalue = 0  maxvalue = 19  editable = live }
+        SPI = integer { default = 5  minvalue = 0  maxvalue = 19  editable = live }
+        GD = integer { default = 'Max GD'  minvalue = 0  editable = live }
+        'Max GD' = integer { default = 2  minvalue = 0 }
+        Armour = integer { description = "Barding." default = 0  minvalue = 0  maxvalue = 4 }
+        'VIG save' = integer { description = "Galloping costs a steed d6 VIG." value = VIG  valuedice = mbSave  editable = none }
+        'SPI save' = integer { description = "Nerve under fire or near a Myth." value = SPI  valuedice = mbSave  editable = none }
+        Trample = string { description = "Damage added when its rider charges foes on foot." keys = ["None", "d6", "d8", "d10", "d12"] }
+        Kick = integer { value = 0  valuedice = mbAttack (1, max (4, mbDieSides (Trample)), 0, 0, false, true, SPI == 0)  action = "melee"  reach = 2  render = mbDiceText (Trample)  editable = none }
+        Exhausted = bool { description = "VIG 0: it can't be galloped." default = false  editable = live  indicator = "#d4b106" }
+        'Mortal Wound' = bool { default = false  editable = live  indicator = "#d64545" }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Rider = string { }
+        Nature = string { description = "Its temper and quirks." multiline = true }
+    }
+}
+
+mythTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mythicbastionland/myth.svg"
+        important = [Myth]
+        filters = [filter { name = "Status" prefix = "" filter = Myth.Status }]
+        sortedBy = sort { prefix = "" sort = Myth.Status }
+    }
+    Myth = table
+    {
+        description = "A Myth draws closer through six Omens, each stronger than the last. Tick one when the Knights meet it."
+        tableLayout = layout { columns = 3  size = wide }
+        Hex = string { description = "Where its Myth hex lies on the Realm map." }
+        Status = string { keys = ["Dormant", "Stirring", "Manifest", "Resolved"] editable = live }
+        Omens = slots { description = "Omens seen so far, out of six." number = 6  editable = live  indicator = "#8e5cc4" }
+    }
+    Omens = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Omen 1' = string { multiline = true }
+        'Omen 2' = string { multiline = true }
+        'Omen 3' = string { multiline = true }
+        'Omen 4' = string { multiline = true }
+        'Omen 5' = string { multiline = true }
+        'Omen 6' = string { multiline = true }
+    }
+    Lore = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Cast = string { description = "The people and creatures tied to it; give them sheets of their own." multiline = true }
+        Resolution = string { description = "How it might end, and what it leaves behind." multiline = true }
+    }
+}
+
+seerTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mythicbastionland/seer.svg"
+        important = [Seer]
+    }
+    Seer = table
+    {
+        description = "Seers knight the Knights and keep the Realm's old wisdom. Every Knight swears to honour them."
+        tableLayout = layout { columns = 3  size = wide }
+        Dwelling = string { description = "Where the Seer can be found, if anywhere." }
+        Manner = string { description = "How the Seer looks and speaks." }
+        Knighted = string { description = "Knights this Seer has made." }
+        VIG = integer { default = 8  minvalue = 0  maxvalue = 19  editable = live }
+        CLA = integer { default = 16  minvalue = 0  maxvalue = 19  editable = live }
+        SPI = integer { default = 16  minvalue = 0  maxvalue = 19  editable = live }
+    }
+    Counsel = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Wisdom = string { description = "What the Seer knows, offers or asks." multiline = true }
+        Secrets = string { description = "What the Seer keeps hidden, even from Knights." multiline = true }
+    }
+}
+
+mbProperty = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Other", "Weapon", "Shield", "Coat", "Plates", "Helm", "Remedy", "Tool"] }
+        Damage = string { description = "Attack dice, such as d8 or 2d6. Several dice: keep the highest." default = "" }
+        Armour = integer { description = "Armour it gives: 1 for a coat, plates, a helm or a shield." default = 0  minvalue = 0  maxvalue = 4 }
+        Hefty = bool { default = false }
+        Long = bool { description = "Impaired in tight spaces." default = false }
+        Slow = bool { description = "Can't be used if you moved this turn." default = false }
+        Blast = bool { description = "Hits everyone in an area, rolled for each." default = false }
+        Range = integer { description = "Metres it reaches if thrown or shot; 0 for a melee weapon." default = 0  minvalue = 0 }
+    }
+}
+
+mbKnight = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mythicbastionland/knight.svg"
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Property = string { description = "What the Knight starts with." multiline = true }
+        Ability = string { description = "What only this Knight can do." multiline = true }
+        Passion = string { description = "How the Knight restores SPI." multiline = true }
+        Seer = string { description = "The Seer tied to this Knight." multiline = true }
+    }
+}
+
+mbNameSetting = nameSetting
+{
+    name = "The Realm"
+    characters = [generator { library = "Arthurian" variant = "Knight" }, generator { library = "Arthurian" variant = "Lady" }]
+    creatures = [generator { library = "Arthurian" variant = "Knight" }, generator { library = "Arthurian" variant = "Lady" }]
+    Seers = [generator { library = "Arthurian" variant = "Lady" }, generator { library = "Arthurian" variant = "Knight" }]
+    Steeds = generator { library = "Arthurian" variant = "Forest" }
+    Warbands = generator { library = "Arthurian" variant = "Manor" }
+    Location = [generator { library = "Arthurian" variant = "Castle" }, generator { library = "Arthurian" variant = "Forest" }, generator { library = "Arthurian" variant = "Manor" }]
+}
+
+MythicBastionland = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a Knight"
+            topic = "Getting started"
+            text = ["Pick or roll one of the Knights. A young Knight rolls d12 + d6 for each of VIG, CLA and SPI, and d6 for Guard. The Knight's entry gives Property, an Ability and a Passion; write them under Calling and add the gear under Property. Glory starts at 0: a Knight-Errant."]
+        },
+        hint
+        {
+            title = "Saves"
+            topic = "Play"
+            text = ["Only risky actions call for a save: d20 equal to or under VIG, CLA or SPI. Virtues stay between 0 and 19, so a 20 always fails. A failed save brings a cost, not always failure."]
+        },
+        hint
+        {
+            title = "Attacks always hit"
+            topic = "Combat"
+            text = ["Roll every attack die at once (weapon, off hand, Smite), keep the single highest and take off the target's Armour. The roll asks for Impaired, Smite or a mounted charge, then the Armour. Other dice of 4 or more buy Gambits; 8 or more in melee buy Strong Gambits. Damage comes off GD first; exactly 0 GD is a Scar, damage past it comes off VIG, and losing half your VIG in one hit is a Mortal Wound."]
+        },
+        hint
+        {
+            title = "Feats"
+            topic = "Combat"
+            text = ["Smite (VIG), Focus (CLA) and Deny (SPI) each work once per attack. Roll the Feat's save as you use it: on a failure you are Fatigued and can use no more Feats until you rest."]
+        },
+        hint
+        {
+            title = "Who acts first"
+            topic = "Initiative"
+            text = ["Knights normally act first. If they were caught unready, Call for initiative: each Knight saves CLA, and those who fail lose the first turn. Foes act after the ready Knights."]
+        },
+        hint
+        {
+            title = "Myths and the Realm"
+            topic = "Play"
+            text = ["A Realm is a 12 by 12 hex map with Holdings and six Myths. Make each Myth a Myth entity and tick its Omens as the Knights meet them; Seers, Steeds and Warbands have sheets of their own."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Warbands = warbandTable
+    Steeds = steedTable
+    Myths = mythTable
+    Seers = seerTable
+    Property = mbProperty
+    Knights = mbKnight
+    secondaryTypes = ["Knights", "Property"]
+    extraEntityTypes = [
+        entityTypeDescription ("Warbands", "warband", true, "/systems/mythicbastionland/warband.svg", []),
+        entityTypeDescription ("Steeds", "steed", true, "/systems/mythicbastionland/steed.svg", []),
+        entityTypeDescription ("Myths", "myth", false, "/systems/mythicbastionland/myth.svg", []),
+        entityTypeDescription ("Seers", "seer", false, "/systems/mythicbastionland/seer.svg", [])
+    ]
+    description = "Mythic Bastionland: Knights seek the Myths of a hex-crawl Realm, d20 roll-under Virtues, attacks that always hit, Guard, Feats and Gambits"
+    initiativeCompare (item1, item2) = compare (mbInitiativeRank (item1), mbInitiativeRank (item2))
+    lowRollsAreLucky = [20]
+    quickdice = [1d20, 1d4, 1d6, 1d8, 1d10, 1d12, 2d12]
+    cssFiles = ["/systems/mythicbastionland/mythicbastionland.css"]
+    libraries = ["/systems/names/arthurian.json"]
+    nameSettings = [mbNameSetting, arthurianNameSetting]
+}
