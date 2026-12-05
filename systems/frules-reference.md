@@ -75,9 +75,32 @@ A reference is looked up in the current table first, then each enclosing table, 
 
 <!-- builtins -->
 
-Built-in references: `character`, `campaign`, `live`, `editor`, `none` (used as option values), `secondary` (the entity's attached library items), `library` (the campaign library), `cards` (the campaign's card decks, see [Card decks](#card-decks)).
+Built-in references: `character`, `campaign`, `live`, `editor`, `none` (used as option values), `nothing` (no value, see [Lists and missing values](#lists-and-missing-values)), `secondary` (the entity's attached library items), `library` (the campaign library), `cards` (the campaign's card decks, see [Card decks](#card-decks)).
 
 From `common.frules`: `compare (a, b)`, `nameAndDescription (name, description)`, `entityTypeDescription (name, singular, forEncounters, image, secondaries)`.
+
+### Lists and missing values
+
+`find`, `any`, `all`, `sortBy` and `groupBy` take a lambda and a list:
+
+```
+prone = any ((c)->c.Name == "Prone", Conditions)
+heaviest = first (reverse (sortBy ((i)->i.Weight, Gear)))
+byKind = groupBy ((s)->s.Kind, Spells)
+spellList = join (", ", map ((s)->s.Name, Spells))
+```
+
+`groupBy` gives a list of `{ Key  Items }` records in the order each key first appears, so `map ((g)->g.Key + ": " + toString (count (g.Items)), byKind)` lists each kind with how many spells it has.
+
+A value can be missing: a field that isn't there, a field of a record that isn't there, the first item of an empty list, `find` with no match, an argument left out of a call, and `nothing`. A missing value is left out of lists, `+` and `-` treat it as nothing to add, and `max` and `min` skip it. Test for it with `has (x)` and give a fallback with `orElse (x, fallback)`:
+
+```
+ac = orElse (first (secondary.Armour).data.AC, 10)
+damage = orElse (character.Weapon.Damage, 0)
+bonus (n, extra) = if has (extra) then n + extra else n
+```
+
+`orElse` keeps `0`, `false` and `""`; only a missing value falls back. Use `nothing` for "no value" in your own functions, not `none`, which means hidden or not editable as an option value.
 
 ## Dice
 

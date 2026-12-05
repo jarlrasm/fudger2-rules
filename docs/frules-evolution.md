@@ -160,7 +160,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing.
 10. **Use case.** `Text = "{successes} successes, {banes} banes"` in Year Zero rolls.
 
-### 3.4 Better list operations — **Small. All are expressible today.**
+### 3.4 Better list operations — **Small. Built.**
 
 1. **Problem.** `count (filter …)` 385 times and `first (filter …)` 21 times; sorting records needs `fold`.
 2. **Today.** `map`, `filter`, `fold`, `sum`, `sort` (numbers), `count`, `first`, `firstOr`, `concat` and `reverse` exist.
@@ -190,7 +190,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Source positions (3.9), for a useful message.
 10. **Use case.** `skillDice (n1, a1, n2, a2, n3, a3, sr, penalty, fate)` in `tde5/tde5.frules` becomes readable at each call.
 
-### 3.6 Optional values — **Small. Partially supported.**
+### 3.6 Optional values — **Small. Built** (`orElse`, `has` and `nothing`; `case nothing` waits for `switch` in Horizon 2).
 
 1. **Problem.** Missing data is represented by `""`, `0`, empty lists, and the evaluator's own "no value".
 2. **Today.** frules already has an absent value: `first ([])`, a missing field and a failing expression all give "no value". `firstOr`, `valueAt`, and the way `max`, `min` and lists skip absent items are built around it.
@@ -542,7 +542,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 |---|---|---|---|
 | 1 | `let … in` | Names, less repetition, better explanations | Low (**done**) |
 | 2 | `//` comments (**done**), then attaching `///` docs for tools | Rules can explain themselves | Low |
-| 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low |
+| 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low (**done**) |
 | 4 | String interpolation | Removes the `toString` chains | Low (after a corpus scan) |
 | 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
 | 6 | Load-time checker (unknown names, argument counts, unknown fields) | Silent bugs become visible | Medium |
