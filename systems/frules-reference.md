@@ -15,7 +15,7 @@ TypeName = constructor { field = value  other = value }
 - `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
-- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. A commented-out `// #include` is not followed: an include must start its line.
+- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. A commented-out `// #include` is not followed: an include must start its line. Errors and warnings in an included file name that file and its own line, such as "Line 12 of /systems/pf2e/core.frules".
 
 ## Names
 
@@ -28,7 +28,7 @@ TypeName = constructor { field = value  other = value }
 | Kind | Syntax |
 |---|---|
 | Integer | `3`, `-2`, `+6` |
-| String | `"Fair"` (no escapes, no `"` inside) |
+| String | `"Fair"` (no escapes, no `"` inside), `"{successes} successes"` (see [Text with values in it](#text-with-values-in-it)) |
 | Bool | `true`, `false` |
 | List | `["a", "b"]`, `[1d20, 1d6]`, `[]` |
 | Dice | `1d20`, `2d6+1`, `3d6-2`, `4df` (Fudge dice). Max 50 dice. |
@@ -54,6 +54,18 @@ TypeName = constructor { field = value  other = value }
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
 
+### Text with values in it
+
+An expression in braces inside a string is worked out and written into the text, as `toString` writes it:
+
+```
+Text = "{successes} successes, {banes} banes"
+Summary = "{natural + bonus} vs DC {dc}"
+Attack = "Attack {withSign (bonus)}"
+```
+
+`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`.
+
 ### Defining functions
 
 ```
@@ -67,6 +79,25 @@ A parameterless assignment like `fudgevalues = ["Terrible", "Poor"]` is a consta
 
 A name can't refer to itself: an option such as `visible = if magus then visible else none`, a parameter named after the option it sets (`strike (reach) = custom { Hit = modifier { reach = reach } }`) and a record field named after a parameter (`{ text = text }`) are parse errors that name the place. Put the choice in a top-level function, or name the parameter something else.
 
+### Default and named arguments
+
+A parameter can have a default, written `name = value`. Parameters with defaults usually come last:
+
+```
+weaponDamage (dice, kind = "slashing", magical = false) =
+    dice + " " + kind + (if magical then " magic" else "")
+```
+
+A call can leave them out, or name any argument after the positional ones:
+
+```
+weaponDamage ("2d6")                        // "2d6 slashing"
+weaponDamage ("2d6", magical = true)        // "2d6 slashing magic"
+weaponDamage (magical = true, dice = "1d8") // named, in any order
+```
+
+A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
+
 ### Name resolution
 
 A reference is looked up in the current table first, then each enclosing table, then the top level. So inside `Damage = table { ... }`, `Hurt.realvalue` refers to the sibling field, and `'Ability scores'.'Con'.Modifier` inside the character ruleset reaches across to another table. `characterTable` (the ruleset's own name) refers to the whole current entity, which is how DND passes the character into helper functions.
@@ -75,9 +106,44 @@ A reference is looked up in the current table first, then each enclosing table, 
 
 <!-- builtins -->
 
-Built-in references: `character`, `campaign`, `live`, `editor`, `none` (used as option values), `secondary` (the entity's attached library items), `library` (the campaign library), `cards` (the campaign's card decks, see [Card decks](#card-decks)).
+Built-in references: `character`, `campaign`, `live`, `editor`, `none` (used as option values), `nothing` (no value, see [Lists and missing values](#lists-and-missing-values)), `secondary` (the entity's attached library items), `library` (the campaign library), `cards` (the campaign's card decks, see [Card decks](#card-decks)).
 
 From `common.frules`: `compare (a, b)`, `nameAndDescription (name, description)`, `entityTypeDescription (name, singular, forEncounters, image, secondaries)`.
+
+### Lists and missing values
+
+`find`, `any`, `all`, `sortBy` and `groupBy` take a lambda and a list:
+
+```
+prone = any ((c)->c.Name == "Prone", Conditions)
+heaviest = first (reverse (sortBy ((i)->i.Weight, Gear)))
+byKind = groupBy ((s)->s.Kind, Spells)
+spellList = join (", ", map ((s)->s.Name, Spells))
+```
+
+`groupBy` gives a list of `{ Key  Items }` records in the order each key first appears, so `map ((g)->g.Key + ": " + toString (count (g.Items)), byKind)` lists each kind with how many spells it has.
+
+A value can be missing: a field that isn't there, a field of a record that isn't there, the first item of an empty list, `find` with no match, an argument left out of a call, and `nothing`. A missing value is left out of lists, `+` and `-` treat it as nothing to add, and `max` and `min` skip it. Test for it with `has (x)` and give a fallback with `orElse (x, fallback)`:
+
+```
+ac = orElse (first (secondary.Armour).data.AC, 10)
+damage = orElse (character.Weapon.Damage, 0)
+bonus (n, extra) = if has (extra) then n + extra else n
+```
+
+`orElse` keeps `0`, `false` and `""`; only a missing value falls back. Use `nothing` for "no value" in your own functions, not `none`, which means hidden or not editable as an option value.
+
+### Warnings
+
+When rules load, a checker looks for mistakes that would otherwise only show as an empty value. It never stops the rules from loading. The rules REPL shows its warnings next to Compile, and the system editor shows them after a save. Each warning gives the file and line where the assignment it is in starts:
+
+- ``Unknown name `Strenght` ``: a name defined nowhere in the system, and not a parameter, a built-in reference or an option word such as `wide` or `hidden`.
+- ``Unknown function `frob` ``: a call to a function that neither the rules nor the built-ins define.
+- `` `f` takes 1 argument but is given 2`` and `` `f (a, b, c)` is missing b, c``: a call to a function of the rules with too many arguments, or without arguments that have no default.
+- `` `f` has no parameter `d` ``: a named argument the function doesn't have. Built-in functions take no named arguments.
+- `` `r` has no field `Strength` ``: reading a field that a record written as `{ ... }` doesn't have.
+
+A name counts as known when it is defined anywhere in the system, so a name from another table is not a warning even where it would have no value.
 
 ## Dice
 
