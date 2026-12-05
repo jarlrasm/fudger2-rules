@@ -59,7 +59,7 @@ There is no static typing. Types show up in two places only:
 | Property access | `expr.Field` on any record |
 | `let … in` | Supported from December 2026 (section 10) |
 | Strings | No escapes, no `"` inside, no interpolation |
-| Comments | None. The corpus has no comments at all, because there is no comment syntax. |
+| Comments | None. The corpus has no comments at all, because there was no comment syntax. `//` comments have since been added (3.2). |
 
 Built-in functions: `map`, `filter`, `fold`, `first`, `item`, `count`, `sort` (numbers only), `reverse`, `concat`, `combine` (joins changes), `toList`, `sum`, `max`, `min`, `mod`, `abs`, `not`, `contains`, `toLower`, `split`, `replace`, `toString`, `toInt`, `numberIn`, `withSign`, `pluralOf`, `firstOr`, `valueAt`, `intValueFromEnumString`, `ask`, `raises`, `distance`, `distances`, `campaignRule`, `bonusFrom`, `bonusWithValue`, `visibleIf`. Missing: `find`, `any`, `all`, `sortBy`, `groupBy`, `join`.
 
@@ -130,7 +130,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. Later features (switch bodies, functions that build `changes`, tests) use it.
 10. **Use case.** `pf2Result` in `pf2e/core.frules` works out `natural + bonus` once and the degree of success once.
 
-### 3.2 Comments and documentation comments — **Small.**
+### 3.2 Comments and documentation comments — **Small. `//` built.**
 
 1. **Problem.** There is no way to explain a rule in the file itself.
 2. **Today.** No comment syntax at all.
@@ -140,7 +140,7 @@ Each proposal gives the brief's ten points in a compact form.
    /// The character's initiative: Dex plus any bonus.
    initiative (char) = char.Dex + char.InitiativeBonus
    ```
-5. **Semantics.** `//` is whitespace. `///` lines attach to the next assignment as its documentation.
+5. **Semantics.** `//` is whitespace. `///` lines attach to the next assignment as its documentation. **Built (December 2026):** `//` and `///` are both comments, wherever whitespace may go, and `#include` is followed only when it starts its line, so a commented-out include is ignored. Attaching `///` text to the assignment for tools is still to do.
 6. **Fit.** Neutral. Doc comments let the REPL, the editor's autocomplete and an MCP tool describe user functions as they already describe built-ins (`Builtins.documented`).
 7. **Complexity.** Low for `//`, which only replaces `spaces` in the parser. Medium for `///`, which needs a field on `Assignment`.
 8. **Compatibility.** `//` must not break strings or URLs. Strings are lexed first, so `"https://…"` is safe.
@@ -541,7 +541,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | Order | Feature | Benefit | Complexity |
 |---|---|---|---|
 | 1 | `let … in` | Names, less repetition, better explanations | Low (**done**) |
-| 2 | `//` comments, then `///` docs | Rules can explain themselves | Low |
+| 2 | `//` comments (**done**), then attaching `///` docs for tools | Rules can explain themselves | Low |
 | 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low |
 | 4 | String interpolation | Removes the `toString` chains | Low (after a corpus scan) |
 | 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium |
@@ -604,4 +604,4 @@ Not recommended: a separate `type` keyword, decimals, generics, traits with `imp
 
 ### Next after `let`
 
-`//` comments: also independent and low-risk, and they give a 150,000-line corpus its first way to explain itself.
+`//` comments, also independent and low-risk, have since been built too. Next are the list built-ins (`find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has`).

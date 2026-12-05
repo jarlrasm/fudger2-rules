@@ -15,7 +15,7 @@ TypeName = constructor { field = value  other = value }
 - `#include "/systems/path.frules"` splices that file's text in place. Paths are absolute from the rules server root and must be on this server. Includes can nest, at most 100 are followed, and a file already included is skipped.
 - Assignments inside `{ }` are separated by whitespace only. No commas, no semicolons.
 - Line breaks are free everywhere except between a top-level function name and its `(`.
-- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. `///` before an assignment says what it is for. A commented-out `// #include` is not followed: an include must start its line.
+- `//` starts a comment that runs to the end of the line, anywhere a space could go. Text in `"..."` is never a comment, so `"https://..."` is safe. A commented-out `// #include` is not followed: an include must start its line.
 
 ## Names
 
