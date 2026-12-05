@@ -41,3 +41,7 @@ These need the app from branch `claude/engine-ergonomics` or later, so rules tha
 - The app's test suite generates names for every variant and script of every file in `systems/names/` and fails on empty names or leftover `{`.
 - For main systems a test fails when `nameSettings` in the system block and in its `rules.json` entry differ.
 - `Web/tests/ReplReferenceTests.elm` checks that `systems/frules-reference.md` renders and still has the `<!-- builtins -->` marker.
+
+## Wizard rolls
+
+`rolls` in a wizard step is read by `stepRolls` in the app's `Web/GameSystemParser/src/Wizard.elm`; the dice text is parsed by `WizardDice.elm`. The dialog keeps each step's roll in the wizard form (`rolled`, keyed by step index) with the draft from before the first roll. Test them like `Web/tests/WizardRollsTests.elm` (given faces, no randomness: `Wizard.applyRolls specs [[3, 4, 5], ...]`) and the dialog in `WizardPageTests.elm` (send `WizardRolled stepIndex faces`). Rolls are not posted to the dice log. They need the app from branch `claude/w2-engine` or later.
