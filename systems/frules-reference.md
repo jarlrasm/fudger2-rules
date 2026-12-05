@@ -966,3 +966,16 @@ A large system can be split into files that the entry file pulls in with `#inclu
 `library.'TypeName'` is a list of `{ name, data }` for every library item of that type in the campaign. `data` holds the item's ruleset values, e.g. `x.data.classStats.Stats.HitDie`. Items attached to the entity, `secondary.'TypeName'`, have the same `data`.
 
 A field nobody typed into reads as its `default` (a string with `keys` as its first key), as on the sheet, so `weapon.data.weaponStats.Stats.Range` needs no fallback when Range has a default. Where a path may be missing altogether, read it with `valueAt (weapon.data, "weaponStats.Stats.Range", "")`, which gives the fallback instead of failing. See `DND/Generated/CharacterClasses.frules` for turning library items into records with `map`.
+
+## Dependencies
+
+The rules REPL can show how a compiled system's fields and definitions depend on each other. Type one of these commands in place of an expression:
+
+| Command | Shows |
+|---|---|
+| `:reads characterTable.Stats.DexMod` | The fields and definitions the field's formulas name: its `value`, `default`, `visible` and other options, buttons' `onClick`, and the fields a function reads when the field passes it the sheet, as in `heal (characterTable)`. |
+| `:dependents characterTable.Stats.Dex` | Everything that depends on the field, directly or through other fields and functions. A table's dependents include those of its fields. |
+| `:cycles` | Fields whose `value`s depend on each other in a circle, such as `A = integer { value = B + 1 }` and `B = integer { value = A + 1 }`. None of them can be worked out. A function that calls itself is not a cycle, and neither is a field whose `visible` reads a field that reads it back. |
+| `:unused` | Top-level definitions that nothing reachable from the system block (or a test) uses: leftover helpers, or a name spelt differently where it is used. Helpers from an included file such as `common.frules` show here when the system doesn't use them. |
+
+Names are full paths from the top level, with quotes around names with spaces: `characterTable.'Ability scores'.Dex`. The analysis reads the formulas, not a sheet, so it can't follow a name built from text, such as a field looked up with `valueAt`.

@@ -403,7 +403,7 @@ A "policy" is a predicate plus an outcome. That is a function returning a record
 
 Structural typing already gives it: any record with `HP` and `MaxHP` works with `heal`. The useful part of a trait is the *documentation* and the *check* that a record has the fields. Both come from a template used as a shape (4.1), plus the checker. Declaring `implements` would add nominal typing to a language that has none.
 
-### 5.4 Dependency graphs — **Tooling, not syntax. Partially supported.**
+### 5.4 Dependency graphs — **Tooling, not syntax. Built, except drawing.**
 
 The expression tree already holds every dependency, and `Memo.callGraph` already computes function calls. What's missing is a pass that works out, for every field, the fields it reads, so that tools can:
 - report cycles between fields (today only direct self-reference is refused);
@@ -412,6 +412,13 @@ The expression tree already holds every dependency, and `Memo.callGraph` already
 - draw the graph for authors.
 
 This needs no new syntax. It becomes more precise with `let` (local names stay local) and with source positions.
+
+**Status: built** (December 2026), in `Web/GameSystemParser/src/Dependencies.elm`. For every field and top-level definition it works out what the formulas name, resolving names the way evaluation does (own record, enclosing tables, top level), with `let` bindings, lambda parameters and record fields kept local. A function given the sheet or part of it (`heal (characterTable)`) is followed: each function is summarised once as the paths it reads from each parameter, worked out to a fixed point over the call graph, so the fields it reads count for the caller. From that:
+- `cycles` finds circles among fields' `value`s (and top-level constants) with Kosaraju's algorithm; other options, such as `visible`, and recursive functions are left out because they don't loop when evaluated;
+- `unused` lists top-level definitions not reachable from the system block or a test, where reaching a ruleset reaches all its fields;
+- `dependents` answers "what depends on Dex?" transitively, including what reads Dex's own fields.
+
+The REPL has `:reads`, `:dependents`, `:cycles` and `:unused`. Drawing the graph is left for later: the data is there, but it needs a page.
 
 ### 5.5 Feature-based composition — **Supported. `replace` built.**
 
@@ -569,7 +576,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | Order | Feature | Depends on | Complexity |
 |---|---|---|---|
 | 1 | Tests in frules | Changes, checks | Medium |
-| 2 | Dependency tooling (cycles, unused, "what depends on") | Positions | Medium |
+| 2 | Dependency tooling (cycles, unused, "what depends on") (**done**, in the REPL) | — | Medium |
 | 3 | Explanation improvements (doc comments, links to source) | Docs, positions | Low |
 | 4 | `replace` for overriding in extensions (**done**) | — | Low |
 | 5 | Simulation as a tool | Changes, tests | High; experimental |
