@@ -30,5 +30,10 @@ Each vessel is a **Ship** with HP (condition, crew and morale together, about fi
 - Cannon damage to a person is five times as much; a person's damage to a ship a fifth.
 - At 0 HP the ship is derelict. Ship morale: 2d6 + Skill, under 4 the crew surrenders or mutinies.
 
+## Making a pirate and getting better
+Choose a class or play a **Landlubber** (4d6 drop the lowest for each ability); classes roll 3d6. Totals become modifiers (1–4 −3, 5–6 −2, 7–8 −1, 9–12 0, 13–14 +1, 15–16 +2, 17+ +3), then the class adds or takes 1 or 2. HP is the class die plus Toughness. Then Devil's Luck, a d100 background that sets your silver, a container, cheap and fancy gear, clothing, a hat and a weapon by the class's dice. The **Character (wizard)** entry rolls all of this.
+
+When the GM says the pirates **get better**, tick **Getting Better** and press **Get better**: max HP +d6, a d6 per ability (a 1 or under the ability: −1, else +1, between −3 and +6) and a d6 for loot (3 a weapon, 4 3d10 silver, 5 a relic, 6 a ritual). Most classes also roll a new feature, prayer or sorcery.
+
 ## Style
 The Dark Caribbean is cursed and drowning. Undead crews, sea monsters and greedy governors; treasure is always a bad idea, and so is the sea.
