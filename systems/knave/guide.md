@@ -30,7 +30,7 @@ Max HP starts at a d6. Once HP is gone, every further point of damage fills an *
 A **spellbook** holds one spell. A character can cast up to **INT spells a day**, and each book once a day. Spell power grows with INT; as a guide, damage spells deal INT × d6. Targets may resist with WIS. **Relics** grant blessings while carried, at most CHA active.
 
 ## Levels
-XP comes from treasure brought back to safety: 2,000 for level 2, doubling each level to 500,000 for level 10. On a new level, add 1 to three different abilities and use the **HP reroll** (level × d6; if not higher than the old max, the max goes up by 1). The Level up wizard shows above the sheet while XP has reached a level not yet taken: it rolls the HP reroll and checks the three raises, one level at a time.
+XP comes from treasure brought back to safety: 2,000 for level 2, doubling each level to 500,000 for level 10. On a new level, add 1 to three different abilities and use the **HP reroll** (level × d6; if not higher than the old max, the max goes up by 1). The Level up wizard shows above the sheet while XP has reached a level not yet taken: it rolls the HP reroll and checks the three raises, one level at a time. Characters made before the wizard existed don't get the Level up button; level them up by hand.
 
 ## Hirelings and morale
 Hirelings cost 300 coins a month, carry 10 slots and avoid danger; mercenaries fight. Monsters and hirelings check **morale** on 2d6: above their Morale they break and flee. Companions never check morale; a character can have at most CHA companions in a lifetime.
