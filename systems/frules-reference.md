@@ -880,9 +880,27 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `tableLayout = layout { }` | `columns` (1 to 5), `rowTitle = hidden`, `size = wide` |
 | `singular` | Label for one entry, used on add buttons |
 | `description` | Hover text on the field's or section's name, e.g. `description = "Raw physical power."`. One short sentence, in our own words. |
+| `checks` | Rules the section or field must keep, as a list of `check { holds = …  message = "…" }`. See [Checks](#checks). |
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
 
 `default` and `value` can reference other fields, e.g. `default = Max`.
+
+### Checks
+
+A check is a rule the sheet must keep that relates several fields, with the message to give when it doesn't: mana at most its maximum, at most two stances ticked, stress no higher than the trauma threshold. Put `checks` on any table, `custom` group, field, field type or ruleset:
+
+```
+Mana = table
+{
+    Current = integer { default = 0  editable = live }
+    Maximum = integer { value = Attributes.Will * 2 }
+    checks = [ check { holds = Current >= 0 and Current <= Maximum  message = "Mana must be between 0 and the maximum" } ]
+}
+```
+
+- **Where names are looked up.** `holds` is worked out like a field in the place the check is written, so a check on a table reads that table's fields by name, and a check on a ruleset can reach every table (`Mana.Current + Stress.Level <= 10`). A check in a field type applies to every field made from it.
+- **The gamemaster sees what fails.** Above the sheet, the gamemaster gets a list of the checks the sheet breaks, with their messages. Players don't see it. A check that can't be worked out is listed too, with why.
+- **Changes are refused.** A button, or the system's `takeDamage`, whose changes would break a check that holds now is greyed out with the check's message, and nothing is applied. A check that already fails doesn't stop other changes, so a sheet that breaks a rule can still be fixed one step at a time. Editing a field by hand isn't stopped; the gamemaster sees the warning instead.
 
 ## Changes
 

@@ -263,11 +263,11 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Good errors, for reporting values that don't fit.
 10. **Use case.** One `wounds` type with `minvalue = 0  maxvalue = 3` used by every wound track in a system.
 
-### 4.2 Invariants (checks) — **Medium.**
+### 4.2 Invariants (checks) — **Medium. Built.**
 
 1. **Problem.** Rules that relate several fields (mana at most maximum mana; at most two ticked stances) can only be written as computed fields or wizard `blocked` texts.
-2. **Today.** A wizard step's `blocked = if … then "Too high" else ""` is a check with a message. Nothing like it exists for tables or rulesets.
-3. **Missing.** Checks attached to any record shape.
+2. **Today.** Built as proposed: `checks = [ check { holds  message } ]` on any table, `custom` group, field, field type or ruleset (`Checks.elm` in the app). The gamemaster sees failing checks above the sheet, and a button's or `takeDamage`'s changes that would break a check that holds now are refused with its message. Checks that already fail don't block other changes, so a broken sheet can be repaired step by step. Hand edits aren't stopped.
+3. **Missing.** Enforcement for wizard results and pushes, which apply their changes elsewhere; "unless the change says otherwise".
 4. **Syntax.** The wizard's shape, generalised:
    ```
    Mana = table {
@@ -390,7 +390,7 @@ What remains, in the brief's ten points:
 5. **Semantics.**
    - `refused (reason)` is a change that applies nothing and carries its reason, which the button shows on hover as it does for other changes that can't be used. `combine` with a refusal is refused. That is the `requires` of the brief, written as an ordinary value, so `changes` and `transformation` stay one concept.
    - A wizard step's `result` and a roll's `PushSets` accept a `changes` value. Their current shapes keep working, converted to `{ Field  Value }` records with a `root.` path, so all three are applied by the same code.
-   - Applying a change checks the record's `checks` (4.2) on the sheet as it would be afterwards, and refuses with the check's message if one fails.
+   - Applying a change checks the record's `checks` (4.2) on the sheet as it would be afterwards, and refuses with the check's message if one fails. Built for buttons and `takeDamage`.
 6. **Fit.** It finishes "values, not effects" without adding a concept.
 7. **Complexity.** Medium. `refused` is a built-in; wizards and pushes move to `Changes.elm`.
 8. **Compatibility.** Full: the old shapes are converted. `updates { … }` itself is already gone from the corpus.
@@ -591,7 +591,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 4 | Calls through records (modules) (**done**) | — | Low |
 | 5 | `clamp`/`fits` and value-level constraints (**done**) | Templates | Medium |
 | 6 | Finish `changes`: `refused (reason)`, and wizard `result` and `PushSets` taking change values (buttons are done) (**done**) | — | Medium |
-| 7 | `checks` on records, enforced when changes are applied | Changes | Medium |
+| 7 | `checks` on records, enforced when changes are applied (**done**) | Changes | Medium |
 
 ### Horizon 3: advanced capabilities
 
