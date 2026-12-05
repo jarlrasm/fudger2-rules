@@ -28,4 +28,6 @@ Dolmenwood is a B/X-style game in a huge, ancient forest of fairy-tale menace: m
 - The year runs Grimvold, Lymewald, Haggryme, Symswald, Harchment, Iggwyld, Chysting, Lillipythe, Haelhold, Reedwryme, Obthryme and Braghold, each with its moon; the year turns at the onset of winter.
 
 ## Advancement
+A Create character wizard makes a new character in the book's order: 3d6 in order, kindred, class, optional trading of points into prime abilities (2 for 1, none below 9, primes no higher than 13), hit points, the class's rolled armour and weapons with 3d6 gold (or 3d6 x 10 gold to buy gear), a magician's spell book, alignment and details. A Level up wizard shows while XP reach the next level: it raises the level (one at a time; extra XP is lost), rolls the hit die plus CON up to level 10, and asks for a fighter's talents, a cleric's holy order, new glamours and an enchanter's rune roll. The referee's optional rules for creation are in the campaign settings.
+
 XP comes mostly from treasure and deeds; prime abilities adjust it by -20% to +10%, and humans gain 10% more. Speed comes from encumbrance: equipped slots up to 10 and stowed slots up to 16, or weight in coins.
