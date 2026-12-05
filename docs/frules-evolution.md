@@ -456,9 +456,20 @@ Left out until checks (4.2) are merged: a test that a change is refused because 
 
 **Status:** not started in Horizon 3. Showing a `///` comment with its term needs the doc comments that Horizon 1 attaches to definitions, which aren't on master yet.
 
-### 5.8 Simulation — **Experimental. Keep it out of the core.**
+### 5.8 Simulation — **Experimental. Keep it out of the core. Design only.**
 
-The roll prompt already estimates odds by evaluating a roll's lambda over many throws (`Web/src/Data/Odds.elm`, which can sample). Combat simulation needs changes (5.1), record update (3.7) and tests (5.6), and then can be a *tool* over the language: run `changes` repeatedly on copies of entities and collect results. It needs no new syntax. Revisit it once changes and tests exist.
+The roll prompt already estimates odds by evaluating a roll's lambda over many throws (`Web/src/Data/Odds.elm`, which can sample). Combat simulation needs changes (5.1), record update (3.7) and tests (5.6), and then can be a *tool* over the language: run `changes` repeatedly on copies of entities and collect results. It needs no new syntax.
+
+**Design note** (December 2026; not built). Changes and tests now exist, so the pieces a simulator needs are in place:
+
+- **State is entity data.** A simulated entity is an `EntityData` copy: the sheet's stored values. Nothing in a campaign changes. A round is a list of steps, each a function the rules already have, such as `attack (characterTable, target)` returning a roll, or `takeDamage` and `heal (characterTable)` returning changes.
+- **A step applies changes the way a test's `after` does.** `RuleTests` already evaluates a change against one entity, turns it into updates with `Changes.toUpdates` and applies them with `Character.setValues`. A simulator runs that in a loop: evaluate the step on the current copy, apply its changes, and continue from the new copy. Changes that name another entity (the target of an attack) need a second `root`, such as `target.`; that is the one language addition simulation would ask for, and it can wait until a system needs it.
+- **Dice come from one seeded source.** Rolls inside a step are `Dices` values. Instead of the roll window, the simulator throws them with `Data.Dice.rollAll` under a `Random.Seed`, as `Odds` does when it samples, and feeds the throws to the roll's lambda. One seed per run makes runs repeatable, and the seed is shown so a surprising run can be replayed.
+- **Many runs, then a tally.** Like `Odds.stepBy`, the simulator runs a few hundred fights at a time between frames so the page stays responsive, and tallies a result the author picks (`holds`-style expressions over the final copies: who is still standing, rounds taken, damage dealt) into the same `Odds` shape the roll prompt draws as bars. A stop condition (`until = …`) and a round limit end each run.
+- **It is a tool, not syntax.** The question would be written in frules as a record in the REPL or a tool page: `simulate { sides = [characterTable, creatureTable]  round = …  until = …  measure = … }`, with no new keyword in rule files. Nothing evaluates it on a sheet, so it can't slow sheets down.
+- **Where it would live.** The loop is pure Elm next to `RuleTests.elm` in `GameSystemParser/src`, with sampling and the seed in `Web/src` beside `Data.Odds`, since `Random` and the job stepping are already there. A first version only needs one side against one fixed target.
+
+The risk is cost: a DnD sheet is deep, and a fight evaluates it many times per round. `after` works out the whole sheet; a simulator should read only the fields a step needs, which the dependency analysis (5.4) can tell it in advance.
 
 ---
 
@@ -591,7 +602,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | 2 | Dependency tooling (cycles, unused, "what depends on") (**done**, in the REPL) | — | Medium |
 | 3 | Explanation improvements (doc comments, links to source) (waits for H1's `///` docs) | Docs, positions | Low |
 | 4 | `replace` for overriding in extensions (**done**) | — | Low |
-| 5 | Simulation as a tool | Changes, tests | High; experimental |
+| 5 | Simulation as a tool (design note in 5.8) | Changes, tests | High; experimental |
 
 Not recommended: a separate `type` keyword, decimals, generics, traits with `implements`, `policy`, `match` with `=>`, `Option`/`Result` wrapper types, and `include … optional` syntax. Each would be a second way to do something the five concepts already do.
 
