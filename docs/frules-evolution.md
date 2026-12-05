@@ -130,7 +130,7 @@ Each proposal gives the brief's ten points in a compact form.
 9. **Depends on.** Nothing. Later features (switch bodies, functions that build `changes`, tests) use it.
 10. **Use case.** `pf2Result` in `pf2e/core.frules` works out `natural + bonus` once and the degree of success once.
 
-### 3.2 Comments and documentation comments — **Small. `//` built.**
+### 3.2 Comments and documentation comments — **`//` built. `///` doc comments not wanted.**
 
 1. **Problem.** There is no way to explain a rule in the file itself.
 2. **Today.** No comment syntax at all.
@@ -140,12 +140,14 @@ Each proposal gives the brief's ten points in a compact form.
    /// The character's initiative: Dex plus any bonus.
    initiative (char) = char.Dex + char.InitiativeBonus
    ```
-5. **Semantics.** `//` is whitespace. `///` lines attach to the next assignment as its documentation. **Built (December 2026):** `//` and `///` are both comments, wherever whitespace may go, and `#include` is followed only when it starts its line, so a commented-out include is ignored. Attaching `///` text to the assignment for tools is still to do.
+5. **Semantics.** `//` is whitespace. `///` lines attach to the next assignment as its documentation. **Built (December 2026):** `//` and `///` are both comments, wherever whitespace may go, and `#include` is followed only when it starts its line, so a commented-out include is ignored. `///` is only a comment: it isn't attached to anything (see the decision below).
 6. **Fit.** Neutral. Doc comments let the REPL, the editor's autocomplete and an MCP tool describe user functions as they already describe built-ins (`Builtins.documented`).
 7. **Complexity.** Low for `//`, which only replaces `spaces` in the parser. Medium for `///`, which needs a field on `Assignment`.
 8. **Compatibility.** `//` must not break strings or URLs. Strings are lexed first, so `"https://…"` is safe.
 9. **Depends on.** Nothing. Good errors (3.9) would use the same position data.
 10. **Use case.** Explaining a house rule or an edition difference next to the formula it changes.
+
+**Decision** (December 2026): the user doesn't want `///` doc comments. `//` comments stay, as plain whitespace; nothing attaches them to definitions, and tools describe user functions without them.
 
 ### 3.3 String interpolation — **Small. Built.** The corpus had no string with a brace, and a corpus test keeps it that way for any brace that is not an interpolation.
 
@@ -235,7 +237,7 @@ Each proposal gives the brief's ten points in a compact form.
 6. **Fit.** Essential for a language whose users aren't programmers.
 7. **Complexity.** Medium to high: every pass carries positions.
 8. **Compatibility.** Full. The checker starts as warnings.
-9. **Depends on.** Nothing. Named arguments, enums, constraints and `///` docs all depend on it.
+9. **Depends on.** Nothing. Named arguments, enums and constraints depend on it.
 10. **Use case.** A typo `'Abilty scores'.Str` today silently gives nothing. It should say which file, line and table.
 
 ---
@@ -452,9 +454,9 @@ Left out until checks (4.2) are merged: a test that a change is refused because 
 
 ### 5.7 Explainable expressions — **Already supported; improve, don't redesign.**
 
-"Why is this number?" (`Interpreter/Explain.elm`) derives explanations from the expression tree: sums split into labelled terms, terms can be followed into their own formulas, and function arguments are traced back to their source. Provenance doesn't need storing; the tree is enough. Improvements come from the other features: `let` names label terms (already done), doc comments can describe terms, and source positions can link to the rule.
+"Why is this number?" (`Interpreter/Explain.elm`) derives explanations from the expression tree: sums split into labelled terms, terms can be followed into their own formulas, and function arguments are traced back to their source. Provenance doesn't need storing; the tree is enough. Improvements come from the other features: `let` names label terms (already done), and source positions can link to the rule.
 
-**Status:** not started in Horizon 3. Showing a `///` comment with its term needs the doc comments that Horizon 1 attaches to definitions, which aren't on master yet.
+**Status:** describing terms with `///` doc comments is dropped: the user doesn't want doc comments. Source positions now exist, so linking a term to its rule is possible, but not built.
 
 ### 5.8 Simulation — **Experimental. Keep it out of the core. Design only.**
 
@@ -506,13 +508,11 @@ There is one way to do each thing:
 A system written with everything in Horizons 1 and 2 still reads as frules:
 
 ```
-/// A wound track of 0 to 3.
 wounds = integer { minvalue = 0  maxvalue = 3  editable = live }
 
 damageType = string { keys = ["Physical", "Fire", "Cold"] }
 
 Combat = {
-    /// The result of an attack roll against a target number.
     attack (bonus, natural, target = 0) =
         let
             total = natural + bonus
@@ -548,12 +548,11 @@ Conventions kept: whitespace between fields, `name { … }` for records and temp
 
 ```
 let (done) ──────────────────────┐
-comments (//) ── doc comments ───┤
+comments (//) ───────────────────┤
 list built-ins                   │
 interpolation                    │
 source positions ─┬─ good errors / load-time checker
                   ├─ named & default arguments
-                  ├─ doc comments
                   └─ enums (exhaustiveness) ── switch extensions
 record update ─────────────┐
 qualified calls (modules)  │
@@ -562,7 +561,7 @@ constraints ── checks ─────┼── changes ── tests ── s
                            └──────┴── dependency tooling, explain improvements
 ```
 
-- **Source positions** are the most important prerequisite: errors, named arguments, the checker and doc comments all need them.
+- **Source positions** are the most important prerequisite: errors, named arguments and the checker all need them.
 - **Changes** exist for buttons. Finishing them (refusals, wizards, pushes) is the key Horizon 2 step: enforcing checks, tests and simulation all build on them.
 - `let`, `//` comments, the list built-ins and interpolation have no dependencies and can ship one at a time.
 
@@ -575,7 +574,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 | Order | Feature | Benefit | Complexity |
 |---|---|---|---|
 | 1 | `let … in` | Names, less repetition, better explanations | Low (**done**) |
-| 2 | `//` comments (**done**), then attaching `///` docs for tools | Rules can explain themselves | Low |
+| 2 | `//` comments (**done**; `///` docs not wanted) | Rules can explain themselves | Low |
 | 3 | `find`, `any`, `all`, `sortBy`, `groupBy`, `join`, `orElse`, `has` | Shorter list and absence code | Low (**done**) |
 | 4 | String interpolation | Removes the `toString` chains | Low (**done**) |
 | 5 | Source positions and a source map for `#include` | Prerequisite for 6 and 7 | Medium (**done**) |
@@ -600,7 +599,7 @@ constraints ── checks ─────┼── changes ── tests ── s
 |---|---|---|---|
 | 1 | Tests in frules (**done**: `given`, `holds`, `after`; checks wait for H2) | Changes, checks | Medium |
 | 2 | Dependency tooling (cycles, unused, "what depends on") (**done**, in the REPL) | — | Medium |
-| 3 | Explanation improvements (doc comments, links to source) (waits for H1's `///` docs) | Docs, positions | Low |
+| 3 | Explanation improvements: links to source (doc comments not wanted) | Positions | Low |
 | 4 | `replace` for overriding in extensions (**done**) | — | Low |
 | 5 | Simulation as a tool (design note in 5.8) | Changes, tests | High; experimental |
 
