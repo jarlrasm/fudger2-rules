@@ -590,6 +590,7 @@ Every part of a step is an expression on the entity the wizard is filling in, wo
 - `blocks = [Table, ...]` shows those blocks of the sheet, to edit as on the sheet.
 - `pick = pick { type = "Spells"  options = [...]  count = n }` lets the player tick `count` library items of that secondary type. They are added to the entity, and the step is blocked until exactly `count` of the options are ticked.
 - `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step.
+  A list field can be set too, to a list of records: `set { field = Talents  value = concat (Talents, [{ Name = "Mighty"  Description = "+1 to melee attacks" }]) }` adds a row. Inside a record literal a bare `Table.Field` names the field's definition, not its value, so build the row in a function from parameters, or write `characterTable.Table.Field`.
 - `add = [ items { type = "Gear"  names = [...] }, ... ]` adds those library items when the player leaves the step, unless the entity has an item of that name already.
 - `rolls = [ roll { field = Table.Field  dice = "3d6" }, ... ]` gives the step a Roll button. Pressing it rolls every roll of the step at once, sets each field, and shows the dice and the result next to the field's name. The step is blocked until it is rolled. Each `roll` has:
   - `field`, the field it sets, and `label`, the name shown (the field's name if left out).

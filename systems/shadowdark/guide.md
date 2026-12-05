@@ -20,7 +20,10 @@ Torches and lanterns burn for **one hour of real time**. The Torch clock on the 
 4. At 0 HP a character is **dying**: they die in 1d4 + CON modifier rounds unless stabilised. Each turn they roll a d20, and a 20 brings them back with 1 HP.
 
 ## Advancement
-XP comes from treasure. Each level gives a talent roll and a new hit die.
+XP comes from treasure. A character needs ten times their level in XP to go up a level, and keeps what is left over. Each level gives a new hit die (no CON modifier after 1st level), and at odd levels (1, 3, 5, 7, 9) a 2d6 roll on the class talent table. Priests and wizards learn new spells by their spells known tables.
+
+## Wizards
+The **Create character** wizard rolls the stats (3d6 in order), then takes the player through ancestry, class, the talent roll (two for humans), hit points, background, alignment and title, 2d6 x 5 starting gold, gear, the first spells and the details. The **Level up** wizard shows above the sheet once XP reach the Next level number: it raises the level and title, rolls the hit die, rolls and applies a talent at odd levels, and asks for the new spells.
 
 ## Style
 Lethal, fast and tense. Keep the clock ticking, make light and gear matter, and reward caution and creativity.
