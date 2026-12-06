@@ -20,9 +20,9 @@ def icon(name):
 
 CREATURE_NAMES = [
     (r"dragon|wyrmling|wyrm|wyvern|drake|dracolich", kind("dragon")),
+    (r"devil|demon|fiend|imp|daemon|mephit|succubus|incubus|balor|rakshasa|hellhound|hell hound|quasit|dretch|vrock|hezrou|glabrezu|nalfeshnee|marilith", kind("demon")),
     (r"skeleton|zombie|ghoul|ghast|lich|mummy|wight|revenant|undead|bone|corpse|draugr|deathknight|death knight", kind("skull")),
     (r"vampire|vampiric|bat|stirge", kind("bat")),
-    (r"devil|demon|fiend|imp|daemon|mephit|succubus|incubus|balor|rakshasa|hellhound|hell hound|quasit|dretch|vrock|hezrou|glabrezu|nalfeshnee|marilith", kind("demon")),
     (r"ghost|spectre|specter|wraith|phantom|banshee|poltergeist|spirit|haunt|apparition", kind("ghost")),
     (r"angel|archon|deva|planetar|solar|celestial|couatl|seraph|cherub", kind("angel")),
     (r"golem|robot|drone|automaton|android|construct|animated|mech|cyborg|clockwork|sentinel|homunculus|modron", kind("construct")),
@@ -42,10 +42,10 @@ CREATURE_NAMES = [
     (r"lizard|crocodile|alligator|dinosaur|basilisk|tyrannosaurus|raptor|velociraptor|triceratops|gecko|iguana|turtle|tortoise|lizardfolk|komodo|monitor|allosaurus|stegosaurus|brontosaurus|plesiosaurus|ankylosaurus|kaiju|saurian", kind("lizard")),
     (r"horse|pony|mule|donkey|centaur|unicorn|pegasus|nightmare|camel|zebra|warhorse|steed|stallion|mare", kind("horse")),
     (r"bull|minotaur|ox|oxen|cow|cattle|bison|buffalo|aurochs|gorgon|yak|rhinoceros|rhino", kind("bull")),
-    (r"boar|pig|swine|wereboar|warthog|ape|gorilla|monkey|baboon|elk|deer|stag|moose|goat|ram|sheep|elephant|mammoth|mastodon|hippopotamus|hippo|badger|wolverine|weasel|beast|animal|otter|raccoon|skunk|hare|rabbit|antelope", kind("paw")),
+    (r"boar|pig|swine|wereboar|warthog|ape|gorilla|monkey|baboon|elk|deer|stag|moose|goat|ram|sheep|elephant|mammoth|mastodon|hippopotamus|hippo|badger|wolverine|weasel|animal|otter|raccoon|skunk|hare|rabbit|antelope", kind("paw")),
     (r"ooze|slime|jelly|pudding|cube|blob|gelatinous", kind("ooze")),
     (r"fungus|fungi|mushroom|myconid|shrieker|violet fungus|treant|dryad|blight|shambling|vine|plant|tree|mandrake|mold|mould|shrub|flower|briar|thorn|sprout|vegepygmy", kind("plant")),
-    (r"giant|titan|ettin|cyclops|fomorian|jotun", kind("giant")),
+    (r"titan|ettin|cyclops|fomorian|jotun|^giant(?=,|$)|(?<!, )(?:hill|stone|frost|fire|cloud|storm|rune|ash|mountain|sea|death|fog|moon|sun|desert|forest|jungle|marsh|swamp|elysian|eldritch|ice|wood|cave|two-headed|shadow|bog|cliff|ocean|river|sky|earth|true|lesser|greater|elder|ancient|half|young|tomb|ettin|firbolg|verbeeg|fomorian|mountain) giant", kind("giant")),
     (r"beholder|gazer|spectator|eye|observer", icon("psychic")),
 ]
 
@@ -58,10 +58,8 @@ CREATURE_TYPES = [
     (r"dragon", kind("dragon")),
     (r"ooze", kind("ooze")),
     (r"plant|fungus", kind("plant")),
-    (r"giant", kind("giant")),
     (r"aberration", kind("octopus")),
     (r"vermin|insect", kind("insect")),
-    (r"beast|animal", kind("paw")),
     (r"humanoid|human|person", "/images/character.svg"),
 ]
 
