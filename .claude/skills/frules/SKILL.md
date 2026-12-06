@@ -24,7 +24,7 @@ Read [reference.md](reference.md) for the full language before writing anything 
 5. For names, add the files from `names/` that fit the setting to `libraries`, and pick or write `nameSettings` (see [Name generators](reference.md#name-generators)).
 6. Write a play guide, `guide.md` next to the system's files, and point to it with `"guide"` in the system's (or extension's) `rules.json` entry. It tells an AI gamemaster how to play: how rolls are judged, combat, damage and healing, and which sheet fields matter. Use your own words, and keep it short. The MCP's `get_rules` tool serves it.
 7. Validate by parsing (see below). Fix and repeat until it passes.
-8. Test the rolls and sheets in the app's `tests/NewSystemsTests.elm` (see [Test rolls](#test-rolls)), and render both sheets to look at them.
+8. Test the rules in frules, with `test` definitions next to the rules they check, and only what frules tests can't check in the app's `tests/NewSystemsTests.elm` (see [Tests](#tests)). Render both sheets to look at them.
 9. Write a sample character and make the sheet image shown in the create campaign dialog (see [Sheet image](#sheet-image)).
 10. Go through the checklist below.
 
@@ -48,9 +48,11 @@ A system that only parses is a draft. Before calling it done, check each of thes
 - **Wizards** where the game has a set way to make or advance a character: a creation wizard, and a level up or advancement wizard (see [Wizards](#wizards)).
 - **A sheet image**: `sheet-sample.json` with a believable character, and the `sheet.webp` and `"sheetImage"` the app's `sheet-image.py` makes from it.
 
-## Test rolls
+## Tests
 
-Parsing doesn't show that a roll gives the right result. The app's `Web/tests/NewSystemsTests.elm` has one `describe` per system, built from helpers that load a system from the corpus:
+Write tests in frules first. Parsing doesn't show that a rule gives the right result, so every formula, computed value and change you add or fix gets a `test` next to it in the system's files: `'Name' = test { given = { … }  holds = (after (change)).Table.Field == … }` (see [Tests](reference.md#tests)). A computed value is a `holds` on the `given` sheet; a rest, healing, a button's function or a level up is an `after (change)`; a creature is `sheet = "creatures"`. The app's `RulesCorpusTests` runs every system's tests, and the rules REPL runs them with `:tests`; `:cycles` and `:unused` there find fields that depend on each other in a circle and leftover definitions.
+
+Use the app's Elm tests only for what a frules test can't check: a roll with set dice and its text, a push, the asked number, sheets drawing, a button clicked in the play view, and wizard steps. `Web/tests/NewSystemsTests.elm` has one `describe` per system, built from helpers that load a system from the corpus:
 
 ```elm
 describe "Vaesen"
@@ -64,12 +66,10 @@ describe "Vaesen"
 
 - `sheetsDraw` fails on any "not supported" cell, which catches field types and references that parse but don't render.
 - `rollShows location expression baseline throws expected` rolls an expression as if each dice group came up with the given numbers, one list per group, and compares the result's text. `askedShows` adds the asked number, `unsetShows` leaves it unset, and `asks` checks the prompt's label.
-- `offersPush` and `pushSets` check the push button and the sheet changes it makes; `pushShows location expression asked throws pushThrows expected` rolls the push and checks its text (for stress-die chains and rerolls). `dieCountsAre location expression answer counts` checks how many dice each group rolls after an answer, for the pool form of `ask`; `asksSecond` and `twiceAskedShows` check a roll that asks two numbers, and `twiceDieCountsAre` one whose two numbers both change the pool. `valueIs` checks a computed value on a fresh character.
-- Buttons are tested in `Web/tests/RestButtonsTests.elm`: `clicks location entityType before buttonName expected` sets the `before` values, clicks the button in the play view, and checks the updates it sends. `Web/tests/ButtonsCorpusTests.elm` checks that every button of every system can be used on a fresh sheet; a greyed-out button fails it with the reason. A function that returns `changes` can also be checked as a value with `valueIs`, since changes are a list of `{ Field  Value }` records.
+- `offersPush` and `pushSets` check the push button and the sheet changes it makes; `pushShows location expression asked throws pushThrows expected` rolls the push and checks its text (for stress-die chains and rerolls). `dieCountsAre location expression answer counts` checks how many dice each group rolls after an answer, for the pool form of `ask`; `asksSecond` and `twiceAskedShows` check a roll that asks two numbers, and `twiceDieCountsAre` one whose two numbers both change the pool. `valueIs` checks a computed value on a fresh character; prefer a frules test for that.
+- Buttons are tested in `Web/tests/RestButtonsTests.elm`: `clicks location entityType before buttonName expected` sets the `before` values, clicks the button in the play view, and checks the updates it sends. `Web/tests/ButtonsCorpusTests.elm` checks that every button of every system can be used on a fresh sheet; a greyed-out button fails it with the reason. What a button's function changes is a frules test with `after`; test the click here only when the play view itself matters.
 
-A rule that changes a sheet (a rest, healing, a level up) can also be tested in frules next to it, with `'Name' = test { given = { … }  holds = (after (change)).Table.Field == … }` (see [Tests](reference.md#tests)). The app's `RulesCorpusTests` runs every system's tests, and the rules REPL runs them with `:tests`; `:cycles` and `:unused` there find fields that depend on each other in a circle and leftover definitions.
-
-Test the edges the game cares about: a critical, a fumble, exactly the target, zero dice, an empty optional group, and a push after a partial success. The expression is added to the system as `testRoll` or `testValue`, so those names are taken. Add the system's location as a constant next to the others. Run it with `./test.sh tests/NewSystemsTests.elm`, with `RULES_DIR` from a worktree. The tests are app-repo commits, on their own branch.
+Test the edges the game cares about, in frules where you can: a critical, a fumble, exactly the target, zero dice, an empty optional group, and a push after a partial success. The expression is added to the system as `testRoll` or `testValue`, so those names are taken. Add the system's location as a constant next to the others. Run it with `./test.sh tests/NewSystemsTests.elm`, with `RULES_DIR` from a worktree. The tests are app-repo commits, on their own branch.
 
 Give the main stats a `description` (hover text). Give them a `reference` only where you have checked the page in a PDF the system ships: `python3 -I tools/sheet_references.py <book>.pdf "Heading@first-last" ...` prints the pages where a heading stands on its own line. Don't write page numbers from memory. If many fields share one page, put the reference on their section only.
 
