@@ -21,12 +21,18 @@ def icon(name):
 CREATURE_NAMES = [
     (r"dragon|wyrmling|wyrm|wyvern|drake|dracolich", kind("dragon")),
     (r"devil|demon|fiend|imp|daemon|mephit|succubus|incubus|balor|rakshasa|hellhound|hell hound|quasit|dretch|vrock|hezrou|glabrezu|nalfeshnee|marilith", kind("demon")),
-    (r"skeleton|zombie|ghoul|ghast|lich|mummy|wight|revenant|undead|bone|corpse|draugr|deathknight|death knight", kind("skull")),
-    (r"vampire|vampiric|bat|stirge", kind("bat")),
+    (r"mummy|mummies", kind("mummy")),
+    (r"skeleton|skeletal|lich|bone|deathknight|death knight|dracolich|boneless", kind("skeleton")),
+    (r"zombie|ghoul|ghast|wight|revenant|undead|corpse|draugr|husk|thrall|dead", kind("zombie")),
+    (r"vampire|vampiric|nosferatu", "/images/character.svg"),
+    (r"bat|stirge", kind("bat")),
     (r"ghost|spectre|specter|wraith|phantom|banshee|poltergeist|spirit|haunt|apparition", kind("ghost")),
     (r"angel|archon|deva|planetar|solar|celestial|couatl|seraph|cherub", kind("angel")),
     (r"golem|robot|drone|automaton|android|construct|animated|mech|cyborg|clockwork|sentinel|homunculus|modron", kind("construct")),
-    (r"elemental|genie|djinni|djinn|efreeti|efreet|dao|marid|salamander|magmin|azer|invisible stalker", kind("elemental")),
+    (r"(?:fire|magma|flame|lava|ember|smoke|ash)[- ]elementals?|elemental,? (?:fire|magma|flame|lava)|efreeti|efreet|salamander|magmin|azer|fire spirit", kind("fire-elemental")),
+    (r"(?:water|ice|sea|ocean|tide|frost)[- ]elementals?|elemental,? (?:water|ice|frost)|marid|tojanida", kind("water-elemental")),
+    (r"(?:earth|stone|mud|sand|rock|crystal|metal|mountain|iron)[- ]elementals?|elemental,? (?:earth|stone|mud|sand|metal)|dao|xorn|galeb duhr", kind("earth-elemental")),
+    (r"elemental|genie|djinni|djinn|invisible stalker|whirlwind|air spirit", kind("elemental")),
     (r"orc|goblin|hobgoblin|bugbear|ogre|troll|kobold|gnoll|oni|orog|goblinoid|grimlock|troglodyte", kind("brute")),
     (r"hag|witch|crone|annis", kind("witch")),
     (r"spider|ettercap|phase spider|drider", kind("spider")),
@@ -40,17 +46,24 @@ CREATURE_NAMES = [
     (r"fish|shark|eel|piranha|barracuda|whale|dolphin|orca|sahuagin|merrow|ray|manta", kind("fish")),
     (r"octopus|squid|kraken|aboleth|jellyfish|mind flayer|illithid|tentacle", kind("octopus")),
     (r"lizard|crocodile|alligator|dinosaur|basilisk|tyrannosaurus|raptor|velociraptor|triceratops|gecko|iguana|turtle|tortoise|lizardfolk|komodo|monitor|allosaurus|stegosaurus|brontosaurus|plesiosaurus|ankylosaurus|kaiju|saurian", kind("lizard")),
+    (r"deer|elk|stag|moose|antelope|gazelle|reindeer|caribou|hart|doe", kind("deer")),
+    (r"boar|pig|swine|wereboar|warthog|hog|sow", kind("boar")),
+    (r"ape|gorilla|monkey|baboon|chimpanzee|orangutan|yeti|sasquatch|bigfoot", kind("ape")),
+    (r"elephant|mammoth|mastodon|oliphant|loxodon", kind("elephant")),
+    (r"goat|ram|sheep|ibex", kind("goat")),
+    (r"badger|wolverine|weasel|otter|raccoon|skunk|hare|rabbit|ferret|mink|stoat|marten", kind("badger")),
     (r"horse|pony|mule|donkey|centaur|unicorn|pegasus|nightmare|camel|zebra|warhorse|steed|stallion|mare", kind("horse")),
-    (r"bull|minotaur|ox|oxen|cow|cattle|bison|buffalo|aurochs|gorgon|yak|rhinoceros|rhino", kind("bull")),
-    (r"boar|pig|swine|wereboar|warthog|ape|gorilla|monkey|baboon|elk|deer|stag|moose|goat|ram|sheep|elephant|mammoth|mastodon|hippopotamus|hippo|badger|wolverine|weasel|animal|otter|raccoon|skunk|hare|rabbit|antelope", kind("paw")),
+    (r"bull|minotaur|ox|oxen|cow|cattle|bison|buffalo|aurochs|gorgon|yak|rhinoceros|rhino|hippopotamus|hippo", kind("bull")),
     (r"ooze|slime|jelly|pudding|cube|blob|gelatinous", kind("ooze")),
-    (r"fungus|fungi|mushroom|myconid|shrieker|violet fungus|treant|dryad|blight|shambling|vine|plant|tree|mandrake|mold|mould|shrub|flower|briar|thorn|sprout|vegepygmy", kind("plant")),
+    (r"dryad|nymph|satyr|naiad|nereid|sprite|pixie|faerie|fairy|elf|elves|dwarf|halfling|gnome", "/images/character.svg"),
+    (r"treant|tree|blight|shambling|ent|awakened shrub|shrub|briar|thorn|vine|twig|needle blight|wood woad|woodwose", kind("treant")),
+    (r"fungus|fungi|mushroom|myconid|shrieker|violet fungus|mandrake|mold|mould|plant|flower|sprout|vegepygmy|spore", kind("plant")),
     (r"titan|ettin|cyclops|fomorian|jotun|^giant(?=,|$)|(?<!, )(?:hill|stone|frost|fire|cloud|storm|rune|ash|mountain|sea|death|fog|moon|sun|desert|forest|jungle|marsh|swamp|elysian|eldritch|ice|wood|cave|two-headed|shadow|bog|cliff|ocean|river|sky|earth|true|lesser|greater|elder|ancient|half|young|tomb|ettin|firbolg|verbeeg|fomorian|mountain) giant", kind("giant")),
     (r"beholder|gazer|spectator|eye|observer", icon("psychic")),
 ]
 
 CREATURE_TYPES = [
-    (r"undead", kind("skull")),
+    (r"undead", kind("zombie")),
     (r"fiend|demon|devil", kind("demon")),
     (r"celestial", kind("angel")),
     (r"construct|robot|machine|synthetic", kind("construct")),
@@ -58,7 +71,6 @@ CREATURE_TYPES = [
     (r"dragon", kind("dragon")),
     (r"ooze", kind("ooze")),
     (r"plant|fungus", kind("plant")),
-    (r"aberration", kind("octopus")),
     (r"vermin|insect", kind("insect")),
     (r"humanoid|human|person", "/images/character.svg"),
 ]
@@ -181,12 +193,12 @@ def first_match(rules, text):
     return next((image for pattern, image in rules if pattern.search(text)), None)
 
 
-def flatten(value):
+def short_values(value):
     if isinstance(value, dict):
-        return " ".join(flatten(v) for v in value.values())
+        return [s for v in value.values() for s in short_values(v)]
     if isinstance(value, list):
-        return " ".join(flatten(v) for v in value)
-    return str(value) if isinstance(value, str) else ""
+        return [s for v in value for s in short_values(v)]
+    return [value] if isinstance(value, str) and len(value) <= 40 else []
 
 
 def name_key(entity):
@@ -199,8 +211,7 @@ def guess(entity, group):
         by_name = first_match(CREATURE_NAMES_RE, name)
         if by_name:
             return by_name
-        stats = flatten(entity.get("rulesets", []))[:3000].lower()
-        return first_match(CREATURE_TYPES_RE, stats)
+        return first_match(CREATURE_TYPES_RE, " | ".join(short_values(entity.get("rulesets", []))).lower())
     if group == "spell":
         return first_match(SPELL_NAMES_RE, name) or first_match(SPELL_TEXT_RE, (entity.get("description") or "").lower()[:600])
     if group == "item":
