@@ -55,11 +55,13 @@ spellRangeText (spell) = valueOr (spell.data.spellStats.Stats, "Range", "")
 
 isTouchSpell (spell) = toLower (spellRangeText (spell)) == "touch"
 
-spellFeet (spell) =
-  if contains (toLower (spellRangeText (spell)), "mile") then
-    toInt (first (split (" ", spellRangeText (spell)))) * 5280
+feetIn (rangeText) =
+  if contains (toLower (rangeText), "mile") then
+    numberIn (rangeText) * 5280
   else
-    toInt (first (split (" ", spellRangeText (spell))))
+    numberIn (rangeText)
+
+spellFeet (spell) = feetIn (spellRangeText (spell))
 
 spellKind (spell) = if isTouchSpell (spell) then "melee" else "ranged"
 
@@ -88,7 +90,84 @@ saveAbility (spell) =
   else
     storedSpellStat (spell, "Saving throw")
 
-spellAttack (name, tohit, kind, distance, rangeText) = custom
+storedSpellText (spell, key) = valueOr (spell.data.spellStats.Stats, key, "")
+
+damageTail = "\b(?: ?\+ ?[0-9]+)?(?: plus (?:your |the )?[a-z' ]+?)? ?(?:[A-Z][a-z]+ )?damage"
+
+firstDamageDice = "^[\s\S]*?\b([0-9]+)d[0-9]+" + damageTail
+
+firstDamageSides = "^[\s\S]*?\b[0-9]+d([0-9]+)" + damageTail
+
+firstDamageBonus = "^[\s\S]*?\b[0-9]+d[0-9]+ ?\+ ?([0-9]+)(?: plus (?:your |the )?[a-z' ]+?)? ?(?:[A-Z][a-z]+ )?damage"
+
+damageTypes = ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
+
+damageBonusIn (text) =
+  if bonusWithValue ([[text]], firstDamageBonus) > 0 then " + " + toString (bonusWithValue ([[text]], firstDamageBonus)) else ""
+
+damageDiceIn (text) =
+  toString (bonusWithValue ([[text]], firstDamageDice)) + "d" + toString (bonusWithValue ([[text]], firstDamageSides)) + damageBonusIn (text)
+
+damageTypeIn (text) =
+  firstOr (filter ((t)->contains (text, damageDiceIn (text) + " " + t + " damage"), damageTypes), "")
+
+damageFromText (text) =
+  if bonusWithValue ([[text]], firstDamageDice) == 0 then
+    ""
+  else
+    if damageTypeIn (text) == "" then damageDiceIn (text) else damageDiceIn (text) + " " + damageTypeIn (text)
+
+spellDamageText (spell) =
+  if storedSpellText (spell, "Damage") == "" then damageFromText (spell.Description) else storedSpellText (spell, "Damage")
+
+spellOnSave (spell) =
+  if storedSpellStat (spell, "On save") == "?" then
+    (if contains (spell.Description, "half as much") then "Half" else "None")
+  else
+    storedSpellText (spell, "On save")
+
+cantripDice (level) =
+  if level >= 17 then 4 else if level >= 11 then 3 else if level >= 5 then 2 else 1
+
+timesDice (text, times) =
+  if numberIn (text) > 0 and contains (text, "d") then
+    replace (toString (numberIn (text)) + "d", toString (numberIn (text) * times) + "d", text)
+  else
+    text
+
+timesBonus (text, times) =
+  if bonusWithValue ([[text]], "\+ ([0-9]+)") > 0 then
+    replace ("+ " + toString (bonusWithValue ([[text]], "\+ ([0-9]+)")), "+ " + toString (bonusWithValue ([[text]], "\+ ([0-9]+)") * times), text)
+  else
+    text
+
+dartsOf (spell) = if contains (spell.Description, "three glowing darts") then 3 else 1
+
+hitsAutomatically (spell) =
+  not (isAttackSpell (spell)) and saveAbility (spell) == "" and contains (spell.Description, "strikes a creature") and spellDamageText (spell) != ""
+
+growsWithLevel (spell) =
+  valueOr (spell.data.spellStats.Stats, "level", 0) == 0 and contains (spell.Description, "The damage increases by")
+
+spellDamageAt (spell, level) =
+  if growsWithLevel (spell) then
+    timesDice (spellDamageText (spell), cantripDice (level))
+  else
+    timesBonus (timesDice (spellDamageText (spell), dartsOf (spell)), dartsOf (spell))
+
+abilityKey (ability) =
+  switch ability
+    case "Strength" then "Str"
+    case "Dexterity" then "Dex"
+    case "Constitution" then "Con"
+    case "Intelligence" then "Int"
+    case "Wisdom" then "Wis"
+    case "Charisma" then "Cha"
+    else ""
+
+onSaveOf (text) = if toLower (text) == "half" then "half" else "none"
+
+spellAttack (name, tohit, kind, distance, rangeText, damage) = custom
 {
     Name = name
     'To hit' = modifier
@@ -100,9 +179,24 @@ spellAttack (name, tohit, kind, distance, rangeText) = custom
         range = distance
     }
     Range = rangeText
+    Damage = string { value = damage }
 }
 
-spellSave (name, dc, ability, kind, distance, rangeText) = custom
+spellHit (name, kind, distance, rangeText, damage) = custom
+{
+    Name = name
+    Range = string
+    {
+        value = rangeText
+        action = kind
+        reach = distance
+        range = distance
+        hits = true
+    }
+    Damage = string { value = damage }
+}
+
+spellSave (name, dc, ability, kind, distance, rangeText, damage, savedText) = custom
 {
     Name = name
     Save = ability
@@ -112,23 +206,31 @@ spellSave (name, dc, ability, kind, distance, rangeText) = custom
         action = kind
         reach = distance
         range = distance
+        saveWith = abilityKey (ability)
+        onSave = onSaveOf (savedText)
     }
     Range = rangeText
+    Damage = string { value = damage }
 }
+
+hitSpells (char) = filter ((spell)->hitsAutomatically (spell), characterSpells (char))
+
+spellHitsFor (char) =
+  map ((spell)->spellHit (spell.Name, spellKind (spell), spellDistance (spell), spellRangeText (spell), spellDamageAt (spell, char.Class.Main.Levels)), hitSpells (char))
 
 attackSpells (char) = filter ((spell)->isAttackSpell (spell), characterSpells (char))
 
 saveSpells (char) = filter ((spell)->if saveAbility (spell) == "" then false else true, characterSpells (char))
 
-spellAttacksWith (spells, tohit) =
-  map ((spell)->spellAttack (spell.Name, tohit, spellKind (spell), spellDistance (spell), spellRangeText (spell)), spells)
+spellAttacksWith (spells, tohit, level) =
+  map ((spell)->spellAttack (spell.Name, tohit, spellKind (spell), spellDistance (spell), spellRangeText (spell), spellDamageAt (spell, level)), spells)
 
-spellSavesWith (spells, dc) =
-  map ((spell)->spellSave (spell.Name, dc, saveAbility (spell), spellKind (spell), spellDistance (spell), spellRangeText (spell)), spells)
+spellSavesWith (spells, dc, level) =
+  map ((spell)->spellSave (spell.Name, dc, saveAbility (spell), spellKind (spell), spellDistance (spell), spellRangeText (spell), spellDamageAt (spell, level), spellOnSave (spell)), spells)
 
-spellAttacksFor (char) = spellAttacksWith (attackSpells (char), spellAttackModifier (currentClass (char), char))
+spellAttacksFor (char) = spellAttacksWith (attackSpells (char), spellAttackModifier (currentClass (char), char), char.Class.Main.Levels)
 
-spellSavesFor (char) = spellSavesWith (saveSpells (char), spellCastingDC (currentClass (char), char))
+spellSavesFor (char) = spellSavesWith (saveSpells (char), spellCastingDC (currentClass (char), char), char.Class.Main.Levels)
 
 listVisible (items) = if count (items) > 0 then visible else none
 
@@ -180,6 +282,18 @@ spellTable= table
           singular = "Spell attack"
           editable = none
           valueType = spellAttack
+        }
+        'Spell hits' = list
+        {
+          visible = listVisible (hitSpells (characterTable))
+          tableLayout = layout
+          {
+            size = wide
+          }
+          source = spellHitsFor (characterTable)
+          singular = "Spell that always hits"
+          editable = none
+          valueType = spellHit
         }
         'Spell saves' = list
         {
@@ -446,4 +560,39 @@ spellTable= table
           filter = spellStats.Stats.level == 9
         }
     }
+}
+
+'A spell range reads the feet in any wording' = test
+{
+    holds = feetIn ("120 feet") == 120 and feetIn ("Self (15-foot Cone)") == 15 and feetIn ("1 mile") == 5280
+}
+
+'Cantrip damage grows at levels 5 and 11 and 17' = test
+{
+    holds = timesDice ("1d10 Fire", cantripDice (4)) == "1d10 Fire" and timesDice ("1d10 Fire", cantripDice (5)) == "2d10 Fire" and timesDice ("1d8 Radiant", cantripDice (17)) == "4d8 Radiant"
+}
+
+'Damage without dice stays as written' = test
+{
+    holds = timesDice ("", 3) == "" and timesDice ("10d6 Cold", 1) == "10d6 Cold"
+}
+
+'A spell save names the saving throw it calls for' = test
+{
+    holds = abilityKey ("Dexterity") == "Dex" and abilityKey ("Several") == ""
+}
+
+'A spell copied before damage was stored reads its first damage from the text' = test
+{
+    holds = damageFromText ("On a hit, the target takes 4d4 Acid damage and 2d4 Acid damage at the end of its next turn.") == "4d4 Acid" and damageFromText ("Each creature makes a Dexterity saving throw, taking 3d6 Fire damage on a failed save.") == "3d6 Fire" and damageFromText ("Up to three creatures regain 2d8 Hit Points.") == ""
+}
+
+'A spell keeps the bonus on its damage' = test
+{
+    holds = damageFromText ("A dart deals 1d4 + 1 Force damage to its target.") == "1d4 + 1 Force" and damageFromText ("it takes 10d6 + 40 Force damage.") == "10d6 + 40 Force"
+}
+
+'Three darts on one target triple the dice and the bonus' = test
+{
+    holds = timesBonus (timesDice ("1d4 + 1 Force", 3), 3) == "3d4 + 3 Force" and timesBonus ("2d6 Fire", 3) == "2d6 Fire"
 }

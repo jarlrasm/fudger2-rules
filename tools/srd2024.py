@@ -85,6 +85,26 @@ def saving_throw(description):
     return found[0] if len(found) == 1 else ("Several" if found else "")
 
 
+DAMAGE = re.compile(r"\b(\d+)d(\d+)\b(?: ?\+ ?(\d+))?(?: plus (?:your |the )?[a-z' ]+?)? ?([A-Z][a-z]+)? damage")
+
+
+def spell_damage(description):
+    """The spell's first damage dice, bonus and type, such as "1d10 Fire" or "1d4 + 1 Force", or empty."""
+    found = DAMAGE.search(description)
+    if not found:
+        return ""
+    bonus = f" + {found.group(3)}" if found.group(3) else ""
+    kind = f" {found.group(4)}" if found.group(4) else ""
+    return f"{found.group(1)}d{found.group(2)}{bonus}{kind}"
+
+
+def on_save(description):
+    """What a successful save does to a save spell's damage: Half, None, or empty for a spell without both."""
+    if not saving_throw(description) or not spell_damage(description):
+        return ""
+    return "Half" if "half as much" in description else "None"
+
+
 def spells():
     result = []
     for s in sorted(load("spells"), key=lambda x: x["name"]):
@@ -122,6 +142,8 @@ def spells():
             "Duration": duration,
             "Spell attack": spell_attack(description),
             "Saving throw": saving_throw(description),
+            "Damage": spell_damage(description),
+            "On save": on_save(description),
         }
         result.append(entity("Spells", s["name"], description, {"spellStats": {"Stats": stats}, "secondary": {}}))
     return result
