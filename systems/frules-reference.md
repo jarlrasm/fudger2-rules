@@ -675,6 +675,8 @@ rulesetConfiguration =
 
 `encounterStats = { Level = Hero.Level }` in the same block gives the numbers an entity brings to `encounterDifficulty` (see the system block). It is worked out on each entity's own sheet, like a field's `value`, and should be a record such as `{ XP = creatureXP (Basics.Challenge) }`.
 
+`tokenSize = sizeSquares (Basics.Size)` in the same block gives how many squares wide the entity's token is when it is first put on a battlemap. It is worked out on the entity's own sheet and should be a whole number; it is kept between 1 and 10, and without it a token takes one square. `sizeSquares` from `common.frules` turns Tiny…Gargantuan and Colossal into 1, 2, 3, 4 or 6 squares. The gamemaster can still resize a token on the map.
+
 `important = [...]` in the same block lists the fields shown in the compact "important only" view (the session sidebar) for entities that have not marked their own. Name tables (`Combat`) or single rows (`Combat.HP`). Pick what matters most in combat, e.g. `rulesetConfiguration = { important = [Combat, Attributes, Conditions] }`. Fields among them that are `editable = live` can be edited in that view.
 
 `kind = <expr>` in the same block names what the entity is, such as a race, ancestry or creature type: `kind = Class.Race`. When the gamemaster makes a token unknown to players on a battlemap, its label starts as this text, so players see "Dwarf" instead of the name. Without it the label starts empty and players see "Unknown".

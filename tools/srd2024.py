@@ -742,6 +742,7 @@ def creatures():
         resistances = ", ".join(d["name"] for d in ri["damage_resistances"])
         xp = f"{c['experience_points']:,}" if c.get("experience_points") is not None else "0"
         basics = {
+            "Size": c["size"]["name"].split()[0],
             "Armor Class": c["armor_class"],
             "Initiative": c["initiative_bonus"] if c.get("initiative_bonus") is not None else c["modifiers"]["dexterity"],
             "Speed": ", ".join(speeds),
