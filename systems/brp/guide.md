@@ -18,6 +18,7 @@ Roll **d100 equal to or under** the skill.
 - **Damage**: the weapon's dice plus the **damage modifier** (from STR + SIZ; thrown weapons add half), minus armor, off **hit points**.
 - A single wound of half the hit points or more is a **major wound**. At 2 hit points or less the character falls unconscious; at 0 they die at the end of the next round without help.
 - In a session, the gamemaster can ask the target to **Dodge** or **parry** with a melee weapon after an attack, then confirm the outcome. Applied damage loses the target's armor (not on a critical), and a wound of the major wound level or more ticks **Major Wound**.
+- **Explosives** with damage such as 4D6/4 meters place a circle on the battlemap, one step per damage die (16 m for 4D6/4 meters). One attack and one damage roll cover everyone inside, and each target may Dodge; lower the damage by hand for targets further out (one die less per step).
 
 ## Healing and power
 Hit points heal 1D3 a week (First Aid and Medicine help). **Power points** (POW) fuel magic, psychic abilities, sorcery and super powers, and come back over a day of rest.

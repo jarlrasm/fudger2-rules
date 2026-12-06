@@ -18,6 +18,7 @@ Roll **Initiative** (usually Perception) to join the tracker. Each turn has **th
 3. At 0 HP a creature falls **unconscious** and gains **dying 1** (dying 2 from a critical). Each turn it makes a recovery check (flat DC 10 + dying). At dying 4 it dies. Recovering from dying adds 1 to **wounded**, which adds to dying next time.
 4. **Hero Points**: spend one to reroll a check, or all of them to avoid death.
 - In a session, a Strike on a token is rolled against the target's **AC** without asking for it, and 10 over the AC is a critical hit (a natural 20 one degree better, a natural 1 one worse). The gamemaster confirms the outcome, the attacker rolls damage, and applying it takes Temp HP first, then HP, doubled on a critical hit.
+- **Spell saves** lists your spells whose Defense is a save, against your spell DC. In a session the spell's Area (a burst, cone, line or emanation) goes on the battlemap and each target rolls the save; a basic save takes half on a success. Critical success (none) and critical failure (double) are applied by hand.
 
 ## Exploration and downtime
 Outside encounters, characters choose exploration activities (Scout, Search, Avoid Notice and so on). Resting 8 hours restores HP equal to CON modifier × level and refreshes spells.

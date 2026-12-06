@@ -29,6 +29,7 @@ A characteristic's **bonus** is its tens digit; Strength bonus adds to melee dam
 - Damage past 0 wounds is **critical damage**, read on the critical tables by location and damage type.
 - Targets may **Dodge** (Agility) or **Parry** (Weapon Skill) once per turn.
 - **Resolving attacks**: the gamemaster can ask the target to Dodge or Parry (creatures roll WS or Ag); a hit takes the location's armour (less the damage roll's Pen) and the Toughness bonus off the damage, and the rest comes off Wounds, any excess going to Critical damage.
+- **Blast**: a weapon with Blast (N) places a circle of N metres on the battlemap. Everyone inside is hit by the one attack roll and may Dodge on their own; the damage is rolled once, and each target's own armour and Toughness come off it.
 
 ## Fate, corruption and insanity
 - **Fate points** return each session. Spend one to reroll a test (a failed test's roll window offers *Spend Fate: reroll* and takes the point off the sheet), add a degree of success, heal 1d5 wounds or act first; burn one permanently to survive certain death.

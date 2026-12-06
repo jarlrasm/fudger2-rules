@@ -15,6 +15,7 @@ Set Roll under Checks to Boon (roll 3D6, keep the best two) or Bane (keep the wo
 5. On the battlemap there is no defence roll. The gamemaster applies the damage (add the attack's Effect) less armour Protection: off END, then STR, then DEX (move it to DEX by hand if the player prefers), or off a creature's Current Hits.
 
 Creatures have Hits instead of characteristics. They attack with Attack DM and roll the Damage next to it for claws, bites and fists, or use the rows in their own Attacks list for weapons they carry. They go down at 0 Current Hits.
+- **Blast N** weapons place a circle of N metres on the battlemap: one attack and one damage roll for everyone inside.
 
 ## Healing
 Lost END comes back with a night's rest. STR and DEX need days of rest and a Medic check to help. First aid right after a fight restores a few points, once per injury.

@@ -12,7 +12,7 @@ Esper Genesis is science fantasy on the fifth edition rules: crews of adventurer
 ## Combat
 
 - **Initiative** is a DEX check; turns go from highest to lowest.
-- **Weapons**: equipped weapons appear under Attacks with to hit and damage. Burst fire weapons can spray an area: everyone there makes a DEX save against the burst fire DC (8 + PB + DEX). High velocity and explosive weapons roll an extra damage die (Unshielded) against targets without high-tech armor or a personal shield device. Firing a recoil weapon without the STR it needs is at disadvantage.
+- **Weapons**: equipped weapons appear under Attacks with to hit and damage. Burst fire weapons can spray an area: everyone there makes a DEX save against the burst fire DC (8 + PB + DEX). In a session the burst row places a 10-foot cube on the battlemap, and each creature in it saves on its own; a power save with an area in its Range or Target ("15-foot cone") places that area. High velocity and explosive weapons roll an extra damage die (Unshielded) against targets without high-tech armor or a personal shield device. Firing a recoil weapon without the STR it needs is at disadvantage.
 - **Damage and healing**: at 0 HP a character falls unconscious and makes death saves (10+ succeeds, 1 counts twice, 20 brings them back with 1 HP). Threats simply drop. A short rest lets characters spend hit dice; a long rest restores all HP, half the hit dice, esper resources and one level of exhaustion.
 - In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points.
 

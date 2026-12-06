@@ -31,6 +31,7 @@ A characteristic's **bonus** is its tens digit (times an Unnatural multiplier, w
 - **Righteous Fury**: a natural 10 on a damage die. Test the attack again; if it hits, add 1d10 (the roll window's button), and again on another 10.
 - **Defence**: a target may Dodge (Agility) or Parry (Weapon Skill) once a turn to cancel a hit.
 - **Resolving attacks**: the gamemaster can ask the target to Dodge or parry with Weapon Skill (creatures roll WS or Ag). Answer 0 to the damage roll's armour questions: on a hit the location's armour (doubled against Primitive weapons, halved for Primitive armour, less the Pen in the damage text) and the Toughness bonus come off the damage, the rest off Wounds and any excess goes to Critical damage.
+- **Blast**: a weapon with Blast (N) places a circle of N metres on the battlemap. Everyone inside is hit by the one attack roll and may Dodge on their own; the damage is rolled once, and each target's own armour and Toughness come off it.
 - Damage past 0 wounds is **critical damage**: read the critical effects by hit location and damage type (Energy, Impact, Rending, Explosive). Write lasting effects in *Critical effects*.
 
 ## Fate

@@ -27,6 +27,7 @@ Morphs give Insight (COG/INT tests), Moxie (SAV/WIL tests and rep), Vigor (REF/S
 - **Damage:** after a hit, the roll window rolls the weapon's DV, with +1d6 per superior success, doubled on a critical. Subtract energy or kinetic armor (half against armor-piercing). Every Wound Threshold of damage in one hit is a wound (-10 each). Total damage at Durability incapacitates, at Death Rating kills. Unarmed hits are 1d6 here.
 - **On the battlemap** the target defends with Fray, Ranged Defense or Melee (a creature with the skills ticked as defences in its meta view); the suggestion follows the rule above. A critical doubles the damage dice. The gamemaster applies the damage less kinetic armor to Damage and adds a wound per Wound Threshold (lower the amount for energy weapons by hand).
 - **Mental stress** works the same way against the ego: stress less nothing (no armor except traits), a trauma per Trauma Threshold (Lucidity / 5) in one hit, breakdown at Lucidity (WIL x 2), permanent insanity at the Insanity Rating (Lucidity x 2).
+- **Area Effect (uniform, N m)** weapons place a circle of N metres on the battlemap: one attack and one damage roll for everyone inside, and each target defends on their own. Centered blasts have no fixed size, so pick their targets by hand.
 
 ## Rep
 
