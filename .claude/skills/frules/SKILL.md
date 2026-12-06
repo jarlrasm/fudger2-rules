@@ -52,10 +52,10 @@ A system that only parses is a draft. Before calling it done, check each of thes
 
 Write tests in frules first. Parsing doesn't show that a rule gives the right result, so every formula, computed value and change you add or fix gets a `test` next to it in the system's files: `'Name' = test { given = { … }  holds = (after (change)).Table.Field == … }` (see [Tests](reference.md#tests)). A computed value is a `holds` on the `given` sheet; a rest, healing, a button's function or a level up is an `after (change)`; a creature is `sheet = "creatures"`. The app's `RulesCorpusTests` runs every system's tests, and the rules REPL runs them with `:tests`; `:cycles` and `:unused` there find fields that depend on each other in a circle and leftover definitions.
 
-Use the app's Elm tests only for what a frules test can't check: a roll with set dice and its text, a push, the asked number, sheets drawing, a button clicked in the play view, and wizard steps. `Web/tests/NewSystemsTests.elm` has one `describe` per system, built from helpers that load a system from the corpus:
+Use the app's Elm tests only for what a frules test can't check: a roll with set dice and its text, a push, the asked number, sheets drawing, a button clicked in the play view, and wizard steps. `Web/tests/NewSystemsTests.elm` has one `named` list of checks per system, built from helpers that load a system from the corpus, and the app's `tests/CorpusTests.elm` runs them with each system parsed once:
 
 ```elm
-describe "Vaesen"
+named "Vaesen"
     [ sheetsDraw vaesen [ "characters", "creatures" ]
     , rollShows vaesen "vaesenRoll (3)" 0 [ [ 6, 2, 6 ] ] "2 successes"
     , offersPush vaesen "vaesenRoll (2)" 0 [ [ 1, 2 ] ] True
@@ -69,7 +69,7 @@ describe "Vaesen"
 - `offersPush` and `pushSets` check the push button and the sheet changes it makes; `pushShows location expression asked throws pushThrows expected` rolls the push and checks its text (for stress-die chains and rerolls). `dieCountsAre location expression answer counts` checks how many dice each group rolls after an answer, for the pool form of `ask`; `asksSecond` and `twiceAskedShows` check a roll that asks two numbers, and `twiceDieCountsAre` one whose two numbers both change the pool. `valueIs` checks a computed value on a fresh character; prefer a frules test for that.
 - Buttons are tested in `Web/tests/RestButtonsTests.elm`: `clicks location entityType before buttonName expected` sets the `before` values, clicks the button in the play view, and checks the updates it sends. `Web/tests/ButtonsCorpusTests.elm` checks that every button of every system can be used on a fresh sheet; a greyed-out button fails it with the reason. What a button's function changes is a frules test with `after`; test the click here only when the play view itself matters.
 
-Test the edges the game cares about, in frules where you can: a critical, a fumble, exactly the target, zero dice, an empty optional group, and a push after a partial success. The expression is added to the system as `testRoll` or `testValue`, so those names are taken. Add the system's location as a constant next to the others. Run it with `./test.sh tests/NewSystemsTests.elm`, with `RULES_DIR` from a worktree. The tests are app-repo commits, on their own branch.
+Test the edges the game cares about, in frules where you can: a critical, a fumble, exactly the target, zero dice, an empty optional group, and a push after a partial success. The expression is added to the system as `testRoll` or `testValue`, so those names are taken. Add the system's location as a constant next to the others. Run it with `./test.sh tests/CorpusTests.elm`, with `RULES_DIR` from a worktree. The tests are app-repo commits, on their own branch.
 
 Give the main stats a `description` (hover text). Give them a `reference` only where you have checked the page in a PDF the system ships: `python3 -I tools/sheet_references.py <book>.pdf "Heading@first-last" ...` prints the pages where a heading stands on its own line. Don't write page numbers from memory. If many fields share one page, put the reference on their section only.
 
@@ -135,10 +135,10 @@ Make the character believable for the game: a real class or career at a low-to-m
 The Elm test suite parses every system listed in `rules.json`, resolving `#include`s, and reports the line and column of the first parse error:
 
 ```bash
-cd /home/jarl/Development/fudger2/Web && ./test.sh tests/RulesCorpusTests.elm
+cd /home/jarl/Development/fudger2/Web && ./test.sh tests/CorpusTests.elm
 ```
 
-For name generators and settings, also run `./test.sh tests/NameLibrariesTests.elm tests/NameSettingsTests.elm`. They make names for every variant of every file in `names/`, check that every setting points at a `Names` item and variant the system ships, and that `rules.json` lists the same settings.
+For name generators and settings, also run `./test.sh tests/NameLibrariesTests.elm`. It makes names for every variant of every file in `names/`; `CorpusTests` checks that every setting points at a `Names` item and variant the system ships, and that `rules.json` lists the same settings.
 
 The test lives in the fudger2 app repo, runs in Docker, and reads this repo's `systems/` by default (override with `RULES_DIR`). To check a draft without touching `rules.json`, copy `common.frules` and the draft into a scratch folder laid out like `systems/` with its own `rules.json`, and point `RULES_DIR` at it. Includes are resolved by path starting with `/systems/`, so keep the same paths.
 
