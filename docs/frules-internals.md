@@ -1,6 +1,6 @@
 # frules internals
 
-What [frules-reference.md](frules-reference.md) leaves out because the rules REPL shows it to rule authors: where the code is, how to test, and the tools in this repo.
+What the language reference (`systems/frules-reference.md`, `reference.md` in the frules skill) leaves out because the rules REPL shows it to rule authors: where the code is, how to test, and the tools in this repo.
 
 ## Source of truth
 
