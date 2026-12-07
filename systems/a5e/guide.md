@@ -17,7 +17,7 @@ Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy g
 - A creature at half its hit points or less is **bloodied**; many monsters change when bloodied. The sheet shows it on the token.
 - **Combat maneuvers**: martial classes know maneuvers from their combat traditions and spend **exertion** on them. The pool is twice the proficiency bonus and refills on any rest; spending a hit die and a minute gives back 1d4. Saves against a maneuver use the **Maneuver DC**, 8 + PB + STR or DEX. Stances last until changed, knocked out, stunned or a long rest begins. Anyone can use the **basic maneuvers** (disarm, grab on, grapple, knock down, shove and the like) without exertion.
 - A critical hit can be turned into a normal hit by sacrificing a shield, or by taking a level of fatigue once per rest.
-- In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points.
+- In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (the whole damage doubled, modifiers too, on a critical hit), and applying it takes temporary hit points first, then hit points.
 
 ## Damage, dying and rests
 
@@ -43,4 +43,4 @@ Level Up: Advanced 5th Edition (A5e, EN Publishing) is a 5e-compatible fantasy g
 - Pick the **class** and **level**: they set PB, hit dice, HP, save proficiencies, spellcasting and the exertion pool (adept, berserker, fighter, herald, marshal, ranger, rogue). Pick **heritage** (speed and darkvision) and its **gift**, **culture** and **destiny**, attach the heritage, culture, **background**, destiny and **feats** items under Origins for their text, and write anything else under Traits. Gear that is not in the library goes under Other gear.
 - Tick proficient skills and set each skill's **expertise die**; write skill specialties beside them.
 - Equipped weapons make rows under Attacks with to hit, damage and critical damage, usable on the battlemap with their reach and range. Worn armor and shield set the AC.
-- **Spellcasting** shows the casting ability, save DC (8 + PB + modifier), the spell attack, slots (herald and ranger as half casters) or the warlock's spell points (2, 3, 5, 6 or 7 for spells of 1st to 5th level), and spell attack and save rows for the battlemap.
+- **Spellcasting** shows the casting ability, save DC (8 + PB + modifier), the spell attack, slots (herald as a half caster; a Wildborn ranger sets its casting ability and tracks its slots by hand) or the warlock's spell points (2, 3, 5, 6 or 7 for spells of 1st to 5th level), and spell attack and save rows for the battlemap.
