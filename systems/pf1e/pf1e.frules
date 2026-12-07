@@ -20,7 +20,7 @@ pf1Result (total, natural, dc, automatic) =
 {
     Text = pf1Text (total, natural, dc, automatic)
     Value = total
-    Outcome = if dc > 0 then pf1Outcome (total, natural, dc, automatic) else if natural == 20 and automatic then "Critical threat" else ""
+    Outcome = if dc > 0 then pf1Outcome (total, natural, dc, automatic) else if natural == 20 and automatic then "Success" else ""
 }
 
 attackOutcome (total, natural, ac, threat) =
@@ -60,7 +60,12 @@ threatRange (critical) =
     else 20
 
 conditionPenalty (char) =
-    (if char.Conditions.Shaken or char.Conditions.Frightened then 2 else 0) + (if char.Conditions.Sickened then 2 else 0)
+    (if char.Conditions.Shaken or char.Conditions.Frightened then 2 else 0) + (if char.Conditions.Sickened then 2 else 0) + char.Conditions.'Negative levels'
+
+attackConditionPenalty (char, melee) =
+    conditionPenalty (char) + (if char.Conditions.Entangled or char.Conditions.Grappled then 2 else 0) + (if melee and char.Conditions.Prone then 4 else 0)
+
+pf1PenaltyCheck (penalty) = ask ("DC", [5, 10, 15, 20, 25, 30, 40], ([1d20], ((baseline, throws)->pf1Result (baseline - penalty + first (first (throws).rolls), first (first (throws).rolls), asked, false))))
 
 sizeModifier (size) =
     switch size
@@ -84,7 +89,13 @@ iterativePenalty (char) =
 ability = custom
 {
     Score = integer { description = "Ability score, usually 3 to 18 before bonuses." default = 10  minvalue = 1  maxvalue = 40 }
-    Modifier = modifier { description = "Modifier from the score: (score - 10) / 2, rounded down." value = abilityModifier (Score)  valuedice = pf1Check  editable = none }
+    Modifier = modifier { description = "Modifier from the score: (score - 10) / 2, rounded down. Its check takes the condition penalties." value = abilityModifier (Score)  valuedice = pf1PenaltyCheck (conditionPenalty (characterTable))  editable = none }
+}
+
+spellLevel = custom
+{
+    'Per Day' = integer { description = "Spells of this level per day, with bonus spells." default = 0  minvalue = 0 }
+    Used = integer { description = "Cast since the last rest." default = 0  minvalue = 0  editable = live }
 }
 
 save (abilityMod) = custom
@@ -134,29 +145,37 @@ checkPenalty (char) = abs (sum (map ((x)->armorStat (x, "Check Penalty"), char.A
 isRanged (weapon) =
     contains (toLower (itemStat (weapon, "pf1Weapon", "Proficiency")), "ranged") or (firstNumber (itemStat (weapon, "pf1Weapon", "Range")) > 0 and not (contains (toLower (itemStat (weapon, "pf1Weapon", "Special")), "thrown")) and not (contains (toLower (itemStat (weapon, "pf1Weapon", "Proficiency")), "melee")))
 
-reachOf (weapon) = if contains (toLower (itemStat (weapon, "pf1Weapon", "Special")), "reach") then 10 else 5
+reachOf (weapon) = if contains (toLower (weapon.Name), "whip") then 15 else if contains (toLower (itemStat (weapon, "pf1Weapon", "Special")), "reach") then 10 else 5
+
+isProjectile (weapon) = contains (toLower (weapon.Name), "bow") or contains (toLower (weapon.Name), "blowgun") or contains (toLower (weapon.Name), "sling")
+
+isThrownRanged (weapon) = isRanged (weapon) and not (isProjectile (weapon)) and firstNumber (itemStat (weapon, "pf1Weapon", "Range")) > 0 and contains (itemStat (weapon, "pf1Weapon", "Dmg M"), "d")
+
+meleeStrength (weapon, str) = if contains (toLower (itemStat (weapon, "pf1Weapon", "Proficiency")), "two-handed") and str > 0 then str * 3 / 2 else str
 
 weaponAttack (name, bonus, damage, critical, kind, reachFeet, rangeFeet) = custom
 {
     Name = name
     Attack = modifier { value = bonus  valuedice = pf1Attack (threatRange (critical))  action = kind  reach = reachFeet  range = rangeFeet }
-    Damage = damage
+    Damage = string { value = damage }
     Critical = critical
 }
 
-meleeBonus (char) = char.Combat.BAB + char.Abilities.Str.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - conditionPenalty (char)
+meleeBonus (char) = char.Combat.BAB + char.Abilities.Str.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - attackConditionPenalty (char, true)
 
-rangedBonus (char) = char.Combat.BAB + char.Abilities.Dex.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - conditionPenalty (char)
+rangedBonus (char) = char.Combat.BAB + char.Abilities.Dex.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - attackConditionPenalty (char, false)
 
 damageText (weapon, char, strength) =
     (if char.Character.Size == "Small" then itemStat (weapon, "pf1Weapon", "Dmg S") else itemStat (weapon, "pf1Weapon", "Dmg M"))
     + (if strength > 0 then "+" + toString (strength) else if strength < 0 then toString (strength) else "")
 
 attackFor (char, weapon) =
-    if isRanged (weapon) then
-        weaponAttack (weapon.Name, rangedBonus (char), damageText (weapon, char, 0), itemStat (weapon, "pf1Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "pf1Weapon", "Range")) * 10)
+    if isThrownRanged (weapon) then
+        weaponAttack (weapon.Name, rangedBonus (char), damageText (weapon, char, char.Abilities.Str.Modifier), itemStat (weapon, "pf1Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "pf1Weapon", "Range")) * 5)
+    else if isRanged (weapon) then
+        weaponAttack (weapon.Name, rangedBonus (char), damageText (weapon, char, if contains (toLower (weapon.Name), "sling") then char.Abilities.Str.Modifier else 0), itemStat (weapon, "pf1Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "pf1Weapon", "Range")) * 10)
     else
-        weaponAttack (weapon.Name, meleeBonus (char), damageText (weapon, char, char.Abilities.Str.Modifier), itemStat (weapon, "pf1Weapon", "Critical"), "melee", reachOf (weapon), 0)
+        weaponAttack (weapon.Name, meleeBonus (char), damageText (weapon, char, meleeStrength (weapon, char.Abilities.Str.Modifier)), itemStat (weapon, "pf1Weapon", "Critical"), "melee", reachOf (weapon), 0)
 
 thrownFor (char, weapon) =
     weaponAttack (weapon.Name + " (thrown)", rangedBonus (char), damageText (weapon, char, char.Abilities.Str.Modifier), itemStat (weapon, "pf1Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "pf1Weapon", "Range")) * 5)
@@ -177,7 +196,7 @@ characterTable = ruleset
         important = [Combat, Saves, Conditions, Attacks]
         defence = Combat.AC
         kind = Character.Race
-        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        damageDiceCount = if contains (toLower (outcome), "critical hit") then 2 * dice else dice
         takeDamage = changes
         {
             (root.Combat.HP) = Combat.HP - amount
@@ -224,15 +243,15 @@ characterTable = ruleset
                 (root.Combat.HP) = min ('Max HP', HP + Character.Level)
                 (root.Combat.Nonlethal) = max (0, Nonlethal - 8 * Character.Level)
                 (root.Conditions.Fatigued) = false
-                (root.Spellcasting.'Level 1'.realvalue) = 0
-                (root.Spellcasting.'Level 2'.realvalue) = 0
-                (root.Spellcasting.'Level 3'.realvalue) = 0
-                (root.Spellcasting.'Level 4'.realvalue) = 0
-                (root.Spellcasting.'Level 5'.realvalue) = 0
-                (root.Spellcasting.'Level 6'.realvalue) = 0
-                (root.Spellcasting.'Level 7'.realvalue) = 0
-                (root.Spellcasting.'Level 8'.realvalue) = 0
-                (root.Spellcasting.'Level 9'.realvalue) = 0
+                (root.Spellcasting.'Level 1'.Used) = 0
+                (root.Spellcasting.'Level 2'.Used) = 0
+                (root.Spellcasting.'Level 3'.Used) = 0
+                (root.Spellcasting.'Level 4'.Used) = 0
+                (root.Spellcasting.'Level 5'.Used) = 0
+                (root.Spellcasting.'Level 6'.Used) = 0
+                (root.Spellcasting.'Level 7'.Used) = 0
+                (root.Spellcasting.'Level 8'.Used) = 0
+                (root.Spellcasting.'Level 9'.Used) = 0
             }
         }
         Initiative = modifier { description = "Initiative: Dex modifier plus other bonuses." value = Abilities.Dex.Modifier + 'Initiative misc'  valuedice = plainPf1  editable = none }
@@ -246,7 +265,7 @@ characterTable = ruleset
         Deflection = integer { description = "Deflection bonus to AC, often from a ring of protection." default = 0 }
         Dodge = integer { description = "Dodge bonus to AC. Lost when flat-footed." default = 0 }
         'AC misc' = integer { default = 0 }
-        CMB = modifier { description = "Combat maneuver bonus for trips, grapples and bull rushes: BAB plus Str plus size." value = BAB + Abilities.Str.Modifier - sizeModifier (Character.Size) - conditionPenalty (characterTable)  valuedice = ask ("CMD", pf1AttackRoll (20))  editable = none }
+        CMB = modifier { description = "Combat maneuver bonus for trips, grapples and bull rushes: BAB plus Str plus size." value = BAB + Abilities.Str.Modifier - sizeModifier (Character.Size) - conditionPenalty (characterTable) - (if Conditions.Entangled then 2 else 0)  valuedice = ask ("CMD", pf1AttackRoll (20))  editable = none }
         CMD = integer { description = "Combat maneuver defense: 10 plus BAB, Str, Dex and size." value = 10 + BAB + Abilities.Str.Modifier + Abilities.Dex.Modifier - sizeModifier (Character.Size) + Deflection + Dodge + 'AC misc'  editable = none }
         'Damage reduction' = string { description = "Damage reduction: damage ignored from each hit, and what bypasses it." }
         'Spell resistance' = integer { description = "Spell resistance: a caster must beat this with a caster level check." default = 0 }
@@ -366,15 +385,15 @@ characterTable = ruleset
         'Casting ability' = string { description = "The ability that powers your spells." default = "Int"  keys = ["Int", "Wis", "Cha"] }
         'Concentration' = modifier { description = "Concentration check: caster level plus casting ability modifier." value = 'Caster level' + (switch 'Casting ability' case "Wis" then Abilities.Wis.Modifier case "Cha" then Abilities.Cha.Modifier else Abilities.Int.Modifier)  valuedice = pf1Check  editable = none }
         Cantrips = integer { description = "Cantrips or orisons prepared. They are cast at will and not used up." default = 4  minvalue = 0 }
-        'Level 1' = slots { number = 0  editable = live }
-        'Level 2' = slots { number = 0  editable = live }
-        'Level 3' = slots { number = 0  editable = live }
-        'Level 4' = slots { number = 0  editable = live }
-        'Level 5' = slots { number = 0  editable = live }
-        'Level 6' = slots { number = 0  editable = live }
-        'Level 7' = slots { number = 0  editable = live }
-        'Level 8' = slots { number = 0  editable = live }
-        'Level 9' = slots { number = 0  editable = live }
+        'Level 1' = spellLevel {}
+        'Level 2' = spellLevel {}
+        'Level 3' = spellLevel {}
+        'Level 4' = spellLevel {}
+        'Level 5' = spellLevel {}
+        'Level 6' = spellLevel {}
+        'Level 7' = spellLevel {}
+        'Level 8' = spellLevel {}
+        'Level 9' = spellLevel {}
     }
 
     Spells = list
@@ -413,7 +432,7 @@ creatureTable = ruleset
         defaultImage = "/systems/dnd35/monster.svg"
         defence = Defense.AC
         kind = Stats.Type
-        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        damageDiceCount = if contains (toLower (outcome), "critical hit") then 2 * dice else dice
         takeDamage = changes
         {
             (root.Defense.HP) = Defense.HP - amount
@@ -666,4 +685,37 @@ Pathfinder1e = system
     cssFiles = ["/systems/pf1e/pf1e.css"]
     libraries = ["/systems/pf1e/pf1e.json", "/systems/names/fantasy.json", "/systems/names/viking.json", "/systems/names/norwegian.json", "/systems/names/desert.json", "/systems/names/pirates.json", "/systems/names/chinese.json", "/systems/tables/fantasy.json"]
     nameSettings = [fantasyNameSetting, norseNameSetting, desertRealmsNameSetting, highSeasNameSetting, easternNameSetting]
+}
+
+'Negative levels and fear take from saves and skills and ability checks' = test
+{
+    given = { Conditions = { Shaken = true  'Negative levels' = 2 } }
+    holds = conditionPenalty (characterTable) == 4
+}
+
+'Entangled and prone hamper attacks and prone only in melee' = test
+{
+    given = { Conditions = { Entangled = true  Prone = true } }
+    holds = attackConditionPenalty (characterTable, true) == 6 and attackConditionPenalty (characterTable, false) == 2
+}
+
+'Two handed weapons add one and a half times Str' = test
+{
+    holds = meleeStrength ({ data = { pf1Weapon = { Stats = { Proficiency = "Martial two-handed melee" } } } }, 3) == 4 and meleeStrength ({ data = { pf1Weapon = { Stats = { Proficiency = "Martial one-handed melee" } } } }, 3) == 3 and meleeStrength ({ data = { pf1Weapon = { Stats = { Proficiency = "Martial two-handed melee" } } } }, -1) == -1
+}
+
+'Javelins are thrown and bows are not' = test
+{
+    holds = isThrownRanged ({ Name = "Javelin"  data = { pf1Weapon = { Stats = { Proficiency = "Simple ranged"  Range = "30 ft."  'Dmg M' = "1d6" } } } }) and not (isThrownRanged ({ Name = "Arrows (20)"  data = { pf1Weapon = { Stats = { Proficiency = "Martial ranged"  Range = "" } } } })) and not (isThrownRanged ({ Name = "Longbow"  data = { pf1Weapon = { Stats = { Proficiency = "Martial ranged"  Range = "100 ft." } } } }))
+}
+
+'A whip reaches 15 feet' = test
+{
+    holds = reachOf ({ Name = "Whip"  data = { pf1Weapon = { Stats = { Special = "disarm, nonlethal, reach, trip" } } } }) == 15 and reachOf ({ Name = "Longspear"  data = { pf1Weapon = { Stats = { Special = "reach" } } } }) == 10
+}
+
+'Spell slots per day are kept and spent' = test
+{
+    given = { Spellcasting = { 'Level 1' = { 'Per Day' = 3  Used = 2 } } }
+    holds = characterTable.Spellcasting.'Level 1'.'Per Day' == 3 and characterTable.Spellcasting.'Level 1'.Used == 2
 }

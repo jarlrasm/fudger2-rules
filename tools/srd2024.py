@@ -705,12 +705,17 @@ def attack(a):
         return None
     rest = a["Description"][m.end():]
     first = re.split(r"\.(?:\s|$)", rest, maxsplit=1)[0]
+    first = re.sub(r"\u2014or [^\u2014]*\u2014", " ", first)
+    first = re.split(r",? or \d", first, maxsplit=1)[0]
     parts = []
-    for d in DAMAGE.finditer(first):
-        if d.group(2):
-            parts.append(f"{d.group(2)} {d.group(3)}")
-        else:
-            parts.append(f"{d.group(4)} {d.group(5)}")
+    for index, clause in enumerate(re.split(r",? plus ", first)):
+        if index > 0 and re.search(r" (?:if|when) ", clause.split(",")[0]):
+            continue
+        for d in DAMAGE.finditer(clause):
+            if d.group(2):
+                parts.append(f"{d.group(2)} {d.group(3)}")
+            else:
+                parts.append(f"{d.group(4)} {d.group(5)}")
     return {
         "Name": a["Name"],
         "To hit": int(m.group(2)),
@@ -812,4 +817,5 @@ def main():
     json.dump(library, open(OUT, "w"), ensure_ascii=False)
 
 
-main()
+if __name__ == "__main__":
+    main()
