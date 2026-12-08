@@ -80,7 +80,7 @@ class Corpus(unittest.TestCase):
         self.assertTrue(all(entry["location"] in self.found for entry in catalogue["rules"]))
 
     def test_dnd(self):
-        self.assertTrue({"characterWizard", "advancementWizard", "automaticAttacks", "saves", "areas", "pdfs", "builtInLibrary"} <= set(self.found["/systems/DND/DND.frules"]))
+        self.assertTrue({"characterWizard", "advancementWizard", "automaticAttacks", "saves", "areas", "movementRange", "pdfs", "builtInLibrary"} <= set(self.found["/systems/DND/DND.frules"]))
 
     def test_savage_worlds_deals_cards(self):
         self.assertIn("cardDecks", self.found["/systems/savage/savage.frules"])
