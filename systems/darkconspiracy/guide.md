@@ -18,7 +18,7 @@ Creatures have Hits instead of characteristics. They attack with Attack DM and r
 - **Blast N** weapons place a circle of N metres on the battlemap: one attack and one damage roll for everyone inside.
 
 ## Healing
-Lost END comes back with a night's rest. STR and DEX need days of rest and a Medic check to help. First aid right after a fight restores a few points, once per injury.
+A day of full rest gives back 1D + END DM characteristic points, spread over END, STR and DEX however the player likes. An Operative who needs surgery gets back only the END DM each day, so with a negative END DM the wounds get worse and the points come off END, then STR, then DEX. Day of rest under Checks walks through it: pick full rest or surgery, roll, and spread the points. First aid right after a fight restores a few points, once per injury; enter those under Characteristics.
 
 ## The Darkness
 Facing the Dark Minions raises Dark Influence under Company, and its effect is shown next to it. Trust measures how far the cell's employer believes them. Empathic talents spend EMP. Talent Uses lists each talent the character has, rolling Empathy Use plus the EMP DM, and can be used on a token within the talent's Reach. Keep the horror slow, strange and personal, and let most of what lies behind the conspiracy stay unseen.

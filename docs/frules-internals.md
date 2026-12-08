@@ -55,6 +55,8 @@ The Systems page in the app shows badges for what each system supports (wizards,
 
 `changes { }`, `combine` and buttons that take changes need the app from branch `claude/changes` or later, and that app no longer runs `updates { }`, so the app and the rules that use `changes` ship together. The engine side is `Interpreter/Eval.elm` (`evaluateChanges`, and `combine`, which is worked out there so a failing part fails the whole), and `GameSystemParser/src/Changes.elm`, which checks and applies them for the button in `Web/src/Sheet/Editor.elm`. Test changes as values in `Web/tests/ChangesTests.elm`, clicks in `RestButtonsTests.elm`, and every button of the corpus in `ButtonsCorpusTests.elm`.
 
+A button with `wizard = <top-level wizard>` instead of `onClick` opens that wizard. `Wizard.forButton` in `Web/GameSystemParser/src/Wizard.elm` finds the wizard the button names and checks its `available` in the button's own context; `Web/src/Sheet/Editor.elm` sends `OpenWizard name` (a `GameSystemMsg`), which `GameSystem.gamesystemContext` turns into `StartWizardOn` for the entity. Wizards with `fromButton = true` are left out of the bar above the sheet by `Wizard.barWizards`. Rules that use it need the app from branch `claude/dark-conspiracy-heal-button-810fae` or later. Test the button in `Web/tests/WizardButtonTests.elm`, the click on a corpus system with `opens` in `RestButtonsTests.elm`, and the wizard's steps like `Web/tests/SystemWizards/DarkConspiracy.elm`.
+
 ## Language features
 
 The newer language features, where they live in the app repo's `Web/GameSystemParser/src`, and the test file for each in `Web/tests`. All of them need the app from master as of 5 December 2026 (`ca28180f`) or later.

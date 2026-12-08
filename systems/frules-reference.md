@@ -722,6 +722,19 @@ rulesetConfiguration =
 
 `wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "Character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button in a bar above the sheet for as long as `available` is true, such as a level up wizard.
 
+A wizard can also be opened by a button on the sheet, where a plain button would go but the player has to roll or decide something first, such as a day of rest whose rolled points the player spreads over several scores. Name the wizard in the button with `wizard = dayOfRest` instead of `onClick`, and give the wizard `fromButton = true` so it stays out of the bar above the sheet. The button is greyed out with "Nothing to change now" while the wizard's `available` is false, so a rest wizard should be available only while there is something to heal.
+
+```
+dayOfRest = wizard { name = "Day of rest"  fromButton = true  available = isHurt (characterTable)  steps = [ ... ] }
+characterTable = ruleset
+{
+    rulesetConfiguration = { wizards = [dayOfRest] }
+    Checks = table { 'Day of rest' = button { wizard = dayOfRest  editable = live } }
+}
+```
+
+The wizard still has to be listed in `wizards`.
+
 Write each wizard as its own top-level `wizard { ... }` and list them by name. A top-level value without parameters is worked out once when the rules load, which would turn a list of wizards into plain data.
 
 ```
@@ -925,7 +938,7 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `selector` | A slider with one position per option. `options = [...]` (the stored text, read with `==`), `default` (an option; unset reads as this), `labels = [...]` (shown text; the first and last sit at the slider ends), `colors = [...]` (`"red"`, `"white"`, `"green"`, `"blue"` or `""`), `hold = [...]` (`"Shift"`, `"Ctrl"`, `"Alt"` or `""`: holding that key picks the option while held). When the selected option is not the default, every dice roll whose dice change because of it is shown in that option's color. Usually `editable = live` and `save = nosave`. Example: `Roll = selector { options = ["Disadvantage", "Normal", "Advantage"] labels = ["Dis", "Normal", "Adv"] colors = ["red", "white", "green"] hold = ["Ctrl", "", "Shift"] default = "Normal" editable = live save = nosave }`, then `if char.Basics.Roll == "Advantage" then ...` |
 | `slots` | Checkboxes. `number` (how many), `value` (computed fill), `labels = [...]` (a label under each box, e.g. harm levels), `allowedchange = increase` or `increaseAndClear`, `overflow = allow`, `overflowValue` (what spills into the next track). The stored count is `Name.realvalue`. |
 | `clock` | A progress clock: a circle of `segments` (or `number`) parts. Each click fills one, and Clear empties it. Stored and read like slots (`Name.realvalue`), and it takes the same options, including `indicator`. |
-| `button` | `onClick = changes { (root.Table.Field) = expr ... }`, or any expression that gives changes, such as `onClick = longRest (characterTable)`. See [Changes](#changes). The button is shown greyed out, with the reason on hover, when there is nothing to change or the changes can't be used. |
+| `button` | `onClick = changes { (root.Table.Field) = expr ... }`, or any expression that gives changes, such as `onClick = longRest (characterTable)`. See [Changes](#changes). The button is shown greyed out, with the reason on hover, when there is nothing to change or the changes can't be used. Or `wizard = dayOfRest`, naming a top-level wizard, for a button that has to roll or ask the player first: it opens that wizard (see [Wizards](#wizards)). Give a button `onClick` or `wizard`, not both. |
 
 ### Options on any section or field
 
