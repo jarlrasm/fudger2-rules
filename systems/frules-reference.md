@@ -28,6 +28,7 @@ TypeName = constructor { field = value  other = value }
 | Kind | Syntax |
 |---|---|
 | Integer | `3`, `-2`, `+6` |
+| Measure | `30 ft`, `1.5 m`, `2 kg`, `1 hour`, `3 sp` (a number and a unit; see [Units](#units)) |
 | String | `"Fair"` (no escapes, no `"` inside), `"{successes} successes"` (see [Text with values in it](#text-with-values-in-it)) |
 | Bool | `true`, `false` |
 | List | `["a", "b"]`, `[1d20, 1d6]`, `[]` |
@@ -153,6 +154,38 @@ bonus (n, extra) = if has (extra) then n + extra else n
 ```
 
 `orElse` keeps `0`, `false` and `""`; only a missing value falls back. Use `nothing` for "no value" in your own functions, not `none`, which means hidden or not editable as an option value.
+
+### Units
+
+A number followed by a unit is a measure: `30 ft`, `1.5 m`, `2 kg`, `10 minutes`. Only a measure may have decimals. Write the unit on the same line, after a space or straight after the number. Inches are `inch` or `inches`, since `in` belongs to `let ... in`.
+
+| Kind | Units |
+|---|---|
+| Length | `inch`, `ft` (`feet`, `foot`), `yd`, `mile` (`mi`), `cm`, `m` (`metres`, `meters`), `km`, and `square` (`squares`), which is the system's `squareSize` in its `distanceUnit` |
+| Weight | `oz`, `lb` (`lbs`, `pounds`), `g`, `kg` |
+| Duration | `second` (`s`, `sec`), `minute` (`min`), `hour` (`h`), `day`, `week` |
+
+Conversions use the figures metric editions of games print: 1 ft = 0.3 m, 1 yd = 0.9 m, 1 inch = 2.5 cm, 1 mile = 1.6 km, 1 lb = 0.5 kg, 1 oz = 30 g. So 30 ft is exactly 9 m.
+
+- `+` and `-` take two measures of the same kind and give the left one's unit: `30 ft + 3 m` is `40 ft`.
+- `*` and `/` by a plain number scale a measure: `5 ft * 3` is `15 ft`. A measure divided by a measure of the same kind is a plain number, rounded down: `90 ft / 5 ft` is `18`.
+- `==`, `<`, `>` and the others compare across units: `30 ft == 9 m` is true.
+- Text plus a measure is text, written in the reader's units: `"Range " + 30 ft`.
+- Anything else is an error that says what is wrong: a length plus a weight ("Can't add 30 ft and 2 kg: a length and a weight."), or a measure plus a plain number ("Can't subtract 5 from 25 ft: 5 has no unit. Write 5 ft."). The sheet shows "Unit error" with the reason, and the checker warns about literals that don't mix and units it doesn't know.
+
+A system declares its own units in its system block, each either a new kind or tied to another unit with `is`:
+
+```
+units = [
+    unit { name = "gp"  kind = "Money" },
+    unit { name = "sp"  is = 0.1 gp },
+    unit { name = "round"  plural = "rounds"  is = 6 seconds }
+]
+```
+
+Built-in functions for measures: `measureIn (text)` reads the first number with a unit in text (`"Range 90 feet"` is `90 ft`; text with no unit gives the plain number, as `numberIn` does), `inUnit (m, "m")` converts, `amountIn (m, "ft")` gives a plain number for older rules, `unitOf (m)` gives the unit as text (`""` for a plain number), and `measures (text)` writes the lengths and weights in a text in the reader's units.
+
+Each user picks the units they see (as the campaign shows them, metric or imperial). Sheets, "Why is this number?" and battlemaps show lengths and weights in those units; durations and the system's own units are shown as written.
 
 ### Warnings
 
@@ -295,8 +328,8 @@ A record is written with braces after `=` like a table: `name = { Text = "x"  Ou
 A field with `action` is an action. In a running battle, whoever has the current initiative can click another token and use it on that token. Chat then shows "Bob used Sword on Orc and rolled 14".
 
 - `action = melee` or `action = ranged`. A plain name and a string (`"melee"`) both work, so a function can pass the kind in as a parameter.
-- `reach = <number>`: how far a melee action reaches, in the system's `distanceUnit`. A map in another unit converts it. Without it the target must be next to the user.
-- `range = <number>`: how far a ranged action reaches. Without it there is no limit.
+- `reach = <number>`: how far a melee action reaches, in the system's `distanceUnit`, or a measure such as `reach = 1.5 m`. A map in another unit converts it. Without it the target must be next to the user.
+- `range = <number>`: how far a ranged action reaches, again a plain number in `distanceUnit` or a measure (`range = measureIn (Range)` reads `"90 feet"`). Without it there is no limit.
 - An out-of-reach action is greyed out for players. The gamemaster can still use it.
 - In a list row, the action is named after the row's `Name` and rolls the first rolled field in the row.
 - In a `keyvalues` row with `valueType = custom`, the action is named after the key and rolls the first rolled field. Inside the row, `Key` is the row's key, so the kind can depend on it: `action = if Key == "Firearms" then "ranged" else "melee"`. An `action` that is neither melee nor ranged, such as `""`, makes no action.
@@ -427,7 +460,8 @@ Fudge = system
 | `description` | Text shown for the system |
 | `distanceUnit` | Optional. The unit `reach`, `range` and other rule distances are written in, e.g. `"ft"`, `"m"`, `"yd"` or `"in"` (inches, for miniatures games). A battlemap in another unit converts them (5 ft = 1.5 m, 1 yd = 0.9 m). |
 | `squareSize` | Optional. How far a square is, in `distanceUnit`, on a map that never had its scale set. Without it such maps are 1 m. |
-| `distanceUnits` | Optional. Makes the unit sheets show distances in a campaign setting, e.g. `["ft", "m"]`. The first is the default. The campaign stores its choice as `distance` in its configuration. |
+| `distanceUnits` | Optional. Extra units, beside imperial and metric, offered in the campaign's Units setting, e.g. `["yd"]`. The campaign stores its choice as `distance` in its configuration. Players can choose their own units in their settings. |
+| `units` | Optional. The system's own units, such as coins or a round of 6 seconds. See [Units](#units). |
 | `campaignRules` | Optional. Rule choices the GM makes once per campaign in its settings, such as how ability scores are set: a list of `campaignRule { name = "Ability scores"  text = "How players set their scores."  options = [{ name = "Standard array"  text = "15, 14, 13, 12, 10 and 8." }, "Point buy"] }`. Options are texts or `{ name  text }`; the first is the default. Rules read the choice with `campaignRule ("Ability scores")`. The campaign stores it as `rule.<name>` in its configuration. Lists merge, so an extension can add rules. |
 | `entityTypeNames` | Optional. What the app calls the standard entity types, e.g. `[entityTypeName ("Creature", "Threat", "Threats")]` with the helper from `common.frules`. |
 | `lowRollsAreLucky` | Optional. Die sizes where a low roll is the lucky one, for the dice log's luck statistics, e.g. `[100]` for a roll-under d100 game or `[20]` where a d20 is rolled under a score. |
@@ -882,6 +916,7 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | Type | Options |
 |---|---|
 | `integer` | `default`, `minvalue`, `maxvalue`, `value` (computed, read-only), `valuedice` (a stored number with `editable = live` shows its input with a Roll button next to it), `render` (text shown instead of the number; the editor then shows −/+ buttons around it), `step` (how much each −/+ click changes the stored number, default 1) |
+| `measure` | A number with a unit. `unit` (the field's own unit, such as `"ft"`), `default` and `value` (plain numbers are in `unit`, or give a measure), `description`. Shown in the reader's units; the player can type `9` (in the shown unit) or `30 ft`. A stored plain number from an older `integer` field is read in `unit`. Example: `Speed = measure { unit = "ft"  value = raceSpeed (Race)  editable = none }` |
 | `modifier` | Like `integer`, shown with a sign (`+2`), or as its `render` text (Fate shows `render = ladder (Fight)` as "Good +3") |
 | `string` | `default`, `multiline = true`, `keys = [...]` (dropdown), `bonus` |
 | `bool` | `default` (unset reads as `false`), `radiogroup = "name"` (bools sharing a group act as radio buttons) |
