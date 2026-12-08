@@ -13,6 +13,7 @@ SOURCE_FEATURES = [
     ("automaticAttacks", re.compile(r'\btakeDamage\s*(\([^)]*\))?\s*=')),
     ("saves", re.compile(r'\bsaveWith\s*=')),
     ("areas", re.compile(r'\barea\s*=\s*(?!"")\S')),
+    ("movementRange", re.compile(r'(?<![\w.\'])movement\s*=\s*(?!"")\S')),
     ("sheetButtons", re.compile(r"=\s*button\s*\{")),
     ("indicators", re.compile(r'\b(indicator|aura)\s*=\s*"#')),
     ("encounterDifficulty", re.compile(r'\bencounterDifficulty\s*\(')),

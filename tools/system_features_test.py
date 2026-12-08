@@ -53,6 +53,17 @@ class Features(unittest.TestCase):
             })
             self.assertEqual(features(root, "/systems/game/game.frules"), [])
 
+    def test_a_movement_declaration_gives_a_movement_range(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = written(Path(folder), {
+                "game/game.frules": 'c = ruleset { rulesetConfiguration = { movement = Combat.Speed } }\n',
+                "other/other.frules": "c = ruleset { Movement = integer { default = 12 }  'movement' = integer { } }\n",
+            })
+            self.assertEqual(
+                (features(root, "/systems/game/game.frules"), features(root, "/systems/other/other.frules")),
+                (["movementRange"], []),
+            )
+
     def test_initiative_deck_is_a_card_deck(self):
         with tempfile.TemporaryDirectory() as folder:
             root = written(Path(folder), {"game/game.frules": 'Game = system { initiativeDeck = "Action deck" }\n'})
