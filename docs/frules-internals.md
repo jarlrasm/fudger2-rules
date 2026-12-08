@@ -32,6 +32,10 @@ These need the app from branch `claude/engine-ergonomics` or later, so rules tha
 
 `tools/pdf_references.py --pdf <file> --key <key> --name <name> --url /systems/... [--pages "Type=first-last"] <library>.json` adds a PDF to any built-in library and gives each item the page where its name stands on a line of its own; `--prefix Type` also accepts a line that starts with the name, and `--document-only` adds just the document. Run it again after regenerating the library. `tools/srd_references.py` does the same for the DnD SRD, whose layout needs more rules.
 
+## What each system supports
+
+The Systems page in the app shows badges for what each system supports (wizards, attack resolution, saves, areas, card decks, rest buttons, libraries, PDFs ...) and filters by them. They come from `systems/features.json`, which the `Dockerfile` writes with `tools/system_features.py` from each system's declarations, its includes and its libraries. It is never kept by hand or committed. When a new kind of declaration deserves a badge, add it to the script and to `known` in the app's `Web/src/Data/SystemFeatures.elm`, and test it with `cd tools && python3 -m unittest system_features_test`.
+
 ## Sheet image
 
 `sheetImage` in `rules.json` is set by the app's `Web/sheet-image.py` from `sheet-sample.json` (see the Sheet image section in the frules skill).
