@@ -22,7 +22,7 @@ Keep a version of an asked roll that takes the number as a parameter, so tests c
 
 ## Reading numbers with a unit
 
-`toInt` gives 0 for text such as `"30 ft"`. Read ranges through `numberIn` (see the `toInt` gotcha in the frules skill, `.claude/skills/frules/SKILL.md`).
+`toInt` gives 0 for text such as `"30 ft"`. Read ranges and weights from text with `measureIn`, which gives a measure (`"90 feet"` is `90 ft`), or `numberIn` for the bare number. Units need the app from branch `claude/relaxed-montalcini-69d064` or later: measure literals, `measure` fields, system `units`, and the built-ins `measureIn`, `inUnit`, `amountIn`, `unitOf` and `measures`. The engine is `Web/GameSystemParser/src/Units.elm` and `Interpreter/Measures.elm`; test units in `Web/tests/UnitsTests.elm`.
 
 ## Features that need a newer app
 
