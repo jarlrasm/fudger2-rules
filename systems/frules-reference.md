@@ -433,6 +433,7 @@ Fudge = system
     Armour = armourStats
     description = "Simple Fudge rules"
     secondaryTypes = ["Ranged weapons", "Armour", "Other items"]
+    itemTypes = ["Ranged weapons", "Armour", "Other items"]
     otherLibararyTypes = ["Classes"]
     extraEntityTypes = [entityTypeDescription ("Spaceships", "spaceship", true, "/systems/starwars/spaceship-entity.png", ["ShipWeapons"])]
     initiativeCompare (item1, item2) = compare (item1, item2)
@@ -446,6 +447,7 @@ Fudge = system
 | `characters`, `creatures` | Ruleset for player characters and for creatures (can be the same) |
 | other named fields | A ruleset for each library type, keyed by its name |
 | `secondaryTypes` | Library item types that can be attached to an entity. Names without a ruleset get just name and description. |
+| `itemTypes` | The library types in `secondaryTypes` that are carried things, such as `["Weapons", "Armour", "Gear"]`. Only rows of these types get "Give to…" on a sheet, so spells, talents and moves can't be given away. Lists merge, so an extension that adds an item type lists it in its own `itemTypes`. |
 | `otherLibararyTypes` | Library-only types, not attached to entities (typo is required) |
 | `extraEntityTypes` | Extra top-level entity types, built with `entityTypeDescription` |
 | `initiativeDeck` | Optional. The name of a card deck (ship it in `libraries`). When the gamemaster has added that deck to the session, the encounter's initiative list gets a **Deal initiative** button: the server deals one card to the table for each combatant and posts its name as that combatant's Initiative, replacing any earlier entry so every round can be dealt again. `initiativeCompare` orders the card names. Used by Savage Worlds, Alien and Dragonbane. |
