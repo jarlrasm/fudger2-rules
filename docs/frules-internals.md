@@ -44,6 +44,7 @@ The Systems page in the app shows badges for what each system supports (wizards,
 
 - The app's test suite generates names for every variant and script of every file in `systems/names/` and fails on empty names or leftover `{`.
 - For main systems a test fails when `nameSettings` in the system block and in its `rules.json` entry differ.
+- `Web/unused-rules/unused-rules.sh` in the app repo runs `:unused` over every system and extension and lists, by file, what is unused in every system that loads the file. It is a report, not a test: nothing fails on what it finds.
 - `Web/tests/ReplReferenceTests.elm` checks that `systems/frules-reference.md` renders and still has the `<!-- builtins -->` marker.
 
 ## Wizard rolls
@@ -75,7 +76,7 @@ The newer language features, where they live in the app repo's `Web/GameSystemPa
 | `checks` | `Checks.elm` (`broken` for changes, used by `Changes.elm`; `failingFor` for the sheet), shown to the gamemaster by `Web/src/Elements/Components/SheetChecks.elm` | `ChecksTests.elm` |
 | Warnings for texts that aren't a field's keys | `Checker.elm` | `CheckerTests.elm` |
 | `replace` | `GameSystemParser.elm` and the merge in `SystemMapper.elm` | `ReplaceTests.elm` |
-| `:reads`, `:dependents`, `:cycles`, `:unused` | `Dependencies.elm` (`analyse` and the queries), REPL commands in `Web/src/Repl/Commands.elm` | `DependenciesTests.elm` |
+| `:reads`, `:dependents`, `:cycles`, `:unused` | `Dependencies.elm` (`analyse` and the queries), `Unused.elm` (what `:unused` lists), REPL commands in `Web/src/Repl/Commands.elm` | `DependenciesTests.elm`, `UnusedTests.elm` |
 | Tests written in frules | `RuleTests.elm` (`run`, `summary`), the REPL's `:tests` in `Web/src/Repl/Commands.elm`, and every system's tests run by `RulesCorpusTests.elm` | `RuleTestsTests.elm` |
 
 ### Changing the language
