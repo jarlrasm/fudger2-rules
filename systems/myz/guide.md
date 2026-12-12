@@ -33,5 +33,9 @@ In a session, the gamemaster can let the target defend with **Fight**: each of i
 ## The Ark
 Make an **Ark** entity for the group. Its development levels (Food Supply, Culture, Technology, Warfare) rise when the people finish **projects** (library items with work points the players earn by rolling skills between expeditions) or bring home **artifacts** with a DEV bonus. Bosses rule the Ark with their gangs and want things from the player characters. **Vehicles** have resilience, armour, fuel and a gear bonus for the driver's Move roll.
 
+## Wizards
+- **Create character**: role (key attribute and specialist skill), attributes (14 points, 2 to 4, up to 5 in the key attribute), skills (10 points, at most 3 in one, at least 1 in the specialist skill), a D66 mutation roll and one Mutation Point, a role talent, relationships and big dream, gear, and looks and den.
+- **Spend experience** shows above the sheet while the character has 5 XP or more: each 5 XP buys a skill level (up to 5) or a new talent, and the wizard takes the cost from Experience.
+
 ## Style
 Hard, dirty survival with dark humour. Give the players short expeditions into Zone sectors, hard choices about what to bring home, and Ark politics when they get back. This sheet carries no rules text from the book; look up mutations, talents, critical injuries and threats there.
