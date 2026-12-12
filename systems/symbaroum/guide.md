@@ -20,3 +20,7 @@ Mystical powers, artifacts and dark places give **corruption**. Temporary corrup
 
 ## Abilities
 Abilities, mystical powers and rituals have three levels: **Novice, Adept, Master**, each adding to the ones before.
+
+## Wizards
+- **Create character**: race (and its traits), archetype, attributes (standard values 15, 13, 11, 10, 10, 9, 7, 5, or 80 points from 5 to 15, as the gamemaster sets in the campaign settings), race traits and 50 experience of abilities (novice 10, adept 30, no master; two novice and one adept, or five novice; rituals 10, boons 5, burdens give 5 back), equipment, then occupation, personal goal, quote and shadow.
+- **Spend experience** shows above the sheet while Unspent experience is 5 or more: add an ability or power (10) or raise one to adept (20) or master (30), add a ritual (10) or a boon (5); the wizard takes the cost off Unspent experience.

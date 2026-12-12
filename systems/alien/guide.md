@@ -19,5 +19,9 @@ In a session, the gamemaster can let the target block with **Close Combat**: eac
 ## Survival
 Track air, food, water and power as supply dice: roll them when used and lose one for each 1. Without food, water, sleep or warmth, characters suffer the conditions on the sheet.
 
+## Wizards
+- **Create character** (campaign play): career (key attribute, key skills and talents), 14 attribute points (2 to 4, the key attribute up to 5), 10 skill points (key skills up to 3, the rest up to 1), one career talent, two gear items from the career's list, D6 x the career's amount in cash, then name, appearance, personal agenda, buddy, rival and signature item. Synthetics and careers from other books are made on the sheet.
+- **Spend experience** shows above the sheet from 5 XP: raise one skill by 1 (up to 5) or add a talent, each for 5 XP.
+
 ## Style
 Fear the creature, distrust the Company. Players should feel outmatched, and their **personal agendas** set them against each other.

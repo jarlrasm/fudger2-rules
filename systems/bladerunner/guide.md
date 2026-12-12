@@ -23,3 +23,8 @@ In a session, the gamemaster can let the target defend with **Hand to Hand Comba
 
 ## Points
 **Promotion points** reward closing cases the department's way; **Humanity points** reward acting on one's humanity; **Chinyen** is money. Each can be spent between cases.
+
+## Making and advancing characters
+The *Create character* wizard follows the book: nature (replicants get +2 Health, -2 Resolve, an extra Strength or Agility increase and are always rookies), archetype (key attribute at least B, key skills at least C), years on the force (Rookie 4 attribute and 8 skill increases; Experienced 3 and 10 with a specialty; Veteran 2 and 12 with two; Old-timer 1 and 14 with three), then key memory, relationship, home, standard issue and rolled promotion and chinyen points.
+
+The *Advancement* wizard spends **Humanity points** on skills (D to C 5, C to B 10, B to A 15, one step per shift of downtime) and **Promotion points** on specialties (5 each). Attributes never rise.
