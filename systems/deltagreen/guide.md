@@ -21,6 +21,7 @@ Act in DEX order; roll the Initiative field to join the tracker.
 2. Damage is subtracted from HP after armor. A **Lethality** weapon instead rolls d100 under its Lethality rating to kill outright; a miss deals the two dice added together as damage. Roll the Lethality field on the Attacks row for it.
 3. At 2 HP or less an agent is unconscious; at 0 they die. First Aid restores 1d4 once per injury.
 4. On the battlemap the target may **Dodge**, or fight back with **Unarmed Combat** or **Melee Weapons**; an equal or better success stops the attack. The gamemaster applies the damage to current HP, less a creature's armor; a lethal hit is applied by hand.
+5. A weapon with a **Kill Radius** (a grenade or other explosive) places its circle on the battlemap: one attack roll and one damage roll for everyone inside, and each target may Dodge on their own.
 
 ## Style
 The agents are government employees fighting something they can never understand, and the cost is their lives at home. Make the mundane paperwork feel real and the unnatural rare and terrible.

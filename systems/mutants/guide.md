@@ -16,7 +16,7 @@ Roll **d20 + Initiative** at the start of a conflict; act from highest to lowest
    - 2 degrees: bruised and **dazed** (only a standard action next turn).
    - 3 degrees: bruised and **staggered**.
    - 4 degrees: **incapacitated**.
-   - In a session, the attacker enters the target's Dodge or Parry, and the hit gives the damage rank. The gamemaster then asks the target to defend with **Toughness** (its player enters the damage rank): a success stops the damage, and each degree of failure is applied as the condition above (bruise, dazed, staggered, incapacitated; a minion is out with any failure). Without the Toughness roll one degree is suggested.
+   - In a session, the target's Dodge answers a ranged attack and its Parry a close one; when the attacker can't see them, the gamemaster's pop-up compares the roll with 10 + the right one. The hit gives the damage rank. The gamemaster then asks the target to defend with **Toughness** (its player enters the damage rank): a success stops the damage, and each degree of failure is applied as the condition above (bruise, dazed, staggered, incapacitated; a minion is out with any failure). Without the Toughness roll one degree is suggested.
 3. **Afflictions** and other effects use Fortitude or Will in the same way, with their own conditions.
 4. Minions are taken out by any failed resistance check.
 

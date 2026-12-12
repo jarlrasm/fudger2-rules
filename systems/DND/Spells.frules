@@ -16,6 +16,10 @@ classSpellVisibility (cls, level, spellevel) =
    else
       none
 
+castsSpellsAt (cls, level) = count (filter ((n)->classSpellsAt (cls, level, n) > 0, [1, 2, 3, 4, 5, 6, 7, 8, 9])) > 0
+
+spellTableVisibility (cls, level, spells) = if castsSpellsAt (cls, level) or count (spells) > 0 then visible else none
+
 getSpellsAtLevelForClassAndLevel(classname, level, spellevel)=
   classSpellsAt (classNamed (classname), level, spellevel)
 
@@ -55,15 +59,11 @@ spellRangeText (spell) = valueOr (spell.data.spellStats.Stats, "Range", "")
 
 isTouchSpell (spell) = toLower (spellRangeText (spell)) == "touch"
 
-spellFeet (spell) =
-  if contains (toLower (spellRangeText (spell)), "mile") then
-    toInt (first (split (" ", spellRangeText (spell)))) * 5280
-  else
-    toInt (first (split (" ", spellRangeText (spell))))
+spellFeet (spell) = measureIn (spellRangeText (spell))
 
 spellKind (spell) = if isTouchSpell (spell) then "melee" else "ranged"
 
-spellDistance (spell) = if isTouchSpell (spell) then 5 else spellFeet (spell)
+spellDistance (spell) = if isTouchSpell (spell) then 5 ft else spellFeet (spell)
 
 characterSpells (char) = char.Spells.'All spells'
 
@@ -88,7 +88,128 @@ saveAbility (spell) =
   else
     storedSpellStat (spell, "Saving throw")
 
-spellAttack (name, tohit, kind, distance, rangeText) = custom
+storedSpellText (spell, key) = valueOr (spell.data.spellStats.Stats, key, "")
+
+damageTail = "\b(?: ?\+ ?[0-9]+)?(?: plus (?:your |the )?[a-z' ]+?)? ?(?:[A-Z][a-z]+ )?damage"
+
+firstDamageDice = "^[\s\S]*?\b([0-9]+)d[0-9]+" + damageTail
+
+firstDamageSides = "^[\s\S]*?\b[0-9]+d([0-9]+)" + damageTail
+
+firstDamageBonus = "^[\s\S]*?\b[0-9]+d[0-9]+ ?\+ ?([0-9]+)(?: plus (?:your |the )?[a-z' ]+?)? ?(?:[A-Z][a-z]+ )?damage"
+
+damageTypes = ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
+
+damageBonusIn (text) =
+  if bonusWithValue ([[text]], firstDamageBonus) > 0 then " + " + toString (bonusWithValue ([[text]], firstDamageBonus)) else ""
+
+damageDiceIn (text) =
+  toString (bonusWithValue ([[text]], firstDamageDice)) + "d" + toString (bonusWithValue ([[text]], firstDamageSides)) + damageBonusIn (text)
+
+damageTypeIn (text) =
+  firstOr (filter ((t)->contains (text, damageDiceIn (text) + " " + t + " damage"), damageTypes), "")
+
+damageFromText (text) =
+  if bonusWithValue ([[text]], firstDamageDice) == 0 then
+    ""
+  else
+    if damageTypeIn (text) == "" then damageDiceIn (text) else damageDiceIn (text) + " " + damageTypeIn (text)
+
+spellDamageText (spell) =
+  if storedSpellText (spell, "Damage") == "" then damageFromText (spell.Description) else storedSpellText (spell, "Damage")
+
+spellOnSave (spell) =
+  if storedSpellStat (spell, "On save") == "?" then
+    (if contains (spell.Description, "half as much") then "Half" else "None")
+  else
+    storedSpellText (spell, "On save")
+
+cantripDice (level) =
+  if level >= 17 then 4 else if level >= 11 then 3 else if level >= 5 then 2 else 1
+
+timesDice (text, times) =
+  if numberIn (text) > 0 and contains (text, "d") then
+    replace (toString (numberIn (text)) + "d", toString (numberIn (text) * times) + "d", text)
+  else
+    text
+
+timesBonus (text, times) =
+  if bonusWithValue ([[text]], "\+ ([0-9]+)") > 0 then
+    replace ("+ " + toString (bonusWithValue ([[text]], "\+ ([0-9]+)")), "+ " + toString (bonusWithValue ([[text]], "\+ ([0-9]+)") * times), text)
+  else
+    text
+
+dartsOf (spell) = if contains (spell.Description, "three glowing darts") then 3 else 1
+
+hitsAutomatically (spell) =
+  not (isAttackSpell (spell)) and saveAbility (spell) == "" and contains (spell.Description, "strikes a creature") and spellDamageText (spell) != ""
+
+growsWithLevel (spell) =
+  valueOr (spell.data.spellStats.Stats, "level", 0) == 0 and contains (spell.Description, "The damage increases by")
+
+spellDamageAt (spell, level) =
+  if growsWithLevel (spell) then
+    timesDice (spellDamageText (spell), cantripDice (level))
+  else
+    timesBonus (timesDice (spellDamageText (spell), dartsOf (spell)), dartsOf (spell))
+
+abilityKey (ability) =
+  switch ability
+    case "Strength" then "Str"
+    case "Dexterity" then "Dex"
+    case "Constitution" then "Con"
+    case "Intelligence" then "Int"
+    case "Wisdom" then "Wis"
+    case "Charisma" then "Cha"
+    else ""
+
+areaFeet (text, pattern) = bonusWithValue ([[text]], "^[\s\S]*?" + pattern)
+
+lineLengthIn (text) =
+  areaFeet (text, "(?:\b([0-9]+)[- ]?foot-long, [0-9]+[- ]?foot-wide Line|\b[0-9]+[- ]?foot-wide, ([0-9]+)[- ]?foot-long Line|\b([0-9]+) feet long and [0-9]+ feet wide)")
+
+lineWidthIn (text) =
+  areaFeet (text, "(?:\b[0-9]+[- ]?foot-long, ([0-9]+)[- ]?foot-wide Line|\b([0-9]+)[- ]?foot-wide, [0-9]+[- ]?foot-long Line|\b[0-9]+ feet long and ([0-9]+) feet wide)")
+
+coneLengthIn (text) = areaFeet (text, "\b([0-9]+)[- ]?foot Cone\b")
+
+emanationSizeIn (text) = areaFeet (text, "\b([0-9]+)[- ]?foot Emanation\b")
+
+radiusIn (text) = areaFeet (text, "\b([0-9]+)[- ]?foot-radius\b")
+
+cubeSideIn (text) = areaFeet (text, "(?<!than an? )\b([0-9]+)[- ]?foot Cube\b")
+
+areaShapeIn (text) =
+  if lineLengthIn (text) > 0 then "line"
+  else if coneLengthIn (text) > 0 then "cone"
+  else if emanationSizeIn (text) > 0 then "circle"
+  else if radiusIn (text) > 0 then "circle"
+  else if cubeSideIn (text) > 0 then "square"
+  else ""
+
+areaSizeIn (text) =
+  if lineLengthIn (text) > 0 then lineLengthIn (text)
+  else if coneLengthIn (text) > 0 then coneLengthIn (text)
+  else if emanationSizeIn (text) > 0 then emanationSizeIn (text)
+  else if radiusIn (text) > 0 then radiusIn (text)
+  else cubeSideIn (text)
+
+areaWidthIn (text) =
+  if areaShapeIn (text) != "line" then 0
+  else if lineWidthIn (text) > 0 then lineWidthIn (text)
+  else 5
+
+isAreaFromSelf (text) =
+  lineLengthIn (text) > 0 or coneLengthIn (text) > 0 or emanationSizeIn (text) > 0 or bonusFrom ([[text]], "\b[0-9]+[- ]?foot Cube originating from", 1) > 0
+
+areaFromIn (text) =
+  if areaShapeIn (text) == "" then ""
+  else if isAreaFromSelf (text) then "self"
+  else "point"
+
+onSaveOf (text) = if toLower (text) == "half" then "half" else "none"
+
+spellAttack (name, tohit, kind, distance, rangeText, damage, spellLevel) = custom
 {
     Name = name
     'To hit' = modifier
@@ -98,11 +219,28 @@ spellAttack (name, tohit, kind, distance, rangeText) = custom
         action = kind
         reach = distance
         range = distance
+        spends = spellSlotsFor (characterTable, spellLevel)
     }
     Range = rangeText
+    Damage = string { value = damage }
 }
 
-spellSave (name, dc, ability, kind, distance, rangeText) = custom
+spellHit (name, kind, distance, rangeText, damage, spellLevel) = custom
+{
+    Name = name
+    Range = string
+    {
+        value = rangeText
+        action = kind
+        reach = distance
+        range = distance
+        hits = true
+        spends = spellSlotsFor (characterTable, spellLevel)
+    }
+    Damage = string { value = damage }
+}
+
+spellSave (name, dc, ability, kind, distance, rangeText, damage, savedText, areaText, spellLevel) = custom
 {
     Name = name
     Save = ability
@@ -112,29 +250,74 @@ spellSave (name, dc, ability, kind, distance, rangeText) = custom
         action = kind
         reach = distance
         range = distance
+        spends = spellSlotsFor (characterTable, spellLevel)
+        saveWith = abilityKey (ability)
+        onSave = onSaveOf (savedText)
+        area = areaShapeIn (areaText)
+        areaSize = areaSizeIn (areaText)
+        areaWidth = areaWidthIn (areaText)
+        areaFrom = areaFromIn (areaText)
     }
     Range = rangeText
+    Damage = string { value = damage }
 }
+
+spellLevelOf (spell) = valueOr (spell.data.spellStats.Stats, "level", 0)
+
+slotOrdinal (n) = switch n case 1 then "1st" case 2 then "2nd" case 3 then "3rd" else toString (n) + "th"
+
+usedSlots (char, n) =
+  orElse (switch n
+    case 1 then char.Spells.'1st Level Spells'.Slots.realvalue
+    case 2 then char.Spells.'2nd Level Spells'.Slots.realvalue
+    case 3 then char.Spells.'3rd Level Spells'.Slots.realvalue
+    case 4 then char.Spells.'4th Level Spells'.Slots.realvalue
+    case 5 then char.Spells.'5th Level Spells'.Slots.realvalue
+    case 6 then char.Spells.'6th Level Spells'.Slots.realvalue
+    case 7 then char.Spells.'7th Level Spells'.Slots.realvalue
+    case 8 then char.Spells.'8th Level Spells'.Slots.realvalue
+    else char.Spells.'9th Level Spells'.Slots.realvalue, 0)
+
+freeSlots (char, n) = orElse (classSpellsAt (currentClass (char), char.Class.Main.Levels, n), 0) - usedSlots (char, n)
+
+spendSlot (char, n) =
+  { Name = slotOrdinal (n) + " level slot"
+    Changes = [{ Field = "root.Spells." + slotOrdinal (n) + " Level Spells.Slots.realvalue"  Value = usedSlots (char, n) + 1 }] }
+
+spellSlotsFor (char, spellLevel) =
+  if spellLevel <= 0 then []
+  else if freeSlots (char, spellLevel) > 0 then [spendSlot (char, spellLevel)]
+  else
+    let
+      higher = filter ((n)->n > spellLevel and freeSlots (char, n) > 0, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    in
+      if count (higher) == 0 then refused ("No " + slotOrdinal (spellLevel) + " level or higher spell slots left")
+      else map ((n)->spendSlot (char, n), higher)
+
+hitSpells (char) = filter ((spell)->hitsAutomatically (spell), characterSpells (char))
+
+spellHitsFor (char) =
+  map ((spell)->spellHit (spell.Name, spellKind (spell), spellDistance (spell), spellRangeText (spell), spellDamageAt (spell, char.Class.Main.Levels), spellLevelOf (spell)), hitSpells (char))
 
 attackSpells (char) = filter ((spell)->isAttackSpell (spell), characterSpells (char))
 
 saveSpells (char) = filter ((spell)->if saveAbility (spell) == "" then false else true, characterSpells (char))
 
-spellAttacksWith (spells, tohit) =
-  map ((spell)->spellAttack (spell.Name, tohit, spellKind (spell), spellDistance (spell), spellRangeText (spell)), spells)
+spellAttacksWith (spells, tohit, level) =
+  map ((spell)->spellAttack (spell.Name, tohit, spellKind (spell), spellDistance (spell), spellRangeText (spell), spellDamageAt (spell, level), spellLevelOf (spell)), spells)
 
-spellSavesWith (spells, dc) =
-  map ((spell)->spellSave (spell.Name, dc, saveAbility (spell), spellKind (spell), spellDistance (spell), spellRangeText (spell)), spells)
+spellSavesWith (spells, dc, level) =
+  map ((spell)->spellSave (spell.Name, dc, saveAbility (spell), spellKind (spell), spellDistance (spell), spellRangeText (spell), spellDamageAt (spell, level), spellOnSave (spell), spell.Description, spellLevelOf (spell)), spells)
 
-spellAttacksFor (char) = spellAttacksWith (attackSpells (char), spellAttackModifier (currentClass (char), char))
+spellAttacksFor (char) = spellAttacksWith (attackSpells (char), spellAttackModifier (currentClass (char), char), char.Class.Main.Levels)
 
-spellSavesFor (char) = spellSavesWith (saveSpells (char), spellCastingDC (currentClass (char), char))
+spellSavesFor (char) = spellSavesWith (saveSpells (char), spellCastingDC (currentClass (char), char), char.Class.Main.Levels)
 
 listVisible (items) = if count (items) > 0 then visible else none
 
 spellTable= table
 {
-      visible=classSpellVisibility (currentClass (characterTable), Class.Main.Levels, 1)
+      visible=spellTableVisibility (currentClass (characterTable), Class.Main.Levels, secondary.Spells)
         tableLayout = layout
         {
         rowTitle = hidden
@@ -180,6 +363,18 @@ spellTable= table
           singular = "Spell attack"
           editable = none
           valueType = spellAttack
+        }
+        'Spell hits' = list
+        {
+          visible = listVisible (hitSpells (characterTable))
+          tableLayout = layout
+          {
+            size = wide
+          }
+          source = spellHitsFor (characterTable)
+          singular = "Spell that always hits"
+          editable = none
+          valueType = spellHit
         }
         'Spell saves' = list
         {
@@ -446,4 +641,99 @@ spellTable= table
           filter = spellStats.Stats.level == 9
         }
     }
+}
+
+'A cantrip spends no spell slot' = test
+{
+    holds = count (spellSlotsFor (characterTable, 0)) == 0
+}
+
+'A spell slot is spent on the table of its level' = test
+{
+    holds = spendSlot (characterTable, 2).Name == "2nd level slot" and first (spendSlot (characterTable, 2).Changes).Field == "root.Spells.2nd Level Spells.Slots.realvalue" and first (spendSlot (characterTable, 2).Changes).Value == 1
+}
+
+'A spell with no slot left at its level or above is refused' = test
+{
+    holds = first (spellSlotsFor (characterTable, 1)).Refused == "No 1st level or higher spell slots left"
+}
+
+'A spell range reads its distance in any wording' = test
+{
+    holds = measureIn ("120 feet") == 120 ft and measureIn ("Self") == 0 and measureIn ("1 mile") > 5000 ft and spellDistance ({ data = { spellStats = { Stats = { Range = "Touch" } } } }) == 5 ft
+}
+
+'Cantrip damage grows at levels 5 and 11 and 17' = test
+{
+    holds = timesDice ("1d10 Fire", cantripDice (4)) == "1d10 Fire" and timesDice ("1d10 Fire", cantripDice (5)) == "2d10 Fire" and timesDice ("1d8 Radiant", cantripDice (17)) == "4d8 Radiant"
+}
+
+'Damage without dice stays as written' = test
+{
+    holds = timesDice ("", 3) == "" and timesDice ("10d6 Cold", 1) == "10d6 Cold"
+}
+
+'A spell save names the saving throw it calls for' = test
+{
+    holds = abilityKey ("Dexterity") == "Dex" and abilityKey ("Several") == ""
+}
+
+'A spell copied before damage was stored reads its first damage from the text' = test
+{
+    holds = damageFromText ("On a hit, the target takes 4d4 Acid damage and 2d4 Acid damage at the end of its next turn.") == "4d4 Acid" and damageFromText ("Each creature makes a Dexterity saving throw, taking 3d6 Fire damage on a failed save.") == "3d6 Fire" and damageFromText ("Up to three creatures regain 2d8 Hit Points.") == ""
+}
+
+'A spell keeps the bonus on its damage' = test
+{
+    holds = damageFromText ("A dart deals 1d4 + 1 Force damage to its target.") == "1d4 + 1 Force" and damageFromText ("it takes 10d6 + 40 Force damage.") == "10d6 + 40 Force"
+}
+
+'Three darts on one target triple the dice and the bonus' = test
+{
+    holds = timesBonus (timesDice ("1d4 + 1 Force", 3), 3) == "3d4 + 3 Force" and timesBonus ("2d6 Fire", 3) == "2d6 Fire"
+}
+
+'Fireball fills a circle around a point' = test
+{
+    holds = areaShapeIn ("Each creature in a 20-foot-radius Sphere centered on that point makes a Dexterity saving throw") == "circle" and areaSizeIn ("Each creature in a 20-foot-radius Sphere centered on that point") == 20 and areaFromIn ("Each creature in a 20-foot-radius Sphere centered on that point") == "point" and areaWidthIn ("Each creature in a 20-foot-radius Sphere") == 0
+}
+
+'Burning Hands is a cone from the caster' = test
+{
+    holds = areaShapeIn ("Each creature in a 15-foot Cone makes a Dexterity saving throw") == "cone" and areaSizeIn ("Each creature in a 15-foot Cone makes a Dexterity saving throw") == 15 and areaFromIn ("Each creature in a 15-foot Cone makes a Dexterity saving throw") == "self"
+}
+
+'Lightning Bolt is a line from the caster' = test
+{
+    holds = areaShapeIn ("A stroke of lightning forming a 100-foot-long, 5-foot-wide Line blasts out from you") == "line" and areaSizeIn ("forming a 100-foot-long, 5-foot-wide Line") == 100 and areaWidthIn ("forming a 100-foot-long, 5-foot-wide Line") == 5 and areaFromIn ("forming a 100-foot-long, 5-foot-wide Line") == "self"
+}
+
+'A line can give its width first or in feet' = test
+{
+    holds = areaSizeIn ("in a 5-foot-wide, 60-foot-long Line") == 60 and areaWidthIn ("in a 10-foot-wide, 60-foot-long Line") == 10 and areaSizeIn ("in a Line 30 feet long and 5 feet wide") == 30 and areaWidthIn ("in a Line 30 feet long and 10 feet wide") == 10
+}
+
+'Thunderwave is a square from the caster' = test
+{
+    holds = areaShapeIn ("Each creature in a 15-foot Cube originating from you makes a Constitution saving throw") == "square" and areaSizeIn ("Each creature in a 15-foot Cube originating from you") == 15 and areaFromIn ("Each creature in a 15-foot Cube originating from you") == "self" and areaFromIn ("Each creature in a 40-foot Cube within range") == "point"
+}
+
+'Spirit Guardians is a circle around the caster' = test
+{
+    holds = areaShapeIn ("Protective spirits flit around you in a 15-foot Emanation for the duration.") == "circle" and areaSizeIn ("in a 15-foot Emanation for the duration.") == 15 and areaFromIn ("in a 15-foot Emanation for the duration.") == "self"
+}
+
+'A cylinder is a circle of its radius' = test
+{
+    holds = areaShapeIn ("Hail falls in a 20-foot-radius, 40-foot-high Cylinder centered on a point within range.") == "circle" and areaSizeIn ("in a 20-foot-radius, 40-foot-high Cylinder") == 20 and areaSizeIn ("sleet falls in a 40-foot-tall, 20-foot-radius Cylinder") == 20 and areaFromIn ("in a 10-foot-radius, 40-foothigh Cylinder centered on a point") == "point"
+}
+
+'A save with no area has none' = test
+{
+    holds = areaShapeIn ("Choose a Humanoid that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition.") == "" and areaSizeIn ("The target must succeed on a Wisdom saving throw") == 0 and areaFromIn ("The target must succeed on a Wisdom saving throw") == "" and areaShapeIn ("no larger than a 5-foot Cube") == ""
+}
+
+'A Warlock with only 2nd level Pact Magic slots still casts spells' = test
+{
+    holds = castsSpellsAt ({ SpellLevels = [{ SpellLevel = 1  SpellsForLevelList = [{ CharacterLevel = 3  Spells = 0 }] }, { SpellLevel = 2  SpellsForLevelList = [{ CharacterLevel = 3  Spells = 2 }] }] }, 3) and not (castsSpellsAt ({ SpellLevels = [] }, 3))
 }

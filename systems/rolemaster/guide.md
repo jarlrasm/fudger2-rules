@@ -20,9 +20,9 @@ An unofficial guide for running Rolemaster Unified (Iron Crown Enterprises) with
 
 - Initiative: 2d10 plus the Quickness bonus, highest first. A round is about five seconds, with four phases and four action points per character.
 - Attack: open-ended d100 plus OB, less the target's DB (DB is three times the Quickness bonus plus shield, parry and other). An unmodified roll in the weapon's fumble range fumbles. The total is read on the weapon's attack table under the target's armour type (AT 1 to 10), giving hits and perhaps a critical of severity A to E.
-- The attack roll asks for DB and AT and prints a rough guess at hits and critical severity. This is an approximation made for the sheet, not the book's table: always read the real attack table.
+- The attack roll asks for AT and then DB and prints a rough guess at hits and critical severity. This is an approximation made for the sheet, not the book's table: always read the real attack table.
 - Criticals: roll the Critical field (it asks the severity) and read the weapon's critical table. Note Bleed (hits per round), Stun and No Parry rounds and any Penalty on the sheet.
-- On the battlemap there is no defence roll: the attack roll already takes off DB. After a hit the gamemaster gets the approximate hits ready to apply; correct them from the real table and they come off Hits. Criticals are rolled and noted by hand.
+- On the battlemap there is no defence roll: the attack asks only the target's AT (leave it empty if unknown) and takes off the target's DB by itself. When the attacker can't see the DB, the roll shows the total before DB, and the gamemaster's pop-up takes it off, caps it at the weapon's maximum and gives the rough guess. After a hit the gamemaster gets the approximate hits ready to apply; correct them from the real table and they come off Hits. Criticals are rolled and noted by hand.
 - Parry moves OB into DB for the round.
 - End of round takes Bleed off Hits and counts Stun and No Parry down. At 0 hits or less the character is unconscious; death follows from criticals and heavy loss of hits.
 

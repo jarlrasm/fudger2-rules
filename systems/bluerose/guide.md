@@ -14,7 +14,7 @@ Initiative is a Dexterity (Initiative) test, less the armor penalty; the order h
 
 An attack is a test against the target's **Defense** (10 + Dexterity + shield). Bows, brawling, light blades, staves and thrown weapons use Accuracy; axes, bludgeons, heavy blades, lances, polearms and spears use Fighting. Damage is the weapon's dice plus Strength (melee) or Perception (ranged), less the target's **armor rating**. Without training in the weapon group the attack is −2 and damage is halved. Experts add 1d6 once a round against a slower (lower Dexterity) foe (Pinpoint Attack). Armor penalty comes off Speed and Dexterity tests.
 
-In a session, an attack on a token is rolled against the target's **Defense** without asking for it, and applied damage loses the target's armor rating (not when the damage text says penetrating) before it comes off Health.
+In a session, an attack on a token asks only for a bonus or penalty and is rolled against the target's **Defense**; an arcanum is an attack on the battlemap only when the target resists it with Defense (other arcana are resisted by the target's own test, which the gamemaster calls for), and applied damage loses the target's armor rating (not when the damage text says penetrating) before it comes off Health.
 
 ## Health, fatigue and rest
 At 0 Health a hero is dying and dies after a few rounds (about 2 + Constitution) unless someone stabilises them. A **breather** after a fight heals 5 + Constitution + level and clears Winded. Fatigue runs Winded, Fatigued, Exhausted, Dying: hardship and taxing arcana add levels; Fatigued can't charge or run, Exhausted moves at half Speed too. A night's rest restores Health and clears fatigue.

@@ -17,7 +17,7 @@ Roll **d20 + ability modifier + level + background points** against a DC set by 
 - The **escalation die** starts at 0, goes to 1 at the start of round 2 and up by 1 each round to a maximum of 6. Only heroes (and a few monsters) add it. It drops when the heroes stall.
 - **Damage** for weapon attacks is usually level × the weapon die + ability; misses often deal level as damage.
 - Heroes and monsters are **staggered** at half HP. Heroes at 0 HP are unconscious and make a death save at the start of each turn (16+ on d20 to spend a recovery and get up); the fourth failed save in a battle, or dropping to minus half max HP, kills them. The sheet has a Death save roll and a Failed death saves track.
-- In a session, an attack on a token asks only for the escalation die; the gamemaster compares the total with the target's AC, PD or MD and confirms the hit. The attacker rolls damage, and applying it takes it off HP, doubled on a critical hit (heroes go down to minus half their max HP, monsters to 0).
+- In a session, an attack on a token asks only for the escalation die (monster attacks ask nothing); the target's AC, PD or MD, as the attack's Defense says, comes from its sheet. When the attacker can't see the target's sheet, the gamemaster compares the total with it. The gamemaster confirms the hit. The attacker rolls damage, and applying it takes it off HP, doubled on a critical hit (heroes go down to minus half their max HP, monsters to 0).
 
 ## Recoveries
 Spending a recovery heals level × recovery die + Con (Con twice from 5th level, three times from 8th). Heroes have 8 recoveries; a full heal-up restores them.

@@ -29,6 +29,7 @@ A characteristic's **bonus** is its tens digit, multiplied by any Unnatural char
 - **Damage**: the weapon's damage (plus Strength bonus in melee). The damage roll asks the target's armour on that location (less the weapon's Penetration) and Toughness bonus, and takes them off. Tearing weapons roll an extra die and drop the lowest. A natural 10 on a damage die is **Righteous Fury**: test the attack again, and on a success add 1d10 (the roll window's button), again on another 10.
 - Damage past 0 wounds is **critical damage**: read the critical effects by location and damage type. Targets may **Dodge** or **Parry** once a turn.
 - **Resolving attacks**: the gamemaster can ask the target to Dodge or parry with Weapon Skill (creatures roll WS or Ag). Answer 0 to the damage roll's armour questions: on a hit the location's armour (less the Pen in the damage text) and the Toughness bonus come off the damage, the rest off Wounds and any excess goes to Critical damage.
+- **Blast**: a weapon with Blast (N) places a circle of N metres on the battlemap. Everyone inside is hit by the one attack roll and may Dodge on their own; the damage is rolled once, and each target's own armour and Toughness come off it.
 
 ## Fate, insanity and corruption
 - **Fate points** come back each session (*New session*). Spend one to reroll a test (a failed test offers *Spend Fate: reroll*), add a degree of success, heal 1d5 wounds, remove fatigue or act first in a round. Burning one saves the character from death.

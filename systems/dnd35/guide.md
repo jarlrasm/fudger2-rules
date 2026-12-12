@@ -19,7 +19,7 @@ Roll **d20 + modifier** against a **DC** set by the GM: meet or beat it to succe
 At 0 HP a character is disabled (one move or standard action a turn); from −1 to −9 dying, losing 1 HP a round with a 10% chance each round to stabilize; at −10 dead. Natural healing restores 1 HP per level for a night's rest (2 per level for a full day of bed rest). Nonlethal damage heals 1 per level each hour. A single hit of 50 damage or more calls for a DC 15 Fortitude save against massive damage.
 
 ## Magic
-Spellcasters prepare or know spells per level; tick the slots as they are cast. The save DC is 10 + spell level + casting ability modifier. Bonus spells come from a high casting ability. Concentration (a Con skill) keeps a spell going when hurt or distracted: DC 10 + damage taken + spell level.
+Spellcasters prepare or know spells per level; count the spells cast under Used at each level; a night of rest clears them. The save DC is 10 + spell level + casting ability modifier. Bonus spells come from a high casting ability. Concentration (a Con skill) keeps a spell going when hurt or distracted: DC 10 + damage taken + spell level.
 
 ## Monsters
 Stat blocks list size and type, Hit Dice, Initiative, speed, AC (touch and flat-footed), base attack and grapple, attacks and full attack, space and reach, special attacks and qualities, saves, abilities, skills, feats and Challenge Rating. A party of four of a level equal to the CR can expect a fair fight.

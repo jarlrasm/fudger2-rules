@@ -30,6 +30,7 @@ A characteristic's **bonus** is its tens digit, multiplied by its **Unnatural** 
 - **Righteous Fury**: a natural 10 on a damage die adds 1d10 (the roll window's button), again on another 10. Against xenos a Battle-Brother's Fury needs no confirming; against others, test the attack again first.
 - Damage past 0 wounds is **critical damage**: read the critical effects by location and damage type. Targets may **Dodge** or **Parry** once a turn.
 - **Resolving attacks**: the gamemaster can ask the target to Dodge or parry with Weapon Skill (creatures roll WS or Ag). Answer 0 to the damage roll's armour questions: on a hit the location's armour (less the Pen in the damage text) and the Toughness bonus come off the damage, the rest off Wounds and any excess goes to Critical damage.
+- **Blast**: a weapon with Blast (N) places a circle of N metres on the battlemap. Everyone inside is hit by the one attack roll and may Dodge on their own; the damage is rolled once, and each target's own armour and Toughness come off it.
 
 ## Hordes
 Masses of lesser foes are **Hordes**. A horde has **Magnitude** instead of Wounds. Each hit that does any damage after armour and Toughness takes 1 Magnitude; the attack result counts the hits, adding a weapon's Blast value; Righteous Fury takes 1 more; flame and other area weapons hit more. A horde's attacks add 1d10 damage per 10 Magnitude, up to 2d10 (the sheet adds them). Once it has lost a quarter of its Magnitude, a horde that is not Fearless tests Willpower (Morale) or breaks. At 0 it is destroyed or scattered.

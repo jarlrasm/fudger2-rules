@@ -133,7 +133,11 @@ attackKind (weapon) = if isMelee (weapon) then "melee" else "ranged"
 
 attackDistance (weapon) = if isMelee (weapon) then 2 else metres (weaponRange (weapon))
 
-weaponAttack (name, dm, dice, damage, kind, distance) = custom
+blastIn (traits) = bonusWithValue ([[traits]], "[Bb]last ([0-9]+)")
+
+weaponBlast (weapon) = blastIn (valueOr (weapon.data.weaponStats.Stats, "Traits", ""))
+
+weaponAttack (name, dm, dice, damage, kind, distance, blast) = custom
 {
     Name = name
     Attack = modifier
@@ -143,6 +147,9 @@ weaponAttack (name, dm, dice, damage, kind, distance) = custom
         action = kind
         reach = distance
         range = distance
+        area = if blast > 0 then "circle" else ""
+        areaSize = blast
+        areaFrom = "point"
     }
     Damage = integer
     {
@@ -153,15 +160,15 @@ weaponAttack (name, dm, dice, damage, kind, distance) = custom
 }
 
 characterAttack (char, weapon) =
-    weaponAttack (weapon.Name, skillLevelDM (char, weaponSkill (weapon)) + dmFor (char, attackCharacteristic (weapon)), checkRoll (char), weaponDamage (weapon), attackKind (weapon), attackDistance (weapon))
+    weaponAttack (weapon.Name, skillLevelDM (char, weaponSkill (weapon)) + dmFor (char, attackCharacteristic (weapon)), checkRoll (char), weaponDamage (weapon), attackKind (weapon), attackDistance (weapon), weaponBlast (weapon))
 
 attacksFor (char) =
     concat (
-        [weaponAttack ("Unarmed", skillLevelDM (char, "Melee (unarmed)") + dmFor (char, "STR"), checkRoll (char), "1D", "melee", 2)],
+        [weaponAttack ("Unarmed", skillLevelDM (char, "Melee (unarmed)") + dmFor (char, "STR"), checkRoll (char), "1D", "melee", 2, 0)],
         map ((weapon)->characterAttack (char, weapon), char.Weapons))
 
 minionAttacksFor (minion) =
-    map ((weapon)->weaponAttack (weapon.Name, minion.Stats.'Attack DM', plainAsked, weaponDamage (weapon), attackKind (weapon), attackDistance (weapon)), minion.Weapons)
+    map ((weapon)->weaponAttack (weapon.Name, minion.Stats.'Attack DM', plainAsked, weaponDamage (weapon), attackKind (weapon), attackDistance (weapon), weaponBlast (weapon)), minion.Weapons)
 
 talentUse (name, dm, dice, cost, distance) = custom
 {
@@ -193,6 +200,100 @@ condition (str, dex, end) =
     else if end < 1 then "Wounded"
     else "Fit"
 
+lostOf (characteristic) = characteristic.Max - characteristic.Current
+
+isHurt (char) = lostOf (char.Characteristics.'END') + lostOf (char.Characteristics.'STR') + lostOf (char.Characteristics.'DEX') > 0
+
+restShown (points) = if points == 0 then none else visible
+
+pointsWord (n) = if n == 1 then "1 point" else toString (n) + " points"
+
+spreadBlocked (char) =
+    if char.Rest.END < 0 or char.Rest.STR < 0 or char.Rest.DEX < 0 then "Points can't be negative"
+    else if char.Rest.END > lostOf (char.Characteristics.'END') then "END has lost only " + pointsWord (lostOf (char.Characteristics.'END'))
+    else if char.Rest.STR > lostOf (char.Characteristics.'STR') then "STR has lost only " + pointsWord (lostOf (char.Characteristics.'STR'))
+    else if char.Rest.DEX > lostOf (char.Characteristics.'DEX') then "DEX has lost only " + pointsWord (lostOf (char.Characteristics.'DEX'))
+    else if spreadLeft (char) > 0 then pointsWord (spreadLeft (char)) + " left to spread"
+    else if spreadLeft (char) < 0 then pointsWord (0 - spreadLeft (char)) + " too many"
+    else ""
+
+spreadLeft (char) = min (char.Rest.Points, lostOf (char.Characteristics.'END') + lostOf (char.Characteristics.'STR') + lostOf (char.Characteristics.'DEX')) - char.Rest.END - char.Rest.STR - char.Rest.DEX
+
+restCleared = changes
+{
+    (root.Rest.Points) = 0
+    (root.Rest.END) = 0
+    (root.Rest.STR) = 0
+    (root.Rest.DEX) = 0
+    (root.Rest.Done) = true
+}
+
+healSpread (char) = combine (changes
+{
+    (root.Characteristics.'END'.Current) = char.Characteristics.'END'.Current + char.Rest.END
+    (root.Characteristics.'STR'.Current) = char.Characteristics.'STR'.Current + char.Rest.STR
+    (root.Characteristics.'DEX'.Current) = char.Characteristics.'DEX'.Current + char.Rest.DEX
+}, restCleared)
+
+restLoss (char) = combine (changes
+{
+    (root.Characteristics.'END'.Current) = max (0, char.Characteristics.'END'.Current - (0 - char.Rest.Points))
+    (root.Characteristics.'STR'.Current) = max (0, char.Characteristics.'STR'.Current - pastEnd (0 - char.Rest.Points, char.Characteristics.'END'.Current))
+    (root.Characteristics.'DEX'.Current) = max (0, char.Characteristics.'DEX'.Current - pastStr (0 - char.Rest.Points, char.Characteristics.'END'.Current, char.Characteristics.'STR'.Current))
+}, restCleared)
+
+dayOfRest = wizard
+{
+    name = "Day of rest"
+    fromButton = true
+    available = isHurt (characterTable)
+    steps = [
+        step
+        {
+            title = "Day of rest"
+            text = "A day of full rest gives back 1D + END DM points. An Operative who needs surgery gets back only the END DM, and loses points when it is negative."
+            choose = choice
+            {
+                field = Rest.Kind
+                options = [
+                    { name = "Full rest"  text = "1D + END DM" },
+                    { name = "Needs surgery"  text = "END DM only" }
+                ]
+            }
+            result = [ set { field = Rest.Points  value = if Rest.Kind == "Needs surgery" then Characteristics.'END'.DM else 0 }, set { field = Rest.Done  value = false } ]
+        },
+        step
+        {
+            title = "Roll"
+            visible = Rest.Kind == "Full rest"
+            text = "Roll 1D and add the END DM (" + toString (Characteristics.'END'.DM) + ")."
+            rolls = [ roll { field = Rest.Points  label = "Points"  dice = "1d6"  plus = Characteristics.'END'.DM  min = 0 } ]
+        },
+        step
+        {
+            title = "Spread the points"
+            visible = Rest.Points > 0
+            text = pointsWord (Rest.Points) + " to spread over END, STR and DEX. None can get back more than it has lost."
+            blocks = [Rest]
+            blocked = spreadBlocked (characterTable)
+            result = healSpread (characterTable)
+        },
+        step
+        {
+            title = "Lose points"
+            visible = Rest.Points < 0
+            text = "Without surgery the wounds get worse: lose " + pointsWord (0 - Rest.Points) + ", off END first, then STR, then DEX."
+            result = restLoss (characterTable)
+        },
+        step
+        {
+            title = "No change"
+            visible = Rest.Points == 0 and not (Rest.Done)
+            text = "Nothing comes back today."
+        }
+    ]
+}
+
 mapCondition (text) = if text == "Fit" then "" else text
 
 hitsCondition (current, hits) = if hits > 0 then if current < 1 then "Down" else "" else ""
@@ -222,6 +323,7 @@ characterTable = ruleset
     rulesetConfiguration =
     {
         important = [Characteristics, Operative.Condition, Checks, Attacks]
+        wizards = [dayOfRest]
         takeDamage = changes
         {
             (root.Characteristics.'END'.Current) = max (0, Characteristics.'END'.Current - woundOf (amount, protectionOf (characterTable)))
@@ -273,12 +375,29 @@ characterTable = ruleset
             valuedice = checkRoll (characterTable)
         }
         'Jack of All Trades' = integer { description = "Reduces the penalty for using skills you are not trained in." default = 0  minvalue = 0  maxvalue = 3 }
-        'Night of rest' = button
+        'Day of rest' = button
         {
-            description = "A night's rest brings lost END back. STR and DEX need days of rest and a Medic check."
+            description = "A day of full rest gives back 1D + END DM points to spread over END, STR and DEX. An Operative who needs surgery gets back only the END DM, and loses points when it is negative."
+            wizard = dayOfRest
             editable = live
-            onClick = changes { (root.Characteristics.'END'.Current) = Characteristics.'END'.Max }
         }
+    }
+
+    Rest = table
+    {
+        description = "The points a day of rest gives back, spread over END, STR and DEX."
+        visible = restShown (Rest.Points)
+        tableLayout = layout { columns = 2 }
+        Kind = string { keys = ["Full rest", "Needs surgery"]  default = "Full rest"  visible = none }
+        Done = bool { description = "Set once the points are spread or lost, so the wizard doesn't also say nothing came back." default = false  visible = none }
+        Points = integer { description = "Points to spread." default = 0  editable = none }
+        Left = integer { description = "Points not spread yet." value = spreadLeft (characterTable)  editable = none }
+        'END lost' = integer { value = lostOf (Characteristics.'END')  editable = none }
+        END = integer { description = "Points END gets back." default = 0  minvalue = 0 }
+        'STR lost' = integer { value = lostOf (Characteristics.'STR')  editable = none }
+        STR = integer { description = "Points STR gets back." default = 0  minvalue = 0 }
+        'DEX lost' = integer { value = lostOf (Characteristics.'DEX')  editable = none }
+        DEX = integer { description = "Points DEX gets back." default = 0  minvalue = 0 }
     }
 
     Characteristics = keyvalues
@@ -494,7 +613,7 @@ weaponStats = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/systems/icons/gun.svg"
     }
     Stats = table
     {
@@ -535,7 +654,7 @@ equipmentStats = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/systems/icons/pack.svg"
     }
     Stats = table
     {
@@ -550,7 +669,7 @@ talentStats = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/spell.svg"
+        defaultImage = "/systems/icons/psychic.svg"
     }
     Stats = table
     {
@@ -568,6 +687,11 @@ darkConspiracyNameSetting = nameSetting
     characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Spy thriller" variant = "Codename" }]
     creatures = [generator { library = "Cosmic horror" variant = "Entity" }, generator { library = "Spy thriller" variant = "Agent" }]
     Location = [generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Spy thriller" variant = "Operation" }, generator { library = "Spy thriller" variant = "Agency" }, generator { library = "Cosmic horror" variant = "Cult" }]
+}
+
+'Blast N hits everyone within N metres' = test
+{
+    holds = blastIn ("Blast 6") == 6 and blastIn ("Auto 3, Blast 4") == 4 and blastIn ("") == 0
 }
 
 DarkConspiracy = system
@@ -605,6 +729,12 @@ DarkConspiracy = system
         },
         hint
         {
+            title = "Healing"
+            topic = "Combat"
+            text = ["A day of full rest gives back 1D + END DM points to spread over END, STR and DEX. Day of rest under Checks rolls them and lets the player spread them. An Operative who needs surgery gets only the END DM."]
+        },
+        hint
+        {
             title = "Keep the darkness unseen"
             topic = "Style"
             text = ["Raise Dark Influence when the cell faces the Dark Minions, and let most of the conspiracy stay hidden."]
@@ -620,6 +750,7 @@ DarkConspiracy = system
     'Empathic Talents' = talentStats
     description = "Dark Conspiracy, The Unseen War"
     secondaryTypes = ["Weapons", "Armour", "Equipment", "Empathic Talents"]
+    itemTypes = ["Weapons", "Armour", "Equipment"]
     initiativeCompare (item1, item2) = compare (item1, item2)
     quickdice = [2d6, 1d6, 3d6]
     distanceUnit = "m"

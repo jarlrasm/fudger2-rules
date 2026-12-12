@@ -18,30 +18,30 @@ Roll **d20 + modifier (+ proficiency if proficient)** against a **DC, 11 by defa
 - **No initiative roll**: everyone acts in order of DEX score, highest first (an ambush acts first). Monsters from older games have DEX 10 + HD.
 - Each turn: one **active** action, one **quick** action (bonus actions, reactions, drawing a weapon) and one **move**.
 - **Attacks**: d20 + STR (DEX for ranged and finesse) + proficiency against AC. A **natural 20 doubles all the damage**. Ranged attacks in melee have disadvantage.
-- **Weapons**: simple d6, martial d10, one die larger when two-handed. A one-handed weapon held in two hands rolls twice and keeps the better. The damage roll asks for Normal, Critical, Two hands, or both.
+- **Weapons**: simple d6, martial d10, one die larger when two-handed. Fighting with a one-handed weapon in each hand rolls the damage twice and keeps the better. The damage roll asks for Normal, Critical, Dual wield, or both.
 - **0 HP**: unconscious, dead within a minute or at the end of the fight unless stabilised. A stabilised character rolls on the **Injury table** (d20): 1 dies, 20 heals 1d8 HP, anything else loses 1d6 from an ability.
 - **Retreat** costs the turn and fails if the character is hit or blocked.
 - In a session, an attack on a token is rolled against the target's **AC** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (doubled on a critical hit), and applying it takes it off HP.
 
 ## Supply, Load and Fatigue
 - **Supply (SUP)**: up to your INT score. Spend it to restock torches, arrows, rations and tools during a delve instead of tracking each one. Foraging (DC 11, an hour) can restore it.
-- **Load**: up to your STR score. One Load is about 5 pounds; every 5 SUP and every 500 coins is also a Load. Each Load over the limit costs 5 feet of speed and gives disadvantage on all checks.
-- **Resilience**: your CON score, in hours of travel or delving. Each hour past it takes a CON check against a DC that rises each hour. A failure leaves the character **Exhausted** (speed 0, no fighting, no magic) until a safe rest; failing again while Exhausted costs HP.
+- **Load**: up to your STR score. One Load is about 5 pounds; every 5 SUP (rounded to the nearest 5) and every 500 coins is also a Load. Each Load over the limit costs 5 feet of speed and gives disadvantage on all checks.
+- **Resilience**: your CON score, in hours of travel or delving. Each hour past it takes a CON check against a DC that rises each hour. A failure leaves the character **Exhausted** (disadvantage on all checks, speed 0, no fighting, no magic) until enough rest and food; failing again while Exhausted costs HP.
 - **Travel turns**: an hour in the dungeon. The GM rolls a d20 each turn for what happens: low is trouble, 11 to 19 gives warning, 20 is quiet. Torches last a few turns.
-- **Rolling to return**: DC 10 + 1 per travel turn (at most 20). Each point missed is 1d6 damage or a Load of gear lost.
+- **Rolling to return**: each PC rolls with their highest check modifier (proficiency included) against DC 10 + 1 per travel turn (at most 20). Each point missed is 1d6 damage or a Load of gear lost.
 
 ## Rest
 - **Safe rest** (a night somewhere safe): heal HP equal to your level, lose Exhaustion, reset Resilience and spells. The sheet's Safe rest button does this.
 - **Unsafe rest**: heal 1 HP. Hit dice are never spent to heal. Ability damage takes weeks or magic.
 
 ## Magic
-Mages (INT) and Zealots (WIS) know spells by level plus three cantrips, which do no damage; Bards dabble (CHA). Every spell needs a **spell check: d20 + casting modifier + proficiency against DC 10 + spell level**. A failure means a roll on the **Magical Mishap** table. Rituals take an hour per spell level and need no check. Any damage or distraction ends concentration. Characters attune magic items up to their CHA modifier (at least 1).
+Mages (INT) and Zealots (WIS) know spells by level plus three cantrips, which do no damage; Bards dabble (CHA). Every spell needs a **spell check: d20 + casting modifier + proficiency against DC 10 + spell level**. A failure means a roll on the **Magical Mishap** table. Rituals take an hour per spell level and need no check. Any damage or distraction ends concentration. Characters can equip and use as many magic items as their CHA modifier (at least 1), and be attuned to only one at a time.
 
 ## Retainers
-Retainers are paid 10 gold per hit die a day; henches are rarer, tougher and serve for free. How many a character keeps depends on CHA. As an active action the employer can order **Charge** (move and attack), **Form Up** (+2 AC until the next turn) or **Focus Fire** (all attack one target). Retainers roll morale (d20 + bonus vs DC 11) when things go wrong.
+Retainers are paid 1 gold per hit die a day; henches are rarer, tougher and serve for free. How many a character keeps depends on CHA. As an active action the employer can order **Charge** (move and attack), **Form Up** (+2 AC until the next turn) or **Focus Fire** (all attack one target). Retainers roll morale (d20 + bonus vs DC 10) when things go wrong.
 
 ## Monsters
-A monster has a **category** (Brute, Leader, Predator, Shaper, Sniper, Soldier) and **hit dice**. HD set its HP (4.5 per HD), its damage, and three modifiers: **weak**, **normal** and **strong**. Each ability is rated weak, normal or strong by category; AC is 10 + the modifier it defends with. Attacks use the ability it attacks with. Up to three **techniques** give it special attacks. Monsters from 5e keep their stats with HP halved. Morale: d20 + WIS modifier + category bonus against DC 11.
+A monster has a **category** (Brute, Leader, Predator, Shaper, Sniper, Soldier) and **hit dice**. HD set its HP (4.5 per HD), its damage, and three modifiers: **weak**, **normal** and **strong**. Each ability is rated weak, normal or strong by category; AC is 10 + the modifier it defends with. Attacks use the ability it attacks with. Up to three **techniques** give it special attacks. Monsters from 5e keep their stats with HP halved. Morale: d20 + the weak, normal or strong modifier for its category's morale (Brute and Soldier strong, Predator and Sniper weak) against DC 10.
 
 ## The sheet
 Abilities hold scores, proficiency ticks and check rolls. Combat has HP, AC, speed, turn order and the rest buttons. Survival tracks Supply, Load and coins; Fatigue tracks Resilience hours, Exhaustion, travel turns and the roll to return. Attacks are built from weapons in the Inventory. Spellcasting has the spell check (it asks the spell level) and the mishap roll.

@@ -19,7 +19,7 @@ Roll **d20 + modifier** against a **DC** set by the GM: meet or beat it to succe
 At 0 HP a character is disabled; below 0 dying, losing 1 HP a round unless a DC 10 Con check stabilizes them; at negative Con score they are dead. Rest restores 1 HP per level per night. Nonlethal damage knocks out when it exceeds current HP.
 
 ## Magic
-Spellcasters prepare or know spells per level; tick the slots as they are cast. Cantrips and orisons (level 0) are cast at will and use no slot. The save DC is 10 + spell level + casting ability modifier. Concentration checks are d20 + caster level + casting ability.
+Spellcasters prepare or know spells per level; set the spells per day of each level and count the ones cast under Used; a night of rest clears them. Cantrips and orisons (level 0) are cast at will and use no slot. The save DC is 10 + spell level + casting ability modifier. Concentration checks are d20 + caster level + casting ability.
 
 ## Library
 The built-in library has the core rules' weapons, armor, magic items, spells and feats and the first bestiary's monsters, from the Pathfinder Reference Document under the OGL.
