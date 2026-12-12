@@ -1,0 +1,385 @@
+#include "/systems/common.frules"
+
+eijTargetOf (skilled) = if skilled then 3 else 6
+
+eijSpendOf (spend, willpower) = max (0, min (spend, max (0, willpower)))
+
+eijShortNote (spend, willpower) =
+    if spend > max (0, willpower) then " You have only " + toString (max (0, willpower)) + " Willpower, so only that counts." else ""
+
+eijPaidResult (spent) = { Text = "Paid " + toString (spent) + " Willpower."  Outcome = "Paid" }
+
+eijPaySets (spent, willpower) = changes { (root.Willpower.Current) = max (0, willpower - spent) }
+
+eijResult (skilled, spend, willpower, rolls) =
+    let die = firstOr (rolls, 0)
+        spent = eijSpendOf (spend, willpower)
+        target = eijTargetOf (skilled)
+        total = die + spent
+        success = total >= target
+        how = if skilled then "with a skill, needing 3" else "without a skill, needing 6"
+        base = {
+            Text = "{die}" + (if spent > 0 then " + {spent} Willpower = {total}" else "") + ", " + how + ": " + (if success then "John does it." else "John fails, and there is a test for control of John.") + eijShortNote (spend, willpower)
+            Value = total
+            Outcome = if success then "Success" else "Failure"
+        }
+    in
+    if spent > 0 then
+        {
+            Text = base.Text + " Mark off the " + toString (spent) + " Willpower spent."
+            Value = base.Value
+            Outcome = base.Outcome
+            Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->eijPaidResult (spent)))
+            PushLabel = "Pay " + toString (spent) + " Willpower"
+            PushSets = eijPaySets (spent, willpower)
+        }
+    else base
+
+'A skill needs 3 and no skill needs 6 with Willpower adding one each' = test
+{
+    holds = eijResult (true, 0, 10, [3]).Outcome == "Success" and eijResult (true, 0, 10, [2]).Outcome == "Failure" and eijResult (false, 0, 10, [5]).Outcome == "Failure" and eijResult (false, 0, 10, [6]).Outcome == "Success" and eijResult (false, 2, 10, [4]).Outcome == "Success" and eijResult (false, 2, 10, [4]).Value == 6
+}
+
+'Willpower spent is capped by what the Voice has and paid from the push' = test
+{
+    holds = eijSpendOf (4, 2) == 2 and eijSpendOf (-1, 5) == 0 and eijSpendOf (3, 0) == 0 and eijResult (false, 4, 2, [3]).Outcome == "Failure" and eijResult (true, 1, 5, [2]).PushLabel == "Pay 1 Willpower" and first (eijPaySets (3, 5)).Value == 2 and has (eijResult (true, 0, 5, [4]).Push) == false
+}
+
+eijSpendChoices = [0, 1, 2, 3, 4, 5]
+
+eijDice (skilled, willpower) = ([1d6], ((baseline, throws)->eijResult (skilled, asked, willpower, first (throws).rolls)))
+
+eijRoll (skilled, willpower) = ask ("Willpower to spend, +1 each", eijSpendChoices, 0, eijDice (skilled, willpower))
+
+eijControlText (bid, die) = "Bid " + toString (max (0, bid)) + ", roll-off " + toString (die)
+
+eijControlDice (bid) = ([1d6], ((baseline, throws)->{ Text = eijControlText (bid, firstOr (first (throws).rolls, 0)) }))
+
+eijControlKey (result) =
+    let parts = split (",", toString (result))
+    in numberIn (orElse (first (parts), "0")) * 10 + numberIn (orElse (item (1, parts), "0"))
+
+'The highest bid takes control and a tie goes to the roll off' = test
+{
+    holds = eijControlKey ("Bid 3, roll-off 2") == 32 and eijControlKey ("Bid 2, roll-off 6") == 26 and compare (eijControlKey ("Bid 3, roll-off 1"), eijControlKey ("Bid 2, roll-off 6")) == -1 and compare (eijControlKey ("Bid 1, roll-off 4"), eijControlKey ("Bid 1, roll-off 5")) == 1 and eijControlKey ("4") == 40
+}
+
+eijStartingOf (threeSkills) = if threeSkills then 7 else 10
+
+eijSkillsAllowed (threeSkills) = if threeSkills then 3 else 2
+
+eijOutState (current) = if current <= 0 then "Out of Willpower" else ""
+
+eijWonBid (voice) = changes
+{
+    (root.Willpower.Current) = max (0, voice.Willpower.Current - voice.Willpower.Bid)
+    (root.Willpower.Bid) = 0
+    (root.Willpower.'In control') = true
+}
+
+eijLostBid (voice) = changes
+{
+    (root.Willpower.Bid) = 0
+    (root.Willpower.'In control') = false
+}
+
+eijNap (voice) = changes { (root.Willpower.Current) = voice.Willpower.Current + 1 }
+
+eijFulfilled (voice) = changes { (root.Obsession.Fulfilled) = voice.Obsession.Fulfilled + 1 }
+
+'A fresh Voice has 10 Willpower and two skills while three skills start at 7' = test
+{
+    holds = characterTable.Willpower.Starting == 10 and characterTable.Willpower.Current == 10 and characterTable.Voice.'Skills allowed' == 2 and characterTable.Willpower.State == "" and characterTable.Obsession.Points == 0
+}
+
+'Three skills start with 7 Willpower' = test
+{
+    given = { Voice = { 'Three skills' = true } }
+    holds = characterTable.Willpower.Starting == 7 and characterTable.Willpower.Current == 7 and characterTable.Voice.'Skills allowed' == 3
+}
+
+'Winning a bid pays the bid and takes control' = test
+{
+    given = { Willpower = { Current = 6  Bid = 4 } }
+    holds = (after (eijWonBid (characterTable))).Willpower.Current == 2 and (after (eijWonBid (characterTable))).Willpower.Bid == 0 and (after (eijWonBid (characterTable))).Willpower.'In control' == true
+}
+
+'Losing a bid keeps the Willpower and gives up control' = test
+{
+    given = { Willpower = { Current = 6  Bid = 4  'In control' = true } }
+    holds = (after (eijLostBid (characterTable))).Willpower.Current == 6 and (after (eijLostBid (characterTable))).Willpower.Bid == 0 and (after (eijLostBid (characterTable))).Willpower.'In control' == false
+}
+
+'A nap gives one Willpower and an empty Voice is out' = test
+{
+    given = { Willpower = { Current = 0 } }
+    holds = characterTable.Willpower.State == "Out of Willpower" and (after (eijNap (characterTable))).Willpower.Current == 1 and (after (eijNap (characterTable))).Willpower.State == ""
+}
+
+'Points are the obsession level times the times it was fulfilled' = test
+{
+    given = { Obsession = { Level = 3  Fulfilled = 2 } }
+    holds = characterTable.Obsession.Points == 6 and (after (eijFulfilled (characterTable))).Obsession.Points == 9
+}
+
+eijLevelText (level) = switch level
+    case 1 then "Level 1: pretty easy"
+    case 2 then "Level 2: difficult or risky"
+    else "Level 3: nearly impossible"
+
+eijObsessionLevel = integer { default = 1  minvalue = 1  maxvalue = 3 }
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/everyoneisjohn/voice-entity.svg"  important = [Willpower, Skills, Obsession] }
+
+    Voice = table
+    {
+        description = "One of the Voices in John's head. Keep your sheet secret if you play to win."
+        tableLayout = layout { columns = 3  size = wide }
+        Personality = string { description = "Who this Voice is, in a few words: how it talks and what it wants from John." default = "" }
+        'Three skills' = bool { description = "A Voice has two skills and starts with 10 Willpower, or three skills and starts with 7." default = false }
+        'Skills allowed' = integer { description = "Two skills, or three if you start with 7 Willpower." value = eijSkillsAllowed ('Three skills')  editable = none  checks = [check { holds = count (Skills) <= eijSkillsAllowed ('Three skills')  message = "Too many skills: two, or three with 7 starting Willpower" }] }
+    }
+
+    Willpower = table
+    {
+        description = "Spend Willpower to take control of John and to add +1 per point to a roll. When every Voice is out of Willpower, John falls asleep and the game is over."
+        tableLayout = layout { columns = 3  size = wide }
+        Current = integer { description = "Willpower left. It goes up and down a lot; tokens work well at the table." default = Starting  minvalue = 0  editable = live  checks = [check { holds = Bid <= max (0, Current)  message = "You can't bid more Willpower than you have" }] }
+        Starting = integer { description = "10 with two skills, 7 with three." value = eijStartingOf (Voice.'Three skills')  editable = none }
+        Bid = integer { description = "Your secret bid in a test for control of John: hold the tokens in a closed hand and reveal them together. Zero is allowed, to fake out the others." default = 0  minvalue = 0  editable = live }
+        Initiative = modifier { label = "Test for control" description = "Roll once the bids are revealed: the highest bid takes control of John, and the roll-off die settles a tie." value = Bid  render = "Roll-off"  editable = none  valuedice = eijControlDice (Bid) }
+        'In control' = bool { description = "This Voice is active: it controls John and makes his rolls." default = false  editable = live  indicator = "#3a7bd5"  indicatorLabel = "In control" }
+        State = string { value = eijOutState (Current)  editable = none  visible = none  indicator = "#555555" }
+        'Won the bid' = button { description = "Pay your bid and take control of John." editable = live  onClick = eijWonBid (characterTable) }
+        'Lost the bid' = button { description = "Keep your Willpower and clear your bid; another Voice controls John." editable = live  onClick = eijLostBid (characterTable) }
+        'John napped' = button { description = "When John naps, every Voice gains 1 Willpower." editable = live  onClick = eijNap (characterTable) }
+    }
+
+    Obsession = table
+    {
+        description = "Your secret goal. At the end, the times it was fulfilled, by you or by another Voice in control, times its level are your points."
+        tableLayout = layout { columns = 3  size = wide }
+        Craving = string { label = "Obsession"  description = "What this Voice craves, such as pigging out on candy." default = "" }
+        Level = eijObsessionLevel { description = "1: pretty easy. 2: more difficult or risky. 3: nearly impossible. Harder obsessions score more." }
+        Grade = string { value = eijLevelText (Level)  editable = none }
+        Fulfilled = integer { description = "Times the obsession was fulfilled, by any Voice in control of John. Fulfilling it while in control starts a test for control." default = 0  minvalue = 0  editable = live }
+        Points = integer { description = "Level times the times fulfilled. The most points wins, and usually runs the next game." value = Level * Fulfilled  editable = none }
+        'Obsession fulfilled' = button { description = "Count one more time the obsession was fulfilled." editable = live  onClick = eijFulfilled (characterTable) }
+    }
+
+    Skills = list
+    {
+        description = "Short freeform skills, such as Drives well. With a skill that covers the task, John needs 3 or more on a d6."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Skill = string { description = "What this Voice is good at." default = "" }
+            Roll = modifier { description = "Roll 1d6 with this skill: 3 or more succeeds. Spend Willpower first for +1 each." value = 0  render = "Roll"  editable = none  valuedice = eijRoll (true, characterTable.Willpower.Current) }
+        }
+    }
+
+    Rolls = table
+    {
+        description = "When John tries anything an ordinary person could fail at, the Voice in control rolls 1d6."
+        tableLayout = layout { columns = 2  size = wide }
+        'No skill' = modifier { description = "Roll 1d6 without a skill: only a 6 succeeds. Spend Willpower first for +1 each." value = 0  render = "Roll"  editable = none  valuedice = eijRoll (false, Willpower.Current) }
+        'With a skill' = modifier { description = "Roll 1d6 with a skill that covers the task: 3 or more succeeds. Spend Willpower first for +1 each." value = 0  render = "Roll"  editable = none  valuedice = eijRoll (true, Willpower.Current) }
+    }
+
+    Notes = table
+    {
+        description = "What this Voice has made John do, and plans for later."
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+eijAttitudes = ["Friendly", "Puzzled", "Wary", "Annoyed", "Hostile", "Calling the police"]
+
+npcTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Person] }
+    Person = table
+    {
+        description = "Everyone Else: someone John meets in Minneapolis. They have no numbers; the GM plays them and they never roll."
+        tableLayout = layout { columns = 2  size = wide }
+        Who = string { description = "What they are to John: a bus driver, a cop, a confused neighbour." default = "" }
+        'Thinks of John' = string { description = "How they take John right now." keys = eijAttitudes  default = "Puzzled"  editable = live }
+        Wants = string { description = "What they want, so the GM knows how they react." default = "" }
+        Notes = string { multiline = true }
+    }
+}
+
+eijAsleepState (state) = if state == "Asleep" then "Asleep" else ""
+
+eijNapResult (rolls) =
+    let die = firstOr (rolls, 0)
+    in
+    if die >= 4 then { Text = "{die}: John nods off and wakes up whenever. Every Voice gains 1 Willpower, and there is a test for control when he wakes."  Outcome = "Asleep"  Value = die }
+    else { Text = "{die}: John stays awake."  Outcome = "Awake"  Value = die }
+
+eijNapDice = ([1d6], ((baseline, throws)->eijNapResult (first (throws).rolls)))
+
+'John falls asleep on a 4 or more' = test
+{
+    holds = eijNapResult ([4]).Outcome == "Asleep" and eijNapResult ([3]).Outcome == "Awake" and eijNapResult ([6]).Value == 6
+}
+
+eijFallAsleep (who) = changes { (root.John.State) = "Asleep" }
+
+eijWakeUp (who) = changes
+{
+    (root.John.State) = "Awake"
+    (root.John.'Active Voice') = ""
+}
+
+eijHurt (who) = changes { (root.John.Hurt) = true }
+
+'John sleeps wakes up with no Voice in control and gets hurt' = test
+{
+    sheet = "John"
+    given = { John = { 'Active Voice' = "Captain Crunch" } }
+    holds = (after (eijFallAsleep (johnTable))).John.Asleep == "Asleep" and (after (eijWakeUp (johnTable))).John.'Active Voice' == "" and (after (eijHurt (johnTable))).John.Hurt == true and johnTable.John.Asleep == ""
+}
+
+johnTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/everyoneisjohn/john-entity.svg"  important = [John] }
+
+    John = table
+    {
+        description = "John himself: a totally insane man in Minneapolis, run by one Voice at a time. The GM keeps this sheet."
+        tableLayout = layout { columns = 3  size = wide }
+        'Active Voice' = string { description = "The Voice controlling John now. A test for control comes when John wakes up or gets hurt, and when the Voice in control fails a roll or fulfils its obsession." default = ""  editable = live  indicator = "#3a7bd5" }
+        State = string { description = "Awake or asleep. The game starts with John waking up, and ends when every Voice is out of Willpower and John sleeps." keys = ["Awake", "Asleep"]  default = "Awake"  editable = live }
+        Hurt = bool { description = "John got hurt: a test for control of John." default = false  editable = live  indicator = "#d64545" }
+        Asleep = string { value = eijAsleepState (State)  editable = none  visible = none  indicator = "#555555" }
+        Where = string { description = "Where John is: a gutter, a palatial estate, or anywhere in between." default = ""  editable = live }
+        'Time of day' = string { description = "John wakes up in the morning." default = "Morning"  editable = live }
+        Situation = string { description = "What is going on around John right now." default = ""  multiline = true  editable = live }
+    }
+
+    'Sleep and harm' = table
+    {
+        description = "John is easily distracted, and the world is not kind to him."
+        tableLayout = layout { columns = 4  size = wide }
+        'Nap check' = modifier { description = "When nothing exciting happens for ten minutes or more, such as a bus ride, roll 1d6: on 4 or more John naps, every Voice gains 1 Willpower, and he wakes up to a test for control." value = 0  render = "Roll"  editable = none  valuedice = eijNapDice }
+        'Falls asleep' = button { description = "John goes to sleep." editable = live  onClick = eijFallAsleep (johnTable) }
+        'Wakes up' = button { description = "John wakes up: test for control before the GM describes where he is." editable = live  onClick = eijWakeUp (johnTable) }
+        'Gets hurt' = button { description = "John gets hurt: test for control of John." editable = live  onClick = eijHurt (johnTable) }
+    }
+
+    Pockets = list
+    {
+        description = "What John has on him. With John, you never can tell."
+        tableLayout = layout { size = wide }
+        singular = "Thing"
+        editable = live
+        valueType = string
+    }
+
+    'What John did' = list
+    {
+        description = "A log of the day, for the end of the game when the Voices count how often their obsessions were fulfilled."
+        tableLayout = layout { size = wide }
+        singular = "Event"
+        editable = live
+        valueType = string
+    }
+}
+
+obsessionTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/everyoneisjohn/obsession.svg"
+        sortedBy = sort { prefix = "Level" sort = Obsession.Level }
+        filters = [filter { name = "Level" prefix = "Level" filter = Obsession.Level }]
+    }
+    Obsession = table
+    {
+        description = "An idea for a Voice's obsession."
+        tableLayout = layout { columns = 2  size = wide }
+        Level = eijObsessionLevel { description = "1: pretty easy. 2: more difficult or risky. 3: nearly impossible." }
+        Grade = string { value = eijLevelText (Level)  editable = none }
+    }
+}
+
+skillTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/skill.svg"
+        sortedBy = sort { prefix = "" sort = Skill.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Skill.Kind }]
+    }
+    Skill = table
+    {
+        description = "An idea for a Voice's skill: a short, freeform description."
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { keys = ["Physical", "Social", "Practical", "Odd"]  default = "Practical" }
+    }
+}
+
+eijNameSetting = nameSetting
+{
+    name = "Minneapolis"
+    characters = [generator { library = "Voices in John's head" variant = "Voice" }, generator { library = "Voices in John's head" variant = "Title" }]
+    creatures = [generator { library = "Minneapolis" variant = "Minnesotan" }, generator { library = "Minneapolis" variant = "Official" }]
+    John = generator { library = "Minneapolis" variant = "Minnesotan" }
+    Location = [generator { library = "Minneapolis" variant = "Street" }, generator { library = "Minneapolis" variant = "Business" }]
+}
+
+'Everyone is John' = system
+{
+    hints = [
+        hint
+        {
+            title = "Voices"
+            topic = "Getting started"
+            text = ["Every player is a Voice in John's head; the GM is Everyone Else. A Voice has 10 Willpower and two skills, or 7 Willpower and three skills, plus one secret obsession of level 1 (pretty easy), 2 (difficult or risky) or 3 (nearly impossible).", "Make one John entity for John himself: where he is, whether he is awake or hurt, and which Voice is in control."]
+        },
+        hint
+        {
+            title = "Tests for control"
+            topic = "Play"
+            text = ["When John wakes up or gets hurt, and when the Voice in control fails a roll or fulfils its obsession, every Voice that wants control bids Willpower in secret. Highest bid wins and pays it; the others keep theirs. Roll Test for control after revealing: the roll-off settles ties, and the initiative list shows the winner on top. Use Won the bid or Lost the bid on each sheet."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["When John tries something an ordinary person could fail at, the Voice in control rolls 1d6: 3 or more with a skill that covers it, only a 6 without one. Spend Willpower before rolling for +1 each; the roll asks how much, and Pay Willpower in the roll window marks it off."]
+        },
+        hint
+        {
+            title = "Naps and the end"
+            topic = "Play"
+            text = ["When nothing exciting happens for ten minutes, roll Nap check on John's sheet: on 4 or more he naps, every Voice gains 1 Willpower (John napped) and there is a test for control when he wakes.", "When every Voice is out of Willpower John sleeps and the game ends. Each Voice scores its obsession's level times the times it was fulfilled, by anyone in control. The winner usually runs the next game."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no combat or turn order: the initiative list is used for tests for control. Each Voice rolls Test for control after the bids are revealed, and the highest bid, then the highest roll-off, goes on top."]
+        }
+    ]
+    characters = characterTable
+    creatures = npcTable
+    John = johnTable
+    Obsessions = obsessionTable
+    Skills = skillTable
+    otherLibararyTypes = ["Obsessions", "Skills"]
+    extraEntityTypes = [entityTypeDescription ("John", "John", false, "/systems/everyoneisjohn/john-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Character", "Voice", "Voices"), entityTypeName ("Creature", "Person", "Everyone Else")]
+    description = "Everyone is John: the players are the Voices in an insane man's head, bidding Willpower to control him and chasing secret obsessions"
+    initiativeCompare (item1, item2) = compare (eijControlKey (item1), eijControlKey (item2))
+    quickdice = [1d6]
+    cssFiles = ["/systems/everyoneisjohn/everyoneisjohn.css"]
+    libraries = ["/systems/everyoneisjohn/everyoneisjohn.json", "/systems/names/everyoneisjohn.json"]
+    nameSettings = [eijNameSetting]
+}
