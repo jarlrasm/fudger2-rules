@@ -23,5 +23,8 @@ There is no initiative and no turns: the spotlight moves between players.
 ## Advancement
 Mark XP on every miss. At the end of a session, mark XP for alignment and bonds. When XP fills the track (level + 7), level up during a rest.
 
+## Wizards
+The **Create character** wizard walks through class (its starting moves, HP, damage die and load are set), race move, name and look, the stat array 16, 15, 13, 12, 9, 8, alignment and its goal, the class's gear choices (coins and armor are counted), and at least one bond. When XP reaches level + 7, a **Level up** wizard shows above the sheet: it raises the level, takes the XP off, raises one stat by 1 (up to 18) and adds one advanced move of the class (levels 2–5, and 6–10 from level 6).
+
 ## Style
 Play to find out what happens. Fill the characters' lives with adventure, make the world fantastic, and be a fan of the characters.

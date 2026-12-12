@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 
 RAW = sys.argv[1]
@@ -54,15 +55,28 @@ def move(m, class_name, level):
     )
 
 
+def class_moves():
+    for c in data["classes"].values():
+        yield from ((m, c["name"], "Starting") for m in c.get("starting_moves", []))
+        yield from ((m, c["name"], "2-5") for m in c.get("advanced_moves_1", []))
+        yield from ((m, c["name"], "6-10") for m in c.get("advanced_moves_2", []))
+
+
+def move_names():
+    descriptions = {}
+    for m, _, _ in class_moves():
+        descriptions.setdefault(m["name"], set()).add(m.get("description", ""))
+    return {m["key"]: f"{m['name']} ({class_name})" if len(descriptions[m["name"]]) > 1 else m["name"] for m, class_name, _ in class_moves()}
+
+
 def moves():
+    names = move_names()
     result = [move(m, "Basic", "Basic") for m in data["basic_moves"]]
     result += [move(m, "Special", "Special") for m in data["special_moves"]]
     for c in data["classes"].values():
         for m in c.get("race_moves", []):
-            result.append(move({**m, "name": f"{c['name']}: {m['name']}"}, c["name"], "Starting"))
-        result += [move(m, c["name"], "Starting") for m in c.get("starting_moves", [])]
-        result += [move(m, c["name"], "2-5") for m in c.get("advanced_moves_1", [])]
-        result += [move(m, c["name"], "6-10") for m in c.get("advanced_moves_2", [])]
+            result.append(move({**m, "name": f"{c['name']}: {m['name']}"}, c["name"], "Race"))
+        result += [move({**m, "name": names[m["key"]]}, class_name, level) for m, class_name, level in class_moves() if class_name == c["name"]]
     return result
 
 
@@ -105,6 +119,88 @@ def equipment():
     ]
 
 
+EQUIPMENT_NAMES = {e["name"].lower(): e["name"] for e in data["equipment"].values()}
+
+
+def split_items(text):
+    parts, depth, current = [], 0, ""
+    for ch in text:
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    parts.append(current)
+    result = []
+    for part in (re.sub(r"^\s*and\s+", "", p) for p in parts):
+        result += [part] if item_name(part) else re.split(r"\band\b(?![^(]*\))", part)
+    return [p.strip() for p in result if p.strip()]
+
+
+def item_name(part):
+    name = re.sub(r"^(a|an|\d+)\s+", "", part.split("(")[0].strip(), flags=re.I).strip().rstrip(".")
+    for candidate in (name, name[:-1] if name.endswith("s") else name):
+        if candidate.lower() in EQUIPMENT_NAMES:
+            return EQUIPMENT_NAMES[candidate.lower()]
+    return None
+
+
+def gear_effects(text):
+    items, coins, armor = [], 0, 0
+    for part in split_items(text):
+        coin = re.fullmatch(r"(\d+) coins", part)
+        if coin:
+            coins += int(coin.group(1))
+            continue
+        name = item_name(part)
+        if name and name not in items:
+            items.append(name)
+        worn = re.search(r"\(\+?(\d+) armor", part)
+        if worn:
+            armor += int(worn.group(1))
+    return items, coins, armor
+
+
+def gear_count(label):
+    return 2 if "two" in label.lower() else 1
+
+
+def starting(c):
+    text = c.get("starting_gear", "")
+    text = re.sub(r"^You (carry|have|start with)\s+", "", text).rstrip(".")
+    return gear_effects(text)
+
+
+def gear_options(c):
+    groups = c.get("gear_choices", [])
+    options = [(index + 1, option) for index, group in enumerate(groups) for option in group["list"]]
+    effects = [gear_effects(option) for _, option in options]
+    return {
+        "Gear groups": [group["label"].rstrip(":") for group in groups],
+        "Gear counts": [str(gear_count(group["label"])) for group in groups],
+        "Gear options": [option for _, option in options],
+        "Gear option groups": [str(group) for group, _ in options],
+        "Gear option items": [" | ".join(items) for items, _, _ in effects],
+        "Gear option coins": [str(coins) for _, coins, _ in effects],
+        "Gear option armor": [str(armor) for _, _, armor in effects],
+    }
+
+
+def creation(c):
+    items, coins, armor = starting(c)
+    return {
+        "Alignment names": [a["name"] for a in c.get("alignments_list", [])],
+        "Alignment goals": [a["description"] for a in c.get("alignments_list", [])],
+        "Looks": [", ".join(group) for group in c.get("looks", [])],
+        "Starting items": items,
+        "Starting coin": coins,
+        "Starting armor": armor,
+        **gear_options(c),
+    }
+
+
 def classes():
     result = []
     for c in data["classes"].values():
@@ -126,7 +222,8 @@ def classes():
                             "Races": races,
                             "Alignments": alignments,
                             "Bonds": "\n".join(c.get("bonds", [])),
-                        }
+                        },
+                        "Creation": creation(c),
                     }
                 },
             )
