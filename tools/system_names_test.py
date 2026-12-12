@@ -36,13 +36,19 @@ class Names(unittest.TestCase):
                 "game/game.frules": 'GameOne = system { }\n',
                 "game/remix.frules": '#include "/systems/game/game.frules"\n',
             })
-            self.assertEqual(all_names(root), {"GameOne": "Game"})
+            self.assertEqual(all_names(root), {
+                "GameOne": "Game",
+                "/systems/game/game.frules": "Game",
+                "/systems/game/remix.frules": "Game remixed",
+                "/systems/game/missing.frules": "Broken",
+            })
 
     def test_the_real_systems_have_their_display_names(self):
         names = all_names(SYSTEMS)
         self.assertEqual(names["DND5e"], "DnD 5e")
         self.assertEqual(names["GURPSLite"], "GURPS Lite")
         self.assertEqual(names["MutantsAndMasterminds"], "Mutants & Masterminds")
+        self.assertEqual(names["/systems/Fudge/fudge.frules"], "Fudge")
 
 
 if __name__ == "__main__":

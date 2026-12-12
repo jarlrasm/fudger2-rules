@@ -15,8 +15,11 @@ def identifier(root, location):
 
 def all_names(root):
     catalogue = json.loads((root / "rules.json").read_text(encoding="utf-8"))
-    pairs = [(identifier(root, entry["location"]), entry["name"]) for entry in catalogue.get("rules", [])]
-    return {key: name for key, name in reversed(pairs) if key}
+    entries = catalogue.get("rules", [])
+    pairs = [(identifier(root, entry["location"]), entry["name"]) for entry in entries]
+    by_identifier = {key: name for key, name in reversed(pairs) if key}
+    by_location = {entry["location"]: entry["name"] for entry in entries if entry.get("location")}
+    return {**by_location, **by_identifier}
 
 
 if __name__ == "__main__":
