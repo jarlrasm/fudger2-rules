@@ -1,0 +1,694 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+jcmAttribute (char, name) =
+    switch name
+        case "Cunning" then char.Attributes.Cunning
+        case "Daring" then char.Attributes.Daring
+        case "Empathy" then char.Attributes.Empathy
+        case "Might" then char.Attributes.Might
+        case "Passion" then char.Attributes.Passion
+        else char.Attributes.Reason
+
+jcmPairNames = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"]
+
+jcmFirstOf (pair) = orElse (first (split (" and ", pair)), "Cunning")
+
+jcmSecondOf (pair) = orElse (item (1, split (" and ", pair)), "Daring")
+
+jcmPairTN (char, pair) = jcmAttribute (char, jcmFirstOf (pair)) + jcmAttribute (char, jcmSecondOf (pair))
+
+jcmPairLow (char, pair) = min (jcmAttribute (char, jcmFirstOf (pair)), jcmAttribute (char, jcmSecondOf (pair)))
+
+jcmTrackOf (attributeName) =
+    switch attributeName
+        case "Empathy", "Reason" then "Confusion"
+        case "Daring", "Passion" then "Fear"
+        else "Injury"
+
+jcmTrackCount (track, confusion, fear, injury) =
+    switch track
+        case "Confusion" then confusion
+        case "Fear" then fear
+        else injury
+
+jcmPenalty (pair, confusion, fear, injury) =
+    jcmTrackCount (jcmTrackOf (jcmFirstOf (pair)), confusion, fear, injury)
+    + (if jcmTrackOf (jcmSecondOf (pair)) == jcmTrackOf (jcmFirstOf (pair)) then 0 else jcmTrackCount (jcmTrackOf (jcmSecondOf (pair)), confusion, fear, injury))
+
+jcmHeroPenalty (char, pair) = jcmPenalty (pair, char.Confusion.Afflictions.realvalue, char.Fear.Afflictions.realvalue, char.Injury.Afflictions.realvalue)
+
+'Attribute pairs give the target number the doubles threshold and the affliction penalty' = test
+{
+    given = { Attributes = { Cunning = 7  Daring = 9  Might = 5 }  Injury = { Afflictions = { realvalue = 1 } }  Fear = { Afflictions = { realvalue = 2 } } }
+    holds = jcmPairTN (jcmHero, "Cunning and Daring") == 16 and jcmPairLow (jcmHero, "Cunning and Daring") == 7 and jcmHeroPenalty (jcmHero, "Cunning and Daring") == 3 and jcmHeroPenalty (jcmHero, "Cunning and Might") == 1 and jcmHeroPenalty (jcmHero, "Empathy and Reason") == 0 and jcmHero.Tests.'Cunning and Daring'.TN == 16 and jcmHero.Tests.'Might and Reason'.Doubles == 4 and jcmTrackOf ("Passion") == "Fear"
+}
+
+jcmSuccessOf (x, target, low) = if x <= max (1, low) then 2 else if x <= target then 1 else 0
+
+jcmSuccessesIn (rolls, target, low) = sum (map ((x)->jcmSuccessOf (x, target, low), rolls))
+
+jcmComplicationsIn (rolls) = count (filter ((x)->x == 20, rolls))
+
+jcmMissesIn (rolls, target) = count (filter ((x)->x > target and x > 1, rolls))
+
+jcmKeptComplications (rolls, target) = jcmComplicationsIn (filter ((x)->x <= target or x == 1, rolls))
+
+'Tests count doubles at the lower attribute and complications on a 20' = test
+{
+    holds = jcmSuccessesIn ([3, 12, 17], 14, 6) == 3 and jcmSuccessesIn ([1, 15], 14, 4) == 2 and jcmSuccessesIn ([15, 16], 14, 4) == 0 and jcmComplicationsIn ([20, 19]) == 1 and jcmMissesIn ([1, 15, 4], 14) == 1 and jcmKeptComplications ([20, 3], 22) == 1 and jcmKeptComplications ([20, 3], 14) == 0
+}
+
+jcmLuckUsed (luck) = min (3, max (0, luck))
+
+jcmOutcome (successes, difficulty) = if successes >= difficulty then "Success" else "Failure"
+
+jcmComplicationText (n) = if n > 0 then ", " + pluralOf (n, "complication", "complications") + " (or Threat)" else ""
+
+jcmText (successes, target, low, luck, difficulty, penalty, complications, known) =
+    pluralOf (successes, "success", "successes")
+    + " (TN {target}, doubles at {low}" + (if luck > 0 then ", {luck} Luck" else "") + (if penalty > 0 then ", afflictions +{penalty}" else "") + ")"
+    + (if known then " vs Difficulty {difficulty + penalty}: " + jcmOutcome (successes, difficulty + penalty) + (if successes > difficulty + penalty then ", {successes - difficulty - penalty} Momentum" else "") else "")
+    + jcmComplicationText (complications)
+
+jcmFinal (successes, complications, target, low, luck, difficulty, penalty, known, reroll, hero) =
+{
+    Text = jcmText (successes, target, low, luck, difficulty, penalty, complications, known) + (if hero then ", hero attack" else "")
+    Value = successes
+    Outcome = if known then jcmOutcome (successes, difficulty + penalty) else if successes > 0 then "Success" else "Failure"
+    Push = reroll
+    PushLabel = "Reroll misses"
+}
+
+jcmReroll (kept, keptComplications, misses, target, low, luck, penalty, hero) = ([dice { number = misses  sides = 20 }],
+    ((baseline, throws)->jcmFinal (kept + jcmSuccessesIn (first (throws).rolls, target, low), keptComplications + jcmComplicationsIn (first (throws).rolls), target, low, luck, asked, penalty, answered, 0, hero)))
+
+jcmResult (rolls, target, low, luck, difficulty, penalty, known, hero) =
+    jcmFinal (jcmSuccessesIn (rolls, target, low) + 2 * luck, jcmComplicationsIn (rolls), target, low, luck, difficulty, penalty, known,
+        if jcmMissesIn (rolls, target) > 0 then jcmReroll (jcmSuccessesIn (rolls, target, low) + 2 * luck, jcmKeptComplications (rolls, target), jcmMissesIn (rolls, target), target, low, luck, penalty, hero) else 0, hero)
+
+jcmRoll (extra, target, low, luck, penalty, hero) = ([dice { number = 2 + max (0, min (extra, 3 - jcmLuckUsed (luck)))  sides = 20 }],
+    ((baseline, throws)->jcmResult (first (throws).rolls, target, low, jcmLuckUsed (luck), asked, penalty, answered, hero)))
+
+jcmTestBy (target, low, luck, penalty, hero) = ask ("Extra d20s (Momentum, Threat)", 0, (n)->ask ("Difficulty", jcmRoll (n, target, low, luck, penalty, hero)))
+
+jcmTest (target, low, luck, penalty) = jcmTestBy (target, low, luck, penalty, false)
+
+jcmCombatDie (x) = if x == 1 then 1 else if x == 2 then 2 else if x >= 5 then 1 else 0
+
+jcmEffectsIn (rolls) = count (filter ((x)->x >= 5, rolls))
+
+'Struggle ties go to the hero' = test
+{
+    holds = jcmHit ({ Text = "2 successes, hero attack"  Value = 2  Outcome = "Success" }, { Text = "2 successes"  Value = 2  Outcome = "Success" }).Outcome == "Hit" and jcmHit ({ Text = "2 successes"  Value = 2  Outcome = "Success" }, { Text = "2 successes"  Value = 2  Outcome = "Success" }).Outcome == "Miss"
+}
+
+'Combat dice score 1 2 nothing nothing and 1 with an Effect' = test
+{
+    holds = sum (map ((x)->jcmCombatDie (x), [1, 2, 3, 4, 5, 6])) == 5 and jcmEffectsIn ([5, 6, 2]) == 2
+}
+
+jcmDamageDice (dieCount, track) = ([dice { number = max (0, dieCount)  sides = 6  faces = ["1", "2", "", "", "1E", "1E"]  label = "Combat dice" }],
+    ((baseline, throws)->{
+        Text = "{sum (map ((x)->jcmCombatDie (x), first (throws).rolls))} {toLower (track)} stress" + (if jcmEffectsIn (first (throws).rolls) > 0 then ", " + pluralOf (jcmEffectsIn (first (throws).rolls), "Effect", "Effects") else "")
+        Value = sum (map ((x)->jcmCombatDie (x), first (throws).rolls))
+    }))
+
+jcmDamage (dieCount, track) = ask ("Extra combat dice (Momentum)", 0, (n)->jcmDamageDice (dieCount + n, track))
+
+jcmStaticInitiative = ([dice { number = 0  sides = 20 }], ((baseline, throws)->baseline))
+
+jcmRangeMetres (band) =
+    switch band
+        case "Immediate" then 2
+        case "Near" then 10
+        case "Away" then 50
+        else 150
+
+jcmAfflictionsFrom (stress, harm) = (if harm >= 5 then 1 else 0) + (if harm > 0 and stress - harm <= 0 then 1 else 0)
+
+'Five stress at once or an emptied track each give an affliction' = test
+{
+    holds = jcmAfflictionsFrom (10, 4) == 0 and jcmAfflictionsFrom (10, 5) == 1 and jcmAfflictionsFrom (4, 4) == 1 and jcmAfflictionsFrom (6, 7) == 2 and jcmAfflictionsFrom (0, 1) == 1 and jcmAfflictionsFrom (3, 0) == 0
+}
+
+jcmTrackHit (damage) =
+    if contains (toLower (damage), "confusion") then "Confusion"
+    else if contains (toLower (damage), "fear") then "Fear"
+    else "Injury"
+
+jcmHeroDamage (char, amount, damage) =
+    switch jcmTrackHit (damage)
+        case "Confusion" then changes
+            {
+                (root.Confusion.Current) = max (0, char.Confusion.Current - amount)
+                (root.Confusion.Afflictions.realvalue) = min (4, char.Confusion.Afflictions.realvalue + jcmAfflictionsFrom (char.Confusion.Current, amount))
+            }
+        case "Fear" then changes
+            {
+                (root.Fear.Current) = max (0, char.Fear.Current - amount)
+                (root.Fear.Afflictions.realvalue) = min (4, char.Fear.Afflictions.realvalue + jcmAfflictionsFrom (char.Fear.Current, amount))
+            }
+        else changes
+            {
+                (root.Injury.Current) = max (0, char.Injury.Current - max (0, amount - char.Injury.Armour))
+                (root.Injury.Afflictions.realvalue) = min (4, char.Injury.Afflictions.realvalue + jcmAfflictionsFrom (char.Injury.Current, max (0, amount - char.Injury.Armour)))
+            }
+
+'Injury less armour comes off the Injury track and can cause afflictions' = test
+{
+    given = { Attributes = { Might = 8 }  Injury = { Current = 8  Armour = 1 } }
+    holds = (after (jcmHeroDamage (jcmHero, 4, "4 injury stress"))).Injury.Current == 5 and (after (jcmHeroDamage (jcmHero, 4, "4 injury stress"))).Injury.Afflictions.realvalue == 0 and (after (jcmHeroDamage (jcmHero, 6, "6 injury stress, 1 Effect"))).Injury.Afflictions.realvalue == 1 and (after (jcmHeroDamage (jcmHero, 10, "10 injury stress"))).Injury.Current == 0 and (after (jcmHeroDamage (jcmHero, 10, "10 injury stress"))).Injury.Afflictions.realvalue == 2
+}
+
+'Fear and confusion stress go to their own tracks' = test
+{
+    given = { Attributes = { Daring = 6  Passion = 7  Reason = 5 }  Fear = { Current = 3 } }
+    holds = (after (jcmHeroDamage (jcmHero, 3, "3 fear stress"))).Fear.Current == 0 and (after (jcmHeroDamage (jcmHero, 3, "3 fear stress"))).Fear.Afflictions.realvalue == 1 and (after (jcmHeroDamage (jcmHero, 2, "2 confusion stress"))).Confusion.Current == 3 and (after (jcmHeroDamage (jcmHero, 2, "2 confusion stress"))).Injury.Current == jcmHero.Injury.Max
+}
+
+jcmEndOfScene (char) = changes
+{
+    (root.Confusion.Current) = char.Confusion.Max
+    (root.Fear.Current) = char.Fear.Max
+    (root.Injury.Current) = char.Injury.Max
+}
+
+jcmLowest (char) = min (min (min (char.Attributes.Cunning, char.Attributes.Daring), min (char.Attributes.Empathy, char.Attributes.Might)), min (char.Attributes.Passion, char.Attributes.Reason))
+
+jcmNewSession (char) = changes
+{
+    (root.Resources.Luck) = jcmLowest (char)
+    (root.Resources.'Luck dice') = 0
+}
+
+'End of scene clears all stress but keeps afflictions' = test
+{
+    given = { Attributes = { Cunning = 6  Might = 9  Empathy = 5  Reason = 7  Daring = 8  Passion = 4 }  Injury = { Current = 2  Afflictions = { realvalue = 1 } }  Fear = { Current = 0 }  Confusion = { Current = 3 } }
+    holds = (after (jcmEndOfScene (jcmHero))).Injury.Current == 9 and (after (jcmEndOfScene (jcmHero))).Fear.Current == 8 and (after (jcmEndOfScene (jcmHero))).Confusion.Current == 7 and (after (jcmEndOfScene (jcmHero))).Injury.Afflictions.realvalue == 1
+}
+
+'A new session sets Luck to the lowest attribute' = test
+{
+    given = { Attributes = { Cunning = 6  Might = 9  Empathy = 5  Reason = 7  Daring = 8  Passion = 4 }  Resources = { Luck = 0 } }
+    holds = (after (jcmNewSession (jcmHero))).Resources.Luck == 4 and jcmHero.Resources.'Momentum cap' == 4
+}
+
+jcmHeroState (char) =
+    if char.Injury.Afflictions.realvalue >= 4 or char.Fear.Afflictions.realvalue >= 4 or char.Confusion.Afflictions.realvalue >= 4 then "Defeated"
+    else ""
+
+jcmHit (strike, guard) =
+    if guard == "" then (if strike.Outcome == "Success" then { Outcome = "Hit"  Text = strike.Text  Degree = 0 } else { Outcome = "Miss"  Text = strike.Text  Degree = 0 })
+    else if strike.Value > guard.Value then { Outcome = "Hit"  Text = "{strike.Value} successes against {guard.Value}: the attack wins"  Degree = strike.Value - guard.Value }
+    else if strike.Value == guard.Value and contains (strike.Text, "hero attack") then { Outcome = "Hit"  Text = "{strike.Value} successes each: a tie goes to the hero, unless the narrator spends a Threat"  Degree = 0 }
+    else if strike.Value == guard.Value then { Outcome = "Miss"  Text = "{strike.Value} successes each: a tie goes to the player character, unless the narrator spends a Threat"  Degree = 0 }
+    else { Outcome = "Miss"  Text = "{strike.Value} successes against {guard.Value}: the defence holds"  Degree = 0 }
+
+combatOutcome (strike, guard) = jcmHit (strike, guard)
+
+jcmAttack (name, pair, target, low, penalty, dieCount, qualities, kind, distance, track) = custom
+{
+    Name = name
+    Test = pair
+    TN = integer { value = target  valuedice = jcmTestBy (target, low, jcmHero.Resources.'Luck dice', penalty, true)  action = kind  reach = 2  range = distance  editable = none }
+    Damage = integer { value = dieCount  render = "{dieCount} CD"  valuedice = jcmDamage (dieCount, track)  editable = none }
+    Qualities = qualities
+}
+
+jcmWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "jcmWeapon.Stats." + field, fallback)
+
+jcmHeroAttack (char, name, pair, dieCount, qualities, kind, distance, track) =
+    jcmAttack (name, pair, jcmPairTN (char, pair), jcmPairLow (char, pair), jcmHeroPenalty (char, pair), dieCount + char.Combat.'Damage bonus', qualities, kind, distance, track)
+
+jcmWeaponAttack (char, weapon) =
+    if jcmWeaponStat (weapon, "Kind", "Melee") == "Ranged" then
+        jcmHeroAttack (char, weapon.Name, char.Combat.'Ranged test', jcmWeaponStat (weapon, "Damage", 2), jcmWeaponStat (weapon, "Qualities", ""), "ranged", jcmRangeMetres (jcmWeaponStat (weapon, "Range", "Near")), "Injury")
+    else
+        jcmHeroAttack (char, weapon.Name, char.Combat.'Melee test', jcmWeaponStat (weapon, "Damage", 2), jcmWeaponStat (weapon, "Qualities", ""), "melee", 2, "Injury")
+
+'A weapon with no stored stats is a two dice melee weapon' = test
+{
+    holds = jcmWeaponStat ({ data = {} }, "Damage", 2) == 2 and jcmWeaponStat ({ data = {} }, "Kind", "Melee") == "Melee" and jcmRangeMetres (jcmWeaponStat ({ data = {} }, "Range", "Near")) == 10
+}
+
+jcmHero = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Confusion, Fear, Injury, Resources, Attacks]
+        defence = 1
+        takeDamage = jcmHeroDamage (jcmHero, amount, damage)
+        kind = Character.Race
+    }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "Earthborn, or one of the peoples of Barsoom." default = "Red Martian"  keys = ["Red Martian", "Earthborn", "Green Martian", "Okar", "First Born", "Other"] }
+        Archetype = string { description = "What the hero does: it gives attribute boosts, a first talent and what the hero knows." default = "Panthan"  keys = ["Airship Officer", "Assassin", "Beastmaster", "Duelist", "Envoy", "Explorer", "Fugitive", "Gladiator", "Guide", "Healer", "Panthan", "Rogue", "Scientist", "Soldier", "Spy", "Other"] }
+        Descriptor = string { description = "A word for the hero's manner, such as Bold, Charming or Cunning; it gives further attribute boosts." default = "" }
+        Homeland = string { description = "The city or horde the hero calls home." default = "" }
+        Flaw = string { description = "A failing the narrator can bring into play. Playing to it earns Momentum or Luck; ignoring it when it matters costs Momentum." default = "" }
+        Allegiance = string { description = "The jeddak, house or cause the hero serves." default = "" }
+        Age = integer { default = 25  minvalue = 0 }
+        Height = string { default = "" }
+    }
+
+    Attributes = table
+    {
+        description = "Six attributes, 4 to 12 for heroes. A test adds the two that fit the action for its target number; dice at or under the lower one are two successes."
+        tableLayout = layout { columns = 3  size = wide }
+        Cunning = integer { description = "Guile, quick wits and timing. With Might it sets the Injury track." default = 4  minvalue = 1  maxvalue = 12 }
+        Daring = integer { description = "Boldness, speed and nerve. With Passion it sets the Fear track." default = 4  minvalue = 1  maxvalue = 12 }
+        Empathy = integer { description = "Reading and understanding others, beasts and peoples. With Reason it sets the Confusion track." default = 4  minvalue = 1  maxvalue = 12 }
+        Might = integer { description = "Strength, toughness and endurance. With Cunning it sets the Injury track." default = 4  minvalue = 1  maxvalue = 12 }
+        Passion = integer { description = "Will, conviction and the strength of the heart. With Daring it sets the Fear track." default = 4  minvalue = 1  maxvalue = 12 }
+        Reason = integer { description = "Learning, logic and science. With Empathy it sets the Confusion track." default = 4  minvalue = 1  maxvalue = 12 }
+    }
+
+    Tests = keyvalues
+    {
+        description = "Every pair of attributes. Roll 2d20 at or under the TN; each die at or under Doubles is two successes. Afflictions on a pair's tracks raise the Difficulty. Any pair the action fits can defend in a struggle."
+        tableLayout = layout { columns = 3  size = wide }
+        defend = true
+        keys = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"]
+        valueType = custom
+        {
+            TN = integer { description = "The two attributes added. The roll asks for extra d20s and the Difficulty." value = jcmPairTN (jcmHero, Key)  valuedice = jcmTest (jcmPairTN (jcmHero, Key), jcmPairLow (jcmHero, Key), jcmHero.Resources.'Luck dice', jcmHeroPenalty (jcmHero, Key))  editable = none }
+            Doubles = integer { description = "The lower attribute: a die at or under it is two successes." value = jcmPairLow (jcmHero, Key)  editable = none }
+        }
+    }
+
+    Resources = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Momentum = integer { description = "Successes over the Difficulty. Personal: spend it on extra d20s, damage, better results or a harder test for a foe. It can't go above the cap." default = 0  minvalue = 0  editable = live }
+        'Momentum cap' = integer { description = "The hero's lowest attribute." value = jcmLowest (jcmHero)  editable = none  checks = [check { holds = Momentum <= jcmLowest (jcmHero)  message = "Momentum can't be above the hero's lowest attribute" }] }
+        Luck = integer { description = "Set to the lowest attribute each session. Spend one for a d20 that counts as two successes, an extra action, to shrug off an affliction or to change the story." default = 4  minvalue = 0  editable = live }
+        'Luck dice' = integer { description = "Luck spent on the next test: each adds a d20 already worth two successes, within the five-dice limit. Take them off Luck." default = 0  minvalue = 0  maxvalue = 3  editable = live  save = nosave }
+        Initiative = integer { description = "The heroes act first, in the order they choose; the narrator spends Threat for a foe to act before them." value = 2  valuedice = jcmStaticInitiative  editable = none }
+        Renown = integer { description = "Unspent Renown, for accolades: allies, titles and honours." default = 0  minvalue = 0  editable = live }
+        'Renown earned' = integer { description = "All the Renown the hero has earned: how famous the hero is on Barsoom." default = 0  minvalue = 0  editable = live }
+        'New session' = button { description = "Luck back to the lowest attribute." editable = live  onClick = jcmNewSession (jcmHero) }
+    }
+
+    Confusion = table
+    {
+        description = "Doubt, trickery and bewilderment. Stress comes off it; 5 or more at once, or emptying it, is an affliction (madness) that makes Empathy and Reason tests harder."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "The higher of Empathy and Reason, plus bonuses." value = max (Attributes.Empathy, Attributes.Reason) + Bonus  editable = none }
+        Bonus = integer { description = "From talents." default = 0 }
+        Current = integer { description = "Confusion stress left." default = Max  minvalue = 0  editable = live }
+        Afflictions = slots { description = "Each raises the Difficulty of Empathy and Reason tests by one. The fourth takes the hero out." number = 4  editable = live  indicator = "#d4b106" }
+    }
+
+    Fear = table
+    {
+        description = "Terror, grief and despair. Stress comes off it; 5 or more at once, or emptying it, is an affliction (trauma) that makes Daring and Passion tests harder."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "The higher of Daring and Passion, plus bonuses." value = max (Attributes.Daring, Attributes.Passion) + Bonus  editable = none }
+        Bonus = integer { description = "From talents." default = 0 }
+        Current = integer { description = "Fear stress left." default = Max  minvalue = 0  editable = live }
+        Afflictions = slots { description = "Each raises the Difficulty of Daring and Passion tests by one. The fourth takes the hero out." number = 4  editable = live  indicator = "#8e5cc4" }
+    }
+
+    Injury = table
+    {
+        description = "Blows, wounds and exhaustion. Stress less armour comes off it; 5 or more at once, or emptying it, is an affliction (a wound) that makes Cunning and Might tests harder."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "The higher of Cunning and Might, plus bonuses." value = max (Attributes.Cunning, Attributes.Might) + Bonus  editable = none }
+        Bonus = integer { description = "From talents." default = 0 }
+        Current = integer { description = "Injury stress left." default = Max  minvalue = 0  editable = live }
+        Armour = integer { description = "Taken off injury stress from each hit." default = 0  minvalue = 0 }
+        Afflictions = slots { description = "Each raises the Difficulty of Cunning and Might tests by one. The fourth takes the hero out." number = 4  editable = live  indicator = "#d64545" }
+        State = string { value = jcmHeroState (jcmHero)  visible = none  indicator = "#555555" }
+        'End of scene' = button { description = "After the scene: all stress recovered. Afflictions stay until treated or overcome." editable = live  onClick = jcmEndOfScene (jcmHero) }
+    }
+
+    Combat = table
+    {
+        description = "The attribute pairs the hero attacks with. Pick the pair that fits how the hero fights."
+        tableLayout = layout { columns = 3  size = wide }
+        'Melee test' = string { description = "Swords, daggers, fists." default = "Cunning and Daring"  keys = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"] }
+        'Ranged test' = string { description = "Radium pistols and rifles, bows, thrown spears." default = "Cunning and Reason"  keys = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"] }
+        'Terrify test' = string { description = "Threats and displays of prowess that cause fear stress." default = "Daring and Passion"  keys = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"] }
+        'Bewilder test' = string { description = "Tricks, feints and lies that cause confusion stress." default = "Cunning and Empathy"  keys = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"] }
+        'Damage bonus' = integer { description = "Extra combat dice on every attack, from talents." default = 0  minvalue = 0 }
+    }
+
+    Attacks = list
+    {
+        description = "A struggle: the attack against the defender's test with a pair of their choice; ties go to the hero. Damage is combat dice: 1, 2, blank, blank, and 1 with an Effect on 5 and 6. Momentum buys extra dice."
+        tableLayout = layout { size = wide }
+        source = concat ([
+            jcmHeroAttack (jcmHero, "Unarmed", jcmHero.Combat.'Melee test', 1, "Stun", "melee", 2, "Injury"),
+            jcmHeroAttack (jcmHero, "Terrify", jcmHero.Combat.'Terrify test', 2, "Fear stress", "ranged", 10, "Fear"),
+            jcmHeroAttack (jcmHero, "Bewilder", jcmHero.Combat.'Bewilder test', 2, "Confusion stress", "ranged", 10, "Confusion")
+        ], map ((weapon)->jcmWeaponAttack (jcmHero, weapon), jcmHero.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = jcmAttack
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Accolades = list
+    {
+        description = "Bought with Renown: allies, titles, honours and holdings."
+        singular = "Accolade"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Kind = string { default = "Ally"  keys = ["Ally", "Title", "Honour", "Holding", "Other"] }
+            Cost = integer { description = "Renown spent." default = 0  minvalue = 0 }
+        }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+jcmNpcLimit (kind) =
+    switch kind
+        case "Minion" then 1
+        case "Henchman" then 2
+        else 4
+
+jcmNpcPenalty (char, pair) = jcmPenalty (pair, char.Stress.'Confusion Afflictions', char.Stress.'Fear Afflictions', char.Stress.'Injury Afflictions')
+
+jcmNpcDamage (char, amount, damage) =
+    switch jcmTrackHit (damage)
+        case "Confusion" then changes
+            {
+                (root.Stress.Confusion) = max (0, char.Stress.Confusion - amount)
+                (root.Stress.'Confusion Afflictions') = char.Stress.'Confusion Afflictions' + jcmAfflictionsFrom (char.Stress.Confusion, amount)
+            }
+        case "Fear" then changes
+            {
+                (root.Stress.Fear) = max (0, char.Stress.Fear - amount)
+                (root.Stress.'Fear Afflictions') = char.Stress.'Fear Afflictions' + jcmAfflictionsFrom (char.Stress.Fear, amount)
+            }
+        else changes
+            {
+                (root.Stress.Injury) = max (0, char.Stress.Injury - max (0, amount - char.Stress.Armour))
+                (root.Stress.'Injury Afflictions') = char.Stress.'Injury Afflictions' + jcmAfflictionsFrom (char.Stress.Injury, max (0, amount - char.Stress.Armour))
+            }
+
+jcmNpcState (char) =
+    if char.Stress.'Injury Afflictions' >= jcmNpcLimit (char.Profile.Kind) or char.Stress.'Fear Afflictions' >= jcmNpcLimit (char.Profile.Kind) or char.Stress.'Confusion Afflictions' >= jcmNpcLimit (char.Profile.Kind) then "Defeated"
+    else ""
+
+jcmFoe = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/johncarter/foe.svg"
+        important = [Stress, Attacks]
+        defence = 1
+        takeDamage = jcmNpcDamage (jcmFoe, amount, damage)
+        kind = Profile.Race
+        filters = [filter { name = "Kind" prefix = "" filter = Profile.Kind }, filter { name = "Race" prefix = "" filter = Profile.Race }]
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Minions fall to one affliction, henchmen to two; villains and beasts take four like the heroes." default = "Minion"  keys = ["Minion", "Henchman", "Villain", "Beast"] }
+        Race = string { default = "" }
+        Initiative = integer { description = "The heroes act first (2). Set 3 when the narrator spends Threat for this one to act before them." default = 1  minvalue = 0  maxvalue = 3  valuedice = jcmStaticInitiative  editable = live }
+        'Affliction limit' = integer { description = "Afflictions on one track that take this foe out." value = jcmNpcLimit (Kind)  editable = none }
+    }
+    Attributes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Cunning = integer { default = 6  minvalue = 1 }
+        Daring = integer { default = 6  minvalue = 1 }
+        Empathy = integer { default = 4  minvalue = 1 }
+        Might = integer { default = 6  minvalue = 1 }
+        Passion = integer { default = 4  minvalue = 1 }
+        Reason = integer { default = 4  minvalue = 1 }
+    }
+    Tests = keyvalues
+    {
+        description = "The attribute pairs this foe tests with, such as Cunning and Daring. Add a pair by its name. Any of them can defend."
+        singular = "Pair"
+        editablekeys = character
+        defend = true
+        keys = ["Cunning and Daring", "Daring and Passion", "Empathy and Reason"]
+        valueType = custom
+        {
+            TN = integer { value = jcmPairTN (jcmFoe, Key)  valuedice = jcmTest (jcmPairTN (jcmFoe, Key), jcmPairLow (jcmFoe, Key), 0, jcmNpcPenalty (jcmFoe, Key))  editable = none }
+            Doubles = integer { value = jcmPairLow (jcmFoe, Key)  editable = none }
+        }
+    }
+    Stress = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Confusion = integer { default = max (Attributes.Empathy, Attributes.Reason)  minvalue = 0  editable = live }
+        Fear = integer { default = max (Attributes.Daring, Attributes.Passion)  minvalue = 0  editable = live }
+        Injury = integer { default = max (Attributes.Cunning, Attributes.Might)  minvalue = 0  editable = live }
+        Armour = integer { description = "Taken off injury stress." default = 0  minvalue = 0 }
+        'Confusion Afflictions' = integer { default = 0  minvalue = 0  editable = live  indicator = "#d4b106" }
+        'Fear Afflictions' = integer { default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4" }
+        'Injury Afflictions' = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        State = string { value = jcmNpcState (jcmFoe)  visible = none  indicator = "#555555" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Test = string { default = "Cunning and Daring"  keys = ["Cunning and Daring", "Cunning and Empathy", "Cunning and Might", "Cunning and Passion", "Cunning and Reason", "Daring and Empathy", "Daring and Might", "Daring and Passion", "Daring and Reason", "Empathy and Might", "Empathy and Passion", "Empathy and Reason", "Might and Passion", "Might and Reason", "Passion and Reason"] }
+            Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
+            Range = string { description = "For ranged attacks." default = "Near"  keys = ["Immediate", "Near", "Away", "Far"] }
+            TN = integer { value = jcmPairTN (jcmFoe, Test)  valuedice = jcmTest (jcmPairTN (jcmFoe, Test), jcmPairLow (jcmFoe, Test), 0, jcmNpcPenalty (jcmFoe, Test))  action = if Kind == "Ranged" then "ranged" else "melee"  reach = 2  range = jcmRangeMetres (Range)  editable = none }
+            Dice = integer { label = "Combat dice"  default = 2  minvalue = 0 }
+            Track = string { default = "Injury"  keys = ["Injury", "Fear", "Confusion"] }
+            Damage = integer { value = Dice  render = "{Dice} CD"  valuedice = jcmDamage (Dice, Track)  editable = none }
+            Qualities = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { multiline = true }
+        'Threat Spends' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+'A foe takes stress on the track the damage names' = test
+{
+    sheet = "creatures"
+    given = { Attributes = { Cunning = 7  Might = 9 }  Stress = { Injury = 6  Armour = 1  Fear = 4 } }
+    holds = (after (jcmNpcDamage (jcmFoe, 4, "4 injury stress"))).Stress.Injury == 3 and (after (jcmNpcDamage (jcmFoe, 8, "8 injury stress"))).Stress.'Injury Afflictions' == 2 and (after (jcmNpcDamage (jcmFoe, 2, "2 fear stress"))).Stress.Fear == 2 and (after (jcmNpcDamage (jcmFoe, 2, "2 fear stress"))).Stress.'Fear Afflictions' == 0 and jcmFoe.Profile.'Affliction limit' == 1
+}
+
+'A minion is defeated by one affliction and a villain is not' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Kind = "Villain" }  Stress = { 'Fear Afflictions' = 1 } }
+    holds = jcmFoe.Stress.State == "" and jcmNpcLimit ("Minion") == 1 and jcmNpcLimit ("Henchman") == 2 and jcmFoe.Tests.'Cunning and Daring'.TN == 12 and jcmFoe.Stress.Injury == 6 and jcmNpcPenalty (jcmFoe, "Daring and Passion") == 1
+}
+
+jcmFlierDamage (char, amount) = changes
+{
+    (root.Flier.Hull) = max (0, char.Flier.Hull - max (0, amount - char.Flier.Armour))
+    (root.Flier.Breaches) = char.Flier.Breaches + jcmAfflictionsFrom (char.Flier.Hull, max (0, amount - char.Flier.Armour))
+}
+
+jcmFlierRepair (char) = changes
+{
+    (root.Flier.Hull) = char.Flier.'Max Hull'
+    (root.Flier.Breaches) = 0
+}
+
+jcmFlierState (char) = if char.Flier.Breaches >= 4 then "Wrecked" else ""
+
+jcmFlier = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/johncarter/flier.svg"
+        important = [Flier, 'Mounted Weapons']
+        defence = 1
+        takeDamage = jcmFlierDamage (jcmFlier, amount)
+        filters = [filter { name = "Class" prefix = "" filter = Flier.Class }]
+    }
+    Flier = table
+    {
+        description = "An airship of Barsoom, kept aloft by its buoyancy tanks."
+        tableLayout = layout { columns = 4  size = wide }
+        Class = string { default = "Scout flier"  keys = ["One man flier", "Scout flier", "Cruiser", "Battleship", "Merchant", "Other"] }
+        Speed = integer { description = "Zones it moves with a movement action." default = 3  minvalue = 0 }
+        Scale = integer { description = "Size: bigger ships are easier to hit and harder to sink." default = 1  minvalue = 0 }
+        'Max Hull' = integer { description = "The ship's stress track." default = 8  minvalue = 0 }
+        Hull = integer { description = "Stress less armour comes off it; 5 or more at once, or emptying it, is a breach." default = 'Max Hull'  minvalue = 0  editable = live }
+        Armour = integer { default = 1  minvalue = 0 }
+        Breaches = integer { description = "Damaged tanks, props or controls. The fourth brings the ship down." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        State = string { value = jcmFlierState (jcmFlier)  visible = none  indicator = "#555555" }
+        Crew = string { default = "" }
+        Passengers = string { default = "" }
+        Qualities = string { default = "" }
+        Repair = button { description = "A day in a friendly yard: Hull back to full and breaches mended." editable = live  onClick = jcmFlierRepair (jcmFlier) }
+    }
+    'Mounted Weapons' = list
+    {
+        description = "Fired by a gunner with their own ranged test."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Range = string { default = "Away"  keys = ["Immediate", "Near", "Away", "Far"] }
+            Dice = integer { label = "Combat dice"  default = 4  minvalue = 0 }
+            Damage = integer { value = Dice  render = "{Dice} CD"  valuedice = jcmDamage (Dice, "Injury")  editable = none }
+            Qualities = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+'A flier loses hull less armour and gains breaches' = test
+{
+    sheet = "Fliers"
+    given = { Flier = { Hull = 6  Armour = 1 } }
+    holds = (after (jcmFlierRepair (jcmFlier))).Flier.Hull == 8 and (after (jcmFlierDamage (jcmFlier, 7))).Flier.Hull == 0 and (after (jcmFlierDamage (jcmFlier, 7))).Flier.Breaches == 2 and (after (jcmFlierDamage (jcmFlier, 3))).Flier.Breaches == 0 and jcmFlier.Flier.State == ""
+}
+
+jcmWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
+        Damage = integer { label = "Combat dice"  description = "A dagger is one die, a sword two." default = 2  minvalue = 0 }
+        Range = string { description = "For ranged weapons: how far it reaches." default = "Near"  keys = ["Immediate", "Near", "Away", "Far"] }
+        Qualities = string { description = "Such as Sharp, Piercing or Stun." default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+jcmTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "Grade " sort = Stats.Grade }
+        filters = [filter { name = "Grade" prefix = "Grade " filter = Stats.Grade }]
+    }
+    Stats = table
+    {
+        Grade = integer { description = "1 to 4; higher grades cost more and do more." default = 1  minvalue = 1  maxvalue = 4 }
+        Attributes = string { description = "The attributes the talent works with." default = "" }
+        Prerequisite = string { default = "" }
+    }
+}
+
+jcmEquipment = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+    }
+    Stats = table
+    {
+        Cost = string { default = "" }
+    }
+}
+
+jcmNameSetting = nameSetting
+{
+    name = "Barsoom"
+    characters = generator { library = "Barsoom" variant = Character.Race }
+    creatures = [generator { library = "Barsoom" variant = "Red Martian" }, generator { library = "Barsoom" variant = "Green Martian" }, generator { library = "Barsoom" variant = "Okar" }, generator { library = "Barsoom" variant = "First Born" }]
+    Location = [generator { library = "Barsoom" variant = "City" }, generator { library = "Barsoom" variant = "Wild place" }]
+    Fliers = generator { library = "Barsoom" variant = "Flier" }
+    Weapons = generator { library = "Barsoom" variant = "Weapon" }
+}
+
+'John Carter of Mars' = system
+{
+    lowRollsAreLucky = [20]
+    hints = [
+        hint
+        {
+            title = "A hero of Barsoom"
+            topic = "Getting started"
+            text = ["Pick a race and an archetype, a descriptor and a flaw. Six attributes, 4 to 12: Cunning, Daring, Empathy, Might, Passion and Reason. There are no skills: talents and accolades bought with Renown make each hero their own."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Add the two attributes that fit the action and roll 2d20 at or under the sum: each die is a success, and a die at or under the lower attribute is two. The Tests block has every pair. The roll asks for extra d20s bought with Momentum or Threat (up to five dice) and the Difficulty, 0 to 5; extra successes are Momentum, up to the lowest attribute. Set Luck dice first for d20s worth two successes. A 20 is a complication, or a Threat for the narrator."]
+        },
+        hint
+        {
+            title = "Struggles and stress"
+            topic = "Combat"
+            text = ["An attack is a struggle: the defender rolls a pair of their choice and the higher successes win, ties to the hero. Damage is combat dice (1, 2, blank, blank, 1 and an Effect) as Injury, Fear or Confusion stress. Five or more at once, or an emptied track, is an affliction that makes that track's attributes harder to use. End of scene clears stress; afflictions stay."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["The heroes act first, in any order they like, then the foes. The narrator spends a Threat for a foe to act before them: set its Initiative to 3."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = jcmHero
+    creatures = jcmFoe
+    Fliers = jcmFlier
+    Weapons = jcmWeapon
+    Talents = jcmTalent
+    Equipment = jcmEquipment
+    secondaryTypes = ["Weapons", "Talents", "Equipment"]
+    itemTypes = ["Weapons", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Fliers", "flier", true, "/systems/johncarter/flier.svg", [])]
+    description = "John Carter of Mars: sword and planet adventure on Barsoom, with 2d20 tests on pairs of attributes, personal Momentum, Luck and Threat, and Injury, Fear and Confusion stress"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [2d20, 1d20, 4d6]
+    cssFiles = ["/systems/johncarter/johncarter.css"]
+    libraries = ["/systems/names/barsoom.json", "/systems/names/victorian.json"]
+    nameSettings = [jcmNameSetting, gaslightNameSetting]
+}

@@ -1,0 +1,460 @@
+#include "/systems/common.frules"
+
+toonSkillNames = ["Fight", "Throw", "Fire Gun"]
+
+toonTargetText (target, n) = if n == 0 then "{target}" else "{target} ({withSign (n)})"
+
+toonOutcome (rolled, target) = if rolled <= target then "Success" else "Failure"
+
+toonResult (prefix, rolled, target, n) =
+{
+    Text = "{prefix}{rolled} vs {toonTargetText (target, n)}: {toonOutcome (rolled, target)}"
+    Value = rolled
+    Outcome = toonOutcome (rolled, target)
+}
+
+toonDice (prefix, n) = ([2d6], ((baseline, throws)->toonResult (prefix, sum (first (throws).rolls), baseline + n, n)))
+
+toonRoll = ask ("Bonus or penalty", 0, (n)->toonDice ("", n))
+
+toonFightRoll = ask ("Bonus or penalty", 0, (n)->toonDice ("Fight ", n))
+
+'Roll 2d6 at or under the skill' = test
+{
+    holds = toonResult ("", 7, 7, 0).Outcome == "Success" and toonResult ("", 8, 7, 0).Outcome == "Failure" and toonResult ("", 2, 1, 0).Outcome == "Failure" and toonResult ("", 5, 4, -2).Text == "5 vs 4 (-2): Failure" and toonResult ("Fight ", 6, 9, 0).Text == "Fight 6 vs 9: Success"
+}
+
+toonDamageDice (dmgDice) = ([dice { number = max (1, dmgDice)  sides = 6  label = "Damage" }], ((baseline, throws)->{ Text = "{sum (first (throws).rolls)} damage"  Value = sum (first (throws).rolls) }))
+
+toonDiceText (n) = toString (max (1, n)) + "d6"
+
+toonInitiativeValue (zip, die) = zip * 10 + die
+
+toonInitiative = ([1d6], ((baseline, throws)->{ Text = toString (toonInitiativeValue (baseline, first (first (throws).rolls)))  Value = toonInitiativeValue (baseline, first (first (throws).rolls)) }))
+
+toonRating (attr, points) = max (1, min (9, attr + points))
+
+toonSkill (attr, about) = custom
+{
+    description = about
+    Points = modifier { description = "Skill points spent on it: each raises it 1 above the attribute, to at most 9." default = 0  minvalue = 0  maxvalue = 8 }
+    Rating = integer { description = "The attribute plus the points spent, at most 9. Roll 2d6 at or under it." value = toonRating (attr, Points)  valuedice = toonRoll  editable = none }
+}
+
+'A skill is its attribute plus points and stops at 9' = test
+{
+    given = { Muscle = { Score = 4  Climb = { Points = 2 } }  Zip = { Score = 6  Dodge = { Points = 5 } } }
+    holds = characterTable.Muscle.Climb.Rating == 6 and characterTable.Muscle.Throw.Rating == 4 and characterTable.Zip.Dodge.Rating == 9 and characterTable.Zip.Swim.Rating == 6
+}
+
+toonMusclePoints (c) = c.Muscle.'Break Down Door'.Points + c.Muscle.Climb.Points + c.Muscle.Fight.Points + c.Muscle.'Pick Up Heavy Thing'.Points + c.Muscle.Throw.Points
+
+toonZipPoints (c) = c.Zip.Dodge.Points + c.Zip.'Drive Vehicle'.Points + c.Zip.'Fire Gun'.Points + c.Zip.Jump.Points + c.Zip.Ride.Points + c.Zip.Run.Points + c.Zip.Swim.Points
+
+toonSmartsPoints (c) = c.Smarts.'Hide or Spot Hidden'.Points + c.Smarts.'Identify Dangerous Thing'.Points + c.Smarts.Read.Points + c.Smarts.'Resist Fast Talk'.Points + c.Smarts.'See Hear or Smell'.Points + c.Smarts.'Set or Disarm Trap'.Points + c.Smarts.'Track or Cover Tracks'.Points
+
+toonChutzpahPoints (c) = c.Chutzpah.'Fast Talk'.Points + c.Chutzpah.'Pass or Detect Shoddy Goods'.Points + c.Chutzpah.'Sleight of Hand'.Points + c.Chutzpah.Sneak.Points
+
+toonShtickPoints (c) = sum (map ((row)->valueOr (row, "Cost", 0), c.Shticks))
+
+toonPointsSpent (c) = toonMusclePoints (c) + toonZipPoints (c) + toonSmartsPoints (c) + toonChutzpahPoints (c) + toonShtickPoints (c)
+
+'Skill points add up over all four attributes' = test
+{
+    given = { Muscle = { Fight = { Points = 3 } }  Zip = { Run = { Points = 2 } }  Smarts = { Read = { Points = 1 } }  Chutzpah = { 'Fast Talk' = { Points = 4 } } }
+    holds = characterTable.Points.'Points spent' == 10 and toonShtickPoints (characterTable with { Shticks = [{ Name = "Flying"  Cost = 4 }, { Name = "Stretching" }] }) == 4
+}
+
+toonFallen (current) = if current <= 0 then "Fallen Down" else ""
+
+toonGetUp (c) = changes
+{
+    (root.Points.'Hit Points') = c.Points.'Max Hit Points'
+}
+
+'Getting back up restores every hit point' = test
+{
+    given = { Points = { 'Max Hit Points' = 10  'Hit Points' = 0 } }
+    holds = characterTable.Points.State == "Fallen Down" and (after (toonGetUp (characterTable))).Points.'Hit Points' == 10 and (after (toonGetUp (characterTable))).Points.State == ""
+}
+
+toonNpcGetUp (c) = changes
+{
+    (root.Points.'Hit Points') = c.Points.'Max Hit Points'
+}
+
+'An NPC gets back up with full hit points' = test
+{
+    sheet = "creatures"
+    given = { Points = { 'Max Hit Points' = 8  'Hit Points' = 0 } }
+    holds = toonNpc.Points.State == "Fallen Down" and (after (toonNpcGetUp (toonNpc))).Points.'Hit Points' == 8
+}
+
+toonAttackKind (skillName) = if skillName == "Fight" then "melee" else "ranged"
+
+toonRange (skillName, rangeFt) =
+    if rangeFt > 0 then rangeFt
+    else if skillName == "Throw" then 60
+    else if skillName == "Fire Gun" then 300
+    else 0
+
+'Thrown and fired attacks are ranged with a default range' = test
+{
+    holds = toonAttackKind ("Fight") == "melee" and toonAttackKind ("Throw") == "ranged" and toonRange ("Throw", 0) == 60 and toonRange ("Fire Gun", 0) == 300 and toonRange ("Fire Gun", 50) == 50 and toonRange ("Fight", 0) == 0
+}
+
+toonSkillRating (c, skillName) =
+    switch skillName
+    case "Throw" then c.Muscle.Throw.Rating
+    case "Fire Gun" then c.Zip.'Fire Gun'.Rating
+    else c.Muscle.Fight.Rating
+
+toonAttackRow (name, skillName, rating, dmgDice, rangeFt) = custom
+{
+    Name = name
+    Skill = skillName
+    'To hit' = integer { value = rating  valuedice = toonRoll  action = toonAttackKind (skillName)  reach = 5  range = toonRange (skillName, rangeFt)  editable = none }
+    Damage = integer { value = 0  valuedice = toonDamageDice (dmgDice)  render = toonDiceText (dmgDice)  editable = none }
+}
+
+toonWeaponStat (item, field, fallback) = valueAt (item.data, "toonWeapon.Stats." + field, fallback)
+
+toonWeaponRow (c, item) =
+    toonAttackRow (item.Name, toonWeaponStat (item, "Skill", "Fight"), toonSkillRating (c, toonWeaponStat (item, "Skill", "Fight")), toonWeaponStat (item, "Damage dice", 1), toonWeaponStat (item, "Range", 0))
+
+toonPunchRow (c) = toonAttackRow ("Punch", "Fight", c.Muscle.Fight.Rating, 1, 0)
+
+'A weapon with nothing stored is a one die Fight weapon' = test
+{
+    given = { Muscle = { Score = 5  Fight = { Points = 2 } } }
+    holds = toonWeaponStat ({ Name = "Mallet"  data = { toonWeapon = { Stats = { Unset = 0 } } } }, "Damage dice", 1) == 1 and toonSkillRating (characterTable, "Fight") == 7 and toonSkillRating (characterTable, "Fire Gun") == 3
+}
+
+toonDefended (attack, defence) = contains (toLower (attack.Outcome), "success") and not (contains (toLower (defence.Outcome), "success"))
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if contains (toLower (attack.Outcome), "success") then { Outcome = "Hit"  Text = "Not answered: the attack lands" }
+         else { Outcome = "Miss"  Text = "The attack misses" })
+    else if toonDefended (attack, defence) then { Outcome = "Hit"  Text = "The attack succeeds and the defence fails: it lands" }
+    else if contains (toLower (attack.Outcome), "success") then { Outcome = "Miss"  Text = "Both succeed: nothing happens" }
+    else if contains (toLower (defence.Outcome), "success") and contains (defence.Text, "Fight") then { Outcome = "Defended"  Text = "The attack fails and the defender's Fight succeeds: the defender lands a blow instead" }
+    else if contains (toLower (defence.Outcome), "success") then { Outcome = "Miss"  Text = "Dodged" }
+    else { Outcome = "Miss"  Text = "Both fail: nothing happens" }
+
+'Damage only when one side succeeds and the other fails' = test
+{
+    holds = combatOutcome ({ Text = "5 vs 7: Success"  Value = 5  Outcome = "Success" }, { Text = "Fight 9 vs 6: Failure"  Value = 9  Outcome = "Failure" }).Outcome == "Hit" and combatOutcome ({ Text = "5 vs 7: Success"  Value = 5  Outcome = "Success" }, { Text = "4 vs 6: Success"  Value = 4  Outcome = "Success" }).Outcome == "Miss" and combatOutcome ({ Text = "9 vs 7: Failure"  Value = 9  Outcome = "Failure" }, { Text = "Fight 4 vs 6: Success"  Value = 4  Outcome = "Success" }).Outcome == "Defended" and combatOutcome ({ Text = "9 vs 7: Failure"  Value = 9  Outcome = "Failure" }, { Text = "4 vs 6: Success"  Value = 4  Outcome = "Success" }).Text == "Dodged" and combatOutcome ({ Text = "5 vs 7: Success"  Value = 5  Outcome = "Success" }, "").Outcome == "Hit" and combatOutcome ({ Text = "9 vs 7: Failure"  Value = 9  Outcome = "Failure" }, "").Outcome == "Miss"
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/toon/toon.svg"
+        important = [Points, Attacks]
+        kind = Character.Species
+        opposedRolls = true
+        takeDamage = changes { (root.Points.'Hit Points') = max (0, Points.'Hit Points' - amount) }
+    }
+
+    Character = table
+    {
+        description = "Who your toon is. Keep it short and silly: nobody will ever ask about the backstory."
+        tableLayout = layout { columns = 2  size = wide }
+        Species = string { description = "Duck, cat, robot, talking hat: any species at all. A human toon also needs an occupation." default = "" }
+        Occupation = string { description = "Optional for animals, needed for humans: detective, mad scientist, mail carrier." default = "" }
+        'Beliefs and Goals' = string { label = "Beliefs & Goals"  description = "What your toon believes and wants. Acting on them in play is what earns Plot Points." default = ""  multiline = true }
+        'Natural Enemies' = string { description = "A kind of creature or person your toon can't resist tangling with, such as cats, hunters or tax inspectors." default = "" }
+        Description = string { description = "Personality and quirks rather than looks: the picture shows the looks." default = ""  multiline = true }
+    }
+
+    Points = table
+    {
+        description = "Hit Points are rolled at 1d6 + 6. At 0 your toon Falls Down: it sits out for three minutes of real time, then comes back with every hit point."
+        tableLayout = layout { columns = 5  size = wide }
+        'Hit Points' = integer { description = "Hit Points now. At 0 you Fall Down; nobody ever dies." default = 'Max Hit Points'  minvalue = 0  maxvalue = 30  editable = live }
+        'Max Hit Points' = integer { description = "Roll 1d6 and add 6 when you make the toon." default = 9  minvalue = 1  maxvalue = 30 }
+        'Plot Points' = integer { description = "Given by the Animator for being funny and for playing to your Beliefs and Goals; spent between episodes to raise skills and shticks." default = 0  minvalue = 0  editable = live }
+        'Points spent' = integer { description = "Skill points spent on skills plus the cost of shticks: 30 when the toon is made." value = toonPointsSpent (characterTable)  editable = none }
+        State = string { value = toonFallen ('Hit Points')  visible = none  indicator = "#555555" }
+        'Get back up' = button { description = "Three minutes after Falling Down the toon is back with every hit point." editable = live  onClick = toonGetUp (characterTable) }
+    }
+
+    Muscle = table
+    {
+        description = "Strength: hitting, lifting, throwing and breaking things."
+        Score = integer { description = "Muscle, 1 to 6 (roll a die). Roll 2d6 at or under it for anything no Muscle skill covers." default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        'Break Down Door' = toonSkill (Score, "Smashing through doors, walls and other things in the way.")
+        Climb = toonSkill (Score, "Going up trees, drainpipes and sheer cliffs.")
+        Fight = custom
+        {
+            description = "Punching, kicking and hitting with things. Both sides roll Fight: whoever succeeds while the other fails lands the blow."
+            Points = modifier { description = "Skill points spent on it: each raises it 1 above the attribute, to at most 9." default = 0  minvalue = 0  maxvalue = 8 }
+            Rating = integer { description = "Muscle plus the points spent, at most 9. Roll 2d6 at or under it." value = toonRating (Score, Points)  valuedice = toonFightRoll  editable = none  defend = kind != "ranged" }
+        }
+        'Pick Up Heavy Thing' = toonSkill (Score, "Lifting pianos, safes and elephants.")
+        Throw = toonSkill (Score, "Throwing pies, rocks and anvils at people. The target can Dodge.")
+    }
+
+    Zip = table
+    {
+        description = "Speed and agility. Toons act in order of Zip, highest first."
+        Score = integer { description = "Zip, 1 to 6 (roll a die). Roll 2d6 at or under it for anything no Zip skill covers." default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        Dodge = custom
+        {
+            description = "Getting out of the way of a thrown pie, a bullet or a falling anvil."
+            Points = modifier { description = "Skill points spent on it: each raises it 1 above the attribute, to at most 9." default = 0  minvalue = 0  maxvalue = 8 }
+            Rating = integer { description = "Zip plus the points spent, at most 9. Roll 2d6 at or under it." value = toonRating (Score, Points)  valuedice = toonRoll  editable = none  defend = true }
+        }
+        'Drive Vehicle' = toonSkill (Score, "Cars, trains, rocket ships and anything else with a wheel or a lever.")
+        'Fire Gun' = toonSkill (Score, "Shooting guns, cannons and pie launchers. The target can Dodge.")
+        Jump = toonSkill (Score, "Leaping over chasms and onto moving trains.")
+        Ride = toonSkill (Score, "Staying on a horse, an ostrich or a runaway rocket.")
+        Run = toonSkill (Score, "Running fast, especially away.")
+        Swim = toonSkill (Score, "Swimming, and not drowning.")
+        Initiative = integer { description = "Turn order: Zip times ten plus a die to break ties, highest first." value = Score  valuedice = toonInitiative  editable = none }
+    }
+
+    Smarts = table
+    {
+        description = "Brains, senses and knowing things."
+        Score = integer { description = "Smarts, 1 to 6 (roll a die). Roll 2d6 at or under it for anything no Smarts skill covers." default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        'Hide or Spot Hidden' = toonSkill (Score, "Hiding yourself or a thing, and finding what others hid.")
+        'Identify Dangerous Thing' = toonSkill (Score, "Knowing that the ticking parcel is a bomb before it goes off.")
+        Read = toonSkill (Score, "Reading signs, maps and the small print.")
+        'Resist Fast Talk' = toonSkill (Score, "Not falling for it. Rolled against a Fast-Talk.")
+        'See Hear or Smell' = toonSkill (Score, "Noticing things.")
+        'Set or Disarm Trap' = toonSkill (Score, "Building traps for others and getting out of theirs.")
+        'Track or Cover Tracks' = toonSkill (Score, "Following footprints, and leaving none.")
+    }
+
+    Chutzpah = table
+    {
+        description = "Nerve, cheek and charm."
+        Score = integer { description = "Chutzpah, 1 to 6 (roll a die). Roll 2d6 at or under it for anything no Chutzpah skill covers." default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        'Fast Talk' = toonSkill (Score, "Talking someone into something. The target can roll Resist Fast-Talk.")
+        'Pass or Detect Shoddy Goods' = toonSkill (Score, "Selling junk as treasure, and spotting junk sold to you.")
+        'Sleight of Hand' = toonSkill (Score, "Pickpocketing, card tricks and swapping the dynamite for a candle.")
+        Sneak = toonSkill (Score, "Moving without being seen or heard.")
+    }
+
+    Shticks = list
+    {
+        description = "Special cartoon powers, such as Flying, Stretching or a Bag of Many Things. A shtick is bought with skill points, starts at a rating of 5 and is rolled like a skill."
+        tableLayout = layout { size = wide }
+        singular = "Shtick"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Cost = integer { description = "Skill points paid for it." default = 0  minvalue = 0 }
+            Rating = integer { description = "Starts at 5. Roll 2d6 at or under it." default = 5  minvalue = 1  maxvalue = 9  valuedice = toonRoll }
+            Notes = string { default = "" }
+        }
+    }
+
+    Weapons = list
+    {
+        description = "Pies, mallets, guns and other things to hit people with, from the library."
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+        tableLayout = layout { }
+    }
+
+    Possessions = list
+    {
+        description = "Up to eight things in your pockets, however big. A gizmo can stay unnamed until you pull it out."
+        singular = "Possession"
+        editable = character
+        valueType = string
+    }
+
+    Attacks = list
+    {
+        description = "A punch, and each weapon rolled with its skill. Fight is answered with Fight, a throw or a shot with Dodge; damage only lands when the attacker succeeds and the defender fails."
+        tableLayout = layout { size = wide }
+        source = concat ([toonPunchRow (characterTable)], map ((item)->toonWeaponRow (characterTable, item), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = toonAttackRow
+    }
+}
+
+toonNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/toon/toon.svg"
+        important = [Points, Skills, Attacks]
+        kind = Character.Species
+        opposedRolls = true
+        takeDamage = changes { (root.Points.'Hit Points') = max (0, Points.'Hit Points' - amount) }
+    }
+
+    Character = table
+    {
+        description = "A toon the Animator plays: a rival, a hunter, a mad scientist, a very large dog."
+        tableLayout = layout { columns = 2  size = wide }
+        Species = string { default = "" }
+        'Natural Enemies' = string { default = "" }
+        Shticks = string { description = "Shticks and their ratings." default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+
+    Attributes = table
+    {
+        description = "Muscle, Zip, Smarts and Chutzpah, 1 to 6. Roll 2d6 at or under one when no skill fits."
+        tableLayout = layout { columns = 4  size = wide }
+        Muscle = integer { default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        Zip = integer { default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        Smarts = integer { default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+        Chutzpah = integer { default = 3  minvalue = 1  maxvalue = 6  valuedice = toonRoll }
+    }
+
+    Points = table
+    {
+        description = "At 0 Hit Points the toon Falls Down for three minutes, then gets back up with every hit point."
+        tableLayout = layout { columns = 2 }
+        'Hit Points' = integer { default = 'Max Hit Points'  minvalue = 0  maxvalue = 30  editable = live }
+        'Max Hit Points' = integer { default = 9  minvalue = 1  maxvalue = 30 }
+        State = string { value = toonFallen ('Hit Points')  visible = none  indicator = "#555555" }
+        'Get back up' = button { description = "Back with every hit point after three minutes." editable = live  onClick = toonNpcGetUp (toonNpc) }
+    }
+
+    Skills = table
+    {
+        description = "The skills the toon uses most. Roll 2d6 at or under the rating."
+        tableLayout = layout { columns = 5  size = wide }
+        Fight = integer { description = "Answers a punch or a swing." default = 5  minvalue = 1  maxvalue = 9  valuedice = toonFightRoll  defend = kind != "ranged" }
+        Dodge = integer { description = "Answers anything thrown, shot or swung." default = 5  minvalue = 1  maxvalue = 9  valuedice = toonRoll  defend = true }
+        'Fire Gun' = integer { default = 3  minvalue = 1  maxvalue = 9  valuedice = toonRoll }
+        Throw = integer { default = 3  minvalue = 1  maxvalue = 9  valuedice = toonRoll }
+        Initiative = integer { description = "Zip times ten plus a die, highest first." value = Attributes.Zip  valuedice = toonInitiative  editable = none }
+    }
+
+    'Other Skills' = keyvalues
+    {
+        description = "Any other skill the toon is good at, such as Run, Sneak or Fast-Talk."
+        tableLayout = layout { columns = 3  size = wide }
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Run", "See Hear or Smell", "Fast Talk"]
+        valueType = custom
+        {
+            Rating = integer { default = 3  minvalue = 1  maxvalue = 9  valuedice = toonRoll }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Punches, pies and guns: the skill to roll, the damage dice, and the range in feet for throws and shots (0 for the usual)."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Punch" }
+            Skill = string { keys = toonSkillNames  default = "Fight" }
+            Rating = integer { default = 5  minvalue = 1  maxvalue = 9  valuedice = toonRoll  action = toonAttackKind (Skill)  reach = 5  range = toonRange (Skill, Range) }
+            Range = integer { default = 0  minvalue = 0 }
+            'Damage dice' = integer { default = 1  minvalue = 1  maxvalue = 6 }
+            Damage = integer { value = 0  valuedice = toonDamageDice ('Damage dice')  render = toonDiceText ('Damage dice')  editable = none }
+        }
+    }
+}
+
+'A fresh NPC has 9 hit points and Fight 5' = test
+{
+    sheet = "creatures"
+    holds = toonNpc.Points.'Hit Points' == 9 and toonNpc.Skills.Fight == 5 and toonNpc.Points.State == ""
+}
+
+toonWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { description = "Fight for things you swing, Throw for things you throw, Fire Gun for things you shoot." keys = toonSkillNames  default = "Fight" }
+        'Damage dice' = integer { description = "Dice of damage: 1 for a pie or a punch, more for a cannon or an anvil." default = 1  minvalue = 1  maxvalue = 6 }
+        Range = integer { description = "Range in feet for throws and shots; 0 uses 60 feet for a throw and 300 for a gun." default = 0  minvalue = 0 }
+    }
+}
+
+toonShtick = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        filters = [filter { name = "Cost" prefix = "Cost " filter = Stats.Cost }]
+        sortedBy = sort { prefix = "Cost " sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Cost = integer { description = "Skill points to buy it." default = 3  minvalue = 0 }
+        'Plot Points per use' = integer { description = "Plot Points spent each time it is used, for the strongest shticks." default = 0  minvalue = 0 }
+    }
+}
+
+toonNameSetting = nameSetting
+{
+    name = "Toonville"
+    characters = [generator { library = "Toonville" variant = "Toon" }, generator { library = "Toonville" variant = "Human" }]
+    creatures = [generator { library = "Toonville" variant = "Toon" }, generator { library = "Toonville" variant = "Human" }]
+    Location = generator { library = "Toonville" variant = "Place" }
+    Weapons = generator { library = "Toonville" variant = "Gizmo" }
+    Shticks = generator { library = "Toonville" variant = "Gizmo" }
+}
+
+Toon = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a toon"
+            topic = "Getting started"
+            text = ["Pick any species. Roll a die for each of Muscle, Zip, Smarts and Chutzpah. Every skill starts at its attribute; spend 30 points on raising skills (1 point each, at most 9) and buying shticks, which start at 5. Roll 1d6 + 6 for Hit Points. Write Beliefs and Goals, Natural Enemies and up to eight possessions.", "Weapons are library items with their skill, damage dice and range; shticks are written on the sheet, and the library can hold the Animator's list of shticks and costs."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Roll 2d6 at or under the skill, or the attribute when no skill fits. The Animator can make it harder or easier with a bonus or penalty, which the roll asks for. Act before you think."]
+        },
+        hint
+        {
+            title = "Fights and Falling Down"
+            topic = "Combat"
+            text = ["Both sides roll Fight; a throw or a shot is answered with Dodge, and Fast-Talk with Resist Fast-Talk. Damage only lands when one side succeeds and the other fails: a die for a punch or a pie, more for a cannon. At 0 Hit Points a toon Falls Down, sits out three minutes of real time and gets back up with every hit point. Nobody dies."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["Toons act in order of Zip, highest first; the initiative roll is Zip times ten plus a die, so the die only breaks ties."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = toonNpc
+    Weapons = toonWeapon
+    Shticks = toonShtick
+    secondaryTypes = ["Weapons"]
+    itemTypes = ["Weapons"]
+    otherLibararyTypes = ["Shticks"]
+    description = "Toon: the cartoon roleplaying game; Muscle, Zip, Smarts and Chutzpah, 2d6 at or under a skill, shticks, and at 0 Hit Points you Fall Down instead of dying"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [2d6, 1d6, 3d6]
+    cssFiles = ["/systems/toon/toon.css"]
+    libraries = ["/systems/names/toon.json"]
+    nameSettings = [toonNameSetting]
+}
