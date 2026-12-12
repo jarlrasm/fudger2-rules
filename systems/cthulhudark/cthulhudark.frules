@@ -1,0 +1,288 @@
+#include "/systems/common.frules"
+
+cdChoices = ["Human and Occupation", "Human only", "Human, Occupation and Insight", "Human and Insight", "Occupation and Insight", "Insight only"]
+
+cdChoice (n) = max (0, min (5, n))
+
+cdHumanDice (n) = switch cdChoice (n)
+    case 4 then 0
+    case 5 then 0
+    else 1
+
+cdOccupationDice (n) = switch cdChoice (n)
+    case 0 then 1
+    case 2 then 1
+    case 4 then 1
+    else 0
+
+cdInsightDice (n) = if cdChoice (n) >= 2 then 1 else 0
+
+cdFailureDice (f) = if f > 0 then 1 else 0
+
+cdPool (human, occupation, insight, failure) = [
+    dice { number = human  sides = 6  label = "Human" },
+    dice { number = occupation  sides = 6  color = "blue"  label = "Occupation" },
+    dice { number = insight  sides = 6  color = "green"  label = "Insight" },
+    dice { number = failure  sides = 6  color = "red"  label = "Failure" }
+]
+
+cdHowWell (top) = switch top
+    case 1 then "you barely succeed."
+    case 2 then "you succeed, just about."
+    case 3 then "you succeed."
+    case 4 then "you do it competently: in an investigation, you find what a competent investigator would."
+    case 5 then "you do it very well: in an investigation, you find everything humanly possible."
+    else "you do it brilliantly: in an investigation, you may glimpse beyond human knowledge."
+
+cdOutcome (top) = switch top
+    case 1 then "Bare success"
+    case 4 then "Good success"
+    case 5 then "Great success"
+    case 6 then "Brilliant success"
+    else "Success"
+
+cdInsightHighest (others, insightRolls) = count (insightRolls) > 0 and firstOr (insightRolls, 0) > max (others)
+
+cdInsightNote (others, insightRolls) = if cdInsightHighest (others, insightRolls) then " Your Insight die is highest: make an Insight roll." else ""
+
+cdJudge (humanRolls, occupationRolls, insightRolls, failure) =
+    let others = concat (humanRolls, occupationRolls)
+        top = max (concat (others, insightRolls))
+        failed = failure > top
+    in
+    {
+        Text = (if failed then "Failure die " + toString (failure) + " beats your highest die " + toString (top) + ": you fail, the way they described." else (if failure > 0 then "Failure die " + toString (failure) + " does not beat your " + toString (top) + ". " else "") + "Highest die " + toString (top) + ": " + cdHowWell (top)) + cdInsightNote (others, insightRolls)
+        Value = top
+        Outcome = if failed then "Failure" else cdOutcome (top)
+    }
+
+cdReroll (n, failure) = ([dice { number = cdHumanDice (n)  sides = 6  label = "Human" }, dice { number = cdOccupationDice (n)  sides = 6  color = "blue"  label = "Occupation" }, dice { number = 1  sides = 6  color = "green"  label = "Insight" }],
+    ((baseline, throws)->cdJudge (first (throws).rolls, item (1, throws).rolls, item (2, throws).rolls, failure)))
+
+cdResult (n, humanRolls, occupationRolls, insightRolls, failureRolls) =
+    let failure = firstOr (failureRolls, 0)
+        base = cdJudge (humanRolls, occupationRolls, insightRolls, failure)
+    in
+    {
+        Text = base.Text
+        Value = base.Value
+        Outcome = base.Outcome
+        Push = cdReroll (n, failure)
+        PushLabel = if cdInsightDice (n) > 0 then "Not happy: reroll all your dice" else "Not happy: add your Insight die and reroll"
+    }
+
+cdDice (n, f) = (cdPool (cdHumanDice (n), cdOccupationDice (n), cdInsightDice (n), cdFailureDice (f)),
+    ((baseline, throws)->cdResult (n, first (throws).rolls, item (1, throws).rolls, item (2, throws).rolls, item (3, throws).rolls)))
+
+cdRoll = ask ("Your dice", cdChoices, 0, (n)->ask ("Failure die", ["None", "Someone wants you to fail"], 0, (f)->cdDice (n, f)))
+
+'The highest die shows how well you do and a higher failure die makes you fail' = test
+{
+    holds = cdJudge ([3], [5], [], 0).Value == 5 and cdJudge ([3], [5], [], 0).Outcome == "Great success" and cdJudge ([1], [], [], 0).Outcome == "Bare success" and cdJudge ([6], [2], [4], 0).Outcome == "Brilliant success" and cdJudge ([3], [4], [], 5).Outcome == "Failure" and cdJudge ([3], [4], [], 4).Outcome == "Good success"
+}
+
+'The Insight die calls for an Insight roll only when it is higher than every other die' = test
+{
+    holds = cdInsightHighest ([3, 4], [5]) and not (cdInsightHighest ([3, 5], [5])) and not (cdInsightHighest ([3, 4], [])) and cdInsightHighest ([], [2])
+}
+
+'The dice choices give the right dice' = test
+{
+    holds = cdHumanDice (0) == 1 and cdOccupationDice (0) == 1 and cdInsightDice (0) == 0 and cdHumanDice (1) == 1 and cdOccupationDice (1) == 0 and cdInsightDice (2) == 1 and cdOccupationDice (2) == 1 and cdOccupationDice (3) == 0 and cdHumanDice (4) == 0 and cdOccupationDice (4) == 1 and cdHumanDice (5) == 0 and cdOccupationDice (5) == 0 and cdInsightDice (5) == 1 and cdChoice (9) == 5
+}
+
+'A reroll always rolls the Insight die and keeps the failure die' = test
+{
+    holds = cdResult (0, [2], [3], [], [5]).Outcome == "Failure" and cdResult (2, [2], [3], [4], []).PushLabel == "Not happy: reroll all your dice" and cdResult (0, [2], [3], [], []).PushLabel == "Not happy: add your Insight die and reroll"
+}
+
+cdRaise (insight) = changes { (root.Psyche.Insight) = min (6, insight + 1) }
+
+cdLower (insight) = changes { (root.Psyche.Insight) = max (1, insight - 1) }
+
+cdInsightResult (insight, r) =
+    if r > insight then
+        {
+            Text = "Rolled " + toString (r) + ", higher than your Insight " + toString (insight) + ": you fail to keep it together. Your Insight rises to " + toString (min (6, insight + 1)) + "; roleplay your fear." + (if insight + 1 >= 6 then " At 6 you go incurably insane." else "")
+            Value = r
+            Outcome = "Failed to keep it together"
+            Push = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->"Insight raised to " + toString (min (6, insight + 1))))
+            PushLabel = "Raise Insight to " + toString (min (6, insight + 1))
+            PushSets = cdRaise (insight)
+        }
+    else
+        {
+            Text = "Rolled " + toString (r) + ", not higher than your Insight " + toString (insight) + ": you keep it together, which does not mean you are fine."
+            Value = r
+            Outcome = "Kept it together"
+        }
+
+cdInsightRoll (insight) = ([dice { number = 1  sides = 6  color = "green"  label = "Insight" }], ((baseline, throws)->cdInsightResult (insight, first (first (throws).rolls))))
+
+cdSuppressResult (insight, r) =
+    let early = if insight < 5 then " You may suppress only once your Insight has reached 5." else ""
+    in
+    if r < insight then
+        {
+            Text = "Rolled " + toString (r) + ", less than your Insight " + toString (insight) + ": suppressing the knowledge works, and your Insight drops to " + toString (max (1, insight - 1)) + "." + early
+            Value = r
+            Outcome = "Success"
+            Push = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->"Insight lowered to " + toString (max (1, insight - 1))))
+            PushLabel = "Lower Insight to " + toString (max (1, insight - 1))
+            PushSets = cdLower (insight)
+        }
+    else
+        {
+            Text = "Rolled " + toString (r) + ", not less than your Insight " + toString (insight) + ": your Insight stays where it is." + early
+            Value = r
+            Outcome = "No change"
+        }
+
+cdSuppressRoll (insight) = ([dice { number = 1  sides = 6  color = "green"  label = "Insight" }], ((baseline, throws)->cdSuppressResult (insight, first (first (throws).rolls))))
+
+'An Insight roll over your Insight raises it and suppressing under it lowers it' = test
+{
+    given = { Psyche = { Insight = 3 } }
+    holds = cdInsightResult (3, 4).Outcome == "Failed to keep it together" and cdInsightResult (3, 3).Outcome == "Kept it together" and (after (cdRaise (characterTable.Psyche.Insight))).Psyche.Insight == 4 and (after (cdLower (characterTable.Psyche.Insight))).Psyche.Insight == 2 and cdSuppressResult (5, 4).Outcome == "Success" and cdSuppressResult (5, 5).Outcome == "No change"
+}
+
+'Insight stays between 1 and 6' = test
+{
+    given = { Psyche = { Insight = 6 } }
+    holds = (after (cdRaise (characterTable.Psyche.Insight))).Psyche.Insight == 6 and (after (cdLower (1))).Psyche.Insight == 1
+}
+
+cdStateText (insight) =
+    if insight >= 6 then "Incurably insane: play your last moments, then retire"
+    else if insight == 5 then "Close to the edge: you may suppress Mythos knowledge"
+    else "Holding together"
+
+cdBroken (insight) =
+    if insight >= 6 then "Insane"
+    else if insight == 5 then "Insight 5"
+    else ""
+
+'A fresh investigator holds together and Insight 6 is insanity' = test
+{
+    holds = characterTable.Psyche.Insight == 1 and characterTable.Psyche.State == "Holding together" and characterTable.Psyche.Broken == "" and cdBroken (6) == "Insane" and cdBroken (5) == "Insight 5"
+}
+
+'Insight 6 shows insanity on the sheet' = test
+{
+    given = { Psyche = { Insight = 6 } }
+    holds = characterTable.Psyche.Broken == "Insane" and characterTable.Psyche.State == "Incurably insane: play your last moments, then retire"
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Psyche] }
+
+    Investigator = table
+    {
+        description = "Choose a name and an occupation, and describe your investigator."
+        tableLayout = layout { columns = 1  size = wide }
+        Occupation = string { description = "What you do for a living. When a task is within your occupational expertise, you roll the Occupation die." default = "" }
+        Description = string { description = "What you look like, how you act and why you are here." multiline = true  default = "" }
+    }
+
+    Psyche = table
+    {
+        description = "Insight is how much of the truth you have seen. It starts at 1; at 6 you go incurably insane."
+        tableLayout = layout { columns = 2  size = wide }
+        Insight = integer { description = "Starts at 1. When you see something disturbing, roll your Insight die: if it is higher than your Insight, add 1 and roleplay your fear. At 6 you go incurably insane." default = 1  minvalue = 1  maxvalue = 6  editable = live }
+        State = string { description = "What your Insight means now." value = cdStateText (Insight)  editable = none }
+        Broken = string { value = cdBroken (Insight)  visible = none  editable = none  indicator = "#8e5cc4"  indicatorLabel = "Insight" }
+        'Insight roll' = modifier { description = "When you see something disturbing, or your Insight die was your highest die: roll it, and if it is higher than your Insight, your Insight rises by 1." value = 0  render = "Roll"  editable = none  valuedice = cdInsightRoll (Insight) }
+        'Suppress knowledge' = modifier { description = "Once your Insight has reached 5: burn the books, stop the ritual, destroy yourself or impede the investigation, and roll. If you roll less than your Insight, it drops by 1." value = 0  render = "Roll"  editable = none  valuedice = cdSuppressRoll (Insight) }
+    }
+
+    'Doing things' = table
+    {
+        description = "Roll the Human die if the task is within human capabilities, the Occupation die if it is within your expertise, and the Insight die if you risk your mind to succeed. Your highest die shows how well you do. If someone wants you to fail, they roll the Failure die: if it is higher than your highest die, you fail."
+        tableLayout = layout { columns = 1  size = wide }
+        Roll = modifier { description = "Choose your dice, then whether someone rolls a Failure die against you. Not happy with the result? Reroll with your Insight die." value = 0  render = "Roll"  editable = none  valuedice = cdRoll }
+    }
+
+    Notes = table
+    {
+        description = "Clues, people, places and what you have seen."
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+cdKinds = ["Person", "Cultist", "Mythos creature", "Place", "Other"]
+
+cdFailureResult (r) = { Text = "Failure die " + toString (r) + ": if it is higher than the investigator's highest die, they fail the way you described."  Value = r }
+
+cdFailureRoll = ([dice { number = 1  sides = 6  color = "red"  label = "Failure" }], ((baseline, throws)->cdFailureResult (first (first (throws).rolls))))
+
+'The failure die shows its number' = test
+{
+    sheet = "creatures"
+    holds = cdFailureResult (4).Value == 4 and npcTable.Threat.Kind == "Person"
+}
+
+npcTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Threat] }
+    Threat = table
+    {
+        description = "A person, cultist or Mythos horror. There are no combat rules: if you fight a creature, you die, so investigators hide or run."
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { keys = cdKinds  default = "Person" }
+        Wants = string { description = "What it wants." default = "" }
+        'How you fail' = string { description = "How it can make an investigator fail: catch them, see them, drive them mad." default = "" }
+        Disturbing = string { description = "What about it calls for an Insight roll." default = "" }
+        'Failure die' = modifier { description = "Roll it when you want the investigator to fail, after saying how." value = 0  render = "Roll"  editable = none  valuedice = cdFailureRoll }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+cdNameSetting = nameSetting
+{
+    name = "Lovecraft country"
+    characters = [generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    creatures = [generator { library = "Cosmic horror" variant = "Entity" }, generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    Location = [generator { library = "Cosmic horror" variant = "Town" }, generator { library = "Cosmic horror" variant = "Cult" }]
+}
+
+'Cthulhu Dark' = system
+{
+    hints = [
+        hint
+        {
+            title = "Your investigator"
+            topic = "Getting started"
+            text = ["Choose a name and an occupation and describe your investigator. Insight starts at 1. That is the whole character."]
+        },
+        hint
+        {
+            title = "Doing things"
+            topic = "Play"
+            text = ["Roll the Human die for a task within human capabilities, the Occupation die if it is within your occupation, and the Insight die if you risk your mind. The highest die shows how well you do: 1 barely, 4 competently, 6 brilliantly.", "If someone thinks your failing would be more interesting, they say how and roll a Failure die: if it beats your highest die, you fail. Pick it in the roll's second question.", "Not happy? Reroll all your dice from the roll window, adding the Insight die if it was not in the roll."]
+        },
+        hint
+        {
+            title = "Insight"
+            topic = "Play"
+            text = ["When you see something disturbing, or the Insight die is your highest die, make an Insight roll: higher than your Insight raises it by 1. At 5 you may suppress Mythos knowledge to lower it. At 6 you go incurably insane."]
+        },
+        hint
+        {
+            title = "No combat"
+            topic = "Initiative"
+            text = ["There are no combat rules or initiative: fight a creature and you die. Roll to hide or escape instead. In a contest the highest die wins, ties to the higher Insight."]
+        }
+    ]
+    distanceUnit = "ft"
+    characters = characterTable
+    creatures = npcTable
+    entityTypeNames = [entityTypeName ("Character", "Investigator", "Investigators")]
+    description = "Cthulhu Dark: Graham Walmsley's rules-light Lovecraftian horror; roll Human, Occupation and Insight d6s, the highest die shows how well you do, and Insight climbs to madness"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6, 3d6]
+    cssFiles = ["/systems/cthulhudark/cthulhudark.css"]
+    libraries = ["/systems/names/cosmic.json"]
+    nameSettings = [cdNameSetting]
+}
