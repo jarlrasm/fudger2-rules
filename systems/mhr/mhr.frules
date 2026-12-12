@@ -1,0 +1,693 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+#include "/systems/cortex/core.frules"
+
+mhrIndexes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+mhrKept (codes, extra) = filter ((n)->n < count (codes) and n < 2 + extra, mhrIndexes)
+
+mhrTotal (codes, extra) = sum (map ((n)->valueOfCode (item (n, codes)), mhrKept (codes, extra)))
+
+mhrLeft (codes, extra) = filter ((n)->n >= 2 + extra and n < count (codes), mhrIndexes)
+
+mhrEffect (codes, extra) =
+    if count (mhrLeft (codes, extra)) == 0 then 4
+    else max (4, max (map ((n)->sidesOfCode (item (n, codes)), mhrLeft (codes, extra))))
+
+mhrExtraordinary (codes, extra, reaction, given) = given and mhrTotal (codes, extra) >= reaction + 5
+
+mhrEffectShown (codes, extra, reaction, given) =
+    if mhrExtraordinary (codes, extra, reaction, given) then stepUp (mhrEffect (codes, extra)) else mhrEffect (codes, extra)
+
+mhrOpportunities (opps) = if opps > 0 then ", " + pluralOf (opps, "opportunity", "opportunities") else ""
+
+mhrVerdict (codes, extra, reaction, given) =
+    if count (codes) == 0 then "Botch"
+    else if not (given) then ""
+    else if mhrExtraordinary (codes, extra, reaction, given) then "Extraordinary success"
+    else if mhrTotal (codes, extra) >= reaction then "Success"
+    else "Failure"
+
+mhrText (codes, opps, extra, reaction, given) =
+    if count (codes) == 0 then "Botch, every die came up 1" + mhrOpportunities (opps)
+    else "Total {mhrTotal (codes, extra)}"
+        + (if extra > 0 then " with " + pluralOf (extra, "plot point", "plot points") else "")
+        + ", effect d{mhrEffectShown (codes, extra, reaction, given)}"
+        + (if given then " vs {reaction}: " + toLower (mhrVerdict (codes, extra, reaction, given)) + (if mhrExtraordinary (codes, extra, reaction, given) then ", the effect die steps up" else "") else "")
+        + mhrOpportunities (opps)
+
+mhrCanSpend (codes, extra, points) = points > extra and count (codes) > 2 + extra
+
+mhrResult (codes, opps, extra, reaction, given, points) =
+{
+    Text = mhrText (codes, opps, extra, reaction, given)
+    Value = mhrTotal (codes, extra)
+    Outcome = mhrVerdict (codes, extra, reaction, given)
+    Push = if mhrCanSpend (codes, extra, points) then mhrSpend (codes, opps, extra, points) else 0
+    PushLabel = "Spend a plot point: add a die to the total"
+    PushSets = if mhrCanSpend (codes, extra, points) then changes { (root.Hero.'Plot points') = points - extra - 1 } else []
+}
+
+mhrSpend (codes, opps, extra, points) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->mhrResult (codes, opps, extra + 1, asked, answered, points)))
+
+mhrGroup (n, dieSides, what, colour) = dice { number = max (0, n)  sides = max (4, dieSides)  label = what  color = colour }
+
+mhrOne (dieSides) = if dieSides > 0 then 1 else 0
+
+mhrDice (aff, dist, pow, pow2, specCount, specDie, asset, push, doom, mobCount, mobDie) = [
+    mhrGroup (mhrOne (aff), aff, "Affiliation", "white"),
+    mhrGroup (mhrOne (dist), dist, "Distinction", "purple"),
+    mhrGroup (mhrOne (pow), pow, "Power", "red"),
+    mhrGroup (mhrOne (pow2), pow2, "Power", "red"),
+    mhrGroup (specCount, specDie, "Specialty", "blue"),
+    mhrGroup (mhrOne (asset), asset, "Asset or stress", "green"),
+    mhrGroup (mhrOne (push), push, "Push or stunt", "yellow"),
+    mhrGroup (mhrOne (doom), doom, "Doom", "black"),
+    mhrGroup (mobCount, mobDie, "Mob", "orange")
+]
+
+mhrPool (pool, points) = (pool, ((baseline, throws)->mhrResult (codesOf (throws), hitches (throws), 0, asked, answered, points)))
+
+mhrSpecialtySides (rating) = switch rating case "Expert" then 8 case "Master" then 10 else 0
+
+mhrSpecialtyCount (specSides, howSplit) =
+    if specSides == 0 then 0
+    else switch howSplit
+        case "Two dice" then 2
+        case "Three dice" then (if specSides >= 10 then 3 else 2)
+        else 1
+
+mhrSpecialtyDie (specSides, howSplit) =
+    switch howSplit
+        case "Two dice" then specSides - 2
+        case "Three dice" then (if specSides >= 10 then specSides - 4 else specSides - 2)
+        else specSides
+
+mhrAffiliationSides (char) =
+    switch char.'Dice pool'.Affiliation
+        case "Buddy" then sidesOf (char.Affiliations.Buddy)
+        case "Team" then sidesOf (char.Affiliations.Team)
+        else sidesOf (char.Affiliations.Solo)
+
+mhrHeroDice (char, what, ownSides) =
+    let
+        poolPower = optionalSides (char.'Dice pool'.Power)
+        specSides = if what == "specialty" then ownSides else mhrSpecialtySides (char.'Dice pool'.Specialty)
+        howSplit = char.'Dice pool'.Split
+    in mhrDice (
+        mhrAffiliationSides (char),
+        optionalSides (char.'Dice pool'.Distinction),
+        if what == "specialty" then poolPower else ownSides,
+        if what == "specialty" then 0 else poolPower,
+        mhrSpecialtyCount (specSides, howSplit),
+        mhrSpecialtyDie (specSides, howSplit),
+        optionalSides (char.'Dice pool'.'Asset or stress'),
+        optionalSides (char.'Dice pool'.'Push or stunt'),
+        0, 0, 4)
+
+mhrRoll (char, what, ownSides) = ask ("Reaction total", mhrPool (mhrHeroDice (char, what, ownSides), char.Hero.'Plot points'))
+
+mhrDoomSides (level) = if level <= 0 then 0 else 4 + 2 * min (level, 4)
+
+mhrIsMob (kind) = kind == "Mob" or kind == "Large-scale threat"
+
+mhrVillainDice (vil, powSides, specSides, doom) =
+    mhrDice (
+        switch vil.Villain.Affiliation
+            case "Buddy" then sidesOf (vil.Villain.Buddy)
+            case "Team" then sidesOf (vil.Villain.Team)
+            else sidesOf (vil.Villain.Solo),
+        optionalSides (vil.Villain.Distinction),
+        powSides, 0, mhrOne (specSides), specSides, 0, 0, doom,
+        if mhrIsMob (vil.Villain.Kind) then vil.Villain.'Mob dice' else 0,
+        sidesOf (vil.Villain.Rating))
+
+mhrVillainRoll (vil, powSides, specSides) =
+    ask ("Doom die", ["None", "d6", "d8", "d10", "d12"], 0, (level)->ask ("Reaction total", mhrPool (mhrVillainDice (vil, powSides, specSides, mhrDoomSides (level)), -1)))
+
+mhrDoomText (codes, opps, action, given) =
+    if count (codes) == 0 then "Every doom die came up 1" + mhrOpportunities (opps)
+    else "Doom total {mhrTotal (codes, 0)}, effect d{mhrEffect (codes, 0)}"
+        + (if given then " vs action {action}: " + (if mhrTotal (codes, 0) > action then "the reaction holds" else "the action succeeds") else "")
+        + mhrOpportunities (opps)
+
+mhrDoomResult (codes, opps, action, given) =
+{
+    Text = mhrDoomText (codes, opps, action, given)
+    Value = mhrTotal (codes, 0)
+    Outcome = if not (given) then "" else if mhrTotal (codes, 0) > action then "Action fails" else "Action succeeds"
+}
+
+mhrDoomRoll (six, eight, ten, twelve) = ask ("Action total", ([mhrGroup (six, 6, "d6", "black"), mhrGroup (eight, 8, "d8", "black"), mhrGroup (ten, 10, "d10", "black"), mhrGroup (twelve, 12, "d12", "black")],
+    ((baseline, throws)->mhrDoomResult (codesOf (throws), hitches (throws), asked, answered))))
+
+mhrDoomDice (six, eight, ten, twelve) =
+    if six + eight + ten + twelve == 0 then "Empty"
+    else join (" ", filter ((t)->t != "", [
+        if six > 0 then "{six}d6" else "",
+        if eight > 0 then "{eight}d8" else "",
+        if ten > 0 then "{ten}d10" else "",
+        if twelve > 0 then "{twelve}d12" else ""]))
+
+mhrStepBack (die) =
+    switch die
+        case "Out" then "d12"
+        case "d12" then "d10"
+        case "d10" then "d8"
+        case "d8" then "d6"
+        case "d6" then "d4"
+        else "None"
+
+mhrTraumaBack (die) = if die == "Out" then "Out" else mhrStepBack (die)
+
+mhrHit (physical, trauma, amount) =
+    if physical == "Out" then changes { (root.Trauma.Physical) = stressAfter (trauma, amount) }
+    else if stressAfter (physical, amount) == "Out" then changes
+        {
+        (root.Stress.Physical) = "Out"
+        (root.Trauma.Physical) = stressAfter (trauma, 6)
+        }
+    else changes { (root.Stress.Physical) = stressAfter (physical, amount) }
+
+'A hit adds stress the size of the effect die' = test { holds = count (filter ((c)->c.Value == "d8", mhrHit ("None", "None", 8))) == 1 }
+'A smaller hit steps stress up' = test
+{
+    given = { Stress = { Physical = "d8" } }
+    holds = (after (mhrHit (characterTable.Stress.Physical, characterTable.Trauma.Physical, 6))).Stress.Physical == "d10"
+}
+'Stress past d12 stresses the hero out with d6 trauma' = test
+{
+    given = { Stress = { Physical = "d12" } }
+    holds = (after (mhrHit (characterTable.Stress.Physical, characterTable.Trauma.Physical, 4))).Stress.Physical == "Out" and (after (mhrHit (characterTable.Stress.Physical, characterTable.Trauma.Physical, 4))).Trauma.Physical == "d6"
+}
+'Stress on a stressed out hero becomes trauma' = test
+{
+    given = { Stress = { Physical = "Out" }  Trauma = { Physical = "d6" } }
+    holds = (after (mhrHit (characterTable.Stress.Physical, characterTable.Trauma.Physical, 10))).Trauma.Physical == "d10" and (after (mhrHit (characterTable.Stress.Physical, characterTable.Trauma.Physical, 4))).Trauma.Physical == "d8"
+}
+
+mhrTransition (char) = changes
+{
+    (root.Stress.Physical) = mhrStepBack (char.Stress.Physical)
+    (root.Stress.Mental) = mhrStepBack (char.Stress.Mental)
+    (root.Stress.Emotional) = mhrStepBack (char.Stress.Emotional)
+}
+
+'A transition scene steps each stress back' = test
+{
+    given = { Stress = { Physical = "Out"  Mental = "d4"  Emotional = "d8" } }
+    holds = (after (mhrTransition (characterTable))).Stress.Physical == "d12" and (after (mhrTransition (characterTable))).Stress.Mental == "None" and (after (mhrTransition (characterTable))).Stress.Emotional == "d6"
+}
+
+mhrRecoverTrauma (char) = changes
+{
+    (root.Trauma.Physical) = mhrTraumaBack (char.Trauma.Physical)
+    (root.Trauma.Mental) = mhrTraumaBack (char.Trauma.Mental)
+    (root.Trauma.Emotional) = mhrTraumaBack (char.Trauma.Emotional)
+}
+
+'Recovering steps trauma back but not past d12' = test
+{
+    given = { Trauma = { Physical = "d6"  Mental = "Out" } }
+    holds = (after (mhrRecoverTrauma (characterTable))).Trauma.Physical == "d4" and (after (mhrRecoverTrauma (characterTable))).Trauma.Mental == "Out"
+}
+
+mhrNewAct (char) = changes
+{
+    (root.Hero.'Plot points') = 1
+    (root.Stress.Physical) = "None"
+    (root.Stress.Mental) = "None"
+    (root.Stress.Emotional) = "None"
+}
+
+'A new act sets plot points to 1 and clears stress' = test
+{
+    given = { Hero = { 'Plot points' = 4 }  Stress = { Mental = "d10" }  Trauma = { Physical = "d8" } }
+    holds = (after (mhrNewAct (characterTable))).Hero.'Plot points' == 1 and (after (mhrNewAct (characterTable))).Stress.Mental == "None" and (after (mhrNewAct (characterTable))).Trauma.Physical == "d8"
+}
+
+mhrState (physical, mental, emotional, tp, tm, te) =
+    if tp == "Out" or tm == "Out" or te == "Out" then "Out for good"
+    else if physical == "Out" or mental == "Out" or emotional == "Out" then "Stressed out"
+    else ""
+
+'A fresh hero is not stressed out' = test { holds = characterTable.Stress.Down == "" }
+'Stress past d12 shows Stressed out' = test { given = { Stress = { Emotional = "Out" } }  holds = characterTable.Stress.Down == "Stressed out" }
+'The affiliations start as d6 d8 and d10' = test { holds = mhrAffiliationSides (characterTable) == 6 and sidesOf (characterTable.Affiliations.Team) == 10 }
+
+mhrVillainHit (kind, rating, mob, physical, amount) =
+    if mhrIsMob (kind) then
+        (if amount >= sidesOf (rating) then changes { (root.Villain.'Mob dice') = max (0, mob - 1) }
+        else refused ("An effect die smaller than the " + rating + " rating takes out no die"))
+    else if kind == "Minor" and amount >= sidesOf (rating) then changes { (root.Stress.Physical) = "Out" }
+    else changes { (root.Stress.Physical) = stressAfter (physical, amount) }
+
+'A major villain takes stress' = test
+{
+    sheet = "creatures"
+    given = { Stress = { Physical = "d6" } }
+    holds = (after (mhrVillainHit (mhrVillain.Villain.Kind, mhrVillain.Villain.Rating, mhrVillain.Villain.'Mob dice', mhrVillain.Stress.Physical, 10))).Stress.Physical == "d10"
+}
+'A minor villain is out to an effect die its size' = test
+{
+    sheet = "creatures"
+    given = { Villain = { Kind = "Minor"  Rating = "d8" } }
+    holds = (after (mhrVillainHit (mhrVillain.Villain.Kind, mhrVillain.Villain.Rating, mhrVillain.Villain.'Mob dice', mhrVillain.Stress.Physical, 8))).Stress.Physical == "Out" and (after (mhrVillainHit (mhrVillain.Villain.Kind, mhrVillain.Villain.Rating, mhrVillain.Villain.'Mob dice', mhrVillain.Stress.Physical, 6))).Stress.Physical == "d6"
+}
+'A mob loses a die' = test
+{
+    sheet = "creatures"
+    given = { Villain = { Kind = "Mob"  Rating = "d6"  'Mob dice' = 4 } }
+    holds = (after (mhrVillainHit (mhrVillain.Villain.Kind, mhrVillain.Villain.Rating, mhrVillain.Villain.'Mob dice', mhrVillain.Stress.Physical, 6))).Villain.'Mob dice' == 3 and mhrVillain.Villain.Down == ""
+}
+'A mob with no dice left is taken out' = test
+{
+    sheet = "creatures"
+    given = { Villain = { Kind = "Mob"  'Mob dice' = 0 } }
+    holds = mhrVillain.Villain.Down == "Taken out"
+}
+
+mhrVillainState (kind, mob, physical, mental, emotional) =
+    if mhrIsMob (kind) and mob <= 0 then "Taken out"
+    else if physical == "Out" or mental == "Out" or emotional == "Out" then "Taken out"
+    else ""
+
+mhrStepUpDoom (scene) =
+    if scene.'Doom pool'.Six > 0 then changes
+        {
+        (root.'Doom pool'.Six) = scene.'Doom pool'.Six - 1
+        (root.'Doom pool'.Eight) = scene.'Doom pool'.Eight + 1
+        }
+    else if scene.'Doom pool'.Eight > 0 then changes
+        {
+        (root.'Doom pool'.Eight) = scene.'Doom pool'.Eight - 1
+        (root.'Doom pool'.Ten) = scene.'Doom pool'.Ten + 1
+        }
+    else if scene.'Doom pool'.Ten > 0 then changes
+        {
+        (root.'Doom pool'.Ten) = scene.'Doom pool'.Ten - 1
+        (root.'Doom pool'.Twelve) = scene.'Doom pool'.Twelve + 1
+        }
+    else refused ("No die below d12 to step up")
+
+mhrDoomNewAct (scene) = changes
+{
+    (root.'Doom pool'.Six) = 2
+    (root.'Doom pool'.Eight) = 0
+    (root.'Doom pool'.Ten) = 0
+    (root.'Doom pool'.Twelve) = 0
+    (root.Scene.Act) = scene.Scene.Act + 1
+}
+
+'A new doom pool starts at 2d6' = test { sheet = "Scenes"  holds = mhrScene.'Doom pool'.Dice == "2d6" }
+'An opportunity adds a d6 to the doom pool' = test
+{
+    sheet = "Scenes"
+    given = { 'Doom pool' = { Six = 1  Ten = 1 } }
+    holds = (after (changes { (root.'Doom pool'.Six) = mhrScene.'Doom pool'.Six + 1 })).'Doom pool'.Dice == "2d6 1d10"
+}
+'Stepping up the doom pool steps its smallest die' = test
+{
+    sheet = "Scenes"
+    given = { 'Doom pool' = { Six = 0  Eight = 1  Twelve = 1 } }
+    holds = (after (mhrStepUpDoom (mhrScene))).'Doom pool'.Dice == "1d10 1d12"
+}
+'A new act resets the doom pool to 2d6' = test
+{
+    sheet = "Scenes"
+    given = { 'Doom pool' = { Six = 0  Twelve = 3 }  Scene = { Act = 2 } }
+    holds = (after (mhrDoomNewAct (mhrScene))).'Doom pool'.Dice == "2d6" and (after (mhrDoomNewAct (mhrScene))).Scene.Act == 3
+}
+
+mhrCombatText (attack, defence) = "{attack.Value} against {defence.Value}"
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Botch" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text + ", no reaction"  Degree = effectOf (attack.Text) }
+    else if attack.Value >= defence.Value + 5 then { Outcome = "Critical hit"  Text = mhrCombatText (attack, defence) + ": extraordinary success, the effect die steps up"  Degree = stepUp (effectOf (attack.Text)) }
+    else if attack.Value >= defence.Value then { Outcome = "Hit"  Text = mhrCombatText (attack, defence) + ": effect d" + toString (effectOf (attack.Text))  Degree = effectOf (attack.Text) }
+    else { Outcome = "Defended"  Text = mhrCombatText (attack, defence) + ": the reaction holds"  Degree = 0 }
+
+mhrDie = string { default = "d8"  keys = dieKeys }
+
+mhrUse = string { description = "Whether this is an attack on the battlemap: melee, ranged or neither."  default = "Other"  keys = ["Other", "Melee", "Ranged"] }
+
+mhrAction (use) = switch use case "Melee" then "melee" case "Ranged" then "ranged" else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Hero, 'Dice pool', Affiliations, 'Power sets', Stress]
+        opposedRolls = true
+        automaticDamage = max (4, degree)
+        takeDamage = mhrHit (Stress.Physical, Trauma.Physical, amount)
+    }
+
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Real name' = string { description = "The name behind the mask, if the hero has one." }
+        'Plot points' = integer { description = "Spend one to add a die to the total, keep an extra effect die, use an SFX or a push or stunt die. A d4 distinction or an opportunity the Watcher buys earns one." default = 1  minvalue = 0  editable = live }
+        XP = integer { description = "Experience from milestones, spent on unlockables and new traits." default = 0  minvalue = 0  editable = live }
+        'New act' = button { description = "A new act: plot points back to 1 and stress cleared. Trauma stays."  editable = live  onClick = mhrNewAct (characterTable) }
+    }
+
+    'Dice pool' = table
+    {
+        description = "The traits that join the next roll. Pick them here, then roll a power or a specialty below."
+        tableLayout = layout { columns = 4  size = wide }
+        Affiliation = selector { description = "Solo when acting alone, Buddy with one ally, Team with two or more." options = ["Solo", "Buddy", "Team"]  labels = ["Solo", "Buddy", "Team"]  colors = ["", "", ""]  default = "Solo"  editable = live  save = nosave }
+        Distinction = selector { description = "A distinction that fits: d8 when it helps, d4 when it hinders and earns a plot point." options = ["None", "d4", "d8"]  labels = ["None", "d4", "d8"]  colors = ["", "red", "purple"]  default = "None"  editable = live  save = nosave }
+        Power = selector { description = "On a specialty roll, the power used. On a power roll, a power from another power set." options = ["None", "d6", "d8", "d10", "d12"]  labels = ["None", "d6", "d8", "d10", "d12"]  colors = ["", "red", "red", "red", "red"]  default = "None"  editable = live  save = nosave }
+        Specialty = selector { description = "The specialty that joins a power roll: Expert d8 or Master d10." options = ["None", "Expert", "Master"]  labels = ["None", "Expert", "Master"]  colors = ["", "blue", "blue"]  default = "None"  editable = live  save = nosave }
+        Split = selector { description = "Roll the specialty as one die, or split it: Expert d8 into 2d6, Master d10 into 2d8 or 3d6." options = ["One die", "Two dice", "Three dice"]  labels = ["One", "Two", "Three"]  colors = ["", "blue", "blue"]  default = "One die"  editable = live  save = nosave }
+        'Asset or stress' = selector { description = "An asset or resource that helps, or the target's stress or complication that hinders it." options = ["None", "d6", "d8", "d10", "d12"]  labels = ["None", "d6", "d8", "d10", "d12"]  colors = ["", "green", "green", "green", "green"]  default = "None"  editable = live  save = nosave }
+        'Push or stunt' = selector { description = "A d6 push die or a d8 stunt die, bought with a plot point." options = ["None", "d6", "d8"]  labels = ["None", "d6", "d8"]  colors = ["", "yellow", "yellow"]  default = "None"  editable = live  save = nosave }
+    }
+
+    Affiliations = table
+    {
+        description = "How well the hero works alone, with one partner or in a team: one of d6, d8 and d10 each."
+        tableLayout = layout { columns = 3 }
+        Solo = mhrDie { description = "Acting alone."  default = "d6"  keys = ["d6", "d8", "d10"] }
+        Buddy = mhrDie { description = "Acting with one ally."  default = "d8"  keys = ["d6", "d8", "d10"] }
+        Team = mhrDie { description = "Acting with two or more allies."  default = "d10"  keys = ["d6", "d8", "d10"]  checks = [ check { holds = Solo != Buddy and Buddy != Team and Solo != Team  message = "Give Solo, Buddy and Team one each of d6, d8 and d10" } ] }
+    }
+
+    'Power sets' = list
+    {
+        description = "The hero's powers, grouped by power set. Each is rated as a die; roll one with the dice picked above."
+        singular = "Power"
+        editable = character
+        defend = true
+        valueType = custom
+        {
+            'Power set' = string { description = "The power set the power belongs to." }
+            Name = string { label = "Power"  description = "The power." }
+            Die = mhrDie { description = "The power's die: d6 to d12." }
+            Use = mhrUse {}
+            Roll = integer { value = sidesOf (Die)  valuedice = mhrRoll (characterTable, "power", sidesOf (Die))  render = Die  editable = none  action = mhrAction (Use)  reach = 2 }
+        }
+    }
+
+    Distinctions = list
+    {
+        description = "Three short phrases that sum the hero up, rolled as d8 when they help or d4 for a plot point."
+        singular = "Distinction"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Notes = string {}
+        }
+    }
+
+    'SFX and Limits' = list
+    {
+        description = "Special effects that bend the rules, often for a plot point, and limits that earn one."
+        singular = "SFX or Limit"
+        editable = character
+        valueType = custom
+        {
+            'Power set' = string {}
+            Kind = string { default = "SFX"  keys = ["SFX", "Limit"] }
+            Name = string {}
+            Effect = string { multiline = true }
+        }
+    }
+
+    Specialties = keyvalues
+    {
+        description = "Fields of training: Expert d8 or Master d10. A specialty can be split into smaller dice."
+        defend = true
+        singular = "Specialty"
+        editablekeys = campaign
+        keys = ["Acrobatics", "Combat", "Covert", "Medical", "Menace", "Mystic", "Psych", "Science", "Tech", "Vehicle"]
+        tableLayout = layout { columns = 1 }
+        valueType = custom
+        {
+            Rating = string { description = "None, Expert (d8) or Master (d10)."  default = "None"  keys = ["None", "Expert", "Master"] }
+            Roll = integer { value = mhrSpecialtySides (Rating)  valuedice = mhrRoll (characterTable, "specialty", mhrSpecialtySides (Rating))  render = if Rating == "None" then "-" else "d{mhrSpecialtySides (Rating)}"  editable = none  action = if Key == "Combat" then "melee" else ""  reach = 2 }
+        }
+    }
+
+    Stress = table
+    {
+        description = "Physical, mental and emotional stress. Past d12 the hero is stressed out and takes d6 trauma."
+        tableLayout = layout { columns = 3 }
+        Physical = string { description = "Injury, exhaustion and pain." default = "None"  keys = stressKeys  editable = live }
+        Mental = string { description = "Confusion, mind control and doubt." default = "None"  keys = stressKeys  editable = live }
+        Emotional = string { description = "Fear, rage and despair." default = "None"  keys = stressKeys  editable = live }
+        Down = string { value = mhrState (Physical, Mental, Emotional, Trauma.Physical, Trauma.Mental, Trauma.Emotional)  visible = none  indicator = "#d64545" }
+        'Transition scene' = button { description = "Between action scenes each stress die steps back by one."  editable = live  onClick = mhrTransition (characterTable) }
+    }
+
+    Trauma = table
+    {
+        description = "Lasting harm from being stressed out. Trauma past d12 takes the hero out for good."
+        tableLayout = layout { columns = 3 }
+        Physical = string { description = "Lasting injury." default = "None"  keys = stressKeys  editable = live }
+        Mental = string { description = "Lasting mental harm." default = "None"  keys = stressKeys  editable = live }
+        Emotional = string { description = "Lasting emotional harm." default = "None"  keys = stressKeys  editable = live }
+        'Trauma recovered' = button { description = "After a recovery action beats the doom pool, each trauma die steps back by one."  editable = live  onClick = mhrRecoverTrauma (characterTable) }
+    }
+
+    Complications = list
+    {
+        description = "Problems that add their die to the opposition's pool until dealt with."
+        singular = "Complication"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = mhrDie { default = "d6" }
+        }
+    }
+
+    'Assets and resources' = list
+    {
+        description = "Assets made in play and resources made from specialties, each a die that helps."
+        singular = "Asset"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = mhrDie { default = "d6" }
+            Kind = string { default = "Asset"  keys = ["Asset", "Resource"] }
+        }
+    }
+
+    Milestones = list
+    {
+        description = "Goals that earn XP: a small step for 1 XP, a bigger one for 3 XP, the end of the story for 10 XP."
+        singular = "Milestone"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            '1 XP' = string { multiline = true }
+            '3 XP' = string { multiline = true }
+            '10 XP' = string { multiline = true }
+        }
+    }
+
+    Unlockables = list
+    {
+        description = "Resources, new traits and story events bought with XP."
+        singular = "Unlockable"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    'Library SFX' = list
+    {
+        description = "SFX and limits from the campaign's libraries."
+        source = secondary.'SFX and Limits'
+        singular = "SFX or Limit"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        History = string { multiline = true  description = "Origin, personality and secrets." }
+    }
+}
+
+mhrVillain = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Villain, Traits, Stress]
+        opposedRolls = true
+        automaticDamage = max (4, degree)
+        takeDamage = mhrVillainHit (Villain.Kind, Villain.Rating, Villain.'Mob dice', Stress.Physical, amount)
+    }
+    Villain = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Major characters have full datafiles; minor ones, mobs and large-scale threats fall to one good hit per die." default = "Major"  keys = ["Major", "Minor", "Mob", "Large-scale threat"] }
+        Rating = mhrDie { description = "For minor characters, mobs and threats: an effect die this big or bigger takes one out."  visible = visibleIf (Kind != "Major", editor) }
+        'Mob dice' = integer { description = "For mobs and large-scale threats: how many dice of the rating are left. Each joins its rolls." default = 3  minvalue = 0  editable = live  visible = visibleIf (mhrIsMob (Kind), editor) }
+        Distinctions = string { description = "The character's distinctions." }
+        Solo = mhrDie { default = "d8"  keys = ["None", "d4", "d6", "d8", "d10", "d12"] }
+        Buddy = mhrDie { default = "d6"  keys = ["None", "d4", "d6", "d8", "d10", "d12"] }
+        Team = mhrDie { default = "d6"  keys = ["None", "d4", "d6", "d8", "d10", "d12"] }
+        Affiliation = selector { description = "Which affiliation die joins the next roll." options = ["Solo", "Buddy", "Team"]  labels = ["Solo", "Buddy", "Team"]  colors = ["", "", ""]  default = "Solo"  editable = live  save = nosave }
+        Distinction = selector { description = "A distinction die for the next roll." options = ["None", "d4", "d8"]  labels = ["None", "d4", "d8"]  colors = ["", "red", "purple"]  default = "None"  editable = live  save = nosave }
+        Down = string { value = mhrVillainState (Kind, 'Mob dice', Stress.Physical, Stress.Mental, Stress.Emotional)  visible = none  indicator = "#d64545" }
+    }
+    Traits = keyvalues
+    {
+        description = "What the character rolls for each kind of action: a power and a specialty, plus affiliation, distinction and any doom die."
+        defend = true
+        singular = "Trait"
+        editablekeys = character
+        keys = ["Combat", "Powers", "Menace"]
+        tableLayout = layout { columns = 1  size = wide }
+        valueType = custom
+        {
+            Power = mhrDie { description = "The power or main die for this action." }
+            Specialty = string { description = "A specialty die, if one fits." default = "None"  keys = ["None", "d6", "d8", "d10", "d12"] }
+            Use = mhrUse {}
+            Roll = integer { value = sidesOf (Power)  valuedice = mhrVillainRoll (mhrVillain, sidesOf (Power), optionalSides (Specialty))  render = Power + (if Specialty == "None" then "" else " + " + Specialty)  editable = none  action = if Key == "Combat" and Use == "Other" then "melee" else mhrAction (Use)  reach = 2 }
+        }
+    }
+    Stress = table
+    {
+        description = "Stress dice. Past d12 the character is taken out."
+        tableLayout = layout { columns = 3 }
+        Physical = string { default = "None"  keys = stressKeys  editable = live }
+        Mental = string { default = "None"  keys = stressKeys  editable = live }
+        Emotional = string { default = "None"  keys = stressKeys  editable = live }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'SFX and Limits' = string { multiline = true }
+    }
+}
+
+mhrScene = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mhr/scene-entity.svg"
+        important = [Scene, 'Doom pool', 'Scene distinctions']
+    }
+    Scene = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Act = integer { description = "Which act of the event this is. The doom pool starts each act at 2d6." default = 1  minvalue = 1  editable = live }
+        Kind = string { description = "Action scenes have conflict; transition scenes are for recovery, planning and resources." default = "Action"  keys = ["Action", "Transition"]  editable = live }
+        Stakes = string { description = "What the heroes stand to win or lose." }
+    }
+    'Doom pool' = table
+    {
+        description = "The Watcher's pool: it opposes actions no character resists, and its dice buy reinforcements, interruptions and more. 2d12 ends a scene."
+        tableLayout = layout { columns = 4 }
+        Six = integer { label = "d6"  default = 2  minvalue = 0  editable = live }
+        Eight = integer { label = "d8"  default = 0  minvalue = 0  editable = live }
+        Ten = integer { label = "d10"  default = 0  minvalue = 0  editable = live }
+        Twelve = integer { label = "d12"  default = 0  minvalue = 0  editable = live }
+        Dice = string { value = mhrDoomDice (Six, Eight, Ten, Twelve)  editable = none }
+        Roll = integer { description = "Roll the whole doom pool as a reaction."  value = Six + Eight + Ten + Twelve  valuedice = mhrDoomRoll (Six, Eight, Ten, Twelve)  render = "Roll"  editable = none }
+        'Add a d6' = button { description = "A hero's opportunity bought with a plot point adds a d6."  editable = live  onClick = changes { (root.'Doom pool'.Six) = Six + 1 } }
+        'Step up a die' = button { description = "Instead of a new d6, step up the smallest die below d12."  editable = live  onClick = mhrStepUpDoom (mhrScene) }
+        'New act' = button { description = "A new act: the doom pool goes back to 2d6."  editable = live  onClick = mhrDoomNewAct (mhrScene) }
+    }
+    'Scene distinctions' = list
+    {
+        description = "Traits of the scene anyone can add to a roll when they fit, such as Dark Alley d8."
+        singular = "Distinction"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = mhrDie {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Scene notes' = string { multiline = true }
+    }
+}
+
+mhrSfx = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Power set" prefix = "" filter = Stats.'Power set' }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { description = "An SFX bends the rules for the hero; a limit holds the power back and earns a plot point." default = "SFX"  keys = ["SFX", "Limit"] }
+        'Power set' = string { description = "The power set it belongs to, if any." }
+        Effect = string { multiline = true }
+    }
+}
+
+mhrNameSetting = nameSetting
+{
+    name = "Mighty heroes"
+    characters = [generator { library = "Superheroes" variant = "Hero" }, generator { library = "Superheroes" variant = "Civilian" }]
+    creatures = [generator { library = "Superheroes" variant = "Villain" }, generator { library = "Superheroes" variant = "Civilian" }]
+    Location = [generator { library = "Superheroes" variant = "Team" }, generator { library = "Superheroes" variant = "Organisation" }]
+    Scenes = [generator { library = "Superheroes" variant = "Organisation" }]
+}
+
+MarvelHeroic = system
+{
+    hints = [
+        hint
+        {
+            title = "The datafile"
+            topic = "Getting started"
+            text = ["A hero has Affiliations (Solo, Buddy and Team, one each of d6, d8 and d10), three Distinctions, one or more Power Sets of powers rated d6 to d12 with SFX and Limits, and Specialties at Expert d8 or Master d10."]
+        },
+        hint
+        {
+            title = "Building a pool"
+            topic = "Play"
+            text = ["Pick the affiliation, a distinction, a specialty or second power, assets and push dice in the Dice pool block, then roll a power or a specialty. Fudger adds the best two dice for the total and keeps the largest other die as the effect die (d4 if none is left). Spend a plot point after the roll to add another die to the total.", "Ones are opportunities: the Watcher can give the player a plot point to add a d6 to the doom pool or step up one of its dice."]
+        },
+        hint
+        {
+            title = "The doom pool"
+            topic = "Play"
+            text = ["Add a Scene to keep the doom pool. It starts each act at 2d6 and grows from the heroes' opportunities. Roll it against actions no character resists, add its dice to Watcher characters' rolls, and spend 2d12 to end a scene."]
+        },
+        hint
+        {
+            title = "Stress and trauma"
+            topic = "Combat"
+            text = ["A reaction that fails lets the action's effect die become stress, or step up stress that is already as big. Beating the reaction by 5 or more steps the effect die up. Stress past d12 stresses the hero out with d6 trauma; trauma past d12 takes them out for good."]
+        },
+        hint
+        {
+            title = "Action order"
+            topic = "Initiative"
+            text = ["There is no initiative roll: whoever acts picks who goes next, and the Watcher can spend a doom die to interrupt."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = mhrVillain
+    Scenes = mhrScene
+    'SFX and Limits' = mhrSfx
+    secondaryTypes = ["SFX and Limits"]
+    extraEntityTypes = [entityTypeDescription ("Scenes", "scene", false, "/systems/mhr/scene-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Watcher character", "Watcher characters")]
+    description = "Marvel Heroic Roleplaying: affiliations, distinctions and power sets in a pool of stepped dice, two for the total and one for effect, against the Watcher's doom pool"
+    quickdice = [1d4, 1d6, 1d8, 1d10, 1d12]
+    cssFiles = ["/systems/mhr/mhr.css"]
+    libraries = ["/systems/names/heroes.json", "/systems/tables/modern.json"]
+    nameSettings = [mhrNameSetting]
+}
