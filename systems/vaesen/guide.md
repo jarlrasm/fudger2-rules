@@ -31,3 +31,7 @@ In a session, the gamemaster confirms the hit from the attack's successes. A hit
 
 ## Between mysteries
 At the castle characters heal, upgrade the Society's headquarters and gain experience for what they learned.
+
+## Wizards
+- **Create character**: archetype (main attribute, main skill and Resources range), age (Young 15 attribute and 10 skill points, Middle-aged 14 and 12, Old 13 and 14), attributes (2 to 4, the main attribute up to 5), skills (up to 2, the main skill up to 3; skill points can also raise Resources within the archetype's range), one talent, motivation, trauma, dark secret and relationships, then memento and equipment.
+- **Spend experience** shows above the sheet from 5 XP: raise one skill by 1 for 5 XP times the new level, or learn a talent for 5 XP.
