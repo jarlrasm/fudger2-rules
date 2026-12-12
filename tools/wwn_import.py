@@ -5,8 +5,8 @@ System Reference Document v1.0 (13 March 2024) under CC0 1.0 Universal. Its
 introduction lists VTTs among the uses it covers. The PDF is sold free on
 DriveThruRPG; this reads the Markdown transcription SRD.md from
 https://github.com/klrkdekira/wwn-system-json (commit on main, data dedicated
-to CC0) and writes weapons, armor, gear, foci, spells, arts, faction assets
-and the example creature stat lines.
+to CC0) and writes weapons, armor, gear, foci, spells, arts, faction assets,
+the example backgrounds and the example creature stat lines.
 
     python3 -I tools/wwn_import.py SRD.md systems/wwn/wwn.json
 """
@@ -225,6 +225,37 @@ def assets():
     return out
 
 
+def backgrounds():
+    out = []
+    current = None
+    body = []
+
+    def flush():
+        if not current:
+            return
+        growth = []
+        learning = []
+        for r in rows(body):
+            if len(r) == 4:
+                if r[1]:
+                    growth.append(r[1])
+                if r[3]:
+                    learning.append(r[3])
+        out.append(entity("Backgrounds", current[0], "Free skill " + current[1] + ". Roll or pick on its Growth (d6) and Learning (d8) tables.", "wwnBackground", {"Background": {
+            "Free skill": current[1], "Growth": growth, "Learning": learning}}))
+
+    for line in section(r"^#### 1\.3\.3"):
+        m = re.match(r"^##### (.+) \((.+)\)$", line)
+        if m:
+            flush()
+            current = (clean(m.group(1)), clean(m.group(2)))
+            body = []
+        elif current:
+            body.append(line)
+    flush()
+    return out
+
+
 def creatures():
     out = []
     group = ""
@@ -253,10 +284,10 @@ def creatures():
 
 library = {
     "name": "Worlds Without Number SRD",
-    "description": "Weapons, armor, gear, foci, spells, arts, faction assets and example stat lines from the Worlds Without Number System Reference Document v1.0 by Kevin Crawford (Sine Nomine Publishing, 2024), which is dedicated to the public domain under CC0 1.0 Universal. Converted from the Markdown transcription at https://github.com/klrkdekira/wwn-system-json. Not an official Sine Nomine product.",
+    "description": "Weapons, armor, gear, foci, spells, arts, faction assets, backgrounds and example stat lines from the Worlds Without Number System Reference Document v1.0 by Kevin Crawford (Sine Nomine Publishing, 2024), which is dedicated to the public domain under CC0 1.0 Universal. Converted from the Markdown transcription at https://github.com/klrkdekira/wwn-system-json. Not an official Sine Nomine product.",
     "url": "/systems/wwn/wwn.json",
     "gamemaster": "",
-    "entities": weapons() + armor() + gear() + foci() + spells() + arts() + assets() + creatures(),
+    "entities": weapons() + armor() + gear() + foci() + spells() + arts() + assets() + backgrounds() + creatures(),
 }
 Path(OUT).write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 counts = {}

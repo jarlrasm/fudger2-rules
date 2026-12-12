@@ -16,6 +16,7 @@ Stress is a die (d4 to d12, larger for nastier sources) rolled and marked on one
 
 ## Combat
 Kill tests deal the weapon's stress die to the adversary's resistance, minus its protection. Adversaries deal their own stress dice back when players fail or succeed at a cost. Weapon tags change how the die is rolled or what it hits: **Brutal** rolls the stress die twice and keeps the higher, **Piercing** ignores protection (the sheet does both), and Ranged, Spread and the rest are for the GM to judge.
+- In a session, a weapon's Kill test on a token resolves without a defence roll: a failure misses, a hit rolls the weapon's stress die (the roll asks for the target's protection unless Piercing) and adds it to the adversary's stress. An adversary's attack is its stress die, after the protection the GM enters, applied at once to the character's Blood. Move it to another resistance by hand when it fits better.
 
 ## Landmarks and delves
 The City Beneath is made of **landmarks** (havens, ruins, horrors) linked by **delves**, dangerous journeys with a resistance the delvers wear down with Delve tests while the GM deals stress. Landmarks have a tier (depth), domains, haunts and resources.

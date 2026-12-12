@@ -18,6 +18,7 @@ Exalted Essence is the streamlined Exalted: the same world of Creation and the s
 - Decisive: spend Power on the attack. If the Power spent is no more than the target's Hardness, it does nothing. Otherwise the Decisive roll asks for the Power spent plus the extra successes, and the target's Soak, then rolls that plus the weapon's damage, at least one die. Each 7 or more is a health level; 10s don't count twice.
 - Gambits (disarm, knockdown, distract, reveal weakness) cost Power and use an attack roll against Defense.
 - Battlegroups roll their Attack pool (base pool plus Size) and have one long health track; at the end they break.
+- In a session an attack on a token is judged against the target's Defense. A withering hit only gains the attacker Power: close the damage step and add it by hand. On a decisive hit the attacker's player rolls Decisive damage, and applying it marks that many health levels on the target (Wounds on a battlegroup).
 
 ## Damage and healing
 

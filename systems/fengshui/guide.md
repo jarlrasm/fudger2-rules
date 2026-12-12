@@ -29,6 +29,7 @@ Combat runs in **sequences** counted in **shots**. At the start of each sequence
 
 An attack is the attack AV plus the Swerve against the target's Defense. If it hits, Outcome plus the weapon's Damage Value is the **Smackdown**; the target takes its Toughness off and marks the rest as **Wound Points**. The sheet's Attacks list does the sum when the roll is given the Defense.
 
+- In a session, an attack on a token is rolled against the target's Defense (Defense Now, with dodging) without asking for it, and the damage is ready to apply without a damage roll. Fudger works the Smackdown out again from the attack (so a player's attack on a foe whose Defense they can't see still lands right), takes Toughness off and adds the rest to **Wound Points**; a hit on mooks takes one off **Mooks Left**, and Dodging is cleared.
 - Heroes and featured foes take **Impairment** -1 at 25 Wound Points and -2 at 30: off attacks, Defense and skill checks. Some archetypes have higher thresholds; the sheet lets you change them.
 - From 35 Wound Points a hero takes a **Mark of Death** and makes an **Up Check** (Toughness against 5) every time they are hit. Fail and they drop. After the fight each hero with Marks makes a **Death Check**, Toughness against 4 plus their Marks, with no Fortune dice.
 - **Mooks** have no Wound Points: any hit drops one. A mook group's sheet counts how many are left.

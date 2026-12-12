@@ -29,6 +29,7 @@ The Shadow has its own Archetype, **Angst** (permanent and temporary, 0-10), **D
 - **Damage**: roll the weapon's dice plus one die for each attack success past the first, which the damage roll asks for. Each 6 or more is a level of Corpus lost; 1s don't cancel.
 - **Soak**: Stamina plus armor against bashing and lethal damage at difficulty 6. Aggravated damage (soulfire, the Tempest, some Arcanoi and weapons) can't be soaked without powers.
 - **Corpus**: 10 levels. A point of Pathos mends a level of bashing or lethal damage (Heal with Pathos); aggravated levels cost more and take time.
+- **In a session**: the gamemaster can let the target defend with a dodge (Athletics), block (Brawl) or parry (Melee) roll, a creature with any of its dice pools; its successes take off the attack's, and each attack success left past the first adds a damage die. Damage rolls carry their kind. The target rolls Soak, the gamemaster takes its successes off and applies the rest as Corpus levels lost (aggravated ones also counted as aggravated).
 
 ## The Harrowing
 When all of a wraith's Corpus is gone it falls into a **Harrowing**, a nightmare the Shadowguide stages from the wraith's fears and memories. The wraith fights to come through it; losing can cost a Fetter, give the Shadow Angst or a hold, or worse. A wraith that comes through reforms (Rise from the Harrowing restores Corpus). Note each one under Harrowings.

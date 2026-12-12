@@ -12,11 +12,13 @@ Set Roll under Checks to Boon (roll 3D6, keep the best two) or Bane (keep the wo
 2. On their turn a character moves about 6 metres and makes one attack. Attacks lists every weapon they carry, plus Unarmed. Guns, thrown weapons and blades use DEX; clubs and fists use STR. 8 or more hits.
 3. Damage is the weapon's dice plus the attack's Effect. Subtract the target's armour Protection.
 4. Damage comes off END first (Current under Characteristics). When END is gone, the rest comes off STR or DEX. Condition shows the result: Wounded at 0 END, Unconscious when STR or DEX is also gone, Dead when all three are.
+5. On the battlemap there is no defence roll. The gamemaster applies the damage (add the attack's Effect) less armour Protection: off END, then STR, then DEX (move it to DEX by hand if the player prefers), or off a creature's Current Hits.
 
 Creatures have Hits instead of characteristics. They attack with Attack DM and roll the Damage next to it for claws, bites and fists, or use the rows in their own Attacks list for weapons they carry. They go down at 0 Current Hits.
+- **Blast N** weapons place a circle of N metres on the battlemap: one attack and one damage roll for everyone inside.
 
 ## Healing
-Lost END comes back with a night's rest. STR and DEX need days of rest and a Medic check to help. First aid right after a fight restores a few points, once per injury.
+A day of full rest gives back 1D + END DM characteristic points, spread over END, STR and DEX however the player likes. An Operative who needs surgery gets back only the END DM each day, so with a negative END DM the wounds get worse and the points come off END, then STR, then DEX. Day of rest under Checks walks through it: pick full rest or surgery, roll, and spread the points. First aid right after a fight restores a few points, once per injury; enter those under Characteristics.
 
 ## The Darkness
 Facing the Dark Minions raises Dark Influence under Company, and its effect is shown next to it. Trust measures how far the cell's employer believes them. Empathic talents spend EMP. Talent Uses lists each talent the character has, rolling Empathy Use plus the EMP DM, and can be used on a token within the talent's Reach. Keep the horror slow, strange and personal, and let most of what lies behind the conspiracy stay unseen.

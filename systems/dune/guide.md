@@ -18,6 +18,8 @@ A drive of 6 or more has a **statement**, a belief such as "Duty: the House come
 ## Conflict
 Conflicts (duels, skirmishes, espionage, intrigue, warfare) are fought with **assets**: weapons, contacts, plans and secrets placed in zones. There are no hit points: a successful attack **defeats** a minor opponent; notable and major characters may spend Threat (or players Momentum or Determination) to avoid it, or take a complication such as a wound.
 
+In a session, a successful attack defeats the target: the gamemaster confirms it and applying it ticks **Defeated**. Notable and major characters who spend to avoid it simply skip applying it.
+
 ## Turns
 The players act first; then the initiative passes between sides. Pay Momentum (or Threat for the GM) to keep it and act again.
 

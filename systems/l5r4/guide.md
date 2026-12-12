@@ -21,6 +21,7 @@ Insight is Rings x 10 plus every skill rank (Courtier and Etiquette add mastery 
 - **Stances** each round: Attack, Full Attack (+2k1 on attacks, -10 Armor TN), Defense (adds Air ring and Defense rank to Armor TN), Full Defense (roll Defense/Reflexes, add half to Armor TN, no attacks), Center (no action now, a bonus next round).
 - **Attack**: weapon skill + Agility (Kyujutsu: Reflexes), keep the trait, against the target's **Armor TN** (5 + Reflexes x 5 + armor). Raises called on the attack add rolled damage dice (+1k0 each).
 - **Damage**: the weapon's damage (katana 3k2) with Strength added to the rolled dice (a bow uses its own Strength). Exploding, Ten Dice Rule. Subtract the target's **Reduction**, add the rest to Wounds taken.
+- In a session, an attack on a token is rolled against the target's Armor TN, and raises called on it answer the damage roll's raises; the damage applied, less the target's Reduction, is added to Wounds taken.
 
 ## Wounds
 Healthy holds Earth x 5 wounds; each later rank (Nicked, Grazed, Hurt, Injured, Crippled, Down, Out) holds Earth x 2 more. The current rank adds its penalty to every TN: +0, +3, +5, +10, +15, +20, +40. Down can barely act; Out is unconscious, and more wounds kill. Natural healing per day of rest: Stamina x 2 + Insight Rank (the Night of rest button).

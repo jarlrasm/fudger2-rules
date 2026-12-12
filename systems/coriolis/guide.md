@@ -21,6 +21,8 @@ Roll one **base die** (d6) per point of the attribute, plus dice from talents an
 - **Armor**: roll a die per armor point; each six stops a point of damage.
 - Range bands: Close, Short, Medium, Long, Extreme.
 
+In a session, the gamemaster can let the target block with **Strength** or dodge with **Agility**: each of its successes cancels one of the attacker's. A hit deals the weapon's damage plus one for each extra success, and applying it lowers Health. Roll armour yourself and lower the amount before applying it.
+
 ## Birds
 Explorers may be bonded to a **Bird**, a companion with its own Health, Energy and powers such as Attack, Defend and Clear Blight. Birds are their own entity type.
 

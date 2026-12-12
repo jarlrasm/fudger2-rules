@@ -14,6 +14,8 @@ Each round has a **slow action** and a **fast action**. Initiative is drawn: add
 2. Each success deals the weapon's damage (extra successes add damage or stunts); armor rolls its rating to block.
 3. At 0 Health a character is **Broken** and rolls on the Critical Injury table; some are fatal unless treated with Medical Aid.
 
+In a session, the gamemaster can let the target block with **Close Combat**: each of its successes cancels one of the attacker's. A hit deals the weapon's damage plus one for each extra success (creature signature attacks use their Damage), and applying it lowers Health, or Current Health for creatures. Roll armour yourself and lower the amount before applying it.
+
 ## Survival
 Track air, food, water and power as supply dice: roll them when used and lose one for each 1. Without food, water, sleep or warmth, characters suffer the conditions on the sheet.
 

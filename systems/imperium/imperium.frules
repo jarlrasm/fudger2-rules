@@ -254,11 +254,50 @@ weaponDamage (char, text) = firstNumber (text) + (if usesStrength (text) then ch
 
 isMelee (weapon) = weaponStat (weapon, "Type") != "Ranged"
 
+imDamage = ask ("SL won by", 0, ([1d1], ((baseline, throws)->{ Text = toString (max (0, baseline + asked)) + " damage"  Value = max (0, baseline + asked) })))
+
+defenceSkill (base) = custom
+{
+    Advances = integer { description = "Advances in the skill, 0 to 4, each +5." default = 0  minvalue = 0  maxvalue = 4 }
+    Total = integer { description = "The characteristic plus 5 per advance. Roll d100 at or under it." value = base + Advances * 5  valuedice = charTest (characterTable)  editable = none  defend = true }
+}
+
+passedOf (outcome) = contains (outcome, "Success") or outcome == "Critical"
+
+targetOf (text) = bonusWithValue ([[text]], "vs ([0-9]+)")
+
+attackWins (attack, defence) =
+    if attack.Value != defence.Value then attack.Value > defence.Value
+    else if passedOf (attack.Outcome) and not (passedOf (defence.Outcome)) then true
+    else if passedOf (defence.Outcome) and not (passedOf (attack.Outcome)) then false
+    else targetOf (attack.Text) > targetOf (defence.Text)
+
+hitLabel (outcome) = if outcome == "Critical" then "Critical hit" else "Hit"
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if passedOf (attack.Outcome) then { Outcome = hitLabel (attack.Outcome)  Text = "Not defended: " + attack.Text  Degree = max (0, attack.Value) }
+         else { Outcome = "Miss"  Text = attack.Text  Degree = 0 })
+    else if attackWins (attack, defence) then { Outcome = hitLabel (attack.Outcome)  Text = "SL " + toString (attack.Value) + " against SL " + toString (defence.Value) + ": hit by " + toString (max (0, attack.Value - defence.Value)) + " SL"  Degree = max (0, attack.Value - defence.Value) }
+    else { Outcome = "Defended"  Text = "SL " + toString (attack.Value) + " against SL " + toString (defence.Value) + ": the defence holds"  Degree = 0 }
+
+armourHit (armour, attack) =
+    if contains (attack, "hits the Head") then armour.Head
+    else if contains (attack, "hits the Left Arm") then armour.'Left Arm'
+    else if contains (attack, "hits the Right Arm") then armour.'Right Arm'
+    else if contains (attack, "hits the Left Leg") then armour.'Left Leg'
+    else if contains (attack, "hits the Right Leg") then armour.'Right Leg'
+    else armour.Body
+
+woundsAfter (wounds, maxWounds, damage) = min (maxWounds, wounds + max (0, damage))
+
+criticalsAfter (criticals, wounds, maxWounds, damage, outcome) = criticals + (if contains (toLower (outcome), "crit") or (damage > 0 and wounds + damage > maxWounds) then 1 else 0)
+
 weaponAttack (name, target, kind, metres, damage, band, traits) = custom
 {
     Name = name
     Test = integer { value = target  valuedice = imAsk (characterTable.Combat.Roll, "attack", damage, 0, 0, fateSpend (characterTable))  action = kind  reach = 2  range = metres  editable = none }
-    Damage = damage
+    Damage = integer { value = damage  valuedice = imDamage  editable = none }
     Range = band
     Traits = traits
 }
@@ -327,9 +366,26 @@ warpState (charge, threshold) = if charge > threshold then "Warp Charge over thr
 
 factions = ["Adeptus Administratum", "Adeptus Astra Telepathica", "Adeptus Mechanicus", "Adeptus Ministorum", "Astra Militarum", "Inquisition", "Infractionists", "Noble Houses", "Rogue Trader Dynasties", "Other"]
 
+imperiumTokenSize (size) =
+    switch size
+        case "Large" then 2
+        case "Enormous" then 3
+        case "Monstrous" then 4
+        else 1
+
 characterTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Combat, Characteristics, Conditions, Attacks] }
+    rulesetConfiguration =
+    {
+        tokenSize = imperiumTokenSize (Combat.Size)
+        defaultImage = "/images/character.svg"
+        important = [Combat, Characteristics, Conditions, Attacks]
+        takeDamage = changes
+        {
+            (root.Combat.Wounds) = woundsAfter (Combat.Wounds, Combat.'Max Wounds', amount - armourHit (Armour, attack))
+            (root.Combat.'Critical Wounds') = criticalsAfter (Combat.'Critical Wounds', Combat.Wounds, Combat.'Max Wounds', amount - armourHit (Armour, attack), outcome)
+        }
+    }
     Character = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -378,14 +434,14 @@ characterTable = ruleset
         Logic = skill (Characteristics.Intelligence.Total)
         Lore = skill (Characteristics.Intelligence.Total)
         Medicae = skill (Characteristics.Intelligence.Total)
-        Melee = skill (Characteristics.'Weapon Skill'.Total)
+        Melee = defenceSkill (Characteristics.'Weapon Skill'.Total)
         Navigation = skill (Characteristics.Intelligence.Total)
         Piloting = skill (Characteristics.Agility.Total)
         Presence = skill (Characteristics.Willpower.Total)
         'Psychic Mastery' = skill (Characteristics.Willpower.Total)
         Ranged = skill (Characteristics.'Ballistic Skill'.Total)
         Rapport = skill (Characteristics.Fellowship.Total)
-        Reflexes = skill (Characteristics.Agility.Total)
+        Reflexes = defenceSkill (Characteristics.Agility.Total)
         Stealth = skill (Characteristics.Agility.Total)
         Tech = skill (Characteristics.Intelligence.Total)
     }
@@ -636,8 +692,14 @@ creatureTable = ruleset
 {
     rulesetConfiguration =
     {
+        tokenSize = imperiumTokenSize (NPC.Size)
         important = [Profile, Status, Attacks, 'Ranged attacks']
         defaultImage = "/images/monster.svg"
+        takeDamage = changes
+        {
+            (root.Status.Wounds) = woundsAfter (Status.Wounds, Status.'Max Wounds', amount - Status.Armour)
+            (root.Status.'Critical Wounds') = criticalsAfter (Status.'Critical Wounds', Status.Wounds, Status.'Max Wounds', amount - Status.Armour, outcome)
+        }
     }
     NPC = table
     {
@@ -651,11 +713,11 @@ creatureTable = ruleset
     {
         description = "Characteristics. Tests roll d100 at or under them."
         tableLayout = layout { columns = 5  size = wide }
-        WS = integer { default = 35  valuedice = npcTest }
+        WS = integer { default = 35  valuedice = npcTest  defend = true }
         BS = integer { default = 35  valuedice = npcTest }
         Str = integer { default = 35  valuedice = npcTest }
         Tgh = integer { default = 35  valuedice = npcTest }
-        Ag = integer { default = 35  valuedice = npcTest }
+        Ag = integer { default = 35  valuedice = npcTest  defend = true }
         Int = integer { default = 30  valuedice = npcTest }
         Per = integer { default = 35  valuedice = npcTest }
         Wil = integer { default = 35  valuedice = npcTest }
@@ -687,6 +749,7 @@ creatureTable = ruleset
             Name = string {}
             Test = integer { default = 40  valuedice = imAsk (creatureTable.Status.Roll, "attack", Damage, 0, 0, [])  action = melee  reach = 2 }
             Damage = integer { default = 5 }
+            'Damage roll' = integer { value = Damage  valuedice = imDamage  visible = none  editable = none }
             Traits = string {}
         }
     }
@@ -700,6 +763,7 @@ creatureTable = ruleset
             Name = string {}
             Test = integer { default = 40  valuedice = imAsk (creatureTable.Status.Roll, "attack", Damage, 0, 0, [])  action = ranged  range = bandMetres (Range) }
             Damage = integer { default = 7 }
+            'Damage roll' = integer { value = Damage  valuedice = imDamage  visible = none  editable = none }
             Range = string { keys = ["Short", "Medium", "Long", "Extreme"] default = "Medium" }
             Mag = integer { default = 0  minvalue = 0  editable = live }
             Traits = string {}
@@ -876,7 +940,7 @@ imAugmetic = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/systems/imperium/augmetic.svg"
+        defaultImage = "/systems/icons/chip.svg"
         filters = [filter { name = "Availability" prefix = "" filter = Stats.Availability }]
         sortedBy = sort { prefix = "" sort = Stats.Availability }
     }
@@ -894,7 +958,7 @@ imTalent = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/spell.svg"
+        defaultImage = "/systems/icons/talent.svg"
         filters = [filter { name = "Source" prefix = "" filter = Stats.Source }]
         sortedBy = sort { prefix = "" sort = Stats.Source }
     }
@@ -911,7 +975,7 @@ imPower = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/spell.svg"
+        defaultImage = "/systems/icons/power.svg"
         filters = [filter { name = "Discipline" prefix = "" filter = Stats.Discipline }]
         sortedBy = sort { prefix = "WR" sort = Stats.'Warp Rating' }
     }
@@ -937,6 +1001,13 @@ imperiumNameSetting = nameSetting
     Patrons = generator { library = "Grimdark imperium" variant = "Imperial" }
     Vehicles = generator { library = "Grimdark imperium" variant = "Voidship" }
     Location = [generator { library = "Grimdark imperium" variant = "Hive world" }, generator { library = "Grimdark imperium" variant = "Order" }]
+}
+
+'Creature sizes take squares on the battlemap' = test
+{
+    sheet = "creatures"
+    given = { NPC = { Size = "Enormous" } }
+    holds = imperiumTokenSize (creatureTable.NPC.Size) == 3 and imperiumTokenSize ("Medium") == 1 and imperiumTokenSize ("Small") == 1 and imperiumTokenSize ("Large") == 2 and imperiumTokenSize ("Monstrous") == 4
 }
 
 ImperiumMaledictum = system
@@ -993,6 +1064,7 @@ ImperiumMaledictum = system
     Talents = imTalent
     Powers = imPower
     secondaryTypes = ["Weapons", "Protection", "Equipment", "Augmetics", "Talents", "Powers"]
+    itemTypes = ["Weapons", "Protection", "Equipment"]
     extraEntityTypes = [entityTypeDescription ("Patrons", "patron", false, "/systems/imperium/patron.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/imperium/vehicle.svg", [])]
     description = "Warhammer 40,000 Roleplay: Imperium Maledictum: agents of an Imperial Patron in the Macharian Sector, with d100 tests and Success Levels, Superiority, influence and the warp"
     initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))

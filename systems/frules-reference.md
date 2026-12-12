@@ -28,6 +28,7 @@ TypeName = constructor { field = value  other = value }
 | Kind | Syntax |
 |---|---|
 | Integer | `3`, `-2`, `+6` |
+| Measure | `30 ft`, `1.5 m`, `2 kg`, `1 hour`, `3 sp` (a number and a unit; see [Units](#units)) |
 | String | `"Fair"` (no escapes, no `"` inside), `"{successes} successes"` (see [Text with values in it](#text-with-values-in-it)) |
 | Bool | `true`, `false` |
 | List | `["a", "b"]`, `[1d20, 1d6]`, `[]` |
@@ -49,8 +50,29 @@ TypeName = constructor { field = value  other = value }
       case "medium" then 2
       else 3
   ```
+
+  A case can list several values, separated by commas. It matches if the value equals any of them:
+
+  ```
+  damageCategory (kind) = switch kind
+      case "Fire", "Cold", "Lightning" then "Elemental"
+      case "Poison" then "Special"
+      else "Physical"
+  ```
+
+  `case nothing` matches a missing value (see [Lists and missing values](#lists-and-missing-values)), such as a field a record doesn't have or the first item of an empty list. It doesn't match `""` or `0`, and it can be listed with other values: `case "None", nothing then 0`.
 - Let: `let total = natural + bonus  degree = degreeOf (total, dc) in toString (total) + degree`. The bindings are written like a table's fields, on one line or their own lines, and `in` ends them. They are seen only inside the `let`, can use each other in any order and can be functions (`let half (n) = n / 2 in half (Max)`). A binding can't refer to itself or be named after a built-in function. "Why is this number" shows the parts by their binding names.
+- Record update: `record with { HP = 10  TemporaryHP = 0 }` is a new record with the fields on the right replacing those of the same name, and any new ones added. The original record is unchanged. A field that is itself a record combines with the old one, as same-named tables do, so `character with { Stats = { Str = 18 } }` keeps the other stats; any other value, a list too, replaces the old one. Fields in the new record see each other's new values, as in a table: if `Half = HP / 2`, then `(x with { HP = 8 }).Half` is 4. A field on the right can read the old record's other fields by name (`x with { HP = Max }`); for the old value of the same field, go through the record (`x with { HP = x.HP + 1 }`), since a field can't refer to itself. Use it to try out "the character after a hit" without changing the sheet: `heal (who, n) = who with { HP = min (who.HP + n, who.MaxHP) }`.
 - Function call: `f (a, b)`. A call with one argument is still `f (x)`.
+- Call through a record: `Combat.attack (2, 15)` calls the function `attack` kept in the record `Combat`. A record of functions works as a module: it keeps related rules under one name, merges like any other record (so an extension can add to it), and can be passed to a function and called through (`use (m, x) = m.double (x)`). Inside the record, its functions and constants see each other by name. Records nest: `Dice.YearZero.push (pool)`.
+
+  ```
+  Combat = {
+      hits (bonus, target) = bonus + 10 >= target
+      attack (bonus, target) = if hits (bonus, target) then "Hit" else "Miss"
+  }
+  Hit = string { value = Combat.attack (Melee, 15) }
+  ```
 - Lambda: `(x)->x.Name`, `(a, b)->a + b`. Parameters always in parentheses.
 - Property access: `expr.field`, works on any record, e.g. `first (list).Name`.
 
@@ -64,7 +86,7 @@ Summary = "{natural + bonus} vs DC {dc}"
 Attack = "Attack {withSign (bonus)}"
 ```
 
-`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`.
+`"{a} vs DC {b}"` means exactly `toString (a) + " vs DC " + toString (b)`, and "Why is this number?" shows the same parts. A missing value is left out. The expression can be anything, including another string (`"{if hurt then "hurt" else "fine"}"`) and line breaks. Write `{{` for a brace in the text itself: `"{{note}"` is the text `{note}`. A `{` that doesn't start a whole expression closed by `}`, such as the one in `"use { here"`, stays in the text as it is, and so does a `{` followed by a quote.
 
 ### Defining functions
 
@@ -96,7 +118,7 @@ weaponDamage ("2d6", magical = true)        // "2d6 slashing magic"
 weaponDamage (magical = true, dice = "1d8") // named, in any order
 ```
 
-A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
+A default is used when the argument is left out or has no value, and it can use earlier parameters: `f (a, b = a * 2)`. A default can't refer to its own parameter. Named arguments work for functions defined in the rules, including those called through a record (`Combat.attack (target = 15)`) and local functions in a `let`, but not for built-in functions. Leaving out an argument that has no default, naming a parameter the function doesn't have, or passing too many arguments still loads, with a warning (see [Warnings](#warnings)).
 
 ### Name resolution
 
@@ -133,6 +155,38 @@ bonus (n, extra) = if has (extra) then n + extra else n
 
 `orElse` keeps `0`, `false` and `""`; only a missing value falls back. Use `nothing` for "no value" in your own functions, not `none`, which means hidden or not editable as an option value.
 
+### Units
+
+A number followed by a unit is a measure: `30 ft`, `1.5 m`, `2 kg`, `10 minutes`. Only a measure may have decimals. Write the unit on the same line, after a space or straight after the number. Inches are `inch` or `inches`, since `in` belongs to `let ... in`.
+
+| Kind | Units |
+|---|---|
+| Length | `inch`, `ft` (`feet`, `foot`), `yd`, `mile` (`mi`), `cm`, `m` (`metres`, `meters`), `km`, and `square` (`squares`), which is the system's `squareSize` in its `distanceUnit` |
+| Weight | `oz`, `lb` (`lbs`, `pounds`), `g`, `kg` |
+| Duration | `second` (`s`, `sec`), `minute` (`min`), `hour` (`h`), `day`, `week` |
+
+Conversions use the figures metric editions of games print: 1 ft = 0.3 m, 1 yd = 0.9 m, 1 inch = 2.5 cm, 1 mile = 1.6 km, 1 lb = 0.5 kg, 1 oz = 30 g. So 30 ft is exactly 9 m.
+
+- `+` and `-` take two measures of the same kind and give the left one's unit: `30 ft + 3 m` is `40 ft`.
+- `*` and `/` by a plain number scale a measure: `5 ft * 3` is `15 ft`. A measure divided by a measure of the same kind is a plain number, rounded down: `90 ft / 5 ft` is `18`.
+- `==`, `<`, `>` and the others compare across units: `30 ft == 9 m` is true.
+- Text plus a measure is text, written in the reader's units: `"Range " + 30 ft`.
+- Anything else is an error that says what is wrong: a length plus a weight ("Can't add 30 ft and 2 kg: a length and a weight."), or a measure plus a plain number ("Can't subtract 5 from 25 ft: 5 has no unit. Write 5 ft."). The sheet shows "Unit error" with the reason, and the checker warns about literals that don't mix and units it doesn't know.
+
+A system declares its own units in its system block, each either a new kind or tied to another unit with `is`:
+
+```
+units = [
+    unit { name = "gp"  kind = "Money" },
+    unit { name = "sp"  is = 0.1 gp },
+    unit { name = "round"  plural = "rounds"  is = 6 seconds }
+]
+```
+
+Built-in functions for measures: `measureIn (text)` reads the first number with a unit in text (`"Range 90 feet"` is `90 ft`; text with no unit gives the plain number, as `numberIn` does), `inUnit (m, "m")` converts, `amountIn (m, "ft")` gives a plain number for older rules, `unitOf (m)` gives the unit as text (`""` for a plain number), and `measures (text)` writes the lengths and weights in a text in the reader's units.
+
+Each user picks the units they see (as the campaign shows them, metric or imperial). Sheets, "Why is this number?" and battlemaps show lengths and weights in those units; durations and the system's own units are shown as written.
+
 ### Warnings
 
 When rules load, a checker looks for mistakes that would otherwise only show as an empty value. It never stops the rules from loading. The rules REPL shows its warnings next to Compile, and the system editor shows them after a save. Each warning gives the file and line where the assignment it is in starts:
@@ -142,6 +196,15 @@ When rules load, a checker looks for mistakes that would otherwise only show as 
 - `` `f` takes 1 argument but is given 2`` and `` `f (a, b, c)` is missing b, c``: a call to a function of the rules with too many arguments, or without arguments that have no default.
 - `` `f` has no parameter `d` ``: a named argument the function doesn't have. Built-in functions take no named arguments.
 - `` `r` has no field `Strength` ``: reading a field that a record written as `{ ... }` doesn't have.
+- `` "Fier" is not one of the keys of `Type`: Physical, Fire, Cold ``: comparing a field that has `keys` with a text that isn't one of them, with `==`, `!=` or a `switch` case. The keys come from the field, from the field type it is made from, or from a list constant such as `keys = damageTypes`. A field type with `keys` is how a system names an enum:
+
+  ```
+  damageType = string { keys = ["Physical", "Fire", "Cold", "Poison"] }
+  Type = damageType { default = "Physical" }
+  resistant (kind) = switch Type case "Fire", "Cold" then true else false
+  ```
+
+  A name that is also defined somewhere without literal keys, a parameter, and names the app binds itself, such as a row's `Key`, aren't checked. An empty text is always allowed.
 
 A name counts as known when it is defined anywhere in the system, so a name from another table is not a warning even where it would have no value.
 
@@ -202,7 +265,7 @@ A roll lambda can return a number, a text, a list of texts (shown joined), or a 
 | `Color` | A colour for the result, which wins over the outcome's |
 | `Push` | A dice value (`[dice], lambda` or `dice {}`). The roll window shows a button that rolls it, for pushing or rerolling. Make its lambda close over what the first roll kept, e.g. the successes so far |
 | `PushLabel` | The button's text, default `"Push"` |
-| `PushSets` | Sheet changes made when the push button is used: a list of `{ Field = "characterTable.Status.Stress"  Value = stress + 1 }`. `Field` is the path from the ruleset's name, with `.realvalue` at the end for slots; `Value` is the new value, worked out when the first roll was made |
+| `PushSets` | Sheet changes made when the push button is used: a `changes` value, such as `PushSets = stressUp (character)` with `stressUp (c) = changes { (root.Status.Stress) = c.Status.Stress + 1 }`, where `root` is the rolling entity. The values are worked out when the first roll is made. A `PushSets` that is `refused (reason)` greys the push button out with the reason. The older form, a list of `{ Field = "characterTable.Status.Stress"  Value = stress + 1 }` with the path from the ruleset's name, still works |
 
 ```
 yzeResult (successes, banes, pushable, toReroll) = {
@@ -265,8 +328,8 @@ A record is written with braces after `=` like a table: `name = { Text = "x"  Ou
 A field with `action` is an action. In a running battle, whoever has the current initiative can click another token and use it on that token. Chat then shows "Bob used Sword on Orc and rolled 14".
 
 - `action = melee` or `action = ranged`. A plain name and a string (`"melee"`) both work, so a function can pass the kind in as a parameter.
-- `reach = <number>`: how far a melee action reaches, in the system's `distanceUnit`. A map in another unit converts it. Without it the target must be next to the user.
-- `range = <number>`: how far a ranged action reaches. Without it there is no limit.
+- `reach = <number>`: how far a melee action reaches, in the system's `distanceUnit`, or a measure such as `reach = 1.5 m`. A map in another unit converts it. Without it the target must be next to the user.
+- `range = <number>`: how far a ranged action reaches, again a plain number in `distanceUnit` or a measure (`range = measureIn (Range)` reads `"90 feet"`). Without it there is no limit.
 - An out-of-reach action is greyed out for players. The gamemaster can still use it.
 - In a list row, the action is named after the row's `Name` and rolls the first rolled field in the row.
 - In a `keyvalues` row with `valueType = custom`, the action is named after the key and rolls the first rolled field. Inside the row, `Key` is the row's key, so the kind can depend on it: `action = if Key == "Firearms" then "ranged" else "melee"`. An `action` that is neither melee nor ranged, such as `""`, makes no action.
@@ -293,14 +356,21 @@ Weapon lists that come from `secondary` have no rolled fields, so each system bu
 
 When an attack is used on a token in a running session, Fudger can carry it through to the target's sheet. The gamemaster gets a pop-up with the roll, a suggested outcome and buttons to confirm it, to let the target defend, or to cancel. After a hit, whoever plays the attacker is asked to roll damage, and the gamemaster applies it. Each step only suggests; the gamemaster decides. A system takes part when the target's `rulesetConfiguration` has `defence` or `takeDamage`; other systems roll attacks as before.
 
-- `defence = <expr>` in `rulesetConfiguration`: a number that answers the attack roll's `ask`, so the attacker is not asked for a difficulty. D&D: `defence = Basics.'Armour Class'`.
+- `defence = <expr>` in `rulesetConfiguration`: the number, as the sheet writes it, that answers the attack roll's last `ask`, so the attacker is not asked for it. A roll with two asks asks only the first. When the attacker can't see it, the question is left unanswered (`answered` is false) and the gamemaster's pop-up judges the roll. It can read `kind` ("melee" or "ranged", or "" when unknown) and `action` (the attack's name) when the number depends on the attack: `defence = if kind == "ranged" then Defences.Dodge else Defences.Parry`. Where each attack goes against its own defence, the attack field names it with `targets = <expr>` (`Attack = integer { ... action = "ranged"  targets = Defense }`), and `defence` reads it as `targets`. D&D: `defence = Basics.'Armour Class'`.
 - `defend = true` on a rolled field makes it a defence. When the gamemaster lets the target defend, whoever plays the target picks one of them and rolls it, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence. It may be an expression: `defend = kind == "melee"`. When a sheet's rules resolve attacks (`takeDamage`) without a fixed `defence`, its meta view has a **Defence** tick on each row: when a sheet has ticks, exactly the ticked rows are its defences; with none, the rules' defences are used.
-- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied.
+- `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied. `refused ("Ghosts can't be hurt by normal weapons")` shows the reason instead, and the damage can't be applied.
+- `damageRolls = [Table.Field, ...]` in the attacker's `rulesetConfiguration`: rolls the attacker chooses from after a hit, when the attack row has no damage of its own. The roll's first `ask` is answered with the relative degree (`Degree`) and any further question is asked as usual. They take precedence over `automaticDamage`, so an extension can bring back rolled damage. Fudge's Combat options lists its Situational, Stunning and Min Mid Max rolls.
 - `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
 - `opposedRolls = true` in `rulesetConfiguration`: attacks on this target and its defences roll without asking for a difficulty, and `combatOutcome` compares the two rolls. Fudge uses it.
 - `automaticDamage = <expr>` in the attacker's `rulesetConfiguration`: the damage of a hit, worked out without a damage roll, from `outcome` and `degree` (the `Degree` of the outcome). The gamemaster sees it ready to apply and can change it. Fudge: `automaticDamage = max (1, degree)`.
-- `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
+- `combatOutcome (attack, defence) = ...` at the top of the system (optional): the suggested outcome. `attack` and `defence` are records with `Text`, `Value`, `Outcome` and `Rolls`; `defence` is `""` when nobody defended. `attack.Against` is the target's `defence`, or `""` when it has none, for judging a roll made without it (descending AC: hit when the AC the roll reaches is at or below `attack.Against`). When the roll had no outcome of its own, the gamemaster's pop-up has already judged it as Value at or over `Against`, and `attack.Judged` is true: judge it yourself where that rule doesn't fit. Return `{ Outcome  Text  Degree }`; `Degree` answers a damage roll's `ask` that has no named levels, like Fudge's "Relative degree". Without it, the attack's own `Outcome` is suggested, and a defence that succeeds at the same level or better (critical, then special or hard, then success) stops it.
 - The damage roll is the attack row's rolled field named like "Damage", else its other rolled field that is not a defence, else dice written in a "Damage" text. When it `ask`s with named levels, the level matching the confirmed outcome is picked.
+- `saveWith = <expr>` on an action field that is not rolled makes it a save, such as a spell that calls for a saving throw: its value is the DC, and `saveWith` names the target's save to roll (D&D: `saveWith = "Dex"`). It is not the `save` option, which says whether a value is kept after the roll. `onSave = "half"` halves the damage on a successful save; without it a successful save takes no damage. When the gamemaster asks for the save, whoever plays the target rolls it with the DC as its difficulty, and the pop-up suggests Failed save or Saved. A failed save goes on like a hit; a save with no damage to roll ends with its chat line.
+- `area = "circle"`, `"cone"`, `"line"` or `"square"` next to `saveWith` gives the save an area, such as Fireball or a dragon's breath; `""` means none. `areaSize` is its size in the system's distance unit: the radius of a circle, the length of a cone or line, the side of a square. `areaWidth` is a line's width. `areaFrom = "self"` starts the area at the caster and `"point"` puts it anywhere within `range`; cones and lines start at the caster unless it says otherwise, circles and squares at a point. An emanation is a circle from self. In a running session the caster places the area on the battlemap, or ticks the targets without one; the damage is rolled once for everyone, and each target saves on its own. D&D: `area = "cone"  areaSize = 15` for Burning Hands. On a rolled attack, such as a grenade, the area works the same way: one attack roll and one damage roll for everyone inside, and each target defends on its own (40k games: `area = "circle"  areaSize = blastOf (special)` for Blast (3)).
+- `hits = true` on an action field that is not rolled makes an attack that always hits, such as Magic Missile: the gamemaster's pop-up suggests Hit, and the attacker rolls damage as after any hit.
+- `spends = <expr>` on an action field is what using it costs in automatic combat, such as a spell slot: a list of `{ Name  Changes }` records, one for each way to pay, where `Changes` is a `changes { }` value applied to the user's own sheet when the attack starts. With one way the cost is paid without asking; with several, the battlemap's action menu lists the action once for each and the target pop-up asks which. `[]` costs nothing. `refused ("No 1st level or higher spell slots left")` greys the action out with the reason, for the gamemaster too. Outside a session or without automatic combat nothing is spent. D&D: `spends = spellSlotsFor (characterTable, spellLevel)` takes a slot of the spell's level, and only when those are used up offers each higher level with a slot left. Don't give the function that builds the row a parameter with a default: that hides the row's fields from the actions.
+- `saves = [Table.Field, ...]` in `rulesetConfiguration`: the rolls the target makes saves with. Each is named after its field, or after the `custom` it is in, so `'Saving throws'.Dex.Modifier` is the save "Dex".
+- When the attack has no damage to roll and no `automaticDamage`, the gamemaster types the damage after a hit.
 
 ```
 rulesetConfiguration =
@@ -363,6 +433,7 @@ Fudge = system
     Armour = armourStats
     description = "Simple Fudge rules"
     secondaryTypes = ["Ranged weapons", "Armour", "Other items"]
+    itemTypes = ["Ranged weapons", "Armour", "Other items"]
     otherLibararyTypes = ["Classes"]
     extraEntityTypes = [entityTypeDescription ("Spaceships", "spaceship", true, "/systems/starwars/spaceship-entity.png", ["ShipWeapons"])]
     initiativeCompare (item1, item2) = compare (item1, item2)
@@ -376,6 +447,7 @@ Fudge = system
 | `characters`, `creatures` | Ruleset for player characters and for creatures (can be the same) |
 | other named fields | A ruleset for each library type, keyed by its name |
 | `secondaryTypes` | Library item types that can be attached to an entity. Names without a ruleset get just name and description. |
+| `itemTypes` | The library types in `secondaryTypes` that are carried things, such as `["Weapons", "Armour", "Gear"]`. Only rows of these types get "Give to…" on a sheet, so spells, talents and moves can't be given away. Lists merge, so an extension that adds an item type lists it in its own `itemTypes`. |
 | `otherLibararyTypes` | Library-only types, not attached to entities (typo is required) |
 | `extraEntityTypes` | Extra top-level entity types, built with `entityTypeDescription` |
 | `initiativeDeck` | Optional. The name of a card deck (ship it in `libraries`). When the gamemaster has added that deck to the session, the encounter's initiative list gets a **Deal initiative** button: the server deals one card to the table for each combatant and posts its name as that combatant's Initiative, replacing any earlier entry so every round can be dealt again. `initiativeCompare` orders the card names. Used by Savage Worlds, Alien and Dragonbane. |
@@ -390,7 +462,8 @@ Fudge = system
 | `description` | Text shown for the system |
 | `distanceUnit` | Optional. The unit `reach`, `range` and other rule distances are written in, e.g. `"ft"`, `"m"`, `"yd"` or `"in"` (inches, for miniatures games). A battlemap in another unit converts them (5 ft = 1.5 m, 1 yd = 0.9 m). |
 | `squareSize` | Optional. How far a square is, in `distanceUnit`, on a map that never had its scale set. Without it such maps are 1 m. |
-| `distanceUnits` | Optional. Makes the unit sheets show distances in a campaign setting, e.g. `["ft", "m"]`. The first is the default. The campaign stores its choice as `distance` in its configuration. |
+| `distanceUnits` | Optional. Extra units, beside imperial and metric, offered in the campaign's Units setting, e.g. `["yd"]`. The campaign stores its choice as `distance` in its configuration. Players can choose their own units in their settings. |
+| `units` | Optional. The system's own units, such as coins or a round of 6 seconds. See [Units](#units). |
 | `campaignRules` | Optional. Rule choices the GM makes once per campaign in its settings, such as how ability scores are set: a list of `campaignRule { name = "Ability scores"  text = "How players set their scores."  options = [{ name = "Standard array"  text = "15, 14, 13, 12, 10 and 8." }, "Point buy"] }`. Options are texts or `{ name  text }`; the first is the default. Rules read the choice with `campaignRule ("Ability scores")`. The campaign stores it as `rule.<name>` in its configuration. Lists merge, so an extension can add rules. |
 | `entityTypeNames` | Optional. What the app calls the standard entity types, e.g. `[entityTypeName ("Creature", "Threat", "Threats")]` with the helper from `common.frules`. |
 | `lowRollsAreLucky` | Optional. Die sizes where a low roll is the lucky one, for the dice log's luck statistics, e.g. `[100]` for a roll-under d100 game or `[20]` where a d20 is rolled under a score. |
@@ -639,11 +712,30 @@ rulesetConfiguration =
 
 `encounterStats = { Level = Hero.Level }` in the same block gives the numbers an entity brings to `encounterDifficulty` (see the system block). It is worked out on each entity's own sheet, like a field's `value`, and should be a record such as `{ XP = creatureXP (Basics.Challenge) }`.
 
+`tokenSize = sizeSquares (Basics.Size)` in the same block gives how many squares wide the entity's token is when it is first put on a battlemap. It is worked out on the entity's own sheet and should be a whole number; it is kept between 1 and 10, and without it a token takes one square. `sizeSquares` from `common.frules` turns Tiny…Gargantuan and Colossal into 1, 2, 3, 4 or 6 squares. The gamemaster can still resize a token on the map.
+
+`movement = Basics.Speed` in the same block is how far the entity moves in one round, and `dash = Basics.Speed * 2` (optional) how far with a double move such as a dash. When a token is selected, has the turn or is being dragged, the battlemap shades the squares it can reach with each, going round walls, windows and closed doors, and the drag label says whether the drop is within the move, the dash or beyond. Each is a measure such as `30 ft` or `9 m`; a plain number is in the system's `distanceUnit`. Text such as a stat block's `"30 ft., fly 60 ft."` is read with `measureIn`. A missing or zero `movement` shows no range, and a `dash` no longer than the move shows no dash band. Systems that declare `movement` get the "Movement range" badge on the Systems page.
+
 `important = [...]` in the same block lists the fields shown in the compact "important only" view (the session sidebar) for entities that have not marked their own. Name tables (`Combat`) or single rows (`Combat.HP`). Pick what matters most in combat, e.g. `rulesetConfiguration = { important = [Combat, Attributes, Conditions] }`. Fields among them that are `editable = live` can be edited in that view.
+
+`kind = <expr>` in the same block names what the entity is, such as a race, ancestry or creature type: `kind = Class.Race`. When the gamemaster makes a token unknown to players on a battlemap, its label starts as this text, so players see "Dwarf" instead of the name. Without it the label starts empty and players see "Unknown".
 
 ### Wizards
 
 `wizards = [...]` in a ruleset's `rulesetConfiguration` gives that entity type step-by-step wizards. Any ruleset can have them: `characters`, `creatures`, extra entity types and library types. A wizard with `creation = true` is offered in the add menu as "Character (wizard)". When the gamemaster adds a blank character, it is marked so that the creation wizard opens for its player the first time the player opens the campaign. A wizard with `available` shows a button in a bar above the sheet for as long as `available` is true, such as a level up wizard.
+
+A wizard can also be opened by a button on the sheet, where a plain button would go but the player has to roll or decide something first, such as a day of rest whose rolled points the player spreads over several scores. Name the wizard in the button with `wizard = dayOfRest` instead of `onClick`, and give the wizard `fromButton = true` so it stays out of the bar above the sheet. The button is greyed out with "Nothing to change now" while the wizard's `available` is false, so a rest wizard should be available only while there is something to heal.
+
+```
+dayOfRest = wizard { name = "Day of rest"  fromButton = true  available = isHurt (characterTable)  steps = [ ... ] }
+characterTable = ruleset
+{
+    rulesetConfiguration = { wizards = [dayOfRest] }
+    Checks = table { 'Day of rest' = button { wizard = dayOfRest  editable = live } }
+}
+```
+
+The wizard still has to be listed in `wizards`.
 
 Write each wizard as its own top-level `wizard { ... }` and list them by name. A top-level value without parameters is worked out once when the rules load, which would turn a list of wizards into plain data.
 
@@ -684,7 +776,7 @@ Every part of a step is an expression on the entity the wizard is filling in, wo
 - `choose = choice { field = Table.Field  options = [...] }` shows the options as cards and sets the field to the chosen one's name. An option is a text or `{ name = ...  text = ... }`.
 - `blocks = [Table, ...]` shows those blocks of the sheet, to edit as on the sheet.
 - `pick = pick { type = "Spells"  options = [...]  count = n }` lets the player tick `count` library items of that secondary type. They are added to the entity, and the step is blocked until exactly `count` of the options are ticked.
-- `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step.
+- `result = [ set { field = Table.Field  value = ... }, ... ]` sets fields when the player leaves the step. `result` can also be a `changes` value (see [Changes](#changes)), such as `result = startingHitpoints (characterTable)`, and a list can mix `set` with changes. A result that is `refused (reason)` blocks the step with that reason, so `if Class.Level > 1 then refused ("Already trained") else changes { ... }` keeps the player on the step.
   A list field can be set too, to a list of records: `set { field = Talents  value = concat (Talents, [{ Name = "Mighty"  Description = "+1 to melee attacks" }]) }` adds a row. Inside a record literal a bare `Table.Field` names the field's definition, not its value, so build the row in a function from parameters, or write `characterTable.Table.Field`.
 - `add = [ items { type = "Gear"  names = [...] }, ... ]` adds those library items when the player leaves the step, unless the entity has an item of that name already.
 - `rolls = [ roll { field = Table.Field  dice = "3d6" }, ... ]` gives the step a Roll button. Pressing it rolls every roll of the step at once, sets each field, and shows the dice and the result next to the field's name. The step is blocked until it is rolled. Each `roll` has:
@@ -804,11 +896,23 @@ skill (base) = custom
 Skills = table { Climb = skill (20)  Dodge = skill (Characteristics.DEX.Value / 2) }
 ```
 
-Arguments are worked out where the field ends up, so they can refer to the sheet. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls.
+Arguments are worked out where the field ends up, so they can refer to the sheet. A template's parameters can have defaults and be named, as for any function: with `skill (base, extra = 5) = custom { … }`, `Climb = skill (20)` and `Swim = skill (extra = 2, base = 10)` are both fields. Only a call that is a field's whole value is expanded; calls inside expressions stay ordinary function calls.
 
 A template's `description` can be built from its parameters by adding texts, as in `named (what) = integer { description = "How good you are at " + what }`; it must still come out as plain text once the arguments are filled in.
 
 A top-level field without parameters works as a type too, for any field type: `die = string { default = "d6"  keys = ["d4", "d6", "d8"] }` and then `Damage = die { default = "d8" }`. The field's own options come first, and the template's fill in the rest.
+
+Such a type's limits also apply to values that aren't fields. `clamp (type, x)` moves the number `x` into the type's `minvalue` and `maxvalue`, and `fits (type, x)` says whether it is already inside them; for a type with `keys`, `fits` says whether `x` is one of them. A limit the type doesn't set doesn't limit. One type can then keep a whole system's wound tracks, results and changes in range:
+
+```
+hitpoints = integer { minvalue = 0  maxvalue = 100 }
+Current = hitpoints { default = 10  editable = live }
+heal (c, n) = changes { (root.Hitpoints.Current) = clamp (hitpoints, c.Hitpoints.Current + n) }
+die = string { default = "d6"  keys = ["d4", "d6", "d8"] }
+Valid = bool { value = fits (die, Damage) }
+```
+
+A field works as the type too: `clamp (Hitpoints.Current, x)` uses the limits written on that field. A system that defines its own `clamp` or `fits` keeps it, and it is used instead.
 
 ### Your own section types
 
@@ -829,13 +933,14 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | Type | Options |
 |---|---|
 | `integer` | `default`, `minvalue`, `maxvalue`, `value` (computed, read-only), `valuedice` (a stored number with `editable = live` shows its input with a Roll button next to it), `render` (text shown instead of the number; the editor then shows −/+ buttons around it), `step` (how much each −/+ click changes the stored number, default 1) |
+| `measure` | A number with a unit. `unit` (the field's own unit, such as `"ft"`), `default` and `value` (plain numbers are in `unit`, or give a measure), `description`. Shown in the reader's units; the player can type `9` (in the shown unit) or `30 ft`. A stored plain number from an older `integer` field is read in `unit`. Example: `Speed = measure { unit = "ft"  value = raceSpeed (Race)  editable = none }` |
 | `modifier` | Like `integer`, shown with a sign (`+2`), or as its `render` text (Fate shows `render = ladder (Fight)` as "Good +3") |
 | `string` | `default`, `multiline = true`, `keys = [...]` (dropdown), `bonus` |
 | `bool` | `default` (unset reads as `false`), `radiogroup = "name"` (bools sharing a group act as radio buttons) |
 | `selector` | A slider with one position per option. `options = [...]` (the stored text, read with `==`), `default` (an option; unset reads as this), `labels = [...]` (shown text; the first and last sit at the slider ends), `colors = [...]` (`"red"`, `"white"`, `"green"`, `"blue"` or `""`), `hold = [...]` (`"Shift"`, `"Ctrl"`, `"Alt"` or `""`: holding that key picks the option while held). When the selected option is not the default, every dice roll whose dice change because of it is shown in that option's color. Usually `editable = live` and `save = nosave`. Example: `Roll = selector { options = ["Disadvantage", "Normal", "Advantage"] labels = ["Dis", "Normal", "Adv"] colors = ["red", "white", "green"] hold = ["Ctrl", "", "Shift"] default = "Normal" editable = live save = nosave }`, then `if char.Basics.Roll == "Advantage" then ...` |
 | `slots` | Checkboxes. `number` (how many), `value` (computed fill), `labels = [...]` (a label under each box, e.g. harm levels), `allowedchange = increase` or `increaseAndClear`, `overflow = allow`, `overflowValue` (what spills into the next track). The stored count is `Name.realvalue`. |
 | `clock` | A progress clock: a circle of `segments` (or `number`) parts. Each click fills one, and Clear empties it. Stored and read like slots (`Name.realvalue`), and it takes the same options, including `indicator`. |
-| `button` | `onClick = changes { (root.Table.Field) = expr ... }`, or any expression that gives changes, such as `onClick = longRest (characterTable)`. See [Changes](#changes). The button is shown greyed out, with the reason on hover, when there is nothing to change or the changes can't be used. |
+| `button` | `onClick = changes { (root.Table.Field) = expr ... }`, or any expression that gives changes, such as `onClick = longRest (characterTable)`. See [Changes](#changes). The button is shown greyed out, with the reason on hover, when there is nothing to change or the changes can't be used. Or `wizard = dayOfRest`, naming a top-level wizard, for a button that has to roll or ask the player first: it opens that wizard (see [Wizards](#wizards)). Give a button `onClick` or `wizard`, not both. |
 
 ### Options on any section or field
 
@@ -846,9 +951,27 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `tableLayout = layout { }` | `columns` (1 to 5), `rowTitle = hidden`, `size = wide` |
 | `singular` | Label for one entry, used on add buttons |
 | `description` | Hover text on the field's or section's name, e.g. `description = "Raw physical power."`. One short sentence, in our own words. |
+| `checks` | Rules the section or field must keep, as a list of `check { holds = …  message = "…" }`. See [Checks](#checks). |
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
 
 `default` and `value` can reference other fields, e.g. `default = Max`.
+
+### Checks
+
+A check is a rule the sheet must keep that relates several fields, with the message to give when it doesn't: mana at most its maximum, at most two stances ticked, stress no higher than the trauma threshold. Put `checks` on any table, `custom` group, field, field type or ruleset, or on the `custom` row type of a `keyvalues` or `list` section, where every row is checked:
+
+```
+Mana = table
+{
+    Current = integer { default = 0  editable = live }
+    Maximum = integer { value = Attributes.Will * 2 }
+    checks = [ check { holds = Current >= 0 and Current <= Maximum  message = "Mana must be between 0 and the maximum" } ]
+}
+```
+
+- **Where names are looked up.** `holds` is worked out like a field in the place the check is written, so a check on a table reads that table's fields by name, and a check on a ruleset can reach every table (`Mana.Current + Stress.Level <= 10`). A check in a field type applies to every field made from it.
+- **The gamemaster sees what fails.** Above the sheet, the gamemaster gets a list of the checks the sheet breaks, with their messages. Players don't see it. A check that can't be worked out is listed too, with why.
+- **Changes are refused.** A button, or the system's `takeDamage`, whose changes would break a check that holds now is greyed out with the check's message, and nothing is applied. A check that already fails doesn't stop other changes, so a sheet that breaks a rule can still be fixed one step at a time. Editing a field by hand isn't stopped; the gamemaster sees the warning instead.
 
 ## Changes
 
@@ -872,6 +995,7 @@ recoverHitpoints (character) = changes
 - **Conditional changes.** Leave changes out with `if` (`else` is required, so give `changes {}`), or drop some with `filter`.
 - **Composition.** `combine (a, b, ...)` joins changes into one, in order. It also joins lists of changes, so `combine ([a, b])` is the same as `combine (a, b)`. If anything it joins can't be worked out, the whole result can't be either.
 - **The same field twice.** When two changes set the same field, the later one wins: a later line in a block, or a later argument to `combine`. This is the only place where order matters, so `combine (defaults (c), overrides (c))` puts the exceptions last.
+- **Refusing.** `refused ("You can't rest in combat")` is a change that applies nothing and says why. A button whose changes are refused is greyed out with the reason on hover, and `combine` with a refusal is refused, so one rule can stop a whole rest: `longRest (c) = if c.Combat.InCombat then refused ("You can't rest in combat") else combine (recoverHitpoints (c), recoverSpells (c))`. The same holds for a wizard step's `result`, a roll's `PushSets` and the system's `takeDamage`, where the gamemaster sees the reason instead of applying the damage. A refusal is a `{ Refused = "reason" }` record in the list, so `count` includes it.
 - **Errors.** A button won't apply changes that can't be used, and says why on hover: a target without `root.`, a table or field the sheet doesn't have, a value that isn't a number, text or true/false, or a right-hand side that fails. Nothing is stored then. A line like `x = 1` inside `changes` isn't a change, and is an error.
 
 Fudge's Heal moves every wound one step down, and does nothing when there are none:
@@ -998,6 +1122,6 @@ The rules REPL can show how a compiled system's fields and definitions depend on
 | `:reads characterTable.Stats.DexMod` | The fields and definitions the field's formulas name: its `value`, `default`, `visible` and other options, buttons' `onClick`, and the fields a function reads when the field passes it the sheet, as in `heal (characterTable)`. |
 | `:dependents characterTable.Stats.Dex` | Everything that depends on the field, directly or through other fields and functions. A table's dependents include those of its fields. |
 | `:cycles` | Fields whose `value`s depend on each other in a circle, such as `A = integer { value = B + 1 }` and `B = integer { value = A + 1 }`. None of them can be worked out. A function that calls itself is not a cycle, and neither is a field whose `visible` reads a field that reads it back. |
-| `:unused` | Top-level definitions that nothing reachable from the system block (or a [test](#tests)) uses: leftover helpers, or a name spelt differently where it is used. Helpers from an included file such as `common.frules` show here when the system doesn't use them. |
+| `:unused` | What nothing in the system uses or names, each with its line: functions and definitions that nothing reachable from the system block (or a [test](#tests)) uses, hidden fields (`visible = none`) that nothing reads, writes or names, and library types in the system block that `secondaryTypes`, `otherLibararyTypes` and `extraEntityTypes` never list. Leftover helpers show here, or a name spelt differently where it is used. Names the app reads by convention, such as `combatOutcome` or an `Initiative` field, and hidden fields with options the app reads, such as `indicator`, are never listed. Helpers from `common.frules` and `names/` are left out. |
 
 Names are full paths from the top level, with quotes around names with spaces: `characterTable.'Ability scores'.Dex`. The analysis reads the formulas, not a sheet, so it can't follow a name built from text, such as a field looked up with `valueAt`.

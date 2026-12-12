@@ -27,5 +27,7 @@ A character with all three of a kind marked who takes more is **broken** physica
 - Without a weapon, fight unarmed with Close combat for 1 damage; the sheet always lists an Unarmed attack.
 - Vaesen are not fought like people: most can only be defeated by finding their **weakness** in the investigation. They act by drawing from their own list of attacks and use **Might** for rolls. Encountering one forces a fear roll (Logic + Vigilance or Empathy) or a mental condition.
 
+In a session, the gamemaster confirms the hit from the attack's successes. A hit deals the weapon's damage plus one for each extra success; the target's armour comes off, and each point left ticks the next physical condition (Exhausted, Battered, Wounded, then Physically broken), or adds to a vaesen's Conditions.
+
 ## Between mysteries
 At the castle characters heal, upgrade the Society's headquarters and gain experience for what they learned.

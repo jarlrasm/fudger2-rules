@@ -22,6 +22,7 @@ Everyone starts with 3 Style points. Award one when a player acts on the charact
 - Maneuvers: full defense (+4 Defense, no attack), all-out attack (+2 attack, lose Dexterity from Defense), charge (+2 melee after moving, lose Dexterity from Defense), aim (+2 next shot), burst (+1) or full auto (+3) for automatic weapons, called shot at a weak spot (minus the target's Defense rating, but each success is damage).
 - Damage over Stun from one attack stuns (lose the next action); over twice Stun knocks the target out for a minute per extra point.
 - Below 0 Health the character is out of the fight; at -5 from lethal damage, dead. Mooks can simply die at 0.
+- In a session, attacks roll without asking for Defense successes and the gamemaster lets the target roll its Defense; each attack success over the Defense successes is damage, ready to apply as lethal or nonlethal by the weapon (an undefended attack loses the target's Passive Defense by hand), and a hit over the target's Stun marks it Stunned.
 
 ## Healing
 

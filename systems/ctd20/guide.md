@@ -29,6 +29,7 @@ A cantrip joins an **Art** (what is done: Chicanery, Primal, Sovereign, Wayfare.
 - **Soak**: Stamina plus armor, difficulty 6.
 - **Real and chimerical damage**: real weapons fill the Real track; chimerical weapons and beasts fill the Chimerical track. A changeling chimerically incapacitated falls unconscious and may forget her fae self for a while, but doesn't die. Calling upon the **Wyrd** (tick Wyrd) makes chimerical wounds real for the scene. Cold iron does aggravated damage to fae.
 - **Healing**: Heal chimerical mends a chimerical level; Rest a day heals a real level that isn't aggravated and clears the chimerical track.
+- **In a session**: the gamemaster can let the target defend with a dodge (Athletics), block (Brawl) or parry (Melee) roll, a creature or chimera with any of its dice pools; its successes take off the attack's, and each attack success left past the first adds a damage die. Damage rolls say whether they are chimerical and bashing, lethal or aggravated (cold iron). The target rolls Soak, the gamemaster takes its successes off and applies the rest to the Real or Chimerical track by that kind.
 
 ## Other sheets
 Creatures (mortals, Dauntain, Thallain, other fae) have dice pools, Glamour, Banality, Willpower, soak and both health tracks. **Chimera** are creatures of the Dreaming with pools, chimerical health and Redes (powers with a Glamour cost). **Freeholds** record the lord, the balefire, its Glamour, holdings and residents. Library items: Weapons (real or chimerical), Cantrips, Treasures (Treasures, trifles and dross).

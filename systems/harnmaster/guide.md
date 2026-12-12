@@ -21,6 +21,7 @@ Gritty medieval fantasy on the island of Hârn. Characters are fragile, combat i
   - **D\*n**: in a counterstrike, the defender hits back with n d6 plus their weapon's impact.
   - **Block**, **Miss**: no harm. **DTA**: the defender gets a free extra action. **Fumble** or **Stumble**: the fighter rolls DEX or AGL or drops the weapon or falls.
 - **Missiles** use their own table: Block, Dodge or Ignore; CF is a wild shot.
+- **On the battlemap** the attacker picks the defender's result in the attack roll as usual; a hit's impact is the damage. The gamemaster applies it: armour for the struck location and aspect comes off, and the injury level (1 to 5) goes to **New injuries** on a character (write it in the Injuries list later) or to a creature's universal penalty.
 - **Aiming** high or low changes the location and costs EML; the GM rolls the location then.
 
 ## Injury

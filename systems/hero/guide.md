@@ -15,6 +15,7 @@ A turn has 12 segments. SPD decides in which segments a character acts (the *Pha
 - **Killing damage** (blades, bullets, claws, marked *K*): the total is BODY; STUN is BODY times 1d3.
 - Subtract the matching defense from each: PD for physical, ED for energy. Against killing damage only **resistant** defenses (rPD, rED) stop BODY.
 - Losing more STUN than CON in one hit **stuns**: the character loses their next phase. At 0 STUN they are knocked out; below 0 BODY they are dying, and at negative BODY equal to their starting BODY they are dead.
+- In a session, an attack on a token is judged against the target's **DCV** without asking for it. The gamemaster confirms the hit, the attacker rolls damage, and applying it takes PD from the STUN and BODY of normal damage, rPD from the BODY of killing damage (ED and rED when the damage text says energy), and ticks **Stunned** when more STUN than CON got through.
 - A **Recovery** (spending a phase, or after segment 12) regains REC in STUN and END. The sheet's *Recovery* and *Full rest* buttons do that.
 
 ## Endurance

@@ -23,6 +23,7 @@ Camp stops the grind. Roll camp events, then spend checks to recover, memorize s
 
 ## Conflicts
 Fights, chases, arguments, tricks and bargains are conflicts: kill, capture, drive off, flee or pursue, convince, convince a crowd, trick, negotiate, abjure. The team's captain rolls the conflict's skill; successes plus the ability (Health or Will) are the team's **disposition**, shared out among its members. Each side scripts three actions a round, revealed one at a time: Attack against Defend is a versus test, Defend restores disposition, Feint beats Attack, Maneuver gains position or impedes. Weapons add dice or successes to some actions; armor takes off a success. A side at 0 disposition loses; the winner pays a compromise for the disposition it lost. The side with more **Might** has the upper hand in kill and capture conflicts. Monsters roll their Nature for everything.
+- In a session, an attack on a token is the Attack action and rolls without an obstacle. The GM can let the target Defend with Nature, Will or Health (a monster's Nature): the successes over the defence come off the target's Disposition. An attack nobody defends against takes off all its successes. Add or take off successes for weapons and armor first.
 
 ## Inventory
 Every item takes slots: head 1, neck 1, hands worn 2, hands carried 2, torso 3, belt 3, feet 1, and the pack (6 in a backpack, 3 in a satchel). The Load row adds up each place; an overloaded place shows on the map token.

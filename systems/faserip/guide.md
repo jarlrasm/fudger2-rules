@@ -56,6 +56,7 @@ The seven abilities are Fighting, Agility, Strength, Endurance, Reason, Intuitio
   - Slam: white is a grand slam (knocked back several areas), green knocks back one area, yellow staggers.
   - Kill: white starts Endurance loss. So does green, if the attack was edged or shooting.
 - **Defence:** Dodge (Agility), Evade (Fighting), Block (Strength) and Catch (Agility) are in Battle effects. A dodge's colour gives the column shift on attacks against the hero that round.
+- In a session, the gamemaster can ask the target to **Dodge**, **Evade** or **Block**; an evasion stops the attack, and the colours of a dodge or block are shown for the gamemaster to shift by hand. The damage in the attack's text is ready to apply without a damage roll, and it loses the target's Body armor before it comes off **Health** (not below 0).
 - **Health and dying:**
   - At 0 Health the hero is unconscious.
   - Endurance loss costs one Endurance rank a round. Note it in Endurance lost, which also lowers the Endurance column. Below Shift 0 the hero dies. First aid stops the loss.

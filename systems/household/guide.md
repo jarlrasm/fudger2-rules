@@ -28,6 +28,7 @@ Household is a fairy tale of manners and danger. The players are littlings, the 
 
 - There is no initiative order. On the Action turn every littling acts; on the Reaction turn each opponent rolls its numbered die and does the matching line of its Action Table, and the littlings roll against its Difficulty to avoid it. Whoever strikes first decides which turn comes first in round one. The tracker puts littlings first.
 - Opponents don't roll pools. Threat (one to five spiders) says how dangerous one is: one spider is a Basic Opponent, more a Critical Opponent. A littling's successful attack fills its Stress boxes, more for higher sets; when they are full it is beaten. Crucial boxes trigger something in the encounter when its Stress reaches them.
+- In a session, a littling's attack on a token resolves without a difficulty from the opponent's sheet: a failure misses, a hit fills as many of the opponent's Stress boxes as the roll's Basic Successes (a Critical set counts 3), which the Narrator can change. An opponent's Roll Action on a littling hits unless the littling avoids it with a skill roll against the Difficulty, and then adds 1 Stress, or what the action says.
 - Brawls are fought with War + Fight and rarely end in death. Duels can be with blades or words. Chases and long tasks add up Successes over several rolls.
 
 ## Contracts and Terrible Terrible Things

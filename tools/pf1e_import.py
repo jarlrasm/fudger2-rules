@@ -276,6 +276,166 @@ def creatures(db):
         })
 
 
+SKILLS = ["Acrobatics", "Appraise", "Bluff", "Climb", "Craft", "Diplomacy", "Disable Device", "Disguise", "Escape Artist", "Fly",
+          "Handle Animal", "Heal", "Intimidate", "Knowledge arcana", "Knowledge dungeoneering", "Knowledge engineering",
+          "Knowledge geography", "Knowledge history", "Knowledge local", "Knowledge nature", "Knowledge nobility",
+          "Knowledge planes", "Knowledge religion", "Linguistics", "Perception", "Perform", "Profession", "Ride", "Sense Motive",
+          "Sleight of Hand", "Spellcraft", "Stealth", "Survival", "Swim", "Use Magic Device"]
+ALIGNMENTS = [("LG", "lawful good"), ("NG", "neutral good"), ("CG", "chaotic good"), ("LN", "lawful neutral"), ("N", "neutral"),
+              ("CN", "chaotic neutral"), ("LE", "lawful evil"), ("NE", "neutral evil"), ("CE", "chaotic evil")]
+RACE_NAMES = {"Humans": "Human", "Dwarves": "Dwarf", "Elves": "Elf", "Gnomes": "Gnome", "Half-Elves": "Half-elf",
+              "Half-Orcs": "Half-orc", "Halflings": "Halfling"}
+CASTERS = {
+    "Bard": ("Spontaneous", "Cha", "Bard", "Level"),
+    "Cleric": ("Prepared", "Wis", "Cleric", "Level"),
+    "Druid": ("Prepared", "Wis", "Druid", "Level"),
+    "Paladin": ("Prepared", "Cha", "Paladin", "Level minus 3"),
+    "Ranger": ("Prepared", "Wis", "Ranger", "Level minus 3"),
+    "Sorcerer": ("Spontaneous", "Cha", "Sorcerer", "Level"),
+    "Wizard": ("Spellbook", "Int", "Wizard", "Level"),
+}
+
+
+def sheet_skills(listing):
+    """The sheet's skill names for a class skill sentence such as "Climb (Str), Knowledge (arcana) (Int), and Swim (Str)"."""
+    result = []
+    for part in re.split(r",\s*(?:and\s+)?|\s+and\s+", plain(listing).rstrip(". ")):
+        part = re.sub(r"\s*\((Str|Dex|Con|Int|Wis|Cha)\)$", "", part.strip())
+        if part.startswith("Knowledge (all"):
+            result += [s for s in SKILLS if s.startswith("Knowledge")]
+            continue
+        knowledge = re.match(r"Knowledge \((.*)\)", part)
+        if knowledge:
+            part = "Knowledge " + knowledge.group(1)
+        if part in SKILLS and part not in result:
+            result.append(part)
+    return result
+
+
+def alignment_codes(alignment):
+    words = plain(alignment).lower().rstrip(".")
+    if words == "any nonlawful":
+        return [c for c, _ in ALIGNMENTS if not c.startswith("L")]
+    if words == "any lawful":
+        return [c for c, _ in ALIGNMENTS if c.startswith("L")]
+    if words == "any neutral":
+        return [c for c, _ in ALIGNMENTS if "N" in c]
+    if words.startswith("any") or "within one step" in words:
+        return [c for c, _ in ALIGNMENTS]
+    named = [n.strip() for n in re.split(r",\s*(?:or\s+)?|\s+or\s+", words)]
+    return [c for c, n in ALIGNMENTS if n in named]
+
+
+def feature_text(fragment):
+    """The features of a class table cell as "First, Second", with commas inside brackets made "and"."""
+    value = re.sub(r",(?=\S)", ", ", plain(fragment).replace("*", ""))
+    value = re.sub(r"\(([^)]*)\)", lambda m: "(" + m.group(1).replace(", ", " and ") + ")", value)
+    return ", ".join(part[:1].upper() + part[1:] for part in value.split(", ") if part)
+
+
+def numbers(cells):
+    values = []
+    for c in cells:
+        value = plain(c)
+        values.append("x" if value in ("", "-") else str(sum(int(n) for n in re.findall(r"\d+", value))))
+    return ",".join(values)
+
+
+def level_rows(db, section_id):
+    return [cells for cells in table_rows(db, section_id)
+            if len(cells) > 1 and re.match(r"\d+(st|nd|rd|th)$", plain(cells[0])) and re.match(r"\+?\d+(/|$)", plain(cells[1]))]
+
+
+def classes(db):
+    for class_id, name, body in db.execute("select section_id, name, body from sections where type = 'class' and subtype = 'core'"):
+        alignment, hit_die = db.execute("select alignment, hit_die from class_details where section_id = ?", (class_id,)).fetchone()
+        parts = {child_name: child for _, kind, child_name, child in descendants(db, class_id) if kind != "table"}
+        tables = {child_name: section_id for section_id, kind, child_name, _ in descendants(db, class_id) if kind == "table" and child_name}
+        rows = level_rows(db, tables[f"Table: {name}"])
+        header = next(cells for cells in table_rows(db, tables[f"Table: {name}"]) if plain(cells[0]) in ("0", "1st"))
+        top = [int(re.match(r"\+?(\d+)", plain(c)).group(1)) for c in rows[19][1:5]]
+        spell_start = 6 if len(rows[0]) > 6 and name in CASTERS else None
+        per_day = ""
+        if spell_start is not None:
+            offset = 0 if plain(header[0]) == "0" else 1
+            per_day = "; ".join(f"{level}: " + ",".join((["x"] if offset else []) + numbers(cells[spell_start:]).split(",")) for level, cells in enumerate(rows, 1))
+        known = ""
+        if f"Table: {name} Spells Known" in tables:
+            known = "; ".join(f"{level}: {numbers(cells[1:])}" for level, cells in enumerate(level_rows(db, tables[f'Table: {name} Spells Known']), 1))
+        wealth_table = next(t for t, kind, _, b in descendants(db, class_id) if kind == "table" and "Starting Wealth" in (b or ""))
+        wealth = [plain(c) for c in list(table_rows(db, wealth_table))[-1]]
+        gold = re.match(r"(\d+d\d+)(?: x (\d+))?", wealth[1])
+        casting, ability, spell_list, caster_level = CASTERS.get(name, ("", "", "", ""))
+        yield entity("Classes", name, full_text(db, class_id, body, skip=("Starting Wealth",)), "pf1Class", {"Stats": {
+            "Hit die": int(hit_die.lstrip("d")),
+            "Skill points": int(re.match(r"(\d+)", plain(parts["Skill Ranks per Level"])).group(1)),
+            "Class skills": ", ".join(sheet_skills(re.sub(r"^.*?class skills are ", "", plain(parts["Class Skills"])))),
+            "Attack": {20: "Good", 15: "Average", 10: "Poor"}[top[0]],
+            "Good saves": ", ".join(s for s, v in zip(["Fortitude", "Reflex", "Will"], top[1:]) if v == 12),
+            "Alignment": plain(alignment),
+            "Alignments": ", ".join(alignment_codes(alignment)),
+            "Proficiencies": plain(parts["Weapon and Armor Proficiency"]),
+            "Features": "; ".join(f"{level}: {feature_text(cells[5])}" for level, cells in enumerate(rows, 1)),
+            "Bonus feat levels": ", ".join(str(level) for level, cells in enumerate(rows, 1) if "bonus feat" in plain(cells[5]).lower()),
+            "Casting": casting,
+            "Casting ability": ability,
+            "Spell list": spell_list,
+            "Caster level": caster_level,
+            "Spells per day": per_day,
+            "Spells known": known,
+            "Starting gold": gold.group(1),
+            "Gold times": int(gold.group(2) or 1),
+        }})
+
+
+def races(db):
+    for race_id, heading in db.execute("select section_id, name from sections where type = 'race'"):
+        name = RACE_NAMES[heading]
+        traits = [(n, d or "", text(b)) for _, kind, n, d, b in
+                  [(s, k, n, *db.execute("select description, body from sections where section_id = ?", (s,)).fetchone()) for s, k, n, _ in descendants(db, race_id)]
+                  if kind == "racial_trait"]
+        found = {n: (d, b) for n, d, b in traits}
+        adjust = {a: 0 for a in ["Str", "Dex", "Con", "Int", "Wis", "Cha"]}
+        attributes = found["Attributes"][0].replace("–", "-")
+        for sign, amount, ability in re.findall(r"([+-])(\d) (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)", attributes):
+            adjust[ability[:3]] = int(amount) * (1 if sign == "+" else -1)
+        any_bonus = re.match(r"\+(\d) to One Ability Score", attributes)
+        joined = " ".join(b for _, _, b in traits)
+        languages = re.search(r"begin play speaking (.*?)\. .*?(?:choose from the following: (.*?)\.|choose any languages)", found["Languages"][1])
+        yield entity("Races", name, "\n".join(f"- **{n}**" + (f" ({d})" if d else "") + f": {b}" for n, d, b in traits), "pf1Race", {"Stats": {
+            **adjust,
+            "Any bonus": int(any_bonus.group(1)) if any_bonus else 0,
+            "Size": "Small" if "Small" in found else "Medium",
+            "Speed": int(re.search(r"base speed of (\d+) feet", joined).group(1)),
+            "Bonus feats": 1 if "Bonus Feat" in found or "Adaptability" in found else 0,
+            "Bonus skill points": 1 if "Skilled" in found else 0,
+            "Languages": languages.group(1).replace(", and ", ", ").replace(" and ", ", "),
+            "Bonus languages": (languages.group(2) or "Any").replace(", and ", ", ").replace(" and ", ", "),
+        }})
+
+
+def with_requirements(entities):
+    """Prerequisites a wizard can check: ability scores, base attack bonus and other feats of the library."""
+    names = {e["name"].lower(): e["name"] for e in entities if e["type"] == "Feats"}
+    for e in entities:
+        if e["type"] != "Feats":
+            continue
+        stats = e["rulesets"][0]["implementation"]["pf1Feat"]["Stats"]
+        unconditional = re.sub(r"\s*\(.*?\)", "", stats["Prerequisites"])
+        scores = re.findall(r"\b(Str|Dex|Con|Int|Wis|Cha) (\d+)", unconditional)
+        attack = re.search(r"base attack bonus \+(\d+)", unconditional, re.I)
+        feats = []
+        for part in re.split(r",\s*|;\s*", stats["Prerequisites"]):
+            part = part.strip().rstrip(".").lower()
+            found = names.get(part) or names.get(re.sub(r"\s*\(.*?\)", "", part))
+            if found and found != e["name"] and found not in feats:
+                feats.append(found)
+        stats["Required scores"] = ", ".join(f"{a} {n}" for a, n in scores)
+        stats["Required BAB"] = int(attack.group(1)) if attack else 0
+        stats["Required feats"] = ", ".join(feats)
+    return entities
+
+
 def unique(entities):
     seen, result = set(), []
     for e in entities:
@@ -290,12 +450,13 @@ equipment = sqlite3.connect(RAW / "book-ue.db")
 bestiaries = [sqlite3.connect(RAW / f"book-b{n}.db") for n in range(1, 5)]
 entities = unique([
     *weapons(core), *armor(core), *items(core), *items(equipment), *spells(core), *feats(core),
-    *(creature for bestiary in bestiaries for creature in creatures(bestiary)),
+    *(creature for bestiary in bestiaries for creature in creatures(bestiary)), *classes(core), *races(core),
 ])
+entities = with_requirements(entities)
 entities.sort(key=lambda e: (e["type"], e["name"]))
 library = {
     "name": "Pathfinder 1e core (OGL)",
-    "description": "Weapons, armor, magic items, spells and feats from the Pathfinder Roleplaying Game Core Rulebook, magic items from Ultimate Equipment and monsters from Bestiaries 1 to 4, Open Game Content under the Open Game License v1.0a. Converted from PSRD-Data (https://github.com/devonjones/PSRD-Data). See the LICENSE file next to this library.",
+    "description": "Weapons, armor, magic items, spells, feats, classes and races from the Pathfinder Roleplaying Game Core Rulebook, magic items from Ultimate Equipment and monsters from Bestiaries 1 to 4, Open Game Content under the Open Game License v1.0a. Converted from PSRD-Data (https://github.com/devonjones/PSRD-Data). See the LICENSE file next to this library.",
     "url": "/systems/pf1e/pf1e.json",
     "gamemaster": "",
     "entities": entities,

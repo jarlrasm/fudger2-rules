@@ -24,6 +24,7 @@ Each hero has two **principles** with a Green ability for overcoming, and minor 
 ## Opposition
 - **Minions** are one die, d4 to d12, rolled for any action. Attacked, they roll the die as a save against the damage: lower and the minion is gone; equal or higher and the die shrinks a size (a d4 is then gone).
 - **Lieutenants** are one die too, but tougher: a failed save shrinks the die, a made save does nothing, and damage of twice the die size or more defeats them outright.
+- In a session, an Attack roll hits and its effect is the damage, ready to apply without a damage roll: heroes and villains lose it less their **Defense** from **Health** (not below 0). Against a minion or lieutenant, the gamemaster asks it to defend with its **Save** (entering the damage): a failed save is suggested as a critical hit, which defeats it, a reduced one as a hit, which steps its die down, and a lieutenant's made save stops the attack.
 - **Villains** are built like heroes, with health, zones, powers, qualities and abilities by zone, and may bring minion forms.
 - The **environment** takes a turn each round with the die of the scene's zone and its actions by zone.
 

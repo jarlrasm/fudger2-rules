@@ -23,6 +23,7 @@ Edge is an attribute; Edge Points are spent and come back when the GM says (ofte
 2. **Damage:** weapon DV + the attacker's net hits. If the modified DV is less than the target's armor after AP, Physical damage becomes Stun.
 3. **Damage Resistance:** Body + Armor (armor less AP). It asks the AP and the modified DV and says how many boxes to mark.
 4. Full Stun monitor: unconscious, and more stun spills into Physical. Full Physical: down and dying; overflow boxes up to Body, past that, death.
+5. In a session, attacks and Defense roll without a threshold and the gamemaster can let the target defend with Defense or Full Defense; the weapon's DV (carried in the attack roll) plus net hits is the damage, ready to apply less the hits of the target's Damage Resistance roll, onto the Stun monitor for S damage (overflowing to Physical) and otherwise Physical (the gamemaster turns it to Stun when the modified DV is below the armor); a grunt fills its one Condition Monitor.
 
 ## Magic, Matrix and rigging
 - **Spellcasting** + Magic, asking the Force (the limit). Resist Drain with Willpower + Logic (hermetic) or Charisma (shaman); Drain is Stun unless the hits beat Magic. Spirits are their own entity type: pick type and Force and the sheet works out attributes; Services are tracked.

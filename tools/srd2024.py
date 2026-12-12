@@ -85,6 +85,26 @@ def saving_throw(description):
     return found[0] if len(found) == 1 else ("Several" if found else "")
 
 
+DAMAGE = re.compile(r"\b(\d+)d(\d+)\b(?: ?\+ ?(\d+))?(?: plus (?:your |the )?[a-z' ]+?)? ?([A-Z][a-z]+)? damage")
+
+
+def spell_damage(description):
+    """The spell's first damage dice, bonus and type, such as "1d10 Fire" or "1d4 + 1 Force", or empty."""
+    found = DAMAGE.search(description)
+    if not found:
+        return ""
+    bonus = f" + {found.group(3)}" if found.group(3) else ""
+    kind = f" {found.group(4)}" if found.group(4) else ""
+    return f"{found.group(1)}d{found.group(2)}{bonus}{kind}"
+
+
+def on_save(description):
+    """What a successful save does to a save spell's damage: Half, None, or empty for a spell without both."""
+    if not saving_throw(description) or not spell_damage(description):
+        return ""
+    return "Half" if "half as much" in description else "None"
+
+
 def spells():
     result = []
     for s in sorted(load("spells"), key=lambda x: x["name"]):
@@ -122,6 +142,8 @@ def spells():
             "Duration": duration,
             "Spell attack": spell_attack(description),
             "Saving throw": saving_throw(description),
+            "Damage": spell_damage(description),
+            "On save": on_save(description),
         }
         result.append(entity("Spells", s["name"], description, {"spellStats": {"Stats": stats}, "secondary": {}}))
     return result
@@ -683,12 +705,17 @@ def attack(a):
         return None
     rest = a["Description"][m.end():]
     first = re.split(r"\.(?:\s|$)", rest, maxsplit=1)[0]
+    first = re.sub(r"\u2014or [^\u2014]*\u2014", " ", first)
+    first = re.split(r",? or \d", first, maxsplit=1)[0]
     parts = []
-    for d in DAMAGE.finditer(first):
-        if d.group(2):
-            parts.append(f"{d.group(2)} {d.group(3)}")
-        else:
-            parts.append(f"{d.group(4)} {d.group(5)}")
+    for index, clause in enumerate(re.split(r",? plus ", first)):
+        if index > 0 and re.search(r" (?:if|when) ", clause.split(",")[0]):
+            continue
+        for d in DAMAGE.finditer(clause):
+            if d.group(2):
+                parts.append(f"{d.group(2)} {d.group(3)}")
+            else:
+                parts.append(f"{d.group(4)} {d.group(5)}")
     return {
         "Name": a["Name"],
         "To hit": int(m.group(2)),
@@ -720,6 +747,7 @@ def creatures():
         resistances = ", ".join(d["name"] for d in ri["damage_resistances"])
         xp = f"{c['experience_points']:,}" if c.get("experience_points") is not None else "0"
         basics = {
+            "Size": c["size"]["name"].split()[0],
             "Armor Class": c["armor_class"],
             "Initiative": c["initiative_bonus"] if c.get("initiative_bonus") is not None else c["modifiers"]["dexterity"],
             "Speed": ", ".join(speeds),
@@ -789,4 +817,5 @@ def main():
     json.dump(library, open(OUT, "w"), ensure_ascii=False)
 
 
-main()
+if __name__ == "__main__":
+    main()

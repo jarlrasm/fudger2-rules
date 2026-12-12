@@ -15,6 +15,7 @@ Initiative is a check (usually Tactics or Meditation, keeping successes) added t
 - **Strikes** use the weapon's Martial Arts skill against TN 2 (or more). Damage is the weapon's damage plus bonus successes minus the target's physical resistance, taken as **fatigue**. Spending opportunities or a critical strike uses the weapon's **deadliness** for a critical strike severity roll.
 - When fatigue exceeds **endurance** the character is **incapacitated**.
 - Conditions (Afflicted, Bleeding, Dazed, Disoriented, Exhausted, Immobilized, Prone, Unconscious) are tracked on the sheet.
+- In a session, a strike that reaches its TN carries the weapon's damage in the roll, so the damage to apply is ready: the weapon's damage plus bonus successes; the gamemaster takes the target's physical resistance off before it is added to Fatigue. Critical strikes and conditions stay by hand.
 
 ## Honor, Glory and Status
 Honor (personal integrity by bushidō), Glory (reputation) and Status (social standing) run 0–100. They go up and down with deeds and are tested in social checks.

@@ -22,7 +22,7 @@ Brancalonia is 5e played in the Kingdom, a comic, crooked mirror of Renaissance 
 - Initiative is a DEX check, highest first.
 - Hit points work as in 5e: at 0 a knave falls and makes death saves (10 or more succeeds, three of either decides).
 - Rests are gritty: a short rest is a full night, a long rest is a week, normally spent at the band's Den during the Rollick. Use the Short rest and Long rest buttons.
-- In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points. A Beating is also rolled against the AC, so compare it with the brawl AC yourself; a hit that deals Whacks adds the amount applied to Whacks instead of taking hit points.
+- In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points. A Beating is rolled against the target's brawl AC instead; a hit that deals Whacks adds the amount applied to Whacks instead of taking hit points.
 
 ## Brawls (Risse)
 

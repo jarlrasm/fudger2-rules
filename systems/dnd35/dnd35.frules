@@ -1,7 +1,10 @@
 #include "/systems/common.frules"
 #include "/systems/names/settings.frules"
+#include "/systems/dnd35/wizard.frules"
 
 abilityModifier (score) = score / 2 - 5
+
+d35Merged (fromLibrary, builtIn) = concat (fromLibrary, filter ((n)->not (any ((m)->m == n, fromLibrary)), builtIn))
 
 firstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
 
@@ -20,7 +23,7 @@ d35Result (total, natural, dc, automatic) =
 {
     Text = d35Text (total, natural, dc, automatic)
     Value = total
-    Outcome = if dc > 0 then d35Outcome (total, natural, dc, automatic) else if natural == 20 and automatic then "Critical threat" else ""
+    Outcome = if dc > 0 then d35Outcome (total, natural, dc, automatic) else if natural == 20 and automatic then "Success" else ""
 }
 
 attackOutcome (total, natural, ac, threat) =
@@ -60,7 +63,12 @@ threatRange (critical) =
     else 20
 
 conditionPenalty (char) =
-    (if char.Conditions.Shaken or char.Conditions.Frightened then 2 else 0) + (if char.Conditions.Sickened then 2 else 0)
+    (if char.Conditions.Shaken or char.Conditions.Frightened then 2 else 0) + (if char.Conditions.Sickened then 2 else 0) + char.Conditions.'Negative levels'
+
+attackConditionPenalty (char, melee) =
+    conditionPenalty (char) + (if char.Conditions.Entangled then 2 else 0) + (if melee and char.Conditions.Prone then 4 else 0)
+
+d35PenaltyCheck (penalty) = ask ("DC", [5, 10, 15, 20, 25, 30, 40], ([1d20], ((baseline, throws)->d35Result (baseline - penalty + first (first (throws).rolls), first (first (throws).rolls), asked, false))))
 
 sizeModifier (size) =
     switch size
@@ -105,7 +113,7 @@ iterativePenalty (char) =
 ability = custom
 {
     Score = integer { description = "Ability score, usually 3 to 18 before bonuses." default = 10  minvalue = 1  maxvalue = 40 }
-    Modifier = modifier { description = "Modifier from the score: (score - 10) / 2, rounded down." value = abilityModifier (Score)  valuedice = d35Check  editable = none }
+    Modifier = modifier { description = "Modifier from the score: (score - 10) / 2, rounded down. Its check takes the condition penalties." value = abilityModifier (Score)  valuedice = d35PenaltyCheck (conditionPenalty (characterTable))  editable = none }
 }
 
 save (abilityMod) = custom
@@ -155,29 +163,37 @@ checkPenalty (char) = abs (sum (map ((x)->armorStat (x, "Check Penalty"), char.A
 isRanged (weapon) =
     contains (toLower (itemStat (weapon, "dnd35Weapon", "Proficiency")), "ranged") or (firstNumber (itemStat (weapon, "dnd35Weapon", "Range")) > 0 and not (contains (toLower (itemStat (weapon, "dnd35Weapon", "Special")), "thrown")) and not (contains (toLower (itemStat (weapon, "dnd35Weapon", "Proficiency")), "melee")))
 
-reachOf (weapon) = if contains (toLower (itemStat (weapon, "dnd35Weapon", "Special")), "reach") then 10 else 5
+reachOf (weapon) = if contains (toLower (weapon.Name), "whip") then 15 else if contains (toLower (itemStat (weapon, "dnd35Weapon", "Special")), "reach") then 10 else 5
+
+isProjectile (weapon) = contains (toLower (weapon.Name), "bow") or contains (toLower (weapon.Name), "blowgun") or contains (toLower (weapon.Name), "sling")
+
+isThrownRanged (weapon) = isRanged (weapon) and not (isProjectile (weapon)) and firstNumber (itemStat (weapon, "dnd35Weapon", "Range")) > 0 and contains (itemStat (weapon, "dnd35Weapon", "Dmg M"), "d")
+
+meleeStrength (weapon, str) = if contains (toLower (itemStat (weapon, "dnd35Weapon", "Proficiency")), "two-handed") and str > 0 then str * 3 / 2 else str
 
 weaponAttack (name, bonus, damage, critical, kind, reachFeet, rangeFeet) = custom
 {
     Name = name
     Attack = modifier { value = bonus  valuedice = d35Attack (threatRange (critical))  action = kind  reach = reachFeet  range = rangeFeet }
-    Damage = damage
+    Damage = string { value = damage }
     Critical = critical
 }
 
-meleeBonus (char) = char.Combat.BAB + char.Abilities.Str.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - conditionPenalty (char)
+meleeBonus (char) = char.Combat.BAB + char.Abilities.Str.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - attackConditionPenalty (char, true)
 
-rangedBonus (char) = char.Combat.BAB + char.Abilities.Dex.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - conditionPenalty (char)
+rangedBonus (char) = char.Combat.BAB + char.Abilities.Dex.Modifier + sizeModifier (char.Character.Size) + iterativePenalty (char) - attackConditionPenalty (char, false)
 
 damageText (weapon, char, strength) =
     (if char.Character.Size == "Small" then itemStat (weapon, "dnd35Weapon", "Dmg S") else itemStat (weapon, "dnd35Weapon", "Dmg M"))
     + (if strength > 0 then "+" + toString (strength) else if strength < 0 then toString (strength) else "")
 
 attackFor (char, weapon) =
-    if isRanged (weapon) then
-        weaponAttack (weapon.Name, rangedBonus (char), damageText (weapon, char, 0), itemStat (weapon, "dnd35Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "dnd35Weapon", "Range")) * 10)
+    if isThrownRanged (weapon) then
+        weaponAttack (weapon.Name, rangedBonus (char), damageText (weapon, char, char.Abilities.Str.Modifier), itemStat (weapon, "dnd35Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "dnd35Weapon", "Range")) * 5)
+    else if isRanged (weapon) then
+        weaponAttack (weapon.Name, rangedBonus (char), damageText (weapon, char, if contains (toLower (weapon.Name), "sling") then char.Abilities.Str.Modifier else 0), itemStat (weapon, "dnd35Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "dnd35Weapon", "Range")) * 10)
     else
-        weaponAttack (weapon.Name, meleeBonus (char), damageText (weapon, char, char.Abilities.Str.Modifier), itemStat (weapon, "dnd35Weapon", "Critical"), "melee", reachOf (weapon), 0)
+        weaponAttack (weapon.Name, meleeBonus (char), damageText (weapon, char, meleeStrength (weapon, char.Abilities.Str.Modifier)), itemStat (weapon, "dnd35Weapon", "Critical"), "melee", reachOf (weapon), 0)
 
 thrownFor (char, weapon) =
     weaponAttack (weapon.Name + " (thrown)", rangedBonus (char), damageText (weapon, char, char.Abilities.Str.Modifier), itemStat (weapon, "dnd35Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "dnd35Weapon", "Range")) * 5)
@@ -200,9 +216,14 @@ characterTable = ruleset
 {
     rulesetConfiguration =
     {
+        movement = Character.Speed
+        dash = Character.Speed * 2
+        tokenSize = sizeSquares (Character.Size)
         important = [Combat, Saves, Conditions, Attacks]
         defence = Combat.AC
-        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        kind = Character.Race
+        wizards = [d35wCreationWizard, d35wLevelUpWizard]
+        damageDiceCount = if contains (toLower (outcome), "critical hit") then 2 * dice else dice
         takeDamage = changes
         {
             (root.Combat.HP) = max (-10, Combat.HP - amount)
@@ -211,15 +232,16 @@ characterTable = ruleset
     Character = table
     {
         tableLayout = layout { columns = 4  size = wide }
-        Class = string { keys = ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Wizard"] }
-        Classes = string { description = "All classes and levels for a multiclass character, such as Fighter 3 / Wizard 2." }
+        Class = string { keys = d35Merged (map ((x)->x.name, library.'Classes'), ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Wizard"]) }
+        Classes = string { description = "All classes and levels for a multiclass character, such as Fighter 3 / Wizard 2." default = "" }
         Level = integer { description = "Character level, from 1 to 20." default = 1  minvalue = 1  maxvalue = 20 }
-        Race = string { keys = ["Dwarf", "Elf", "Gnome", "Half-elf", "Half-orc", "Halfling", "Human"] }
+        Race = string { keys = d35Merged (map ((x)->x.name, library.'Races'), ["Dwarf", "Elf", "Gnome", "Half-elf", "Half-orc", "Halfling", "Human"]) }
         Alignment = string { keys = ["LG", "NG", "CG", "LN", "N", "CN", "LE", "NE", "CE"] }
         Deity = string {}
         Size = string { description = "Size changes attack, AC and combat maneuvers." default = "Medium"  keys = ["Small", "Medium", "Large"] }
         Speed = integer { description = "Base land speed per move action." default = 30  render = distance (Speed) }
         Experience = integer { description = "Experience points." default = 0  editable = live }
+        'Next level' = integer { description = "Experience points needed for the next character level. When you have them, a Level up button shows above the sheet." value = if Level >= 20 then 0 else d35wXPFor (Level + 1)  editable = none }
     }
 
     Abilities = table
@@ -399,7 +421,7 @@ characterTable = ruleset
         tableLayout = layout { columns = 5  size = wide }
         'Caster level' = integer { description = "Caster level, which sets spell range, duration and power." default = 0 }
         'Casting ability' = string { description = "The ability that powers your spells." default = "Int"  keys = ["Int", "Wis", "Cha"] }
-        'Concentration' = modifier { description = "Concentration check: caster level plus casting ability modifier." value = 'Caster level' + (switch 'Casting ability' case "Wis" then Abilities.Wis.Modifier case "Cha" then Abilities.Cha.Modifier else Abilities.Int.Modifier)  valuedice = d35Check  editable = none }
+        'Concentration' = modifier { description = "The Concentration skill (Con), rolled to keep casting when hurt or distracted." value = Skills.Concentration.Total  valuedice = d35Check  editable = none }
         'Level 0' = spellLevel (4)
         'Level 1' = spellLevel (0)
         'Level 2' = spellLevel (0)
@@ -434,19 +456,25 @@ characterTable = ruleset
         GP = integer { description = "Gold pieces." default = 0 }
         SP = integer { description = "Silver pieces, ten to a gold." default = 0 }
         CP = integer { description = "Copper pieces, a hundred to a gold." default = 0 }
-        Languages = string {}
+        Languages = string { default = "" }
         Notes = string { multiline = true }
     }
+
+    WizardData = d35wData {}
 }
 
 creatureTable = ruleset
 {
     rulesetConfiguration =
     {
+        movement = measureIn (Stats.Speed)
+        dash = measureIn (Stats.Speed) * 2
+        tokenSize = sizeSquares (Stats.Size)
         important = [Defense, Attacks]
         defaultImage = "/systems/dnd35/monster.svg"
         defence = Defense.AC
-        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        kind = Stats.Type
+        damageDiceCount = if contains (toLower (outcome), "critical hit") then 2 * dice else dice
         takeDamage = changes
         {
             (root.Defense.HP) = Defense.HP - amount
@@ -535,7 +563,7 @@ dnd35Weapon = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/systems/icons/sword.svg"
         filters = [
             filter { name = "Proficiency" prefix = "" filter = Stats.Proficiency },
             filter { name = "Type" prefix = "" filter = Stats.Type }
@@ -581,7 +609,7 @@ dnd35Item = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/systems/icons/pack.svg"
         filters = [filter { name = "Slot" prefix = "" filter = Stats.Slot }]
     }
     Stats = table
@@ -623,14 +651,77 @@ dnd35Feat = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/spell.svg"
+        defaultImage = "/systems/icons/talent.svg"
         filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
     }
     Stats = table
     {
         Type = string { default = "General" }
         Prerequisites = string {}
+        'Required scores' = string { description = "Ability scores the feat needs, such as Str 13, Dex 15. The creation and level up wizards check them." default = "" }
+        'Required BAB' = integer { description = "Base attack bonus the feat needs." default = 0 }
+        'Required feats' = string { description = "Feats the character must have first, separated by commas." default = "" }
     }
+}
+
+dnd35Class = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/role.svg"
+        filters = [filter { name = "Attack" prefix = "" filter = Stats.Attack }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Hit die' = integer { description = "The die rolled for hit points each level; the first level gets its maximum." default = 8 }
+        'Skill points' = integer { description = "Skill points each level before the Int modifier, four times as many at 1st level." default = 2 }
+        'Class skills' = string { description = "Class skills, separated by commas, as named on the sheet." default = "" }
+        Attack = string { description = "Base attack bonus progression: Good is the level, Average three quarters of it, Poor half." default = "Average"  keys = ["Good", "Average", "Poor"] }
+        'Good saves' = string { description = "Saves with the good progression, 2 plus half the level. The others are a third of the level." default = "" }
+        Alignment = string { default = "Any." }
+        Alignments = string { description = "Alignments the class allows, such as LG, NG, CG." default = "LG, NG, CG, LN, N, CN, LE, NE, CE" }
+        Proficiencies = string { multiline = true  default = "" }
+        Features = string { description = "Class features by level, as 1: Rage, Fast movement; 2: Uncanny dodge." multiline = true  default = "" }
+        'Bonus feat levels' = string { description = "Class levels that give a bonus feat, separated by commas." default = "" }
+        Casting = string { description = "How the class casts: Prepared, Spontaneous from spells known, or from a Spellbook. Empty for a class without spells." default = "" }
+        'Casting ability' = string { default = "" }
+        'Spell list' = string { description = "The class's name in the spell levels, such as Sor/Wiz or Clr." default = "" }
+        'Caster level' = string { description = "Caster level: the class level, or half of it from 4th level for paladins and rangers." default = "Level"  keys = ["Level", "Half level"] }
+        'Spells per day' = string { description = "Spells per day by class level, from level 0 up, as 1: 3,1,x; 2: 4,2,x where x is none." multiline = true  default = "" }
+        'Spells known' = string { description = "Spells known by class level, written like Spells per day." multiline = true  default = "" }
+        'Starting gold' = string { description = "Dice for starting gold, such as 4d4." default = "3d4" }
+        'Gold times' = integer { description = "What the starting gold roll is multiplied by." default = 10 }
+    }
+}
+
+dnd35Race = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/heritage.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 6  size = wide }
+        Str = integer { description = "Racial adjustment to Strength." default = 0 }
+        Dex = integer { default = 0 }
+        Con = integer { default = 0 }
+        Int = integer { default = 0 }
+        Wis = integer { default = 0 }
+        Cha = integer { default = 0 }
+        Size = string { default = "Medium"  keys = ["Small", "Medium", "Large"] }
+        Speed = integer { default = 30 }
+        'Bonus feats' = integer { description = "Extra feats at 1st level." default = 0 }
+        'Bonus skill points' = integer { description = "Extra skill points each level, four times as many at 1st level." default = 0 }
+        'Favored class' = string { default = "Any" }
+        Languages = string { default = "Common" }
+        'Bonus languages' = string { default = "" }
+    }
+}
+
+'Creature sizes take squares on the battlemap' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Size = "Large" } }
+    holds = sizeSquares (creatureTable.Stats.Size) == 2 and sizeSquares ("Medium") == 1 and sizeSquares ("Small") == 1 and sizeSquares ("Huge") == 3
 }
 
 DnD35 = system
@@ -640,7 +731,7 @@ DnD35 = system
         {
             title = "Building a character"
             topic = "Getting started"
-            text = ["Set ability scores, class and level, then ranks in skills; tick Class skill on your class skills. Add weapons, armor, feats and spells from the built-in SRD library."]
+            text = ["Add a character with the Create character wizard: it walks through race, class, ability scores by the method set in the campaign settings, alignment, skill points, feats with their prerequisites, spells known or the spellbook, starting gold, hit points and spells per day. When Experience reaches Next level, a Level up button shows above the sheet: it takes a level in your class or a new one, rolls hit points, and asks for the ability increase, skills, feats and spells that level brings."]
         },
         hint
         {
@@ -661,21 +752,66 @@ DnD35 = system
             text = ["Roll Initiative (d20 + Dex + misc) to join the list. Highest goes first."]
         }
     ]
+    campaignRules = [
+        campaignRule
+        {
+            name = "Ability scores"
+            text = "How players set their six ability scores in the creation wizard."
+            options = [
+                { name = "4d6 drop lowest"  text = "Roll 4d6 six times, keep the best three dice, and arrange the totals." },
+                { name = "25 point buy"  text = "Standard point buy: scores start at 8, and 25 points buy them up to 18." },
+                { name = "15 point buy"  text = "Low-powered point buy." },
+                { name = "22 point buy"  text = "Challenging point buy." },
+                { name = "28 point buy"  text = "Tough point buy." },
+                { name = "32 point buy"  text = "High-powered point buy." },
+                { name = "Manual"  text = "Any scores the gamemaster agreed." } ]
+        } ]
     distanceUnit = "ft"
     squareSize = 5
     distanceUnits = ["ft", "m"]
     characters = characterTable
     creatures = creatureTable
+    Classes = dnd35Class
+    Races = dnd35Race
     Weapons = dnd35Weapon
     Armor = dnd35Armor
     Equipment = dnd35Item
     Spells = dnd35Spell
     Feats = dnd35Feat
-    secondaryTypes = ["Weapons", "Armor", "Equipment", "Spells", "Feats"]
+    secondaryTypes = ["Classes", "Races", "Weapons", "Armor", "Equipment", "Spells", "Feats"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
     description = "Dungeons & Dragons 3.5: d20, BAB and iterative attacks, skill ranks, from the v3.5 System Reference Document"
     initiativeCompare (item1, item2) = compare (item1, item2)
     quickdice = [1d20, 1d6, 1d8]
     cssFiles = ["/systems/dnd35/dnd35.css"]
     libraries = ["/systems/dnd35/dnd35.json", "/systems/names/fantasy.json", "/systems/names/viking.json", "/systems/names/norwegian.json", "/systems/names/desert.json", "/systems/names/pirates.json", "/systems/names/chinese.json", "/systems/tables/fantasy.json"]
     nameSettings = [fantasyNameSetting, norseNameSetting, desertRealmsNameSetting, highSeasNameSetting, easternNameSetting]
+}
+
+'Negative levels and fear take from saves and skills and ability checks' = test
+{
+    given = { Conditions = { Shaken = true  'Negative levels' = 1 } }
+    holds = conditionPenalty (characterTable) == 3
+}
+
+'Entangled and prone hamper attacks and prone only in melee' = test
+{
+    given = { Conditions = { Entangled = true  Prone = true } }
+    holds = attackConditionPenalty (characterTable, true) == 6 and attackConditionPenalty (characterTable, false) == 2
+}
+
+'Two handed weapons add one and a half times Str' = test
+{
+    holds = meleeStrength ({ data = { dnd35Weapon = { Stats = { Proficiency = "Martial two-handed melee" } } } }, 3) == 4 and meleeStrength ({ data = { dnd35Weapon = { Stats = { Proficiency = "Martial one-handed melee" } } } }, 3) == 3
+}
+
+'Javelins are thrown and crossbows are not' = test
+{
+    holds = isThrownRanged ({ Name = "Javelin"  data = { dnd35Weapon = { Stats = { Proficiency = "Simple ranged"  Range = "30 ft."  'Dmg M' = "1d6" } } } }) and not (isThrownRanged ({ Name = "Arrows (20)"  data = { dnd35Weapon = { Stats = { Proficiency = "Martial ranged"  Range = "" } } } })) and not (isThrownRanged ({ Name = "Crossbow, light"  data = { dnd35Weapon = { Stats = { Proficiency = "Simple ranged"  Range = "80 ft." } } } }))
+}
+
+'Spellcasting concentration is the Concentration skill' = test
+{
+    given = { Abilities = { Con = { Score = 12 } }  Skills = { Concentration = { Ranks = 5 } }  Spellcasting = { 'Caster level' = 5 } }
+    holds = characterTable.Spellcasting.Concentration == characterTable.Skills.Concentration.Total and characterTable.Spellcasting.Concentration == 6
 }

@@ -35,6 +35,7 @@ Gifts are library items with their level, the attribute and ability they roll, d
 - **Damage**: the weapon's dice plus one per attack success past the first (asked on the damage roll). Each 6 or more is a health level; 1s don't cancel.
 - **Soak**: Stamina in form plus armor, difficulty 6, against bashing, lethal and aggravated damage alike. Silver can't be soaked outside the breed form.
 - **Regeneration**: outside the breed form (metis: in any form) a Garou heals one bashing or lethal level each turn (Regenerate). In the breed form, roll Breed form healing (Stamina, difficulty 8) first. Aggravated damage heals one level a day (Rest a day).
+- **In a session**: the gamemaster can let the target defend with a dodge (Athletics), block (Brawl) or parry (Melee) roll, a creature with any of its dice pools and a spirit with Willpower; its successes take off the attack's, and each attack success left past the first adds a damage die. Damage rolls carry their kind. The target rolls Soak, the gamemaster takes its successes off and applies the rest as health levels (aggravated ones also counted as aggravated); a spirit loses that much Essence.
 
 ## Creatures, spirits and packs
 Creatures (fomori, Black Spiral Dancers, Kinfolk, wolves) have dice pools, Rage, Gnosis, Willpower, soak and seven health levels. **Spirits** use Rage (damage dice), Gnosis (Charms, the Gauntlet) and Willpower (actions, attacks, initiative); damage takes away **Essence**, and at 0 the spirit discorporates. A **Pack** sheet holds the totem, its traits and Ban, the members and pack tactics.

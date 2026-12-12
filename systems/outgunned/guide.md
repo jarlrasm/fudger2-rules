@@ -32,6 +32,7 @@ Outgunned plays like an action movie: the Heroes are outnumbered, outgunned and 
 
 - No initiative: turns alternate. On the Action turn every Hero gets a Quick Action (no roll: take Partial Cover, reload, hand something over) and an Action Roll. On the Reaction turn the enemies act, usually doing the same thing to every Hero, and each Hero rolls against the enemy's Attack to avoid it.
 - Enemies don't roll. Their Attack and Defence are Difficulties. A melee attack is usually Brawn + Fight and shooting Nerves + Shoot, against the enemy's Defence. Each Success does 1 Grit to it, three times as much for each level the set is above the Defence. Spare Successes on a defence roll counter-attack for 1 Grit.
+- In a session, a Hero's attack on a token resolves at once: a failure misses, and a hit takes the roll's Basic Successes (a Critical set counts 3) off the enemy's Grit. Against a Defence above Basic the Director lowers it before applying. A hit on a Hero fills that many Grit boxes.
 - A failed shooting roll empties a magazine. Partial Cover gives +1 to defence and -1 to actions; Total Cover makes defences automatic and actions -3.
 - Goons go down fast, Bad Guys take more, a Boss carries the fight. Enemy Feats and Special Actions are bought with Feat points and Adrenaline.
 

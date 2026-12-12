@@ -15,6 +15,7 @@ Combat is opposed pools in an order the Storyteller sets, usually by who is read
 2. Mortal weapons give vampires **superficial** damage (halved, rounded up); fire, sunlight and fangs deal **aggravated** damage.
 3. When the Health track is full of damage, the character is **Impaired** (−2 to physical pools); a full Willpower track impairs social and mental pools the same way. The sheet takes the dice off. A vampire whose Health is all aggravated falls into **torpor**; more aggravated damage then, or being staked and burned, brings Final Death.
 4. Spend Rouse checks to heal superficial damage between turns.
+5. In a session attacks and defences roll without a Difficulty. The gamemaster can let the target defend with Athletics (dodge), Brawl or Melee (a creature with its Physical pool); the attack hits by the margin of successes (an undefended attack by all of them), and the attack's damage roll adds the weapon's modifier and says whether it is superficial or aggravated. A creature's attacks do the margin. Applied damage halves superficial (rounded up), and fills the Health track, superficial turning aggravated once it is full.
 
 ## Humanity and Hunger
 Feeding lowers Hunger; the Beast grows as it rises. Breaking the Chronicle Tenets and Convictions earns **Stains**; at the end of a session, roll the Remorse pool (one die per empty Humanity box) to keep Humanity.

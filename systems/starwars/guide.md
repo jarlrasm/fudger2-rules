@@ -13,6 +13,7 @@ Roll against a difficulty number: Very Easy 1-5, Easy 6-10, Moderate 11-15, Diff
 4. Mark the injury in Injuries. Stunned and Wounded take 1D off every roll, Wounded twice 2D, and the sheet's rolls (initiative too) do this.
 
 Doing several things in a round costs 1D per extra action on every roll. Set Actions (under General) to how many actions the character takes this round, and every attribute and skill roll on the sheet drops by 1D per extra action, down to at least 1D. It isn't saved, so it resets when the sheet is reloaded.
+In a session, an attack on a token rolls against its range difficulty, or the gamemaster lets the target roll a Dexterity skill (Dodge, a parry; tick Defence in the meta view to narrow them) and the attack must equal or beat that roll; after the damage roll the gamemaster rolls the target's Strength (plus armour) and applies only what the damage beat it by, which marks the injury level (a second wound worsens it a step).
 
 ## Movement
 Humans move about 10 metres a round at a walk and still act (the Move value on the sheet). Hurrying doubles that and counts as an extra action (−1D on everything that round). Running all out, about four times that, uses the whole round. Rough ground halves movement. On a 2-metre grid that is about 5 squares at a walk.

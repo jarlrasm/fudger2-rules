@@ -21,6 +21,7 @@ Everything is **1d20 against a value**:
 - Damage above **Knockdown** (SIZ) calls for a DEX roll to stay up.
 - A single wound of **Major Wound** (CON) or more knocks the knight out and marks them **Debilitated**. At or below **Unconscious** they fall; at 0 hit points they are mortally wounded and die by midnight without First Aid.
 - **First Aid** on a fresh wound restores the healing rate (double on a critical). Each week a knight regains the healing rate, unless Debilitated: that needs a successful Chirurgery first. The sheet's *Week of healing* button adds it.
+- On the battlemap the target rolls its weapon skill against the attack, opposed; the suggestion says who wins and whether the defender's shield counts. The gamemaster applies the damage less armor (a critical rolls 4d6 more), and a Major Wound or falling to Unconscious ticks Debilitated.
 - Initiative only matters when actions clash: then an opposed DEX roll decides.
 
 ## Glory

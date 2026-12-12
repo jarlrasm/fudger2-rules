@@ -20,6 +20,7 @@ Act in DEX order (highest first); readied firearms go first. Roll the DEX "Initi
 1. Attacks roll Fighting or Firearms from the Attacks list. The defender may **Dodge** or **fight back** (opposed rolls) against melee, but only take cover against guns.
 2. Damage is the weapon's dice, plus the damage bonus for melee weapons and half of it for thrown ones. An Extreme success deals maximum damage, and impaling weapons add a damage roll.
 3. A single hit of half max HP or more is a **Major Wound**: tick it and make a CON roll to stay conscious. At 0 HP with a major wound the investigator is **Dying** and needs First Aid, then Medicine.
+4. On the battlemap the target may **Dodge** or fight back with **Fighting Brawl** (a creature with Dodge or Fighting); an equal or better success stops the attack. The gamemaster applies the damage to current HP (less a creature's armour), ticking Major Wound, Unconscious and Dying as they come.
 
 ## Style
 Investigation first, fighting last. Hand out clues readily, keep the horror mostly unseen, and let the Mythos cost the investigators something every time they get closer to the truth.

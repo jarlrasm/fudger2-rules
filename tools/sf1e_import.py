@@ -3,8 +3,8 @@
 The Foundry Starfinder system (https://github.com/foundryvtt-starfinder/foundryvtt-starfinder)
 keeps its compendium items as one JSON file each under src/items, released as
 Open Game Content under the Open Game License v1.0a (its OGL file). This takes
-only the items whose source is the Starfinder Core Rulebook ("CRB"): weapons,
-armor, other equipment, spells and feats, and the creatures of Alien Archive 1
+only the items whose source is the Starfinder Core Rulebook ("CRB"): races,
+themes, classes, weapons, armor, other equipment, spells and feats, and the creatures of Alien Archive 1
 ("AA1"). A creature's skill bonuses are read from its ranks, which hold the
 stat block's total in this data.
 
@@ -250,13 +250,174 @@ def spell(item):
     })
 
 
-def feat(item):
+ABILITY_NAMES = {"str": "Str", "dex": "Dex", "con": "Con", "int": "Int", "wis": "Wis", "cha": "Cha",
+                 "strength": "Str", "dexterity": "Dex", "constitution": "Con", "intelligence": "Int", "wisdom": "Wis", "charisma": "Cha"}
+
+
+def ordinal(text):
+    return int(re.match(r"\d+", text).group(0))
+
+
+def prerequisites(wording, feat_names):
+    """The prerequisites a wizard can check: abilities, skill ranks, base attack bonus, character level and other feats."""
+    found = {"Min level": 0, "Min BAB": 0, "Ability minimums": [], "Rank minimums": [], "Feat prerequisites": []}
+    for part in [p.strip() for p in wording.split(",")]:
+        ability = re.fullmatch(r"(Str|Dex|Con|Int|Wis|Cha|Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) (\d+)", part)
+        ranks = re.fullmatch(r"(" + "|".join(SKILLS.values()) + r") (\d+) ranks?", part)
+        bab = re.fullmatch(r"[Bb]ase attack bonus \+(\d+)", part)
+        level = re.fullmatch(r"[Cc]haracter level (\d+)\w\w", part)
+        if ability:
+            found["Ability minimums"].append(ABILITY_NAMES[ability.group(1).lower()] + " " + ability.group(2))
+        elif ranks:
+            found["Rank minimums"].append(ranks.group(1) + " " + ranks.group(2))
+        elif bab:
+            found["Min BAB"] = int(bab.group(1))
+        elif level:
+            found["Min level"] = int(level.group(1))
+        elif part in feat_names:
+            found["Feat prerequisites"].append(feat_names[part])
+    return {k: ", ".join(v) if isinstance(v, list) else v for k, v in found.items()}
+
+
+def feat(item, feat_names):
     s = item["system"]
     description = s["description"]["value"]
     found = re.search(r"Prerequisites?\s*</strong>\s*:?\s*(.*?)</p>", description, flags=re.S) or re.search(r"Prerequisites?:\s*</strong>\s*(.*?)</p>", description, flags=re.S)
+    wording = text(found.group(1)).strip(" :.") if found else ""
     return entity("Feats", item["name"], text(description), "sf1Feat", {
         "Combat": "Yes" if (s.get("details") or {}).get("combat") else "No",
-        "Prerequisites": text(found.group(1)).strip(" :.") if found else "",
+        "Prerequisites": wording,
+        **prerequisites(wording, feat_names),
+    })
+
+
+def signed(n):
+    return ("+" if n >= 0 else "") + str(n)
+
+
+LINK_HEADING = r"@UUID\[[^\]]*\]\{([^}]*)\}"
+
+
+def race_traits(description):
+    """The race's own traits: the linked headings before its alternate traits."""
+    before = re.split(r"Alternate (?:Racial|Species) Traits|Alternate Ability Adjustments", description)[0]
+    return [name for name in re.findall(r"<h\d>\s*" + LINK_HEADING + r"\s*</h\d>", before)]
+
+
+def race(item):
+    s = item["system"]
+    description = s["description"]["value"]
+    parts = (s.get("abilityMods") or {}).get("parts") or []
+    adjustments = ", ".join(("Any" if key == "any" else ABILITY_NAMES[key]) + " " + signed(n) for n, key in sorted(parts, key=lambda p: -p[0]))
+    speed = re.search(r"land speed of (\d+) feet", description)
+    traits = race_traits(description)
+    return entity("Races", item["name"], text(description), "sf1Race", {
+        "Size": (s.get("size") or "medium").capitalize(),
+        "Speed": int(speed.group(1)) if speed else 30,
+        "HP": int((s.get("hp") or {}).get("value") or 0),
+        "Ability adjustments": adjustments,
+        "Bonus feats": 1 if "Bonus Feat" in traits else 0,
+        "Bonus skill ranks": 1 if "Skilled" in traits else 0,
+        "Traits": ", ".join(traits),
+    })
+
+
+THEME_SKILLS = {"Scholar": "Life Science or Physical Science", "Themeless": "Any"}
+
+
+def theme(item):
+    s = item["system"]
+    description = s["description"]["value"]
+    features = []
+    for heading in re.findall(r"<h2>(.*?)</h2>", description):
+        found = re.search(r"(?:\{)?([^{}]*?)\s*\((\d+)\w\w\)\}?$", heading.strip())
+        if found:
+            features.append(str(int(found.group(2))) + ": " + found.group(1).strip().title())
+    ability = (s.get("abilityMod") or {}).get("ability") or ""
+    return entity("Themes", item["name"], text(description), "sf1Theme", {
+        "Ability": "Any" if item["name"] == "Themeless" else ABILITY_NAMES.get(ability, ""),
+        "Class skill": THEME_SKILLS.get(item["name"], SKILLS.get(s.get("skill"), "")),
+        "Features": "; ".join(features),
+    })
+
+
+KEY_ABILITIES = {"Soldier": "Str, Dex"}
+
+ARMOR_PROFICIENCIES = [("lgt", "light armor"), ("hvy", "heavy armor"), ("pwr", "powered armor"), ("shl", "shields")]
+
+WEAPON_PROFICIENCIES = [("bmelee", "basic melee"), ("amelee", "advanced melee"), ("sarms", "small arms"), ("larms", "longarms"),
+                        ("hweap", "heavy weapons"), ("snipe", "sniper weapons"), ("gren", "grenades"), ("spec", "special weapons")]
+
+
+def class_features(description):
+    """Each class feature with the levels it comes at, from the linked headings of the class's description."""
+    parts = re.split(LINK_HEADING, description)
+    levels = {}
+    order = []
+    for i in range(1, len(parts), 2):
+        heading = re.fullmatch(r"(.*?) - (\d+)\w\w Level", parts[i].strip())
+        if not heading:
+            continue
+        name = re.sub(r"\s*\((?:Ex|Su|Sp)\)", "", heading.group(1)).strip()
+        name = re.sub(r"\s*\((?:Envoy|Mechanic|Mystic|Operative|Solarian|Soldier|Technomancer)\)$", "", name)
+        start = int(heading.group(2))
+        body = re.sub(r"<[^>]+>", " ", parts[i + 1])[:800]
+        found = {start}
+        for again in re.finditer(r"(?:[Aa]t|[Bb]eginning at) (\d+)\w\w level,? and every (\d+) levels? thereafter", body):
+            if int(again.group(1)) >= start:
+                found |= set(range(int(again.group(1)), 21, int(again.group(2))))
+        for again in re.finditer(r"at (\d+)\w\w level, and you learn an additional (?:(?! at )[^.])*? every (\d+) levels thereafter", body):
+            found |= set(range(int(again.group(1)) + int(again.group(2)), 21, int(again.group(2))))
+        for again in re.finditer(r"and again at (\d+)\w\w level", body):
+            found.add(int(again.group(1)))
+        if name not in levels:
+            order.append(name)
+            levels[name] = set()
+        levels[name] |= found
+    return levels, order
+
+
+def by_level(table, last):
+    rows = []
+    for level in range(1, 21):
+        counts = (table or {}).get(str(level)) or {}
+        values = [counts.get(str(n)) for n in range(0 if last == 0 else 1, 7)]
+        values = [v for v in values if v is not None]
+        if values:
+            rows.append(str(level) + ": " + ", ".join(str(v) for v in values))
+    return "; ".join(rows)
+
+
+def character_class(item):
+    s = item["system"]
+    description = s["description"]["value"]
+    levels, order = class_features(description)
+    features = []
+    for level in range(1, 21):
+        names = [n for n in order if level in levels[n]]
+        if names:
+            features.append(str(level) + ": " + ", ".join(names))
+    bonus_feats = sorted(set().union(*[levels[n] for n in order if n in ("Combat Feat", "Bonus Feat")]) or set())
+    proficiencies = s.get("proficiencies") or {}
+    armor_names = [label for key, label in ARMOR_PROFICIENCIES if (proficiencies.get("armor") or {}).get(key)]
+    weapon_names = [label for key, label in WEAPON_PROFICIENCIES if (proficiencies.get("weapon") or {}).get(key)]
+    caster = bool(s.get("isCaster"))
+    return entity("Classes", item["name"], text(description), "sf1Class", {
+        "HP": int((s.get("hp") or {}).get("value") or 0),
+        "SP": int((s.get("sp") or {}).get("value") or 0),
+        "Skill ranks": int((s.get("skillRanks") or {}).get("value") or 0),
+        "Key ability": KEY_ABILITIES.get(item["name"], ABILITY_NAMES.get(s.get("kas") or "", "")),
+        "BAB": "Full" if s.get("bab") == "full" else "Three quarters",
+        "Fortitude": "Good" if s.get("fort") == "fast" else "Poor",
+        "Reflex": "Good" if s.get("ref") == "fast" else "Poor",
+        "Will": "Good" if s.get("will") == "fast" else "Poor",
+        "Class skills": ", ".join(SKILLS[k] for k, v in sorted((s.get("csk") or {}).items(), key=lambda kv: SKILLS.get(kv[0], "")) if v and k in SKILLS),
+        "Proficiencies": "; ".join(x for x in [", ".join(armor_names), ", ".join(weapon_names)] if x),
+        "Spellcasting": ABILITY_NAMES.get(s.get("spellAbility") or "", "") if caster else "",
+        "Spells known": by_level(s.get("spellsKnown"), 0) if caster else "",
+        "Spells per day": by_level(s.get("spellsPerDay"), 1) if caster else "",
+        "Features": "; ".join(features),
+        "Bonus feat levels": ", ".join(str(n) for n in bonus_feats),
     })
 
 
@@ -278,10 +439,6 @@ def challenge(value):
         if abs(float(value or 0) - number) < 0.01:
             return fraction
     return str(int(float(value or 0)))
-
-
-def signed(n):
-    return ("+" if n >= 0 else "") + str(n)
 
 
 def speed(attributes):
@@ -374,7 +531,15 @@ def main():
         elif item["type"] in EQUIPMENT_KINDS:
             entities.append(equipment(item))
     entities += [spell(i) for i in items("spells")]
-    entities += [feat(i) for i in items("feats") if i["type"] == "feat"]
+    feats = [i for i in items("feats") if i["type"] == "feat"]
+    feat_names = {}
+    for f in feats:
+        feat_names[f["name"]] = f["name"]
+        feat_names.setdefault(re.sub(r"\s*\(Combat\)$", "", f["name"]), f["name"])
+    entities += [feat(i, feat_names) for i in feats]
+    entities += [race(i) for i in items("races")]
+    entities += [theme(i) for i in items("themes")]
+    entities += [character_class(i) for i in items("classes")]
     for path in sorted((ITEMS / "alien-archives").glob("*.json")):
         actor = json.loads(path.read_text())
         if isinstance(actor, dict) and str(actor.get("system", {}).get("details", {}).get("source", "")).startswith("AA1"):
@@ -387,7 +552,7 @@ def main():
             unique.append(e)
     library = {
         "name": "Starfinder 1e core (OGL)",
-        "description": "Weapons, armor, equipment, spells and feats from the Starfinder Roleplaying Game Core Rulebook and creatures from Starfinder Alien Archive, Open Game Content under the Open Game License v1.0a. Converted from the Foundry VTT Starfinder system (https://github.com/foundryvtt-starfinder/foundryvtt-starfinder). See the LICENSE file next to this library.",
+        "description": "Races, themes, classes, weapons, armor, equipment, spells and feats from the Starfinder Roleplaying Game Core Rulebook and creatures from Starfinder Alien Archive, Open Game Content under the Open Game License v1.0a. Converted from the Foundry VTT Starfinder system (https://github.com/foundryvtt-starfinder/foundryvtt-starfinder). See the LICENSE file next to this library.",
         "url": "/systems/sf1e/sf1e.json",
         "gamemaster": "",
         "entities": unique,

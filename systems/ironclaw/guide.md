@@ -29,6 +29,7 @@ The sheet's rolls ask for a bonus die first (Combat Advantage d8, Aiming, Guardi
 4. **Counters:** a defender can counter with a weapon instead of dodging. Both roll and compare highest dice; the winner hits.
 
 Battle maps use 1 pace per square (the sheet treats a pace as a metre). Melee reaches Close (1) or Reach (2 paces); ranged weapons list their longest band: Near 4, Short 12, Medium 36, Long 100, Very Long 300, Extreme 1000 paces.
+In a session, attacks and defences roll without asking a TN, and the gamemaster lets the target roll Dodge or a weapon's Parry; each attack die over the defence's highest die is a success, the damage (weapon plus successes, by its effects) is ready to apply less the successes of the target's Soak roll, and it ticks Reeling and the conditions it reaches (Hurt and Injured adding 1 as usual).
 
 ## Recovery
 

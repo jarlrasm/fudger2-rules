@@ -25,6 +25,7 @@ Stress also clears through the class's **refresh** (D3, D6 or D8 stress for doin
 
 ## Combat
 Fight tests use the weapon's stress die against the enemy. Enemies have a **difficulty** (dice off every roll against them), a **resistance** (stress until they are at the cell's mercy) and their weapons. They hurt the characters when the players fail or succeed at a cost. Tags: **Brutal** rolls two stress dice and keeps the higher; **Piercing** ignores armour; **Ranged** and **Extreme Range** reach further; **Spread** splits stress onto nearby foes; **Stunning**, **Reload**, **One-shot**, **Tiring**, **Unreliable**, **Dangerous** and **Concealable** are for the GM to apply. The battlemap treats melee as 2 m and ranged as 40 m.
+- In a session, a weapon's Fight test on a token resolves without a defence roll: a failure misses, a hit rolls the weapon's stress die (the roll asks for the target's armour unless Piercing) and adds it to the adversary's stress. An adversary's attack is its stress die, applied at once: the character's free Armour slots soak it first and the rest goes on Blood. Move it to another resistance by hand when it fits better.
 
 ## Bonds and organisations
 Bonds are people and groups at **Individual**, **Street** or **City** level who help the cell. A favour marks stress on the bond (1 to D8 by size), and a bond can't act against a group above its own level. Organisations are their own entity type, with level, difficulty, resistance and stress.

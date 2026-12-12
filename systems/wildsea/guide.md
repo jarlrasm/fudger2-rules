@@ -17,6 +17,7 @@ The Wildsea is played on a sea of treetops, by a crew of wildsailors who share a
 - A hit marks 1 box. Higher impact or a damage type the target is weak to marks more. Impact is low, normal, high or massive (massive fills a whole track).
 - Damage marks a character's aspect tracks (or a temporary injury track). A full aspect track stops it working until healed or repaired. Burns (X marks) are lasting.
 - Resistance takes 2 marks off damage to a character, 1 off a hazard; weakness adds the same. Two resistances make an immunity.
+- In a session, an attack on a token resolves without a defence roll: a triumph or conflict hits for 1 mark (2 with doubles), a disaster misses. Marks go on a hazard's strategy track; on a character they add to **Damage to mark**, which the player then spreads over aspect or injury tracks. Change the amount for impact, resistance and weakness first.
 - Hazards have aspects (and maybe tracks per aspect) or one strategy track the Firefly sets; fill it to overcome them. Characters only die when their player agrees.
 
 ## Montages, recovery and journeys

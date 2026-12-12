@@ -23,6 +23,7 @@ Insight is Rings x 10 plus every skill rank. Insight Rank is 1 below 150, 2 at 1
 - **Stances**: Attack; Full Attack (+2k1 on attacks, TN to be hit -10); Full Defense (roll Defense with Reflexes, add half the total to the TN to be hit, write it in Full Defense roll).
 - **Wounds**: eight levels, each holding Earth x 2 wounds: Healthy +0, Nicked +3, Grazed +5, Hurt +10, Injured +15, Crippled +20, Down +40, Out (unconscious). Past Out the samurai dies. The penalty is added to the TN of every roll. Combat is fast and lethal: two good blows can kill.
 - **Healing**: a day of rest heals Stamina x 2 wounds (the Night of rest button, which also clears Void points and spell slots). Medicine and spells heal more.
+- In a session, an attack on a token is rolled against the target's TN to be hit, and raises called on it answer the damage roll's raises; the damage applied is added to Wounds taken, less a creature's Carapace.
 
 ## Iaijutsu duel
 1. **Assessment**: both roll Iaijutsu + Awareness; the GM tells the better what he learns of the other.

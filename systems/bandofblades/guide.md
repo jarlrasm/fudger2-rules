@@ -21,6 +21,7 @@ Stress has 6 boxes (8 or 10 with Hardened). When it runs out, take a **trauma** 
 
 ## Harm
 Level 1 harm means less effect, level 2 gives -1d, level 3 means the Legionnaire needs help to act, level 4 is fatal. Armor, heavy armor, a shield and special armor each reduce one harm per mission; **Mission over** clears them and the specialist uses. Between missions, **Rest and Recuperation** gives each wound a healing tick: level 1 heals with one, level 2 with two, level 3 with three. Click again for each extra tick from Mercies or abilities.
+- In a session, a Shoot or Skirmish attack or a foe's Attack roll on a token resolves without a defence roll: a bad outcome misses. A Legionnaire's hit ticks a foe's Defeat clock by effect (limited 1, standard 2, great 3, one more on a critical). A foe's hit is harm at its threat level, one less on a partial and one more on a critical: it fills the first free box of that level, a full level spills into the next one up, and past level 3 it ticks Level 4. Lower the level first when the Legionnaire resists or uses armor.
 
 ## Specialist actions
 Specialists (and Soldiers, with Grit) have one action that is never rolled: its rating is how many times per mission it can be used. Heavy: Anchor. Medic: Doctor. Officer: Channels. Scout: Scrounge. Sniper: Aim. Soldier: Grit. Mark the uses on the sheet.

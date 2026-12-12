@@ -16,5 +16,7 @@ The Hyborian Age of Robert E. Howard's stories: decadent kingdoms, ruined temple
 - Armor at the location hit and Courage **soak**. Damage takes **Vigor** (physical) or **Resolve** (mental). Five or more in one hit, or dropping to 0, inflicts a **wound** or **trauma**; each raises the difficulty of related tests, and the fifth kills or breaks.
 - After a fight, the *Catch your breath* button restores Vigor and Resolve. Wounds need Healing.
 
+In a session, the gamemaster can let the target **Parry** or dodge with **Acrobatics**, making it a struggle that the attack wins only with more successes. Applied damage loses the armor at the hit location the damage roll names (Armor for NPCs) and comes off Vigor; five or more in one hit, or reaching 0, adds a wound.
+
 ## NPCs
 Foes are **Minions** (one wound), **Toughened** (two) or **Nemeses** (full rules). They test with **fields of expertise** (Combat, Fortitude, Knowledge, Movement, Senses, Social) instead of skills.

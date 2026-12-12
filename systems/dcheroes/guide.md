@@ -38,6 +38,8 @@ Physical attacks hit Current BODY, mental attacks Current MIND, mystical attacks
 - **Killing combat:** damage can take Current BODY below 0; the target is dying and dies at minus its BODY.
 - At 0 Current MIND or SPIRIT a character is out of action.
 
+In a session, the attacker enters the target's OV and RV (DEX and BODY for physical attacks, INT and MIND for mental, INFL and SPIRIT for mystical); there is no defence roll. The RAPs of a success are the damage, ready to apply without a damage roll: physical RAPs come off **Current BODY** (not below 0 unless the attacker ticked **Killing combat**, then down to minus BODY), mental ones off **Current MIND** and mystical ones off **Current SPIRIT**.
+
 Recovery: roll the **Recovery check** (BODY as AV and EV) against an OV/RV the GM sets from the damage; the RAPs come back. **Full recovery** restores everything after a long rest or treatment.
 
 ## Sheets

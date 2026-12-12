@@ -18,6 +18,8 @@ Build a pool of d10s from **attribute + skill**. Each 6 or more is a success; ea
 ## Damage
 Health boxes are Stamina + 3 (more in war forms); Willpower boxes are Composure + Resolve. Damage is **superficial** (halved) or **aggravated** (silver, claws, fire). When the Health track fills the character is **impaired**, -2 dice to physical pools; a full Willpower track does the same to social and mental pools. The sheet takes the dice off. Aggravated damage past a full track can kill. Garou regenerate superficial damage quickly in shifted forms.
 
+In a session attacks and defences roll without a Difficulty. The gamemaster can let the target defend with Athletics (dodge), Brawl or Melee (a creature with its Physical pool); the attack hits by the margin of successes (an undefended attack by all of them), and the attack's damage roll adds the weapon's modifier and says whether it is superficial or aggravated (claws in war forms, silver weapons). A creature's attacks do the margin. Applied damage halves superficial (rounded up) and fills the Health track, superficial turning aggravated once it is full.
+
 ## Harano and Hauglosk
 Two trackers of spiritual decline: **Harano** is despair at the world's death, **Hauglosk** is fanatic zeal. Both can end a Garou's story at 5.
 

@@ -1,5 +1,6 @@
 #include "/systems/common.frules"
 #include "/systems/names/settings.frules"
+#include "/systems/sf1e/wizard.frules"
 
 abilityModifier (score) = score / 2 - 5
 
@@ -57,11 +58,13 @@ sf1Attack (defense) = ask (defense, sf1AskedAttack (defense))
 plainSf1 = sf1Roll (0, false)
 
 conditionPenalty (char) =
-    (if char.Conditions.Shaken or char.Conditions.Frightened then 2 else 0) + (if char.Conditions.Sickened then 2 else 0)
+    (if char.Conditions.Shaken or char.Conditions.Frightened then 2 else 0) + (if char.Conditions.Sickened then 2 else 0) + char.Conditions.'Negative levels'
 
 attackPenalty (char) =
-    conditionPenalty (char) + (if char.Conditions.'Off target' then 2 else 0) + (if char.Conditions.Entangled or char.Conditions.Grappled then 2 else 0)
+    conditionPenalty (char) + (if char.Conditions.'Off target' then 2 else 0) + (if char.Conditions.Entangled or char.Conditions.Grappled then 2 else 0) + (if char.Conditions.Fatigued then 1 else 0)
     + (if char.Combat.Attack == "Full attack" then 4 else 0)
+
+meleePenalty (char) = attackPenalty (char) + (if char.Conditions.Prone then 4 else 0)
 
 ability = custom
 {
@@ -121,12 +124,12 @@ hasReach (weapon) = contains (toLower (itemStat (weapon, "sf1Weapon", "Special")
 weaponAttack (name, bonus, damage, critical, kind, reachFeet, rangeFeet, defense) = custom
 {
     Name = name
-    Attack = modifier { value = bonus  valuedice = sf1Attack (defense)  action = kind  reach = reachFeet  range = rangeFeet  editable = none }
-    Damage = damage
+    Attack = modifier { value = bonus  valuedice = sf1Attack (defense)  action = kind  targets = defense  reach = reachFeet  range = rangeFeet  editable = none }
+    Damage = string { value = damage }
     Critical = critical
 }
 
-meleeBonus (char) = char.Combat.BAB + char.Abilities.Str.Modifier - attackPenalty (char)
+meleeBonus (char) = char.Combat.BAB + char.Abilities.Str.Modifier - meleePenalty (char)
 
 rangedBonus (char) = char.Combat.BAB + char.Abilities.Dex.Modifier - attackPenalty (char)
 
@@ -139,7 +142,11 @@ targetDefense (weapon) =
     else if contains (damageType (weapon), " E") or contains (damageType (weapon), " F") or contains (damageType (weapon), " C") or contains (damageType (weapon), " So") or contains (damageType (weapon), " A") then "EAC"
     else "KAC"
 
-withBonus (text, bonus) = text + (if bonus > 0 then "+" + toString (bonus) else if bonus < 0 then toString (bonus) else "")
+bonusText (bonus) = if bonus > 0 then "+" + toString (bonus) else if bonus < 0 then toString (bonus) else ""
+
+damageTypes (text) = fold ({ Seen = false  Text = "" }, (acc, part)->if acc.Seen then { Seen = true  Text = if acc.Text == "" then part else acc.Text + " " + part } else { Seen = true  Text = "" }, split (" ", text)).Text
+
+withBonus (text, bonus) = if bonus == 0 or text == "" then text else first (split (" ", text)) + bonusText (bonus) + (if damageTypes (text) == "" then "" else " " + damageTypes (text))
 
 operativeOrMelee (char, weapon) =
     if contains (toLower (itemStat (weapon, "sf1Weapon", "Special")), "operative") then max (0, char.Abilities.Dex.Modifier - char.Abilities.Str.Modifier) else 0
@@ -152,6 +159,12 @@ attackFor (char, weapon) =
     else
         weaponAttack (weapon.Name, rangedBonus (char), withBonus (damageType (weapon), char.Combat.'Weapon specialization'), itemStat (weapon, "sf1Weapon", "Critical"), "ranged", 5, firstNumber (itemStat (weapon, "sf1Weapon", "Range")) * 10, targetDefense (weapon))
 
+spellLevel = custom
+{
+    'Per Day' = integer { description = "Spells of this level per day, with bonus spells." default = 0  minvalue = 0 }
+    Used = integer { description = "Cast since the last rest." default = 0  minvalue = 0  editable = live }
+}
+
 downState (hp, damageTaken, maxHp, resolve, stable) =
     if hp <= 0 and (damageTaken >= maxHp or (resolve <= 0 and not (stable))) then "Dead"
     else if hp <= 0 and stable then "Unconscious"
@@ -159,6 +172,12 @@ downState (hp, damageTaken, maxHp, resolve, stable) =
     else ""
 
 energyDamage (damage) = contains (damage, " E") or contains (damage, " F") or contains (damage, " C") or contains (damage, " So") or contains (damage, " A")
+
+armorClassFor (targets, eac, kac) =
+    if targets == "EAC" then eac
+    else if targets == "KAC" then kac
+    else if contains (targets, "AC ") then firstNumber (targets)
+    else ""
 
 creatureDefense (target, damage) = if target == "EAC" or target == "KAC" then target else if energyDamage (damage) then "EAC" else "KAC"
 
@@ -175,7 +194,12 @@ characterTable = ruleset
 {
     rulesetConfiguration =
     {
+        movement = Character.Speed
+        dash = Character.Speed * 2
+        tokenSize = sizeSquares (Character.Size)
         important = [Health, Combat, Saves, Conditions, Attacks]
+        wizards = [sfwCreationWizard, sfwLevelUpWizard]
+        defence = armorClassFor (targets, Combat.EAC, Combat.KAC)
         takeDamage = changes
         {
             (root.Health.SP) = max (0, Health.SP - sf1Damage (amount, outcome))
@@ -186,10 +210,10 @@ characterTable = ruleset
     Character = table
     {
         tableLayout = layout { columns = 4  size = wide }
-        Class = string { keys = ["Envoy", "Mechanic", "Mystic", "Operative", "Solarian", "Soldier", "Technomancer", "Biohacker", "Vanguard", "Witchwarper", "Evolutionist", "Nanocyte", "Precog"] }
+        Class = string { description = "Your class, such as Envoy, Mechanic, Mystic, Operative, Solarian, Soldier or Technomancer." default = "" }
         Level = integer { description = "Character level, from 1 to 20." default = 1  minvalue = 1  maxvalue = 20 }
-        Race = string { keys = ["Android", "Human", "Kasatha", "Lashunta", "Shirren", "Vesk", "Ysoki"] }
-        Theme = string { description = "The character's background, which gives an ability score bonus and theme knowledge." keys = ["Ace Pilot", "Bounty Hunter", "Icon", "Mercenary", "Outlaw", "Priest", "Scholar", "Spacefarer", "Xenoseeker", "Themeless"] }
+        Race = string { description = "Your race, such as Android, Human, Kasatha, Lashunta, Shirren, Vesk or Ysoki." default = "" }
+        Theme = string { description = "The character's background, which gives an ability score bonus and theme knowledge." default = "" }
         'Key ability' = string { description = "Your class's key ability score, which sets Resolve Points and class DCs." default = "Str"  keys = ["Str", "Dex", "Con", "Int", "Wis", "Cha"] }
         Alignment = string { keys = ["LG", "NG", "CG", "LN", "N", "CN", "LE", "NE", "CE"] }
         Deity = string {}
@@ -197,6 +221,7 @@ characterTable = ruleset
         Speed = integer { description = "Base land speed per move action." default = 30  render = distance (Speed) }
         'Home world' = string {}
         Experience = integer { description = "Experience points." default = 0  editable = live }
+        'Next level' = integer { description = "Experience points needed for the next level. When you have them, Level up shows above the sheet." value = if Level < 20 then sfwXPFor (Level + 1) else 0  editable = none }
         Languages = string {}
     }
 
@@ -247,12 +272,12 @@ characterTable = ruleset
                 (root.Health.'Damage past 0') = 0
                 (root.Health.Stable) = false
                 (root.Conditions.Fatigued) = false
-                (root.Spellcasting.'Level 1'.realvalue) = 0
-                (root.Spellcasting.'Level 2'.realvalue) = 0
-                (root.Spellcasting.'Level 3'.realvalue) = 0
-                (root.Spellcasting.'Level 4'.realvalue) = 0
-                (root.Spellcasting.'Level 5'.realvalue) = 0
-                (root.Spellcasting.'Level 6'.realvalue) = 0
+                (root.Spellcasting.'Level 1'.Used) = 0
+                (root.Spellcasting.'Level 2'.Used) = 0
+                (root.Spellcasting.'Level 3'.Used) = 0
+                (root.Spellcasting.'Level 4'.Used) = 0
+                (root.Spellcasting.'Level 5'.Used) = 0
+                (root.Spellcasting.'Level 6'.Used) = 0
             }
         }
     }
@@ -264,8 +289,8 @@ characterTable = ruleset
         'Initiative misc' = integer { default = 0 }
         BAB = integer { description = "Base attack bonus from your class and level." default = 0 }
         Attack = selector { description = "A full attack makes two attacks, each at -4." options = ["Single", "Full attack"]  labels = ["Single", "Full"]  colors = ["", "red"]  default = "Single"  editable = live  save = nosave }
-        EAC = integer { description = "Energy Armor Class: 10 plus armor's EAC bonus and Dex (up to the armor's max)." value = 10 + eacBonus (characterTable) + maxDex (characterTable, Abilities.Dex.Modifier) + 'AC misc' - (if Conditions.'Flat footed' then 2 else 0)  editable = none }
-        KAC = integer { description = "Kinetic Armor Class: 10 plus armor's KAC bonus and Dex (up to the armor's max)." value = 10 + kacBonus (characterTable) + maxDex (characterTable, Abilities.Dex.Modifier) + 'AC misc' - (if Conditions.'Flat footed' then 2 else 0)  editable = none }
+        EAC = integer { description = "Energy Armor Class: 10 plus armor's EAC bonus and Dex (up to the armor's max)." value = 10 + eacBonus (characterTable) + maxDex (characterTable, Abilities.Dex.Modifier) + 'AC misc' - (if Conditions.'Flat footed' then 2 else 0) - (if Conditions.Fatigued then 1 else 0)  editable = none }
+        KAC = integer { description = "Kinetic Armor Class: 10 plus armor's KAC bonus and Dex (up to the armor's max)." value = 10 + kacBonus (characterTable) + maxDex (characterTable, Abilities.Dex.Modifier) + 'AC misc' - (if Conditions.'Flat footed' then 2 else 0) - (if Conditions.Fatigued then 1 else 0)  editable = none }
         'AC vs maneuvers' = integer { description = "KAC + 8, the target for combat maneuvers such as grapple and trip." value = KAC + 8  editable = none }
         'AC misc' = integer { default = 0 }
         'Weapon specialization' = integer { description = "Extra damage from Weapon Specialization: your level, or half for small arms." default = 0 }
@@ -387,12 +412,12 @@ characterTable = ruleset
         'Caster level' = integer { default = 0 }
         'Casting ability' = string { default = "Wis"  keys = ["Int", "Wis", "Cha"] }
         'Spell DC base' = integer { description = "Spell save DC: 10 + spell level + this." value = switch 'Casting ability' case "Int" then Abilities.Int.Modifier case "Cha" then Abilities.Cha.Modifier else Abilities.Wis.Modifier  editable = none }
-        'Level 1' = slots { description = "Spells per day used at this level. Level 0 spells are unlimited." number = 0  editable = live }
-        'Level 2' = slots { number = 0  editable = live }
-        'Level 3' = slots { number = 0  editable = live }
-        'Level 4' = slots { number = 0  editable = live }
-        'Level 5' = slots { number = 0  editable = live }
-        'Level 6' = slots { number = 0  editable = live }
+        'Level 1' = spellLevel { description = "Spells per day at this level and how many are cast. Level 0 spells are unlimited." }
+        'Level 2' = spellLevel {}
+        'Level 3' = spellLevel {}
+        'Level 4' = spellLevel {}
+        'Level 5' = spellLevel {}
+        'Level 6' = spellLevel {}
     }
 
     Spells = list
@@ -418,14 +443,20 @@ characterTable = ruleset
         Bulk = string { description = "Carried bulk. Over half your Str score you are encumbered." }
         Notes = string { multiline = true }
     }
+
+    Creation = sfwCreationTable {}
 }
 
 creatureTable = ruleset
 {
     rulesetConfiguration =
     {
+        movement = measureIn (Offense.Speed)
+        dash = measureIn (Offense.Speed) * 2
+        tokenSize = sizeSquares (Stats.Size)
         important = [Defense, Attacks, 'Ranged attacks']
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/images/monster.svg"
+        defence = armorClassFor (targets, Defense.EAC, Defense.KAC)
         takeDamage = changes
         {
             (root.Defense.HP) = max (0, Defense.HP - sf1Damage (amount, outcome))
@@ -483,7 +514,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Attack = modifier { default = 0  valuedice = sf1Attack (creatureDefense (Target, Damage))  action = melee  reach = max (5, firstNumber (creatureTable.Offense.Reach)) }
+            Attack = modifier { default = 0  valuedice = sf1Attack (creatureDefense (Target, Damage))  action = melee  targets = creatureDefense (Target, Damage)  reach = max (5, firstNumber (creatureTable.Offense.Reach)) }
             Damage = string {}
             Target = string { description = "The armor class the attack targets. Empty: EAC for energy damage (A, C, E, F, So), otherwise KAC." keys = ["", "EAC", "KAC"] }
         }
@@ -496,7 +527,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Attack = modifier { default = 0  valuedice = sf1Attack (creatureDefense (Target, Damage))  action = ranged }
+            Attack = modifier { default = 0  valuedice = sf1Attack (creatureDefense (Target, Damage))  action = ranged  targets = creatureDefense (Target, Damage) }
             Damage = string {}
             Target = string { description = "The armor class the attack targets. Empty: EAC for energy damage (A, C, E, F, So), otherwise KAC." keys = ["", "EAC", "KAC"] }
         }
@@ -597,7 +628,7 @@ sf1Weapon = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/systems/icons/gun.svg"
         sortedBy = sort { prefix = "Level" sort = toInt (Stats.Level) }
         filters = [
             filter { name = "Category" prefix = "" filter = Stats.Category },
@@ -649,7 +680,7 @@ sf1Item = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/armour.svg"
+        defaultImage = "/systems/icons/pack.svg"
         sortedBy = sort { prefix = "Level" sort = toInt (Stats.Level) }
         filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
     }
@@ -693,15 +724,79 @@ sf1Feat = ruleset
 {
     rulesetConfiguration =
     {
-        defaultImage = "/images/spell.svg"
+        defaultImage = "/systems/icons/talent.svg"
         filters = [filter { name = "Combat" prefix = "" filter = Stats.Combat }]
     }
     Stats = table
     {
         tableLayout = layout { columns = 2 }
         Combat = string { default = "No"  keys = ["Yes", "No"] }
-        Prerequisites = string {}
+        Prerequisites = string { default = "" }
+        'Min level' = integer { description = "Character level the feat needs, for the level up wizard." default = 0 }
+        'Min BAB' = integer { description = "Base attack bonus the feat needs." default = 0 }
+        'Ability minimums' = string { description = "Ability scores the feat needs, such as Dex 15, Str 13." default = "" }
+        'Rank minimums' = string { description = "Skill ranks the feat needs, such as Computers 3, Intimidate 3." default = "" }
+        'Feat prerequisites' = string { description = "Feats the feat needs, by their names in the library." default = "" }
     }
+}
+
+sf1Race = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/heritage.svg"  filters = [filter { name = "Size" prefix = "" filter = Stats.Size }] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Size = string { default = "Medium"  keys = ["Small", "Medium", "Large"] }
+        Speed = integer { description = "Land speed in feet." default = 30 }
+        HP = integer { description = "Hit Points the race gives at 1st level." default = 4 }
+        'Ability adjustments' = string { description = "Such as Dex +2, Int +2, Cha -2; Any +2 lets the player choose the ability." default = "" }
+        'Bonus feats' = integer { description = "Extra feats at 1st level." default = 0 }
+        'Bonus skill ranks' = integer { description = "Extra skill ranks every level." default = 0 }
+        Traits = string { description = "The race's traits, separated by commas." default = "" }
+    }
+}
+
+sf1Theme = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/role.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Ability = string { description = "The ability score the theme raises by 1, or Any." default = "Any"  keys = ["Str", "Dex", "Con", "Int", "Wis", "Cha", "Any"] }
+        'Class skill' = string { description = "The skill the theme makes a class skill; two joined by or, or Any, let the player choose." default = "" }
+        Features = string { description = "Benefits by level, such as 1: Theme Knowledge; 6: Lone Wolf." default = "" }
+    }
+}
+
+sf1Class = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/role.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        HP = integer { description = "Hit Points per level." default = 6 }
+        SP = integer { description = "Stamina Points per level, before Con." default = 6 }
+        'Skill ranks' = integer { description = "Skill ranks per level, before Int." default = 4 }
+        'Key ability' = string { description = "The key ability score, or several separated by commas to choose from." default = "" }
+        BAB = string { default = "Three quarters"  keys = ["Full", "Three quarters"] }
+        Fortitude = string { default = "Poor"  keys = ["Good", "Poor"] }
+        Reflex = string { default = "Poor"  keys = ["Good", "Poor"] }
+        Will = string { default = "Poor"  keys = ["Good", "Poor"] }
+        'Class skills' = string { description = "Class skills, separated by commas." default = "" }
+        Proficiencies = string { default = "" }
+        Spellcasting = string { description = "The ability spells are cast with; empty for classes without spells." default = ""  keys = ["", "Int", "Wis", "Cha"] }
+        'Spells known' = string { description = "Spells known by class level, from level 0 up, such as 1: 4, 2; 2: 5, 3." default = "" }
+        'Spells per day' = string { description = "Spells per day by class level, from level 1 up, such as 1: 2; 4: 3, 2." default = "" }
+        Features = string { description = "Class features by level, such as 1: Trick Attack; 2: Evasion." default = "" }
+        'Bonus feat levels' = string { description = "Levels that give a bonus feat, such as 2, 4, 6." default = "" }
+    }
+}
+
+'Creature sizes take squares on the battlemap' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Size = "Large" } }
+    holds = sizeSquares (creatureTable.Stats.Size) == 2 and sizeSquares ("Medium") == 1 and sizeSquares ("Small") == 1 and sizeSquares ("Huge") == 3
 }
 
 Starfinder1e = system
@@ -711,7 +806,7 @@ Starfinder1e = system
         {
             title = "Building a character"
             topic = "Getting started"
-            text = ["Pick a race, theme and class, set the ability scores and key ability, then skill ranks. Stamina and Hit Points go on the Health block. Add weapons, armor, feats and spells from the built-in library."]
+            text = ["Add a character with the Create character wizard: it walks through race, theme, class, ability scores (by the method set in the campaign settings), Hit Points and Stamina, skill ranks, feats, spells, class features and 1,000 credits of gear. When the character has the XP for the next level, a Level up button shows above the sheet."]
         },
         hint
         {
@@ -738,6 +833,16 @@ Starfinder1e = system
             text = ["Roll Initiative (d20 + Dex + misc). Highest goes first. In starship combat, each crew member takes a role: captain, engineer, gunner, pilot or science officer."]
         }
     ]
+    campaignRules = [
+        campaignRule
+        {
+            name = "Ability scores"
+            text = "How players set their ability scores in the creation wizard."
+            options = [
+                { name = "Point buy"  text = "Each score starts at 10 with racial and theme adjustments, then 10 points to spend, none above 18." },
+                { name = "Quick pick"  text = "Focused 18, 14, 11, 10, 10, 10; split 16, 16, 11, 10, 10, 10; or versatile 14, 14, 14, 11, 10, 10." },
+                { name = "Rolled"  text = "4d6, keep the highest three, six times, then racial and theme adjustments, up to 18." } ]
+        } ]
     distanceUnit = "ft"
     squareSize = 5
     distanceUnits = ["ft", "m"]
@@ -749,7 +854,11 @@ Starfinder1e = system
     Equipment = sf1Item
     Spells = sf1Spell
     Feats = sf1Feat
-    secondaryTypes = ["Weapons", "Armor", "Equipment", "Spells", "Feats"]
+    Races = sf1Race
+    Themes = sf1Theme
+    Classes = sf1Class
+    secondaryTypes = ["Weapons", "Armor", "Equipment", "Spells", "Feats", "Races", "Themes", "Classes"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
     extraEntityTypes = [entityTypeDescription ("Spaceships", "starship", true, "/systems/starwars/spaceship-entity.svg", [])]
     description = "Starfinder 1st edition: d20 science fantasy with Stamina, Resolve and starship combat"
     initiativeCompare (item1, item2) = compare (item1, item2)
@@ -757,4 +866,21 @@ Starfinder1e = system
     cssFiles = ["/systems/sf1e/sf1e.css"]
     libraries = ["/systems/sf1e/sf1e.json", "/systems/names/scifi.json", "/systems/names/bluecollar.json", "/systems/names/cyberpunk.json", "/systems/tables/scifi.json", "/systems/tables/modern.json"]
     nameSettings = [spaceNameSetting, blueCollarSpaceNameSetting, neonStreetsNameSetting]
+}
+
+'Damage bonuses go between the dice and the damage type' = test
+{
+    holds = withBonus ("1d4 B", 3) == "1d4+3 B" and withBonus ("4d8 A & P", -1) == "4d8-1 A & P" and withBonus ("12d4", 2) == "12d4+2" and withBonus ("1d6 E", 0) == "1d6 E" and withBonus ("1d4 F; critical Burn 1d4", 3) == "1d4+3 F; critical Burn 1d4"
+}
+
+'Fatigue costs 1 on attacks and AC and prone 4 on melee and negative levels 1 each' = test
+{
+    given = { Conditions = { Fatigued = true  Prone = true  'Negative levels' = 1 } }
+    holds = attackPenalty (characterTable) == 2 and meleePenalty (characterTable) == 6 and conditionPenalty (characterTable) == 1
+}
+
+'Spells per day are kept and spent' = test
+{
+    given = { Spellcasting = { 'Level 1' = { 'Per Day' = 3  Used = 1 } } }
+    holds = characterTable.Spellcasting.'Level 1'.'Per Day' == 3 and characterTable.Spellcasting.'Level 1'.Used == 1
 }

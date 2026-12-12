@@ -37,6 +37,7 @@ The final chance is never below 1 or above 99.
 - **Damage**: the attribute Bonus (usually Combat Bonus) plus the weapon's bonus, plus **Fury Dice**: d6 that explode on a 6. Large creatures roll one more, Huge two more. The damage roll asks for extra Fury Dice and the target's Damage Threshold.
 - **Damage Condition Track**: damage at or over the Damage Threshold moves the target 1 step down (Lightly, Moderately, Seriously, Grievously Wounded), 2 steps at +6, 3 at +12, and kills (Slain!) at +18. Tick the Damage boxes.
 - **Injuries**: on falling to Moderately, Seriously or Grievously Wounded, use Injury check: 1, 2 or 3 Chaos Dice; any 6 means a Moderate, Serious or Grievous Injury from the book's tables.
+- On the battlemap the target may **Parry** or **Dodge**; a successful Reaction stops the hit. The gamemaster applies the damage against the target's Damage Threshold, which ticks the Damage Condition Track (1 step, 2 at +6, 3 at +12, Slain at +18).
 - Ranged weapons reach Perception Bonus plus the weapon's distance in yards.
 
 ## Peril

@@ -28,6 +28,7 @@ Tales of the Valiant (Kobold Press) is a 5e-compatible fantasy game. Its open ru
 - Weapon damage adds the same ability modifier as the attack. Weapons also have **weapon options** (Bash, Disarm, Hamstring, Pinning Shot, Pull, Ricochet Shot, Trip) used in place of damage; their save DC is 8 + PB + STR or DEX.
 - Monster stat blocks already include PB in their ability modifiers, Perception and Stealth. Monsters usually die at 0 HP.
 - In a session, an attack on a token is rolled against the target's **Armor Class** without asking for it. The gamemaster confirms the hit, the attacker rolls damage (twice the dice on a critical hit), and applying it takes temporary hit points first, then hit points.
+- **Save spells** with an area in their range or text ("Self (15-foot cone)", "20-foot-radius sphere") place it on the battlemap, and each creature inside rolls the save; spells that say "half as much damage" halve it on a success.
 
 ## Damage, healing and rests
 

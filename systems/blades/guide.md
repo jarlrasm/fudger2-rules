@@ -13,6 +13,7 @@ A scoundrel can **resist** a consequence: roll the Insight, Prowess or Resolve r
 
 ## Harm
 Level 1 harm (less effect), level 2 (−1d, taken off action rolls by the sheet while either level 2 box is filled), level 3 (needs help to act), level 4 is fatal. Armor can absorb a consequence. Healing fills the Healing clock during downtime.
+- In a session, a Skirmish attack on a token resolves without a defence roll: a bad outcome misses, and a hit ticks a threat's Defeat clock by the scoundrel's effect (limited 1, standard 2, great 3, one more on a critical). Against a scoundrel the amount is the harm level: it fills the first free box of that level, a full level spills into the next one up, and past level 3 it is fatal. Lower the level first when the target resists or uses armor.
 
 ## Clocks and scores
 Track obstacles, threats and long projects as **clocks** of 4, 6 or 8 segments. A score begins with a plan, a detail, and an **engagement roll** (a fortune roll on the crew sheet), then cuts to the action. Use flashbacks instead of planning ahead.

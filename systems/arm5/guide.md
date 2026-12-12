@@ -20,6 +20,7 @@ A roll is **characteristic + ability + die** against an **ease factor** (6 is ea
 - **Initiative**: Quickness + weapon Init - Encumbrance + stress die (a 1 still doubles; there is no botch).
 - **Attack** (Dexterity + weapon ability + Atk) and **Defense** (Quickness + ability + Dfn) both roll stress dice. If the attack is higher, the difference is the attack advantage, added to **damage** (Strength + Dam).
 - Damage minus **soak** (Stamina + armor) becomes a wound, by size: 1-5 light (-1), 6-10 medium (-3), 11-15 heavy (-5), 16-20 incapacitating, 21+ dead (for size 0).
+- In a session, attacks and defences roll without a level: the gamemaster can let the target roll its **Defense**, and the attack advantage (the attack total less the Defense total, or the whole attack total when it doesn't defend) fills in the damage roll. Applying it takes off soak and adds the wound of that size (a creature's Wounds text gets it written in).
 - Fatigue goes from Fresh through Winded, Weary (-1), Tired (-3) and Dazed (-5) to Unconscious; a rest restores it (the *Rest* button). Wounds heal through recovery rolls over days and weeks.
 
 ## Library

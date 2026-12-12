@@ -11,7 +11,7 @@ Athas is a dying desert world under a crimson sun. Sorcerer-kings rule the city-
 - **Percentile**: system shock, resurrection survival and learning spells roll d100 at or under.
 
 ## Combat
-Initiative is d10 plus weapon speed or casting time each round, lowest first. Hit points at 0 mean dying; -10 is death. Battlemap attacks resolve in a session: they roll without asking for the AC and show 20 minus the lowest AC they hit, the gamemaster's pop-up compares that with 20 minus the target's AC, and the damage rolled comes off HP. Thri-kreen attack with four claws and a bite and have natural AC 5; half-giants double their Hit Dice rolls.
+Initiative is d10 plus weapon speed or casting time each round, lowest first. Hit points at 0 mean dying; -10 is death. Battlemap attacks resolve in a session: the target's AC answers the attack's question; when the attacker can't see it, the roll says the lowest AC it hits and the gamemaster's pop-up compares that with the target's AC. The damage rolled comes off HP. Thri-kreen attack with four claws and a bite and have natural AC 5; half-giants double their Hit Dice rolls.
 
 ## Magic
 Wizards are defilers or preservers. Defilers kill the plants around them to power spells and are hated everywhere; preservers draw gently. Clerics serve an element (Earth, Air, Fire, Water), druids guard a land, templars draw power from their sorcerer-king and act as his police.
@@ -24,3 +24,6 @@ A day of rest heals 1 hit point, restores PSPs and spells. An hour of rest gives
 
 ## Sheet fields that matter
 Combat (AC, THAC0, HP), Saving Throws, Attacks, Psionics and Power Checks, Water, and the Character Tree of reserve heroes for when the active one dies.
+
+## Wizards
+Create character rolls 4d4+4 for each ability (in order, or arranged if the gamemaster says so in the campaign settings), applies the racial adjustments, offers the classes the race may take and checks their minimums, rolls exceptional strength for warriors with 18, then alignment, a cleric's element or a druid's or templar's patron, hit points for the starting level (3rd by default; half-giants double their hit dice), weapon and nonweapon proficiency slots, the wild talent or a psionicist's discipline and powers, spell slots, ceramic pieces by class group, gear, and the character tree. Multi-class characters are made by hand. Level up shows when XP reach Next Level: it rolls the hit die (fixed hit points after 9th or 10th), sets wizard and priest spell slots, and asks for new proficiencies and a psionicist's PSPs and powers.

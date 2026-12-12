@@ -32,6 +32,7 @@ The visage of the primary lore. Showing it costs a point of Faith (Assume form) 
 - **Damage**: roll the weapon's dice plus one die per attack success past the first (the damage roll asks). Each 6 or more is a health level; 1s don't cancel.
 - **Soak**: Stamina plus armor (and the form's armor while revealed) at difficulty 6. Aggravated damage is soaked only with armor.
 - **Health**: Bruised, Hurt, Injured, Wounded, Mauled, Crippled, Incapacitated.
+- **In a session**: the gamemaster can let the target defend with Dodge, a Brawl block or a Melee parry, a creature or thrall with any of its dice pools; its successes take off the attack's, and each attack success left past the first adds a damage die. Damage rolls carry their kind. The target rolls Soak, the gamemaster takes its successes off and applies the rest as health levels (aggravated ones also counted as aggravated).
 
 ## Thralls
 A thrall is a mortal bound by a pact: the demon grants enhancements (better attributes or abilities, health, luck, Backgrounds, a touch of lore) paid in Faith, and the thrall gives the demon Faith every day. Thralls are their own entity type with the pact's terms, Faith given and invested, enhancements and dice pools. The demon's sheet lists them too.
