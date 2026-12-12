@@ -25,3 +25,8 @@ Hit points heal 1D3 a week (First Aid and Medicine help). **Power points** (POW)
 
 ## Optional rules
 Hit locations, fatigue points, sanity, allegiance, passions and the Education characteristic are all optional; the sheet has fields for fatigue and sanity.
+
+## Wizards
+- **Create character** (Character (wizard) in the add menu) follows the book's steps: characteristics, powers, age, an optional personality, profession, professional skill points, personal skill points (INT x10), possessions and finishing touches. It checks that the points are spent exactly and that no skill starts above the power level's limit.
+- The gamemaster sets the **power level** (Normal, Heroic, Epic, Superhuman) and how **characteristics** are made (rolled in order, rolled and arranged, point-based, or all 2D6+6) in the campaign settings.
+- **Experience rolls** shows above the sheet while any skill has an experience check: it rolls d100 plus the experience bonus for each ticked skill, adds 1D6 (or a fixed 3) to those that improve, and clears the checks.

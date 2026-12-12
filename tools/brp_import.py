@@ -4,8 +4,9 @@ Chaosium publishes the text of Basic Roleplaying: Universal Game Engine as the
 "Basic Roleplaying ORC Content Document" under the ORC License, as PDF and RTF at
 https://www.chaosium.com/content/orclicense/BasicRoleplaying-ORC-Content-Document.rtf
 This reads the RTF (its tables keep their cells there) and takes every weapon
-table of the Equipment chapter and every creature of the Creatures chapter that
-has a full stat block.
+table of the Equipment chapter, every creature of the Creatures chapter that
+has a full stat block, and the professions of the Characters chapter (their
+wealth, skills and powers, which the creation wizard shows).
 
     python3 -I tools/brp_import.py BasicRoleplaying-ORC-Content-Document.rtf systems/brp/brp.json
 """
@@ -132,6 +133,27 @@ def weapons(lines):
     return found
 
 
+def professions(lines):
+    """The professions from "A List of Professions" to "Finishing Touches": a name line, a description, then bullets."""
+    start = next(i for i, l in enumerate(lines) if l.strip() == "A List of Professions")
+    end = next(i for i in range(start, len(lines)) if lines[i].strip() == "Finishing Touches")
+    names = sorted({c.strip() for l in lines[start + 1:start + 20] if "\t" in l for c in l.split("\t") if c.strip()})
+    found, current = [], None
+    for line in lines[start:end]:
+        text = line.strip()
+        if text in names:
+            current = {"name": text, "description": [], "Stats": {}}
+            found.append(current)
+        elif current and text.startswith("•"):
+            label, _, value = text.lstrip("• ").partition(":")
+            field = {"Wealth": "Wealth", "Skills": "Skills", "Special": "Special", "Note": "Special"}.get(label.strip())
+            if field:
+                current["Stats"][field] = (current["Stats"].get(field, "") + " " + value.strip()).strip()
+        elif current and text and not current["Stats"]:
+            current["description"].append(text)
+    return [entity("Professions", p["name"], " ".join(p["description"]), "brpProfession", {"Stats": p["Stats"]}) for p in found]
+
+
 def number(text):
     match = re.search(r"\d+", text or "")
     return int(match.group(0)) if match else 0
@@ -231,10 +253,10 @@ lines = rtf_text(SOURCE.read_text(encoding="latin-1")).splitlines()
 chapter = next(i for i, l in enumerate(lines) if l.strip() == "11. Creatures")
 library = {
     "name": "Basic Roleplaying",
-    "description": "Weapons and creatures from Basic Roleplaying: Universal Game Engine (Chaosium Inc.), from the Basic Roleplaying ORC Content Document, licensed under the ORC License. See LICENSE-brp.md.",
+    "description": "Weapons, creatures and professions from Basic Roleplaying: Universal Game Engine (Chaosium Inc.), from the Basic Roleplaying ORC Content Document, licensed under the ORC License. See LICENSE-brp.md.",
     "url": "/systems/brp/brp.json",
     "gamemaster": "",
-    "entities": [fix_weapon(w) for w in weapons(lines[:chapter])] + creatures(lines[chapter:]),
+    "entities": [fix_weapon(w) for w in weapons(lines[:chapter])] + creatures(lines[chapter:]) + professions(lines[:chapter]),
 }
 Path(OUT).write_text(json.dumps(library, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 counts = {}
