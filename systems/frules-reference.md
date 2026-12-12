@@ -951,6 +951,7 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 | `tableLayout = layout { }` | `columns` (1 to 5), `rowTitle = hidden`, `size = wide` |
 | `singular` | Label for one entry, used on add buttons |
 | `description` | Hover text on the field's or section's name, e.g. `description = "Raw physical power."`. One short sentence, in our own words. |
+| `label` | The name shown on the sheet and read by screen readers, when it should differ from the field's name, e.g. `Fudgepoints = integer { label = "Fudge points" }`. Stored values keep the field's name, so adding a label to an existing field is safe. |
 | `checks` | Rules the section or field must keep, as a list of `check { holds = …  message = "…" }`. See [Checks](#checks). |
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
 
