@@ -10,7 +10,7 @@ Modern Japan, where a virus called the Renegade gives some people powers. These 
 - Meet or beat the difficulty to succeed. Ordinary tasks are about 6 to 9, hard ones 12 and up. If every die shows 1 it is a fumble: automatic failure.
 - In an opposed check the higher achievement value wins; a tie goes to the side reacting.
 - On the sheet, each skill row's Check rolls this. It asks for a dice bonus or penalty, then a difficulty (leave it empty to just see the result). The Critical Value in Combat applies to skill and weapon rolls; combos carry their own.
-- Sublimating a Titus adds 1D10 to a roll after it is made: the roll window's push button does that.
+- Sublimating a Titus adds 1D10 to a roll after it is made: the roll window's push button does that. The button is offered on every roll that missed its difficulty; press it only when you have a Titus left to sublimate, and cross that Titus out (untick it or note it) yourself.
 
 ## Encroachment
 
