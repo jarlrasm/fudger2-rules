@@ -1,0 +1,973 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+infSuccessOf (x, target, focus) = if x <= max (1, focus) then 2 else if x <= target then 1 else 0
+
+infSuccessesIn (rolls, target, focus) = sum (map ((x)->infSuccessOf (x, target, focus), rolls))
+
+infComplicationsIn (rolls, spread) = count (filter ((x)->x > 20 - spread, rolls))
+
+infMissesIn (rolls, target) = count (filter ((x)->x > target and x > 1, rolls))
+
+infKeptComplications (rolls, target, spread) = infComplicationsIn (filter ((x)->x <= target or x == 1, rolls), spread)
+
+infComplicationText (n) = if n > 0 then ", " + pluralOf (n, "complication", "complications") else ""
+
+infOutcome (successes, difficulty) = if successes >= difficulty then "Success" else "Failure"
+
+infUsed (infinity) = min (3, max (0, infinity))
+
+infText (successes, target, focus, infinity, difficulty, complications, known) =
+    pluralOf (successes, "success", "successes")
+    + " (TN {target}, focus {focus}" + (if infinity > 0 then ", {infinity} Infinity" else "") + ")"
+    + (if known then " vs Difficulty {difficulty}: " + infOutcome (successes, difficulty) + (if successes > difficulty then ", {successes - difficulty} Momentum" else "") else "")
+    + infComplicationText (complications)
+
+infFinal (successes, complications, target, focus, infinity, difficulty, known, reroll) =
+{
+    Text = infText (successes, target, focus, infinity, difficulty, complications, known)
+    Value = successes
+    Outcome = if known then infOutcome (successes, difficulty) else if successes > 0 then "Success" else "Failure"
+    Push = reroll
+    PushLabel = "Reroll misses"
+}
+
+infReroll (kept, keptComplications, misses, target, focus, spread, infinity) = ([dice { number = misses  sides = 20 }],
+    ((baseline, throws)->infFinal (kept + infSuccessesIn (first (throws).rolls, target, focus), keptComplications + infComplicationsIn (first (throws).rolls, spread), target, focus, infinity, asked, answered, 0)))
+
+infTestResult (rolls, target, focus, spread, infinity, difficulty, known) =
+    infFinal (infSuccessesIn (rolls, target, focus) + 2 * infinity, infComplicationsIn (rolls, spread), target, focus, infinity, difficulty, known,
+        if infMissesIn (rolls, target) > 0 then infReroll (infSuccessesIn (rolls, target, focus) + 2 * infinity, infKeptComplications (rolls, target, spread), infMissesIn (rolls, target), target, focus, spread, infinity) else 0)
+
+infRoll (extra, target, focus, spread, infinity) = ([dice { number = 2 + max (0, min (extra, 3 - infUsed (infinity)))  sides = 20 }],
+    ((baseline, throws)->infTestResult (first (throws).rolls, target, focus, spread, infUsed (infinity), asked, answered)))
+
+infTest (target, focus, spread, infinity) = ask ("Extra d20s (Momentum, Heat)", 0, (n)->ask ("Difficulty", infRoll (n, target, focus, spread, infinity)))
+
+infSpread (expertise) = if expertise == 0 then 2 else 1
+
+'Infinity tests count successes focus ones and complications' = test
+{
+    holds = infSuccessesIn ([1, 5, 12], 10, 0) == 3 and infSuccessesIn ([2, 9], 10, 2) == 3 and infSuccessesIn ([11, 15], 10, 3) == 0 and infComplicationsIn ([19, 20], 1) == 1 and infComplicationsIn ([19, 20], 2) == 2 and infMissesIn ([1, 12, 4], 3) == 2 and infKeptComplications ([20, 19, 4], 19, 2) == 1
+}
+
+infCombatDie (x) = if x == 1 then 1 else if x == 2 then 2 else if x == 6 then 1 else 0
+
+infEffectsIn (rolls) = count (filter ((x)->x == 6, rolls))
+
+infHitLocation (x) =
+    if x <= 2 then "Head"
+    else if x <= 5 then "Right Arm"
+    else if x <= 8 then "Left Arm"
+    else if x <= 14 then "Torso"
+    else if x <= 17 then "Right Leg"
+    else "Left Leg"
+
+infDamageText (total, effects, harmKind, location) =
+    "{total} {harmKind} damage" + (if effects > 0 then ", " + pluralOf (effects, "Effect", "Effects") else "") + (if harmKind == "physical" then " to the " + location else "")
+
+infDamage (base, dieCount, harmKind) = ([dice { number = max (0, dieCount)  sides = 6  faces = ["1", "2", "", "", "", "1E"]  label = "Combat dice" }, dice { number = if harmKind == "physical" then 1 else 0  sides = 20  label = "Hit location" }],
+    ((baseline, throws)->{
+        Text = infDamageText (base + sum (map ((x)->infCombatDie (x), first (throws).rolls)), infEffectsIn (first (throws).rolls), harmKind, infHitLocation (firstOr (item (1, throws).rolls, 10)))
+        Value = base + sum (map ((x)->infCombatDie (x), first (throws).rolls))
+    }))
+
+infSoakRoll (dieCount, what) = ([dice { number = max (0, dieCount)  sides = 6  faces = ["1", "2", "", "", "", "1E"]  label = what }],
+    ((baseline, throws)->{
+        Text = "{baseline + sum (map ((x)->infCombatDie (x), first (throws).rolls))} {what}" + (if infEffectsIn (first (throws).rolls) > 0 then ", " + pluralOf (infEffectsIn (first (throws).rolls), "Effect", "Effects") else "")
+        Value = baseline + sum (map ((x)->infCombatDie (x), first (throws).rolls))
+    }))
+
+infStaticInitiative = ([dice { number = 0  sides = 20 }], ((baseline, throws)->baseline))
+
+infBonus (score) =
+    if score >= 16 then 5
+    else if score >= 14 then 4
+    else if score >= 12 then 3
+    else if score >= 10 then 2
+    else if score >= 9 then 1
+    else 0
+
+'Bonus damage follows the attribute table' = test
+{
+    holds = infBonus (8) == 0 and infBonus (9) == 1 and infBonus (11) == 2 and infBonus (13) == 3 and infBonus (15) == 4 and infBonus (16) == 5
+}
+
+infRangeMetres (band) =
+    switch band
+        case "Reach" then 2
+        case "Close" then 10
+        case "Medium" then 50
+        case "Long" then 150
+        else 500
+
+infRangeLimit (band) =
+    switch band
+        case "Reach" then 2
+        case "Close" then 50
+        case "Medium" then 150
+        case "Long" then 500
+        else 1500
+
+infHarms (stress, harm) = (if harm >= 5 then 1 else 0) + (if harm > 0 and stress - harm <= 0 then 1 else 0)
+
+'Five damage or emptied stress each cause a harm' = test
+{
+    holds = infHarms (10, 4) == 0 and infHarms (10, 5) == 1 and infHarms (4, 4) == 1 and infHarms (5, 6) == 2 and infHarms (0, 1) == 1 and infHarms (3, 0) == 0
+}
+
+infHarmKind (damage) =
+    if contains (toLower (damage), "mental") then "mental"
+    else if contains (toLower (damage), "quantronic") then "quantronic"
+    else "physical"
+
+infAttribute (char, name) =
+    switch name
+        case "Agility" then char.Attributes.Agility
+        case "Awareness" then char.Attributes.Awareness
+        case "Brawn" then char.Attributes.Brawn
+        case "Coordination" then char.Attributes.Coordination
+        case "Intelligence" then char.Attributes.Intelligence
+        case "Personality" then char.Attributes.Personality
+        else char.Attributes.Willpower
+
+infAttributeNames = ["Agility", "Awareness", "Brawn", "Coordination", "Intelligence", "Personality", "Willpower"]
+
+infSkill (attributeName, guards, what) = custom
+{
+    description = what
+    Expertise = integer { description = "Added to the attribute for the target number. Without Expertise a 19 is a complication too." default = 0  minvalue = 0  maxvalue = 5 }
+    Focus = integer { description = "Each d20 at or under Focus is two successes, as is any 1." default = 0  minvalue = 0  maxvalue = 5 }
+    TN = integer { description = "Attribute plus Expertise. Roll 2d20 at or under it; the roll asks for extra d20s and the Difficulty." value = infAttribute (infHero, attributeName) + Expertise  valuedice = infTest (infAttribute (infHero, attributeName) + Expertise, Focus, infSpread (Expertise), infHero.Resources.'Infinity dice')  editable = none  defend = guards }
+}
+
+infAttack (name, target, focus, spread, base, dieCount, qualities, kind, distance, harmKind) = custom
+{
+    Name = name
+    TN = integer { value = target  valuedice = infTest (target, focus, spread, infHero.Resources.'Infinity dice')  action = kind  reach = 2  range = distance  editable = none }
+    Damage = integer { value = base  render = "{base}+{dieCount} CD"  valuedice = infDamage (base, dieCount, harmKind)  editable = none }
+    Type = harmKind
+    Qualities = qualities
+}
+
+infWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "infWeapon.Stats." + field, fallback)
+
+infMeleeTN (char) = char.Attributes.Agility + char.Skills.'Close Combat'.Expertise
+
+infRangedTN (char) = char.Attributes.Coordination + char.Skills.Ballistics.Expertise
+
+infWeaponAttack (char, weapon) =
+    if infWeaponStat (weapon, "Range", "Reach") == "Reach" then
+        infAttack (weapon.Name, infMeleeTN (char), char.Skills.'Close Combat'.Focus, infSpread (char.Skills.'Close Combat'.Expertise), infWeaponStat (weapon, "Base", 1), infWeaponStat (weapon, "Dice", 4) + infBonus (char.Attributes.Brawn), infWeaponStat (weapon, "Qualities", ""), "melee", 2, "physical")
+    else
+        infAttack (weapon.Name, infRangedTN (char), char.Skills.Ballistics.Focus, infSpread (char.Skills.Ballistics.Expertise), infWeaponStat (weapon, "Base", 1), infWeaponStat (weapon, "Dice", 4) + infBonus (char.Attributes.Awareness), infWeaponStat (weapon, "Qualities", ""), "ranged", infRangeLimit (infWeaponStat (weapon, "Range", "Reach")), "physical")
+
+infProgramStat (program, field, fallback) = valueAt (program.data, "infProgram.Stats." + field, fallback)
+
+infHackTN (char) = char.Attributes.Intelligence + char.Skills.Hacking.Expertise
+
+infProgramAttack (char, program) =
+    infAttack (program.Name, infHackTN (char), char.Skills.Hacking.Focus, infSpread (char.Skills.Hacking.Expertise), infProgramStat (program, "Base", 1), infProgramStat (program, "Dice", 0) + infBonus (char.Attributes.Intelligence), infProgramStat (program, "Qualities", ""), "ranged", 10, "quantronic")
+
+infSocialSkill (char, skillName) =
+    switch skillName
+        case "Command" then char.Skills.Command
+        case "Lifestyle" then char.Skills.Lifestyle
+        else char.Skills.Persuade
+
+infTechnique (char, name, skillName, dieCount, qualities) =
+    infAttack (name, char.Attributes.Personality + infSocialSkill (char, skillName).Expertise, infSocialSkill (char, skillName).Focus, infSpread (infSocialSkill (char, skillName).Expertise), 1, dieCount + infBonus (char.Attributes.Personality), qualities, "ranged", 50, "mental")
+
+infArmourSum (char, field) = sum (map ((a)->valueAt (a.data, "infArmour.Stats." + field, 0), char.'Armour Worn'))
+
+infLocationSoak (char, damage) =
+    if contains (damage, "Head") then char.Soak.Head
+    else if contains (damage, "Arm") then char.Soak.Arms
+    else if contains (damage, "Leg") then char.Soak.Legs
+    else char.Soak.Torso
+
+infHeroPhysical (char, harm) = changes
+{
+    (root.Vigour.Current) = max (0, char.Vigour.Current - harm)
+    (root.Vigour.Wounds.realvalue) = min (5, char.Vigour.Wounds.realvalue + infHarms (char.Vigour.Current, harm))
+}
+
+infHeroMental (char, harm) = changes
+{
+    (root.Resolve.Current) = max (0, char.Resolve.Current - harm)
+    (root.Resolve.Metanoia.realvalue) = min (5, char.Resolve.Metanoia.realvalue + infHarms (char.Resolve.Current, harm))
+}
+
+infHeroQuantronic (char, harm) = changes
+{
+    (root.Firewall.Current) = max (0, char.Firewall.Current - harm)
+    (root.Firewall.Breaches.realvalue) = min (5, char.Firewall.Breaches.realvalue + infHarms (char.Firewall.Current, harm))
+}
+
+infHeroDamage (char, amount, damage) =
+    switch infHarmKind (damage)
+        case "mental" then infHeroMental (char, max (0, amount - char.Soak.Courage))
+        case "quantronic" then infHeroQuantronic (char, max (0, amount - char.Soak.Security))
+        else infHeroPhysical (char, max (0, amount - infLocationSoak (char, damage)))
+
+infRest (char) = changes
+{
+    (root.Vigour.Current) = char.Vigour.Max
+    (root.Resolve.Current) = char.Resolve.Max
+    (root.Firewall.Current) = char.Firewall.Max
+}
+
+infReset (char) = changes
+{
+    (root.Firewall.Current) = char.Firewall.Max
+}
+
+infHeroState (char) =
+    if char.Vigour.Wounds.realvalue >= 5 then "Dead"
+    else if char.Firewall.Breaches.realvalue >= 5 then "Suborned"
+    else if char.Resolve.Metanoia.realvalue >= 4 then "Broken"
+    else if char.Vigour.Wounds.realvalue >= 4 then "Incapacitated"
+    else ""
+
+infHit (strike, guard) =
+    if guard == "" then (if strike.Outcome == "Success" then { Outcome = "Hit"  Text = strike.Text  Degree = 0 } else { Outcome = "Miss"  Text = strike.Text  Degree = 0 })
+    else if strike.Value > guard.Value then { Outcome = "Hit"  Text = "{strike.Value} successes against {guard.Value}: the attack wins the face-to-face test"  Degree = strike.Value - guard.Value }
+    else { Outcome = "Miss"  Text = "{strike.Value} successes against {guard.Value}: the defence holds"  Degree = 0 }
+
+combatOutcome (strike, guard) = infHit (strike, guard)
+
+infHero = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Vigour, Resolve, Firewall, Resources, Attacks]
+        defence = 1
+        takeDamage = infHeroDamage (infHero, amount, damage)
+        kind = Character.Faction
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Faction = string { description = "The power the character was born to or serves." keys = ["PanOceania", "Yu Jing", "Ariadna", "Haqqislam", "Nomads", "ALEPH", "O-12", "Tohaa", "Combined Army", "Submondo", "Mercenary", "Other"] }
+        Heritage = string { description = "The culture inside the faction, such as Acontecimento, Corregidor or Shentang." }
+        Homeworld = string {}
+        'Social Status' = string { keys = ["Underclass", "Demogrant", "Middle", "Upper", "Elite", "Hyper-Elite"]  default = "Middle" }
+        Education = string {}
+        Careers = string { description = "The careers of the lifepath, in order." }
+        Age = integer { default = 25  minvalue = 0 }
+        Host = string { description = "The body the Cube sits in: born, a Lhost, a Remote." default = "Born" }
+    }
+
+    Attributes = table
+    {
+        description = "Seven attributes. A test's target number is attribute plus the skill's Expertise; Brawn, Awareness, Intelligence and Personality add bonus damage."
+        tableLayout = layout { columns = 4  size = wide }
+        Agility = integer { description = "Speed, balance and melee." default = 8  minvalue = 4  maxvalue = 16 }
+        Awareness = integer { description = "Senses and instinct; adds bonus damage to ranged attacks." default = 8  minvalue = 4  maxvalue = 16 }
+        Brawn = integer { description = "Strength and toughness; adds bonus damage to melee attacks and sets Vigour." default = 8  minvalue = 4  maxvalue = 16 }
+        Coordination = integer { description = "Hand and eye: shooting, piloting, fine work." default = 8  minvalue = 4  maxvalue = 16 }
+        Intelligence = integer { description = "Learning and reasoning; adds bonus damage to infowar attacks and sets Firewall." default = 8  minvalue = 4  maxvalue = 16 }
+        Personality = integer { description = "Presence and charm; adds bonus damage to psywar attacks." default = 8  minvalue = 4  maxvalue = 16 }
+        Willpower = integer { description = "Grit and self-control; sets Resolve." default = 8  minvalue = 4  maxvalue = 16 }
+    }
+
+    Skills = table
+    {
+        description = "Each skill has Expertise (added to the attribute for the TN) and Focus (dice at or under it count twice)."
+        tableLayout = layout { columns = 3  size = wide }
+        Acrobatics = infSkill ("Agility", true, "Agility. Dodging, tumbling; the defence against ranged and melee attacks.")
+        'Close Combat' = infSkill ("Agility", true, "Agility. Melee attacks and parrying them.")
+        Stealth = infSkill ("Agility", false, "Agility. Moving unseen and unheard.")
+        Analysis = infSkill ("Awareness", false, "Awareness. Spotting patterns in data and evidence.")
+        Extraplanetary = infSkill ("Awareness", false, "Awareness. Zero gravity, vacuum and alien worlds.")
+        Observation = infSkill ("Awareness", false, "Awareness. Noticing things with the senses.")
+        Survival = infSkill ("Awareness", false, "Awareness. Living off the land.")
+        Athletics = infSkill ("Brawn", false, "Brawn. Running, climbing, lifting, swimming.")
+        Resistance = infSkill ("Brawn", false, "Brawn. Shrugging off harm; its Expertise adds to Vigour.")
+        Ballistics = infSkill ("Coordination", false, "Coordination. Ranged attacks.")
+        Pilot = infSkill ("Coordination", false, "Coordination. Driving and flying vehicles and TAGs.")
+        Spacecraft = infSkill ("Coordination", false, "Coordination. Flying ships in space.")
+        Thievery = infSkill ("Coordination", false, "Coordination. Locks, pockets and sleight of hand.")
+        Education = infSkill ("Intelligence", false, "Intelligence. General knowledge.")
+        Hacking = infSkill ("Intelligence", true, "Intelligence. Infowar attacks and their defence; its Expertise adds to Firewall.")
+        Medicine = infSkill ("Intelligence", false, "Intelligence. Treating Wounds.")
+        Psychology = infSkill ("Intelligence", false, "Intelligence. Reading people and treating Metanoia.")
+        Science = infSkill ("Intelligence", false, "Intelligence. The sciences.")
+        Tech = infSkill ("Intelligence", false, "Intelligence. Building, repairing and treating Breaches.")
+        'Animal Handling' = infSkill ("Personality", false, "Personality. Working with animals.")
+        Command = infSkill ("Personality", false, "Personality. Leading and giving orders.")
+        Lifestyle = infSkill ("Personality", false, "Personality. Society, contacts and rumours.")
+        Persuade = infSkill ("Personality", false, "Personality. Most psywar techniques.")
+        Discipline = infSkill ("Willpower", true, "Willpower. The defence against psywar; its Expertise adds to Resolve.")
+    }
+
+    Vigour = table
+    {
+        description = "Physical stress. Damage less armour soak comes off it; 5 or more at once, or a hit that empties it, is a Wound."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "Brawn plus Resistance Expertise plus bonuses." value = Attributes.Brawn + Skills.Resistance.Expertise + Bonus  editable = none }
+        Bonus = integer { description = "Extra Vigour from talents and gear." default = 0 }
+        Current = integer { description = "Vigour left." default = Max  minvalue = 0  editable = live }
+        Wounds = slots { description = "Each Wound gives a Wound Effect. At 4 a physical action costs an Infinity Point; the fifth kills." number = 5  editable = live  indicator = "#d64545" }
+        'Wound Effects' = string { description = "Bleeding, Cripple, Dazed, Horrific Wound, Knockout." multiline = true  editable = live }
+        State = string { value = infHeroState (infHero)  visible = none  indicator = "#555555" }
+    }
+
+    Resolve = table
+    {
+        description = "Mental stress. Psywar damage less Courage comes off it; 5 or more at once, or emptying it, is Metanoia."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "Willpower plus Discipline Expertise plus bonuses." value = Attributes.Willpower + Skills.Discipline.Expertise + Bonus  editable = none }
+        Bonus = integer { description = "Extra Resolve from talents and gear." default = 0 }
+        Current = integer { description = "Resolve left." default = Max  minvalue = 0  editable = live }
+        Metanoia = slots { description = "A change of mind forced on you. Each one lets the attacker impose a Metanoia Effect; at 4 the character can be taken out of the scene." number = 5  editable = live  indicator = "#8e5cc4" }
+        'Metanoia Effects' = string { description = "Emotional states, beliefs, compelled actions, social links gained or lost." multiline = true  editable = live }
+    }
+
+    Firewall = table
+    {
+        description = "Quantronic stress. Infowar damage less Security comes off it; 5 or more at once, or emptying it, is a Breach."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "Intelligence plus Hacking Expertise plus bonuses." value = Attributes.Intelligence + Skills.Hacking.Expertise + Bonus  editable = none }
+        Bonus = integer { description = "Extra Firewall from talents and gear." default = 0 }
+        Current = integer { description = "Firewall left." default = Max  minvalue = 0  editable = live }
+        Breaches = slots { description = "Each Breach lets the hacker impose a Breach Effect. At 4 a network action costs an Infinity Point; at 5 the systems are suborned." number = 5  editable = live  indicator = "#3a7bd5" }
+        'Breach Effects' = string { description = "Blind, Brain Blast, Command System, Data Manipulation, Disable Function, Lock Connection." multiline = true  editable = live }
+        Reset = button { description = "The Reset action: an Average (D1) Hacking test brings Firewall back to full, but the comlog is off for a while (+4 difficulty to actions that need it)." editable = live  onClick = infReset (infHero) }
+    }
+
+    Soak = table
+    {
+        description = "Fixed soak taken off damage. Armour by hit location against physical damage, BTS against radiation and biotech, Courage against psywar, Security against infowar. Cover, Morale and Interference soak are rolled in the zone."
+        tableLayout = layout { columns = 4  size = wide }
+        Head = integer { description = "From the armour worn." value = infArmourSum (infHero, "Head")  editable = none }
+        Arms = integer { description = "From the armour worn." value = infArmourSum (infHero, "Arms")  editable = none }
+        Torso = integer { description = "From the armour worn." value = infArmourSum (infHero, "Torso")  editable = none }
+        Legs = integer { description = "From the armour worn." value = infArmourSum (infHero, "Legs")  editable = none }
+        BTS = integer { description = "Biotechnological shield, from the armour worn." value = infArmourSum (infHero, "BTS")  editable = none }
+        Courage = integer { description = "Soak against mental damage, from talents." default = 0  minvalue = 0 }
+        Security = integer { description = "Soak against quantronic damage, from the hacking device or talents." default = 0  minvalue = 0 }
+    }
+
+    Resources = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Infinity Points' = integer { description = "Refresh at the start of a session. Spend one for an Infinity d20, a bonus action, to ignore a Harm's effects or for a story declaration." default = 3  minvalue = 0  editable = live }
+        'Infinity dice' = integer { description = "Infinity Points spent on the next test: each adds a d20 already showing 1. Take them off Infinity Points." default = 0  minvalue = 0  maxvalue = 3  editable = live  save = nosave }
+        Initiative = integer { description = "The player characters act first, in any order; the GM spends Heat for an enemy to seize the initiative." value = 2  valuedice = infStaticInitiative  editable = none }
+        Experience = integer { default = 0  minvalue = 0  editable = live }
+        Earnings = integer { description = "Earnings rating: what the character can buy without spending Assets." default = 1  minvalue = 0 }
+        Assets = integer { description = "Spent on purchases over the Earnings rating." default = 0  minvalue = 0  editable = live }
+        Rest = button { description = "An hour's rest and an Average (D1) recovery test: Vigour, Resolve and Firewall back to full. Harms need Recuperation or Treatment." editable = live  onClick = infRest (infHero) }
+    }
+
+    Attacks = list
+    {
+        description = "Melee is Agility plus Close Combat with Brawn bonus damage, ranged Coordination plus Ballistics with Awareness bonus damage. Damage is a fixed number plus Combat dice: 1, 2, blank, blank, blank, and 1 with an Effect on a 6."
+        tableLayout = layout { size = wide }
+        source = concat ([infAttack ("Unarmed Strike", infMeleeTN (infHero), infHero.Skills.'Close Combat'.Focus, infSpread (infHero.Skills.'Close Combat'.Expertise), 1, 2 + infBonus (infHero.Attributes.Brawn), "Stun, Subtle 1", "melee", 2, "physical")], map ((weapon)->infWeaponAttack (infHero, weapon), infHero.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = infAttack
+    }
+
+    'Infowar Attacks' = list
+    {
+        description = "Intelligence plus Hacking, Intelligence bonus damage to the target's Firewall, defended with Hacking. Intrusion needs no program; offensive programs add their own."
+        tableLayout = layout { size = wide }
+        source = concat ([infAttack ("Intrusion", infHackTN (infHero), infHero.Skills.Hacking.Focus, infSpread (infHero.Skills.Hacking.Expertise), 1, 2 + infBonus (infHero.Attributes.Intelligence), "Unforgiving 1", "ranged", 10, "quantronic")], map ((program)->infProgramAttack (infHero, program), filter ((program)->infProgramStat (program, "Dice", 0) > 0, infHero.Programs)))
+        singular = "Attack"
+        editable = none
+        valueType = infAttack
+    }
+
+    'Psywar Attacks' = list
+    {
+        description = "Personality plus the social skill, Personality bonus damage to the target's Resolve, defended with Discipline. +1 difficulty per range band beyond Close."
+        tableLayout = layout { size = wide }
+        source = [
+            infTechnique (infHero, "Threaten", "Persuade", 2, "Stun"),
+            infTechnique (infHero, "Coax", "Persuade", 4, ""),
+            infTechnique (infHero, "Deceive", "Persuade", 4, "Psychology can defend"),
+            infTechnique (infHero, "Negotiate", "Persuade", 4, ""),
+            infTechnique (infHero, "Seduce", "Persuade", 4, ""),
+            infTechnique (infHero, "Order", "Command", 4, "Needs authority"),
+            infTechnique (infHero, "Rumour", "Lifestyle", 4, "")
+        ]
+        singular = "Technique"
+        editable = none
+        valueType = infAttack
+    }
+
+    'Hacking Device' = table
+    {
+        description = "The device's ratings say which programs it can run: a program's rating must not be over the device's rating for its type."
+        tableLayout = layout { columns = 4  size = wide }
+        Device = string { default = "" }
+        CLAW = integer { description = "Programs that attack systems and gear." default = 0  minvalue = 0  maxvalue = 3 }
+        SWORD = integer { description = "Programs that damage Firewall." default = 0  minvalue = 0  maxvalue = 3 }
+        SHIELD = integer { description = "Defensive programs." default = 0  minvalue = 0  maxvalue = 3 }
+        GADGET = integer { description = "Support programs for allies and remotes." default = 0  minvalue = 0  maxvalue = 3 }
+        IC = integer { description = "Intrusion countermeasures." default = 0  minvalue = 0  maxvalue = 3 }
+        UPGRADE = string { description = "Extra programs the device carries." default = "" }
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Traits = list
+    {
+        description = "Character traits the GM can invoke for Heat and the player can overcome with an Infinity Point."
+        singular = "Trait"
+        editable = character
+        valueType = string
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    'Armour Worn' = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Programs = list
+    {
+        source = secondary.Programs
+        singular = "Program"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+'A fresh character has Vigour Resolve and Firewall from attribute and skill' = test
+{
+    given = { Attributes = { Brawn = 10  Willpower = 9  Intelligence = 11 }  Skills = { Resistance = { Expertise = 2 }  Discipline = { Expertise = 1 }  Hacking = { Expertise = 3 } } }
+    holds = infHero.Vigour.Max == 12 and infHero.Vigour.Current == 12 and infHero.Resolve.Max == 10 and infHero.Firewall.Max == 14 and infHero.Skills.Hacking.TN == 14 and infHero.Soak.Torso == 0 and infHero.Resources.Initiative == 2
+}
+
+'Physical damage less armour comes off Vigour and causes Wounds' = test
+{
+    given = { Vigour = { Current = 10 } }
+    holds = (after (infHeroDamage (infHero, 7, "7 physical damage to the Torso"))).Vigour.Current == 3 and (after (infHeroDamage (infHero, 7, "7 physical damage to the Torso"))).Vigour.Wounds.realvalue == 1 and (after (infHeroDamage (infHero, 4, "4 physical damage to the Head"))).Vigour.Wounds.realvalue == 0 and (after (infHeroDamage (infHero, 12, "12 physical damage, 1 Effect to the Left Leg"))).Vigour.Current == 0 and (after (infHeroDamage (infHero, 12, "12 physical damage, 1 Effect to the Left Leg"))).Vigour.Wounds.realvalue == 2
+}
+
+'Mental damage less Courage comes off Resolve and causes Metanoia' = test
+{
+    given = { Attributes = { Willpower = 8 }  Soak = { Courage = 2 }  Resolve = { Current = 6 } }
+    holds = (after (infHeroDamage (infHero, 5, "5 mental damage"))).Resolve.Current == 3 and (after (infHeroDamage (infHero, 5, "5 mental damage"))).Resolve.Metanoia.realvalue == 0 and (after (infHeroDamage (infHero, 8, "8 mental damage"))).Resolve.Current == 0 and (after (infHeroDamage (infHero, 8, "8 mental damage"))).Resolve.Metanoia.realvalue == 2 and (after (infHeroDamage (infHero, 8, "8 mental damage"))).Vigour.Current == 8
+}
+
+'Quantronic damage less Security comes off Firewall and causes Breaches' = test
+{
+    given = { Soak = { Security = 1 }  Firewall = { Current = 3  Breaches = { realvalue = 4 } } }
+    holds = (after (infHeroDamage (infHero, 4, "4 quantronic damage, 1 Effect"))).Firewall.Current == 0 and (after (infHeroDamage (infHero, 4, "4 quantronic damage, 1 Effect"))).Firewall.Breaches.realvalue == 5 and (after (infHeroDamage (infHero, 1, "1 quantronic damage"))).Firewall.Current == 3
+}
+
+'Rest refills all three stress tracks and Reset only Firewall' = test
+{
+    given = { Attributes = { Brawn = 10  Willpower = 9  Intelligence = 8 }  Vigour = { Current = 2  Wounds = { realvalue = 1 } }  Resolve = { Current = 0 }  Firewall = { Current = 1 } }
+    holds = (after (infRest (infHero))).Vigour.Current == 10 and (after (infRest (infHero))).Resolve.Current == 9 and (after (infRest (infHero))).Firewall.Current == 8 and (after (infRest (infHero))).Vigour.Wounds.realvalue == 1 and (after (infReset (infHero))).Firewall.Current == 8 and (after (infReset (infHero))).Vigour.Current == 2
+}
+
+'Harm states show the worst one' = test
+{
+    given = { Vigour = { Wounds = { realvalue = 4 } }  Resolve = { Metanoia = { realvalue = 4 } } }
+    holds = infHero.Vigour.State == "Broken" and infHarmKind ("3 Mental damage") == "mental" and infHarmKind ("") == "physical" and infLocationSoak (infHero, "2 physical damage to the Right Arm") == 0
+}
+
+infNpcLimit (kind) =
+    switch kind
+        case "Trooper" then 1
+        case "Elite" then 2
+        else 5
+
+infNpcAttribute (char, name) =
+    switch name
+        case "Agility" then char.Attributes.Agility
+        case "Awareness" then char.Attributes.Awareness
+        case "Brawn" then char.Attributes.Brawn
+        case "Coordination" then char.Attributes.Coordination
+        case "Intelligence" then char.Attributes.Intelligence
+        case "Personality" then char.Attributes.Personality
+        else char.Attributes.Willpower
+
+infFieldAttribute (field) =
+    switch field
+        case "Combat" then "Agility"
+        case "Fortitude" then "Brawn"
+        case "Movement" then "Agility"
+        case "Senses" then "Awareness"
+        case "Social" then "Personality"
+        else "Intelligence"
+
+infNpcHarmKind (kind) =
+    switch kind
+        case "Infowar" then "quantronic"
+        case "Psywar" then "mental"
+        else "physical"
+
+infNpcDamage (char, amount, damage) =
+    switch infHarmKind (damage)
+        case "mental" then changes
+            {
+                (root.Stress.Resolve) = max (0, char.Stress.Resolve - max (0, amount - char.Stress.Courage))
+                (root.Stress.Metanoia) = char.Stress.Metanoia + infHarms (char.Stress.Resolve, max (0, amount - char.Stress.Courage))
+            }
+        case "quantronic" then changes
+            {
+                (root.Stress.Firewall) = max (0, char.Stress.Firewall - max (0, amount - char.Stress.Security))
+                (root.Stress.Breaches) = char.Stress.Breaches + infHarms (char.Stress.Firewall, max (0, amount - char.Stress.Security))
+            }
+        else changes
+            {
+                (root.Stress.Vigour) = max (0, char.Stress.Vigour - max (0, amount - char.Stress.Armour))
+                (root.Stress.Wounds) = char.Stress.Wounds + infHarms (char.Stress.Vigour, max (0, amount - char.Stress.Armour))
+            }
+
+infNpcState (char) =
+    if char.Stress.Wounds >= infNpcLimit (char.Profile.Kind) then "Down"
+    else if char.Stress.Metanoia >= infNpcLimit (char.Profile.Kind) then "Broken"
+    else if char.Stress.Breaches >= infNpcLimit (char.Profile.Kind) then "Suborned"
+    else ""
+
+infNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/infinity/operative.svg"
+        important = [Stress, Attacks]
+        defence = 1
+        takeDamage = infNpcDamage (infNpc, amount, damage)
+        kind = Profile.Faction
+        filters = [filter { name = "Kind" prefix = "" filter = Profile.Kind }, filter { name = "Faction" prefix = "" filter = Profile.Faction }]
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Troopers fall to one Harm of a kind, Elites to two, Nemeses take five like the player characters." default = "Trooper"  keys = ["Trooper", "Elite", "Nemesis"] }
+        Faction = string { default = "" }
+        Initiative = integer { description = "The player characters act first (2). Set 3 when the GM spends Heat for this one to seize the initiative." default = 1  minvalue = 0  maxvalue = 3  valuedice = infStaticInitiative  editable = live }
+        'Harm Limit' = integer { description = "Harms of one kind that take this foe out." value = infNpcLimit (Kind)  editable = none }
+    }
+    Attributes = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Agility = integer { default = 8 }
+        Awareness = integer { default = 8 }
+        Brawn = integer { default = 8 }
+        Coordination = integer { default = 8 }
+        Intelligence = integer { default = 8 }
+        Personality = integer { default = 8 }
+        Willpower = integer { default = 8 }
+    }
+    'Fields of Expertise' = keyvalues
+    {
+        description = "NPC tests use the field's Expertise and Focus with an attribute. Combat, Movement, Fortitude and Technical serve as defences."
+        singular = "Field"
+        defend = true
+        keys = ["Combat", "Fortitude", "Movement", "Senses", "Social", "Technical"]
+        valueType = custom
+        {
+            Attribute = string { default = infFieldAttribute (Key)  keys = infAttributeNames }
+            Expertise = integer { default = 1  minvalue = 0  maxvalue = 5 }
+            Focus = integer { default = 1  minvalue = 0  maxvalue = 5 }
+            TN = integer { value = infNpcAttribute (infNpc, Attribute) + Expertise  valuedice = infTest (infNpcAttribute (infNpc, Attribute) + Expertise, Focus, infSpread (Expertise), 0)  editable = none }
+        }
+    }
+    Stress = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Vigour = integer { default = 8  minvalue = 0  editable = live }
+        Resolve = integer { default = 8  minvalue = 0  editable = live }
+        Firewall = integer { default = 8  minvalue = 0  editable = live }
+        Armour = integer { description = "Soak against physical damage." default = 0  minvalue = 0 }
+        Wounds = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Metanoia = integer { default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4" }
+        Breaches = integer { default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        BTS = integer { default = 0  minvalue = 0 }
+        Courage = integer { description = "Soak against mental damage." default = 0  minvalue = 0 }
+        Security = integer { description = "Soak against quantronic damage." default = 0  minvalue = 0 }
+        State = string { value = infNpcState (infNpc)  visible = none  indicator = "#555555" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Kind = string { default = "Melee"  keys = ["Melee", "Ranged", "Infowar", "Psywar"] }
+            TN = integer { description = "Attribute plus the field's Expertise." default = 10  valuedice = infTest (TN, Focus, 1, 0)  action = if Kind == "Melee" then "melee" else "ranged"  reach = 2  range = infRangeLimit (Range) }
+            Focus = integer { default = 1  minvalue = 0 }
+            Range = string { default = "Reach"  keys = ["Reach", "Close", "Medium", "Long", "Extreme"] }
+            Base = integer { description = "The fixed part of the damage." default = 1  minvalue = 0 }
+            Dice = integer { description = "Combat dice, bonus damage included." default = 4  minvalue = 0 }
+            Damage = integer { value = Base  render = "{Base}+{Dice} CD"  valuedice = infDamage (Base, Dice, infNpcHarmKind (Kind))  editable = none }
+            Qualities = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { multiline = true }
+        'Heat Spends' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+'An NPC takes damage on the track its kind names' = test
+{
+    sheet = "creatures"
+    given = { Stress = { Vigour = 6  Armour = 2  Resolve = 4  Firewall = 5  Security = 1 } }
+    holds = (after (infNpcDamage (infNpc, 5, "5 physical damage to the Torso"))).Stress.Vigour == 3 and (after (infNpcDamage (infNpc, 5, "5 physical damage to the Torso"))).Stress.Wounds == 0 and (after (infNpcDamage (infNpc, 9, "9 physical damage to the Torso"))).Stress.Wounds == 2 and (after (infNpcDamage (infNpc, 4, "4 mental damage"))).Stress.Metanoia == 1 and (after (infNpcDamage (infNpc, 3, "3 quantronic damage"))).Stress.Firewall == 3 and infNpc.Profile.'Harm Limit' == 1
+}
+
+'A trooper goes down at one Wound and a nemesis at five' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Kind = "Nemesis" }  Stress = { Wounds = 1 } }
+    holds = infNpc.Stress.State == "" and infNpcLimit ("Trooper") == 1 and infNpcLimit ("Elite") == 2 and infFieldAttribute ("Senses") == "Awareness" and infNpc.'Fields of Expertise'.Senses.TN == 9
+}
+
+infVehicleDamage (char, amount, damage) =
+    if infHarmKind (damage) == "quantronic" then changes
+        {
+            (root.Vehicle.Firewall) = max (0, char.Vehicle.Firewall - amount)
+            (root.Vehicle.Breaches) = char.Vehicle.Breaches + infHarms (char.Vehicle.Firewall, amount)
+        }
+    else changes
+        {
+            (root.Vehicle.Structure) = max (0, char.Vehicle.Structure - max (0, amount - char.Vehicle.Armour))
+            (root.Vehicle.Faults) = char.Vehicle.Faults + infHarms (char.Vehicle.Structure, max (0, amount - char.Vehicle.Armour))
+        }
+
+infVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/infinity/vehicle.svg"
+        important = [Vehicle]
+        defence = 1
+        takeDamage = infVehicleDamage (infVehicle, amount, damage)
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Ground"  keys = ["Ground", "Hover", "Walker", "Aerial", "TAG", "Other"] }
+        Scale = integer { description = "Size: it modifies the difficulty of Evasive Action and of hitting the vehicle." default = 1  minvalue = 0 }
+        Speed = integer { description = "Zones it moves with a movement action." default = 2  minvalue = 0 }
+        Brawn = integer { default = 12 }
+        'Max Structure' = integer { description = "The vehicle's Vigour." default = 12 }
+        Structure = integer { description = "Damage less Armour comes off it; 5 or more at once, or emptying it, is a Fault." default = 'Max Structure'  minvalue = 0  editable = live }
+        Faults = integer { description = "Compromised, Damaged, Disabled Function, Injury." default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Armour = integer { default = 2  minvalue = 0 }
+        BTS = integer { default = 0  minvalue = 0 }
+        Firewall = integer { default = 8  minvalue = 0  editable = live }
+        Breaches = integer { default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        'Impact Base' = integer { description = "Ramming damage, fixed part." default = 1  minvalue = 0 }
+        'Impact Dice' = integer { description = "Ramming damage, Combat dice." default = 4  minvalue = 0 }
+        Impact = integer { description = "Ramming: the pilot's Pilot test against a target within Reach." value = 'Impact Base'  render = "{'Impact Base'}+{'Impact Dice'} CD"  valuedice = infDamage ('Impact Base', 'Impact Dice', "physical")  editable = none }
+        Crew = string { default = "" }
+        Passengers = string { default = "" }
+        Qualities = string { description = "Enclosed or Exposed, Hands, Hover, Rugged, Single-Seat, Walker." default = "" }
+    }
+    'Mounted Weapons' = list
+    {
+        description = "Fired by a gunner with their own Ballistics; the vehicle's Brawn gives no bonus damage."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Range = string { default = "Medium"  keys = ["Reach", "Close", "Medium", "Long", "Extreme"] }
+            Base = integer { default = 2  minvalue = 0 }
+            Dice = integer { default = 5  minvalue = 0 }
+            Damage = integer { value = Base  render = "{Base}+{Dice} CD"  valuedice = infDamage (Base, Dice, "physical")  editable = none }
+            Qualities = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+'A vehicle loses Structure less Armour and gains Faults' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Structure = 6  Armour = 2  Firewall = 4 } }
+    holds = (after (infVehicleDamage (infVehicle, 7, "7 physical damage to the Torso"))).Vehicle.Structure == 1 and (after (infVehicleDamage (infVehicle, 7, "7 physical damage to the Torso"))).Vehicle.Faults == 1 and (after (infVehicleDamage (infVehicle, 4, "4 quantronic damage"))).Vehicle.Breaches == 1
+}
+
+infCoverDice (level) =
+    switch level
+        case "Light" then 2
+        case "Heavy" then 4
+        else 0
+
+infHighSecDice (level) =
+    switch level
+        case "Commercial" then 2
+        case "Military" then 4
+        else 0
+
+infVisibilityDifficulty (level) =
+    switch level
+        case "Low" then 1
+        case "Poor" then 2
+        case "Zero" then 3
+        else 0
+
+infZone = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/infinity/zone.svg"
+        important = [Zone]
+        filters = [filter { name = "Kind" prefix = "" filter = Zone.Kind }]
+    }
+    Zone = table
+    {
+        description = "A zone of the battlefield, of a datasphere or of a social network. Physical, quantronic and social zones can all be in play at once."
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { default = "Combat"  keys = ["Combat", "Quantronic", "Social"] }
+        Connections = string { description = "The zones next to this one, or the dyadic links to other social zones." default = "" }
+        Description = string { multiline = true }
+    }
+    'Combat Effects' = table
+    {
+        visible = visibleIf (Zone.Kind == "Combat")
+        tableLayout = layout { columns = 3  size = wide }
+        Cover = string { description = "Light cover gives 2 Combat dice of soak, heavy 4, to those within Reach of it." default = "None"  keys = ["None", "Light", "Heavy"] }
+        'Cover Soak' = integer { value = infCoverDice (Cover)  render = "{infCoverDice (Cover)} CD"  valuedice = infSoakRoll (infCoverDice (Cover), "cover soak")  editable = none }
+        Saturation = string { description = "Crowds, smoke or foliage: soak against shots passing through." default = "None"  keys = ["None", "Light", "Heavy"] }
+        'Saturation Soak' = integer { value = infCoverDice (Saturation)  render = "{infCoverDice (Saturation)} CD"  valuedice = infSoakRoll (infCoverDice (Saturation), "saturation soak")  editable = none }
+        Visibility = string { default = "Normal"  keys = ["Normal", "Low", "Poor", "Zero"] }
+        'Sight Difficulty' = integer { description = "Added to tests that need sight." value = infVisibilityDifficulty (Visibility)  editable = none }
+        Terrain = string { description = "Difficult terrain needs a terrain test to move into, out of or within." default = "Normal"  keys = ["Normal", "Difficult", "Hazardous", "Vertical", "Aquatic", "Obstacle"] }
+        Gravity = string { default = "Normal"  keys = ["Normal", "Low", "High", "Zero G"] }
+        Hazard = string { description = "Radiation, vacuum, fire: the test and the damage." default = "" }
+    }
+    'Quantronic Effects' = table
+    {
+        visible = visibleIf (Zone.Kind == "Quantronic")
+        tableLayout = layout { columns = 3  size = wide }
+        'Security Rating' = integer { description = "Added to the zones between a hacker and a remote access point." default = 0  minvalue = 0 }
+        HighSec = string { description = "Interference soak for users with authentication: Commercial 2 Combat dice, Military 4." default = "None"  keys = ["None", "Commercial", "Military"] }
+        'Interference Soak' = integer { value = infHighSecDice (HighSec)  render = "{infHighSecDice (HighSec)} CD"  valuedice = infSoakRoll (infHighSecDice (HighSec), "interference soak")  editable = none }
+        Secured = bool { description = "Can't be entered without authentication until it suffers a Breach." default = false }
+        'Zone Firewall' = integer { description = "A secured zone's Firewall." default = 0  minvalue = 0  editable = live }
+        Breaches = integer { default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        IC = string { description = "Intrusion countermeasures: moving into, out of or through needs a Hacking test." default = "" }
+        'Data Tunnel' = bool { default = false }
+        'Data Flux Camouflage' = bool { description = "An Average (D1) Observation test to see into the zone." default = false }
+        'Access Point' = string { default = "" }
+        Authentication = string { default = "None"  keys = ["None", "User", "Superuser", "Admin"] }
+    }
+    'Social Effects' = table
+    {
+        visible = visibleIf (Zone.Kind == "Social")
+        tableLayout = layout { columns = 3  size = wide }
+        Accessibility = integer { description = "The difficulty of the terrain test to reach the zone through a dyadic link." default = 0  minvalue = 0 }
+        Antagonistic = bool { description = "Entering, passing through or starting a turn here needs a social skill test." default = false }
+        Enmity = integer { description = "Morale soak against psywar that would benefit those the zone opposes." default = 0  minvalue = 0 }
+        Insular = integer { description = "Morale soak against psywar from or through the zone." default = 0  minvalue = 0 }
+        Loyalty = integer { description = "Morale soak against psywar that goes against those the zone is loyal to." default = 0  minvalue = 0 }
+        Counterintelligence = string { default = "Routine"  keys = ["Naive", "Routine", "Cautious", "Suspicious", "Paranoid"] }
+    }
+}
+
+'Zone effects give their soak dice and difficulties' = test
+{
+    sheet = "Zones"
+    given = { Zone = { Kind = "Combat" }  'Combat Effects' = { Cover = "Heavy"  Visibility = "Poor" } }
+    holds = infZone.'Combat Effects'.'Cover Soak' == 4 and infZone.'Combat Effects'.'Sight Difficulty' == 2 and infZone.'Combat Effects'.'Saturation Soak' == 0 and infHighSecDice ("Commercial") == 2
+}
+
+infWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Range }
+        filters = [filter { name = "Range" prefix = "" filter = Stats.Range }, filter { name = "Size" prefix = "" filter = Stats.Size }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Range = string { description = "Reach for melee weapons; otherwise the optimal range, +1 difficulty per band off it." default = "Reach"  keys = ["Reach", "Close", "Medium", "Long", "Extreme"] }
+        Base = integer { description = "The fixed part of the damage, as the 1 in 1+5 CD." default = 1  minvalue = 0 }
+        Dice = integer { label = "Combat dice"  description = "Combat dice of damage, before the attribute bonus." default = 4  minvalue = 0 }
+        Burst = integer { description = "Extra Combat dice per reload spent." default = 1  minvalue = 0 }
+        Size = string { default = "1H"  keys = ["1H", "2H", "Unbalanced", "Unwieldy", "Massive"] }
+        Qualities = string { description = "Such as Vicious 1, Piercing 2, Spread 1, Stun, Knockdown, Breaker." default = "" }
+        Restriction = integer { default = 1  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+infArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Torso }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5 }
+        Head = integer { default = 0  minvalue = 0 }
+        Arms = integer { default = 0  minvalue = 0 }
+        Torso = integer { default = 0  minvalue = 0 }
+        Legs = integer { default = 0  minvalue = 0 }
+        BTS = integer { default = 0  minvalue = 0 }
+        Qualities = string { default = "" }
+        Restriction = integer { default = 1  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+infProgram = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/program.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }, filter { name = "Rating" prefix = "Rating " filter = Stats.Rating }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { default = "CLAW"  keys = ["CLAW", "SWORD", "SHIELD", "GADGET", "IC"] }
+        Rating = integer { description = "The hacking device needs at least this rating in the program's type." default = 1  minvalue = 1  maxvalue = 3 }
+        Base = integer { description = "Fixed damage of an attack program." default = 1  minvalue = 0 }
+        Dice = integer { label = "Combat dice"  description = "Combat dice of an attack program; 0 for programs that don't attack Firewall." default = 0  minvalue = 0 }
+        Qualities = string { default = "" }
+        Effect = string { multiline = true  default = "" }
+    }
+}
+
+infTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        Skill = string { default = "" }
+        Prerequisite = string { default = "" }
+    }
+}
+
+infGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Restriction }
+    }
+    Stats = table
+    {
+        Qualities = string { default = "" }
+        Restriction = integer { default = 1  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+infinityNameSetting = nameSetting
+{
+    name = "Human Sphere"
+    characters = [generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Galaxy people" variant = "Human" }, generator { library = "Chinese" variant = "Male" }, generator { library = "Chinese" variant = "Female" }, generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }, generator { library = "Neon streets" variant = "Runner" }]
+    creatures = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Galaxy people" variant = "Callsign" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Neon streets" variant = "Gang" }]
+    Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "City" }, generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Corporation" }]
+    Vehicles = generator { library = "Galaxy ships" variant = "Fighter" }
+    Zones = generator { library = "Neon streets" variant = "District" }
+    Weapons = generator { library = "Galaxy ships" variant = "Weapon" }
+}
+
+Infinity = system
+{
+    lowRollsAreLucky = [20]
+    hints = [
+        hint
+        {
+            title = "The Human Sphere"
+            topic = "Getting started"
+            text = ["Pick a faction and heritage, then set the seven attributes and the 24 skills, each with Expertise and Focus. Vigour is Brawn + Resistance, Resolve Willpower + Discipline, Firewall Intelligence + Hacking. Attach weapons, armour, programs, talents and gear from the library."]
+        },
+        hint
+        {
+            title = "Skill tests"
+            topic = "Play"
+            text = ["Roll 2d20 against attribute + Expertise: each die at or under is a success, at or under Focus two, and a 1 always two. The roll asks for extra d20s bought with Momentum or Heat (up to three) and the Difficulty; extra successes are Momentum. Set Infinity dice before the test for d20s that already show 1. A 20 is a complication, 19 too without Expertise. Reroll misses is there for talents and gear that allow it."]
+        },
+        hint
+        {
+            title = "Three kinds of harm"
+            topic = "Combat"
+            text = ["Warfare damage comes off Vigour (less armour at the hit location) and gives Wounds; psywar off Resolve (less Courage) and gives Metanoia; infowar off Firewall (less Security) and gives Breaches. Five or more at once, or emptying the track, is a Harm. Five Wounds kill."]
+        },
+        hint
+        {
+            title = "Zones"
+            topic = "Combat"
+            text = ["A fight can run in combat, quantronic and social zones at once. Make a Zone for each and note its cover, HighSec, IC, Insular or Loyalty; roll its soak dice from the zone sheet."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["The player characters act first, in any order; then the NPCs. The GM spends 1 Heat for an NPC to seize the initiative: set its Initiative to 3."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = infHero
+    creatures = infNpc
+    Vehicles = infVehicle
+    Zones = infZone
+    Weapons = infWeapon
+    Armour = infArmour
+    Programs = infProgram
+    Talents = infTalent
+    Gear = infGear
+    secondaryTypes = ["Weapons", "Armour", "Programs", "Talents", "Gear"]
+    itemTypes = ["Weapons", "Armour", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/infinity/vehicle.svg", []), entityTypeDescription ("Zones", "zone", false, "/systems/infinity/zone.svg", [])]
+    description = "Infinity: espionage and war in the Human Sphere, with 2d20 tests, Momentum, Heat and Infinity Points, and warfare, infowar and psywar fought side by side"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [2d20, 1d20, 4d6]
+    cssFiles = ["/systems/infinity/infinity.css"]
+    libraries = ["/systems/names/cyberpunk.json", "/systems/names/scifi.json", "/systems/names/chinese.json", "/systems/names/desert.json"]
+    nameSettings = [infinityNameSetting, neonStreetsNameSetting]
+}
