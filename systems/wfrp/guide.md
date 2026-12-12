@@ -19,5 +19,9 @@ Act in Initiative order (roll the Initiative field to join the tracker; it uses 
 5. Conditions stack as numbers: each level of Stunned, Fatigued and so on gives −10 to tests. **Bleeding** loses a Wound each round.
 6. On the battlemap attacks and defences roll without a difficulty: the target opposes with Dodge or a melee skill (a creature with WS or Ag), and the higher SL wins. Damage is the weapon's damage plus the SL won by; the gamemaster applies it less the Toughness Bonus and the armour on the hit location (from the reversed attack roll), at least 1 Wound.
 
+## Wizards
+- **Create character** (Character (wizard) in the add menu) follows the book: species (rolled for 20 XP or chosen), career (first roll 50 XP, one of three 25 XP, or chosen), characteristics 2d10 + species base (kept 50 XP, swapped 25 XP, rerolled, or 100 points shared out), Fate and Resilience with the extra points, 5 career characteristic advances, species skills (3 at 5 and 3 at 3 advances), 40 career skill advances, talents, trappings and status money. The bonus XP goes into Experience to spend.
+- **Spend experience** shows above the sheet while a character has 10 XP or more. It adds up the book's costs for characteristic and skill advances (by how many the character already has), talents at 100 XP, skills and talents outside the career at double cost, and 100 or 200 XP to move up a level or change career.
+
 ## Style
 The Old World is grim and the characters are ordinary people out of their depth. Let fights be short and dangerous, money scarce, and Chaos close.
