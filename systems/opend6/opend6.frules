@@ -1,0 +1,849 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+od6Code (pips) = if pips <= 0 then "0D" else toString (pips / 3) + "D" + (if pips - pips / 3 * 3 > 0 then "+" + toString (pips - pips / 3 * 3) else "")
+
+od6Plus (pips) = if pips <= 0 then "+0" else "+" + od6Code (pips)
+
+od6Groups (pips) = [
+    dice { number = max (0, pips / 3 - 1)  sides = 6 },
+    dice { number = if pips >= 3 then 1 else 0  sides = 6  explode = 6  color = "red"  label = "Wild Die" }]
+
+od6Extra (pips) = if pips <= 0 then 0 else pips - pips / 3 * 3
+
+od6Cancelled (regular, extra) = if count (regular) == 0 then extra else sum (regular) - max (regular) + extra
+
+od6Margin (total, difficulty) = if total >= difficulty then " (+" + toString (total - difficulty) + ")" else " (" + toString (total - difficulty) + ")"
+
+od6WildNote (wildFirst, cancelled) =
+    if wildFirst == 6 then ", Critical Success: the Wild Die rolled again"
+    else if wildFirst == 1 then ", Critical Failure: a complication, or " + toString (cancelled) + " if it cancels the highest die"
+    else ""
+
+od6SpentNote (spent) = if spent == 1 then ", 1 Character Point spent" else if spent > 1 then ", " + toString (spent) + " Character Points spent" else ""
+
+od6SpendCp (cpNow) =
+    if cpNow < 1 then refused ("No Character Points left")
+    else changes { (root.Points.'Character Points') = cpNow - 1 }
+
+od6Result (total, cancelled, wildFirst, difficulty, hasDiff, cpNow, spent) =
+{
+    Text = toString (total) + (if hasDiff then " vs " + toString (difficulty) + ": " + (if total >= difficulty then "Success" else "Failure") + od6Margin (total, difficulty) else "") + od6WildNote (wildFirst, cancelled) + od6SpentNote (spent)
+    Value = total
+    Outcome = if hasDiff then (if total >= difficulty then "Success" else "Failure") else ""
+    Push = if cpNow > 0 and spent < 5 then od6CpDie (total, cancelled, wildFirst, difficulty, hasDiff, cpNow, spent) else 0
+    PushLabel = "Spend a Character Point"
+    PushSets = od6SpendCp (cpNow)
+}
+
+od6CpGroup = dice { number = 1  sides = 6  explode = 6  color = "yellow"  label = "Character Point" }
+
+od6CpDie (total, cancelled, wildFirst, difficulty, hasDiff, cpNow, spent) = ([od6CpGroup], ((baseline, throws)->
+    od6Result (total + sum (first (throws).rolls), cancelled + sum (first (throws).rolls), wildFirst, difficulty, hasDiff, cpNow - 1, spent + 1)))
+
+od6Zero = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Reduced to 0D: this can't be attempted"  Outcome = "Failure"  Value = 0 }))
+
+od6Dice (pips, cpNow) =
+    if pips <= 0 then od6Zero
+    else (od6Groups (pips), ((baseline, throws)->od6Result (
+        sum (first (throws).rolls) + sum (item (1, throws).rolls) + od6Extra (pips),
+        od6Cancelled (first (throws).rolls, od6Extra (pips)),
+        firstOr (item (1, throws).rolls, 0),
+        asked, answered, cpNow, 0)))
+
+od6Difficulties = [5, 10, 15, 20, 25, 30]
+
+od6Asked (pips, cpNow) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", od6Difficulties, od6Dice (pips + 3 * n, cpNow)))
+
+od6FatePips (char, pips) = if char.Points.'Fate Point' == "Yes" then pips * 2 else pips
+
+od6ActionPips (char) = 3 * max (0, toInt (char.Points.Actions) - 1)
+
+od6Effective (char, pips) = od6FatePips (char, pips) - char.Health.Penalty - od6ActionPips (char)
+
+od6Check (char, pips) = od6Asked (od6Effective (char, pips), char.Points.'Character Points')
+
+od6Initiative (char, pips) = od6Dice (od6FatePips (char, pips) - char.Health.Penalty, char.Points.'Character Points')
+
+od6Bonus (margin) = if margin <= 0 then 0 else (margin + 4) / 5
+
+od6HitWord (total, difficulty) = if total >= difficulty then "Hit" else "Miss"
+
+od6BonusNote (total, difficulty) = if od6Bonus (total - difficulty) > 0 then ", damage bonus +" + toString (od6Bonus (total - difficulty)) else ""
+
+od6AttackResult (total, cancelled, wildFirst, difficulty, hasDiff, cpNow, spent) =
+{
+    Text = toString (total) + (if hasDiff then " vs " + toString (difficulty) + ": " + od6HitWord (total, difficulty) + od6BonusNote (total, difficulty) else "") + od6WildNote (wildFirst, cancelled) + od6SpentNote (spent)
+    Value = total
+    Outcome = if hasDiff then od6HitWord (total, difficulty) else ""
+    Push = if cpNow > 0 and spent < 5 then od6AttackCp (total, cancelled, wildFirst, difficulty, hasDiff, cpNow, spent) else 0
+    PushLabel = "Spend a Character Point"
+    PushSets = od6SpendCp (cpNow)
+}
+
+od6AttackCp (total, cancelled, wildFirst, difficulty, hasDiff, cpNow, spent) = ([od6CpGroup], ((baseline, throws)->
+    od6AttackResult (total + sum (first (throws).rolls), cancelled + sum (first (throws).rolls), wildFirst, difficulty, hasDiff, cpNow - 1, spent + 1)))
+
+od6AttackDice (pips, cpNow, rangeMod) =
+    if pips <= 0 then od6Zero
+    else (od6Groups (pips), ((baseline, throws)->od6AttackResult (
+        sum (first (throws).rolls) + sum (item (1, throws).rolls) + od6Extra (pips),
+        od6Cancelled (first (throws).rolls, od6Extra (pips)),
+        firstOr (item (1, throws).rolls, 0),
+        max (3, asked + rangeMod), answered, cpNow, 0)))
+
+od6RangeMods = [-5, 0, 5, 10]
+
+od6Attack (pips, cpNow) = ask ("Range and cover modifier", od6RangeMods, 0, (r)->ask ("Combat difficulty", [10, 15, 20, 25], od6AttackDice (pips, cpNow, r)))
+
+od6CharAttack (char, pips) = od6Attack (od6Effective (char, pips), char.Points.'Character Points')
+
+od6DamageText (total, cancelled, wildFirst, bonus) =
+    toString (total + bonus) + " damage" + (if bonus > 0 then " (damage bonus +" + toString (bonus) + ")" else "")
+    + (if wildFirst == 6 then ", Critical Success: the Wild Die rolled again" else if wildFirst == 1 then ", Critical Failure: " + toString (cancelled + bonus) + " if it cancels the highest die" else "")
+
+od6DamageDice (pips) =
+    if pips <= 0 then od6Zero
+    else (od6Groups (pips), ((baseline, throws)->{
+        Text = od6DamageText (sum (first (throws).rolls) + sum (item (1, throws).rolls) + od6Extra (pips), od6Cancelled (first (throws).rolls, od6Extra (pips)), firstOr (item (1, throws).rolls, 0), max (0, asked))
+        Value = sum (first (throws).rolls) + sum (item (1, throws).rolls) + od6Extra (pips) + max (0, asked)
+    }))
+
+od6Damage (pips) = ask ("Damage bonus", 0, od6DamageDice (pips))
+
+od6Resist (pips, cpNow) =
+    if pips <= 0 then ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "No armour: damage resistance 0"  Value = 0 }))
+    else od6Dice (pips, cpNow)
+
+od6StrengthDamage (pips) = 3 * ((max (0, pips) / 3 + 1) / 2)
+
+od6WoundNames = ["Healthy", "Stunned", "Wounded", "Severely Wounded", "Incapacitated", "Mortally Wounded", "Dead"]
+
+od6WoundPips = [0, 3, 3, 6, 9, 99, 99]
+
+od6WoundIndex (left, most) =
+    if left <= 0 then 6
+    else if left * 100 < max (1, most) * 10 then 5
+    else if left * 100 < max (1, most) * 20 then 4
+    else if left * 100 < max (1, most) * 40 then 3
+    else if left * 100 < max (1, most) * 60 then 2
+    else if left * 100 <= max (1, most) * 80 then 1
+    else 0
+
+od6WoundName (left, most) = item (od6WoundIndex (left, most), od6WoundNames)
+
+od6WoundPenalty (left, most) = item (od6WoundIndex (left, most), od6WoundPips)
+
+od6WoundState (left, most) = if od6WoundIndex (left, most) == 0 then "" else od6WoundName (left, most)
+
+od6AverageBody (pips) = 20 + (max (0, pips) / 3) * 7 / 2 + od6Extra (pips)
+
+od6TakeDamage (c, amount) =
+    if amount <= 0 then changes {}
+    else changes { (root.Health.'Body Points') = max (0, c.Health.'Body Points' - amount) }
+
+od6HealDiceFor (total) =
+    if total <= 0 then 0
+    else if total <= 5 then 0
+    else if total <= 10 then 1
+    else if total <= 15 then 2
+    else if total <= 20 then 3
+    else if total <= 25 then 4
+    else if total <= 30 then 5
+    else 6
+
+od6HealText (total) =
+    if total <= 0 then toString (total) + ": no Body Points back"
+    else if total <= 5 then toString (total) + ": recover 2 Body Points"
+    else toString (total) + ": recover " + toString (od6HealDiceFor (total)) + "D Body Points"
+
+od6HealPush (n) = ([dice { number = n  sides = 6  color = "green"  label = "Body Points" }], ((baseline, throws)->{
+    Text = "Recover " + toString (sum (first (throws).rolls)) + " Body Points"
+    Value = sum (first (throws).rolls)
+}))
+
+od6HealResult (total) =
+{
+    Text = od6HealText (total)
+    Value = total
+    Push = if od6HealDiceFor (total) > 0 then od6HealPush (od6HealDiceFor (total)) else 0
+    PushLabel = "Roll the Body Points"
+}
+
+od6HealDice (pips) =
+    if pips <= 0 then ([dice { number = 0  sides = 6 }], ((baseline, throws)->od6HealResult (0)))
+    else (od6Groups (pips), ((baseline, throws)->od6HealResult (sum (first (throws).rolls) + sum (item (1, throws).rolls) + od6Extra (pips))))
+
+od6NaturalHealing (pips) = ask ("Rest that day", ["Fighting and running", "Light activity", "Full rest"], -1, (n)->od6HealDice (pips + 3 * n))
+
+od6Adds (row) = orElse (row.Adds, 0)
+
+od6SkillPips (char, skill) =
+    switch skill
+        case "brawling" then char.Attributes.Reflexes + od6Adds (char.'Reflexes Skills'.brawling)
+        case "melee combat" then char.Attributes.Reflexes + od6Adds (char.'Reflexes Skills'.'melee combat')
+        case "dodge" then char.Attributes.Reflexes + od6Adds (char.'Reflexes Skills'.dodge)
+        case "marksmanship" then char.Attributes.Coordination + od6Adds (char.'Coordination Skills'.marksmanship)
+        case "missile weapons" then char.Attributes.Coordination + od6Adds (char.'Coordination Skills'.'missile weapons')
+        case "throwing" then char.Attributes.Coordination + od6Adds (char.'Coordination Skills'.throwing)
+        case "lifting" then char.Attributes.Physique + od6Adds (char.'Physique Skills'.lifting)
+        else char.Attributes.Reflexes
+
+od6Ranged (skill) = skill == "marksmanship" or skill == "missile weapons" or skill == "throwing"
+
+od6W (w, field, fallback) = valueAt (w.data, "od6WeaponStats.Stats." + field, fallback)
+
+od6A (a, field, fallback) = valueAt (a.data, "od6ArmorStats.Stats." + field, fallback)
+
+od6AttackRow (rowName, attackPips, cpNow, kindName, reachM, rangeM, damagePips, ranges) = custom
+{
+    Name = rowName
+    Attack = modifier { value = attackPips  render = od6Code (attackPips)  valuedice = od6Attack (attackPips, cpNow)  action = kindName  reach = reachM  range = rangeM  editable = none }
+    Damage = modifier { value = damagePips  render = od6Code (damagePips)  valuedice = od6Damage (damagePips)  editable = none }
+    Range = ranges
+}
+
+od6StrDamageOf (char) = od6StrengthDamage (max (char.Attributes.Physique, od6SkillPips (char, "lifting")))
+
+od6WeaponDamage (char, w) = od6W (w, "Damage", 3) + (if od6W (w, "Adds Strength Damage", false) then od6StrDamageOf (char) else 0)
+
+od6RangeText (w) = if od6Ranged (od6W (w, "Skill", "melee combat")) then toString (od6W (w, "Short", 10)) + "/" + toString (od6W (w, "Medium", 25)) + "/" + toString (od6W (w, "Long", 50)) + " m" else "Point Blank"
+
+od6WeaponRow (char, w) =
+    od6AttackRow (
+        w.Name,
+        od6Effective (char, od6SkillPips (char, od6W (w, "Skill", "melee combat"))),
+        char.Points.'Character Points',
+        if od6Ranged (od6W (w, "Skill", "melee combat")) then "ranged" else "melee",
+        if od6W (w, "Long", 0) > 0 and not (od6Ranged (od6W (w, "Skill", "melee combat"))) then 4 else 3,
+        od6W (w, "Long", 50),
+        od6WeaponDamage (char, w),
+        od6RangeText (w))
+
+od6Unarmed (char) =
+    od6AttackRow ("Unarmed", od6Effective (char, od6SkillPips (char, "brawling")), char.Points.'Character Points', "melee", 3, 0, od6StrDamageOf (char), "Point Blank")
+
+od6AttackList (char, weapons) = concat ([od6Unarmed (char)], map ((w)->od6WeaponRow (char, w), weapons))
+
+od6ArmorPips (armor) = sum (map ((a)->od6A (a, "Armor", 3), armor))
+
+od6Difficulty (active, full, passive) = if active > 0 then active + (if full then 10 else 0) else passive
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if attack.Outcome == "" then { Outcome = ""  Text = "No suggestion: compare the total with the combat difficulty"  Degree = 0 }
+         else if attack.Outcome == "Hit" and attack.Against != "" then { Outcome = "Hit"  Text = attack.Text  Degree = od6Bonus (attack.Value - attack.Against) }
+         else { Outcome = attack.Outcome  Text = attack.Text  Degree = 0 })
+    else if attack.Value >= defence.Value then { Outcome = "Hit"  Text = toString (attack.Value) + " against the active defence " + toString (defence.Value) + ": hit"  Degree = od6Bonus (attack.Value - defence.Value) }
+    else { Outcome = "Miss"  Text = toString (attack.Value) + " against the active defence " + toString (defence.Value) + ": the defence holds"  Degree = 0 }
+
+od6VehicleLevels = ["None", "Very Light", "Light", "Heavy", "Severe", "Destroyed"]
+
+od6VehicleIndex (level) =
+    switch level
+        case "Very Light" then 1
+        case "Light" then 2
+        case "Heavy" then 3
+        case "Severe" then 4
+        case "Destroyed" then 5
+        else 0
+
+od6VehicleHit (margin) =
+    if margin <= 0 then 0
+    else if margin <= 3 then 1
+    else if margin <= 8 then 2
+    else if margin <= 12 then 3
+    else if margin <= 15 then 4
+    else 5
+
+od6VehicleAfter (now, hit) =
+    if hit == 0 then now
+    else if now >= 3 then min (5, max (hit, now + 1))
+    else max (now, hit)
+
+od6VehicleDamage (c, amount) =
+    if od6VehicleHit (amount) == 0 then changes {}
+    else changes { (root.Condition.Damage) = item (od6VehicleAfter (od6VehicleIndex (c.Condition.Damage), od6VehicleHit (amount)), od6VehicleLevels) }
+
+od6VehiclePenalty (level) =
+    switch level
+        case "Very Light", "Light" then 3
+        case "Heavy" then 6
+        case "Severe", "Destroyed" then 99
+        else 0
+
+od6NpcAttackRow (name, attackPips, cpNow, rangeM, damagePips) = custom
+{
+    Name = name
+    Attack = modifier { value = attackPips  render = od6Code (attackPips)  valuedice = od6Attack (attackPips, cpNow)  action = if rangeM > 0 then "ranged" else "melee"  reach = 3  range = rangeM  editable = none }
+    Damage = modifier { value = damagePips  render = od6Code (damagePips)  valuedice = od6Damage (damagePips)  editable = none }
+}
+
+od6PenaltyText (pips) = if pips <= 0 then "None" else if pips >= 99 then "Can't act" else "-" + od6Code (pips)
+
+od6Char = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Attributes, Combat, Health, Points, Attacks]
+        kind = Character.Species
+        defence = Combat.'Combat Difficulty'
+        takeDamage = od6TakeDamage (od6Char, amount)
+        movement = Combat.Move
+        dash = Combat.Move * 2
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Career = string { default = ""  description = "What the character does: detective, pilot, archaeologist, mercenary." }
+        Species = string { default = "Human" }
+        Gender = string { default = "" }
+        Age = string { default = "" }
+        Height = string { default = "" }
+        Weight = string { default = "" }
+        'Physical Description' = string { default = ""  multiline = true }
+    }
+    Attributes = table
+    {
+        description = "The six attributes in dice and pips: 3 pips make 1D. A starting human spreads 18D over them, 1D to 5D each."
+        tableLayout = layout { columns = 3  size = wide }
+        Reflexes = integer { default = 9  minvalue = 0  maxvalue = 45  render = od6Code (Reflexes)  valuedice = od6Check (od6Char, Reflexes)  description = "Balance, limberness, quickness and whole-body motion." }
+        Coordination = integer { default = 9  minvalue = 0  maxvalue = 45  render = od6Code (Coordination)  valuedice = od6Check (od6Char, Coordination)  description = "Hand-eye coordination and fine motor skill." }
+        Physique = integer { default = 9  minvalue = 0  maxvalue = 45  render = od6Code (Physique)  valuedice = od6Check (od6Char, Physique)  description = "Physical power and the ability to shrug off damage." }
+        Knowledge = integer { default = 9  minvalue = 0  maxvalue = 45  render = od6Code (Knowledge)  valuedice = od6Check (od6Char, Knowledge)  description = "Memory and the ability to learn." }
+        Perception = integer { default = 9  minvalue = 0  maxvalue = 45  render = od6Code (Perception)  valuedice = od6Check (od6Char, Perception)  description = "Mental quickness and attention to detail; also rolled for initiative." }
+        Presence = integer { default = 9  minvalue = 0  maxvalue = 45  render = od6Code (Presence)  valuedice = od6Check (od6Char, Presence)  description = "Emotional strength, looks and force of personality." }
+        'Attribute Dice' = string { value = od6Code (Reflexes + Coordination + Physique + Knowledge + Perception + Presence) + " of 18D"  description = "The dice spent on the six attributes; a starting human has 18D." }
+    }
+    Extranormal = table
+    {
+        description = "An extraordinary power such as Magic or Psionics. Most characters have 0D and none."
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "None"  keys = ["None", "Magic", "Psionics"] }
+        Dice = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Code (Dice)  valuedice = od6Check (od6Char, Dice)  description = "Dice in the Extranormal attribute; its skills start here." }
+    }
+    'Reflexes Skills' = keyvalues
+    {
+        description = "Balance, agility and close fighting. Each skill starts at the attribute's dice; add pips for training."
+        singular = "Reflexes skill"
+        editablekeys = character
+        keys = ["acrobatics", "brawling", "climbing", "contortion", "dodge", "flying", "jumping", "melee combat", "riding", "sneak"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Attributes.Reflexes  render = od6Code (Adds + Attributes.Reflexes)  valuedice = od6Check (od6Char, Adds + Attributes.Reflexes)  editable = none }
+        }
+    }
+
+    'Coordination Skills' = keyvalues
+    {
+        description = "Aim, fine work and driving. Each skill starts at the attribute's dice; add pips for training."
+        singular = "Coordination skill"
+        editablekeys = character
+        keys = ["lockpicking", "marksmanship", "missile weapons", "piloting", "sleight of hand", "throwing"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Attributes.Coordination  render = od6Code (Adds + Attributes.Coordination)  valuedice = od6Check (od6Char, Adds + Attributes.Coordination)  editable = none }
+        }
+    }
+
+    'Physique Skills' = keyvalues
+    {
+        description = "Strength, speed and endurance. Each skill starts at the attribute's dice; add pips for training."
+        singular = "Physique skill"
+        editablekeys = character
+        keys = ["lifting", "running", "stamina", "swimming"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Attributes.Physique  render = od6Code (Adds + Attributes.Physique)  valuedice = od6Check (od6Char, Adds + Attributes.Physique)  editable = none }
+        }
+    }
+
+    'Knowledge Skills' = keyvalues
+    {
+        description = "Learning, technical know-how and lore. Each skill starts at the attribute's dice; add pips for training."
+        singular = "Knowledge skill"
+        editablekeys = character
+        keys = ["business", "demolitions", "forgery", "languages", "medicine", "navigation", "scholar", "security", "tech"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Attributes.Knowledge  render = od6Code (Adds + Attributes.Knowledge)  valuedice = od6Check (od6Char, Adds + Attributes.Knowledge)  editable = none }
+        }
+    }
+
+    'Perception Skills' = keyvalues
+    {
+        description = "Noticing, finding and getting by. Each skill starts at the attribute's dice; add pips for training."
+        singular = "Perception skill"
+        editablekeys = character
+        keys = ["artist", "gambling", "hide", "investigation", "know how", "repair", "search", "streetwise", "survival", "tracking"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Attributes.Perception  render = od6Code (Adds + Attributes.Perception)  valuedice = od6Check (od6Char, Adds + Attributes.Perception)  editable = none }
+        }
+    }
+
+    'Presence Skills' = keyvalues
+    {
+        description = "Influencing people and standing firm. Each skill starts at the attribute's dice; add pips for training."
+        singular = "Presence skill"
+        editablekeys = character
+        keys = ["animal handling", "charm", "command", "con", "disguise", "intimidation", "persuasion", "willpower"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Attributes.Presence  render = od6Code (Adds + Attributes.Presence)  valuedice = od6Check (od6Char, Adds + Attributes.Presence)  editable = none }
+        }
+    }
+
+    'Magic Skills' = keyvalues
+    {
+        description = "Spell skills; needs dice in the Magic attribute. Each skill starts at the attribute's dice; add pips for training."
+        visible = visibleIf (Extranormal.Kind == "Magic")
+        singular = "Magic skill"
+        editablekeys = character
+        keys = ["alteration", "apportation", "conjuration", "divination"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Extranormal.Dice  render = od6Code (Adds + Extranormal.Dice)  valuedice = od6Check (od6Char, Adds + Extranormal.Dice)  editable = none }
+        }
+    }
+
+    'Psionics Skills' = keyvalues
+    {
+        description = "Psionic skills; needs dice in the Psionics attribute. Each skill starts at the attribute's dice; add pips for training."
+        visible = visibleIf (Extranormal.Kind == "Psionics")
+        singular = "Psionics skill"
+        editablekeys = character
+        keys = ["astral projection", "empathy", "far sensing", "healing", "medium", "protection", "psychometry", "strike", "telekinesis", "telepathy"]
+        valueType = custom
+        {
+            Adds = integer { default = 0  minvalue = 0  maxvalue = 45  render = od6Plus (Adds)  description = "Pips added to the attribute: 3 pips make 1D." }
+            Roll = modifier { value = Adds + Extranormal.Dice  render = od6Code (Adds + Extranormal.Dice)  valuedice = od6Check (od6Char, Adds + Extranormal.Dice)  editable = none }
+        }
+    }
+    Points = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Character Points' = integer { default = 5  minvalue = 0  editable = live  description = "Spend one after a roll for an extra Wild Die (a 1 on it does no harm), or save them to improve skills." }
+        'Fate Points' = integer { default = 1  minvalue = 0  editable = live  description = "Spend one before a roll to double the dice of the character's own skill or attribute." }
+        'Fate Point' = selector { options = ["No", "Yes"]  labels = ["No", "Fate Point"]  colors = ["white", "green"]  default = "No"  editable = live  save = nosave  description = "Turn on to double the dice of the next rolls, then lower Fate Points by one." }
+        Actions = selector { options = ["1", "2", "3", "4", "5"]  colors = ["white", "red", "red", "red", "red"]  default = "1"  editable = live  save = nosave  description = "Actions this round: each action beyond the first takes 1D from every skill and attribute roll." }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = modifier { value = Attributes.Perception  render = od6Code (Attributes.Perception)  valuedice = od6Initiative (od6Char, Attributes.Perception)  editable = none  description = "A Perception roll; the highest goes first." }
+        Move = integer { default = 10  minvalue = 0  render = toString (Move) + " m"  description = "Metres moved in a round at a walk; running doubles it." }
+        'Strength Damage' = modifier { value = od6StrDamageOf (od6Char)  render = od6Code (od6StrDamageOf (od6Char))  editable = none  description = "Half the Physique or lifting dice, pips dropped and rounded up; added to fists, melee and thrown weapons." }
+        'Active Defense' = integer { default = 0  minvalue = 0  editable = live  description = "This round's dodge, block or parry total, until your next turn; 0 for none." }
+        'Full Defense' = bool { default = false  editable = live  description = "All actions spent defending: add 10 to the active defense." }
+        'Passive Defense' = integer { default = 10  minvalue = 3  description = "The combat difficulty to hit you while you don't defend, normally 10." }
+        'Combat Difficulty' = integer { value = od6Difficulty ('Active Defense', 'Full Defense', 'Passive Defense')  editable = none  description = "What an attacker must roll, before range and cover." }
+        'Damage Resistance' = modifier { value = od6ArmorPips (od6Char.Armor)  render = od6Code (od6ArmorPips (od6Char.Armor))  valuedice = od6Resist (od6ArmorPips (od6Char.Armor), Points.'Character Points')  editable = none  description = "Armour dice rolled against each hit; the damage above it comes off Body Points." }
+    }
+    Defenses = table
+    {
+        description = "Active defenses, each an action: the total replaces the combat difficulty until your next turn."
+        tableLayout = layout { columns = 3  size = wide }
+        Dodge = modifier { value = od6Effective (od6Char, od6SkillPips (od6Char, "dodge"))  render = od6Code (od6Effective (od6Char, od6SkillPips (od6Char, "dodge")))  valuedice = od6Dice (od6Effective (od6Char, od6SkillPips (od6Char, "dodge")), Points.'Character Points')  defend = true  editable = none  description = "Get out of the way of any attack." }
+        Block = modifier { value = od6Effective (od6Char, od6SkillPips (od6Char, "brawling"))  render = od6Code (od6Effective (od6Char, od6SkillPips (od6Char, "brawling")))  valuedice = od6Dice (od6Effective (od6Char, od6SkillPips (od6Char, "brawling")), Points.'Character Points')  defend = kind != "ranged"  editable = none  description = "Stop a close attack with brawling." }
+        Parry = modifier { value = od6Effective (od6Char, od6SkillPips (od6Char, "melee combat"))  render = od6Code (od6Effective (od6Char, od6SkillPips (od6Char, "melee combat")))  valuedice = od6Dice (od6Effective (od6Char, od6SkillPips (od6Char, "melee combat")), Points.'Character Points')  defend = kind != "ranged"  editable = none  description = "Turn a close attack aside with a weapon, using melee combat." }
+    }
+    Health = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max Body Points' = integer { default = od6AverageBody (Attributes.Physique)  minvalue = 1  description = "20 plus a Physique roll made when the character is created." }
+        'Body Points' = integer { default = 'Max Body Points'  minvalue = 0  editable = live  description = "Damage above the resistance roll comes off these." }
+        'Wound Level' = string { value = od6WoundName ('Body Points', 'Max Body Points')  editable = none  description = "From Body Points left: Stunned 80 percent, Wounded 59, Severely Wounded 39, Incapacitated 19, Mortally Wounded 9, Dead 0." }
+        Penalty = integer { value = od6WoundPenalty ('Body Points', 'Max Body Points')  render = od6PenaltyText (od6WoundPenalty ('Body Points', 'Max Body Points'))  editable = none  description = "Dice taken from every skill and attribute roll by the wound level." }
+        State = string { value = od6WoundState ('Body Points', 'Max Body Points')  visible = none  indicator = "#d64545" }
+        'Natural Healing' = modifier { value = Attributes.Physique  render = od6Code (Attributes.Physique)  valuedice = od6NaturalHealing (Attributes.Physique)  editable = none  description = "Once a day: roll Physique, plus 1D for full rest or minus 1D for a day of fighting, for the Body Points it gives back." }
+        'Medical Aid' = modifier { value = od6Effective (od6Char, Attributes.Knowledge + od6Adds ('Knowledge Skills'.medicine))  render = od6Code (od6Effective (od6Char, Attributes.Knowledge + od6Adds ('Knowledge Skills'.medicine)))  valuedice = od6HealDice (od6Effective (od6Char, Attributes.Knowledge + od6Adds ('Knowledge Skills'.medicine)))  editable = none  description = "A medicine roll on a patient, once a day, read on the same healing chart." }
+    }
+    Attacks = list
+    {
+        description = "Attack rolls ask for the range and cover modifier (Point Blank -5, Short 0, Medium +5, Long +10) and the combat difficulty, normally 10 or the target's active defense. Weapons marked as adding Strength Damage add it."
+        tableLayout = layout { size = wide }
+        source = od6AttackList (od6Char, od6Char.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = od6AttackRow
+    }
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character  tableLayout = layout { size = wide } }
+    Armor = list { source = secondary.Armor  singular = "Armor"  editable = character }
+    Equipment = list { source = secondary.Equipment  singular = "Item"  editable = character }
+    Advantages = list { source = secondary.Advantages  singular = "Advantage"  editable = character }
+    Disadvantages = list { source = secondary.Disadvantages  singular = "Disadvantage"  editable = character }
+    'Special Abilities' = list { source = secondary.'Special Abilities'  singular = "Special Ability"  editable = character }
+    Funds = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Funds Dice' = integer { default = 9  minvalue = 0  render = od6Code ('Funds Dice')  valuedice = od6Asked ('Funds Dice', 0)  description = "Rolled against an item's price difficulty to buy it; starts at 3D." }
+        Notes = string { default = ""  multiline = true }
+    }
+    Background = table
+    {
+        tableLayout = layout { size = wide }
+        'Moral Code' = string { default = ""  description = "What the character stands for; acting on it earns Fate Points." }
+        History = string { default = ""  multiline = true }
+    }
+}
+
+od6Npc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Attributes, Combat, Health, Attacks]
+        defence = Combat.'Combat Difficulty'
+        takeDamage = od6TakeDamage (od6Npc, amount)
+        movement = Combat.Move
+        dash = Combat.Move * 2
+    }
+    Attributes = table
+    {
+        description = "Dice and pips: 3 pips make 1D. Minor characters have fewer dice."
+        tableLayout = layout { columns = 3  size = wide }
+        Reflexes = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Reflexes)  valuedice = od6Check (od6Npc, Reflexes) }
+        Coordination = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Coordination)  valuedice = od6Check (od6Npc, Coordination) }
+        Physique = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Physique)  valuedice = od6Check (od6Npc, Physique) }
+        Knowledge = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Knowledge)  valuedice = od6Check (od6Npc, Knowledge) }
+        Perception = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Perception)  valuedice = od6Check (od6Npc, Perception) }
+        Presence = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Presence)  valuedice = od6Check (od6Npc, Presence) }
+        Extranormal = integer { default = 0  minvalue = 0  maxvalue = 60  render = od6Code (Extranormal)  valuedice = od6Check (od6Npc, Extranormal) }
+    }
+    'NPC Skills' = list
+    {
+        description = "Only the skills that matter, with their full dice."
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Dice = integer { default = 9  minvalue = 0  maxvalue = 60  render = od6Code (Dice)  valuedice = od6Asked (Dice - od6Npc.Health.Penalty - 3 * max (0, toInt (od6Npc.Points.Actions) - 1), od6Npc.Points.'Character Points') }
+        }
+    }
+    Points = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Character Points' = integer { default = 0  minvalue = 0  editable = live }
+        'Fate Points' = integer { default = 0  minvalue = 0  editable = live }
+        'Fate Point' = selector { options = ["No", "Yes"]  labels = ["No", "Fate Point"]  colors = ["white", "green"]  default = "No"  editable = live  save = nosave }
+        Actions = selector { options = ["1", "2", "3", "4", "5"]  colors = ["white", "red", "red", "red", "red"]  default = "1"  editable = live  save = nosave }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = modifier { value = Attributes.Perception  render = od6Code (Attributes.Perception)  valuedice = od6Initiative (od6Npc, Attributes.Perception)  editable = none }
+        Move = integer { default = 10  minvalue = 0  render = toString (Move) + " m" }
+        Dodge = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Dodge)  valuedice = od6Dice (Dodge - Health.Penalty - 3 * max (0, toInt (Points.Actions) - 1), Points.'Character Points')  defend = true  description = "The dodge skill (or Reflexes), rolled as an active defense." }
+        'Active Defense' = integer { default = 0  minvalue = 0  editable = live }
+        'Full Defense' = bool { default = false  editable = live }
+        'Passive Defense' = integer { default = 10  minvalue = 3 }
+        'Combat Difficulty' = integer { value = od6Difficulty ('Active Defense', 'Full Defense', 'Passive Defense')  editable = none }
+        Armor = integer { default = 0  minvalue = 0  maxvalue = 60  render = od6Code (Armor)  valuedice = od6Resist (Armor, Points.'Character Points')  description = "Armour or natural protection dice, rolled against each hit." }
+    }
+    Health = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max Body Points' = integer { default = od6AverageBody (Attributes.Physique)  minvalue = 1  description = "20 plus a Physique roll; lower it for minor characters." }
+        'Body Points' = integer { default = 'Max Body Points'  minvalue = 0  editable = live }
+        'Wound Level' = string { value = od6WoundName ('Body Points', 'Max Body Points')  editable = none }
+        Penalty = integer { value = od6WoundPenalty ('Body Points', 'Max Body Points')  render = od6PenaltyText (od6WoundPenalty ('Body Points', 'Max Body Points'))  editable = none }
+        State = string { value = od6WoundState ('Body Points', 'Max Body Points')  visible = none  indicator = "#d64545" }
+    }
+    Attacks = list
+    {
+        description = "Attack dice include the skill; damage dice include Strength Damage. A Range above 0 makes a ranged attack with that long range in metres."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = integer { default = 9  minvalue = 0  maxvalue = 60  render = od6Code (Attack)  valuedice = od6Attack (Attack - od6Npc.Health.Penalty - 3 * max (0, toInt (od6Npc.Points.Actions) - 1), od6Npc.Points.'Character Points')  action = if Range > 0 then "ranged" else "melee"  reach = 3  range = Range }
+            Damage = integer { default = 6  minvalue = 0  maxvalue = 60  render = od6Code (Damage)  valuedice = od6Damage (Damage) }
+            Range = integer { default = 0  minvalue = 0 }
+        }
+    }
+    'Special Abilities' = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { default = ""  multiline = true }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+od6Vehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/opend6/vehicle-entity.svg"
+        important = [Vehicle, Condition, 'Vehicle Weapons']
+        defence = Condition.'Combat Difficulty'
+        takeDamage = od6VehicleDamage (od6Vehicle, amount)
+        movement = Vehicle.Move
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { default = ""  description = "Car, motorcycle, powerboat, prop plane, wagon." }
+        Move = integer { default = 70  minvalue = 0  render = toString (Move) + " m"  description = "Metres a round at cruising speed." }
+        Passengers = string { default = "4"  description = "People it carries, crew included." }
+        Toughness = integer { default = 12  minvalue = 0  maxvalue = 60  render = od6Code (Toughness)  description = "The vehicle's damage resistance dice." }
+        Armor = integer { default = 0  minvalue = 0  maxvalue = 60  render = od6Code (Armor)  description = "Armour dice added to Toughness." }
+        Maneuverability = integer { default = 0  minvalue = 0  maxvalue = 30  render = od6Plus (Maneuverability)  description = "Dice added to the driver's piloting for stunts and dodging." }
+        Price = string { default = ""  description = "The price difficulty for the Funds roll." }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Damage = string { default = "None"  keys = ["None", "Very Light", "Light", "Heavy", "Severe", "Destroyed"]  editable = live  description = "Damage over the resistance roll: 1-3 Very Light, 4-8 Light, 9-12 Heavy, 13-15 Severe, 16 or more Destroyed. From Heavy on, any further damage is one level worse." }
+        'Maneuverability Now' = string { value = od6PenaltyText (od6VehiclePenalty (Damage)) + " to Maneuverability"  editable = none }
+        'Combat Difficulty' = integer { default = 10  minvalue = 3  editable = live  description = "10, or the driver's piloting plus Maneuverability when dodging." }
+        Resistance = modifier { value = Vehicle.Toughness + Vehicle.Armor  render = od6Code (Vehicle.Toughness + Vehicle.Armor)  valuedice = od6Resist (Vehicle.Toughness + Vehicle.Armor, 0)  editable = none  description = "Toughness plus armour, rolled against each hit; no points may be spent on it." }
+        State = string { value = if Damage == "None" then "" else Damage  visible = none  indicator = "#d64545" }
+    }
+    'Vehicle Weapons' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Gunner = integer { default = 9  minvalue = 0  maxvalue = 60  render = od6Code (Gunner)  valuedice = od6Attack (Gunner, 0)  action = "ranged"  range = Range  description = "The gunner's marksmanship dice." }
+            Damage = integer { default = 15  minvalue = 0  maxvalue = 60  render = od6Code (Damage)  valuedice = od6Damage (Damage) }
+            Range = integer { default = 200  minvalue = 0 }
+        }
+    }
+    Notes = table { tableLayout = layout { size = wide }  Notes = string { default = ""  multiline = true } }
+}
+
+od6WeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "Skill"  sort = Stats.Skill }
+        filters = [filter { name = "Skill"  prefix = ""  filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Skill = string { default = "melee combat"  keys = ["melee combat", "brawling", "marksmanship", "missile weapons", "throwing"] }
+        Damage = integer { default = 3  minvalue = 0  maxvalue = 60  render = od6Code (Damage)  description = "Damage dice; with Adds Strength Damage, the wielder's Strength Damage is added." }
+        'Adds Strength Damage' = bool { default = false  description = "Written with a plus sign in the book, such as +1D for a knife." }
+        Short = integer { default = 0  minvalue = 0  description = "End of Short range in metres (0 for close weapons)." }
+        Medium = integer { default = 0  minvalue = 0 }
+        Long = integer { default = 0  minvalue = 0 }
+        Ammo = string { default = "" }
+        Price = string { default = "" }
+        Notes = string { default = "" }
+    }
+}
+
+od6ArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Armor"  sort = Stats.Armor }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Armor = integer { default = 3  minvalue = 0  maxvalue = 30  render = od6Plus (Armor)  description = "Dice added to the damage resistance roll." }
+        Price = string { default = "" }
+        Notes = string { default = "" }
+    }
+}
+
+od6GearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Bonus = string { default = ""  description = "What it adds, such as +1D to medicine." }
+        Price = string { default = "" }
+        Notes = string { default = "" }
+    }
+}
+
+od6OptionStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "Rank"  sort = Stats.Rank }
+        filters = [filter { name = "Rank"  prefix = "Rank"  filter = Stats.Rank }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Rank = integer { default = 1  minvalue = 0  description = "Ranks bought; each rank costs the listed creation points." }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+od6FlawStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/flaw.svg"
+        sortedBy = sort { prefix = "Rank"  sort = Stats.Rank }
+        filters = [filter { name = "Rank"  prefix = "Rank"  filter = Stats.Rank }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Rank = integer { default = 1  minvalue = 0  description = "Ranks taken; each gives creation points back." }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+od6PowerStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "Rank"  sort = Stats.Rank }
+        filters = [filter { name = "Rank"  prefix = "Rank"  filter = Stats.Rank }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Rank = integer { default = 1  minvalue = 0 }
+        Effect = string { default = ""  multiline = true }
+        Enhancements = string { default = "" }
+        Limitations = string { default = "" }
+    }
+}
+
+od6NameSetting = nameSetting
+{
+    name = "D6 Adventure"
+    characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Weird west" variant = "Gunslinger" }, generator { library = "Superheroes" variant = "Hero" }]
+    creatures = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Spy thriller" variant = "Codename" }, generator { library = "Weird west" variant = "Townsfolk" }]
+    Location = [generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Weird west" variant = "Town" }, generator { library = "Spy thriller" variant = "Agency" }]
+}
+
+'D6 Adventure' = system
+{
+    hints = [
+        hint
+        {
+            title = "Rolling dice"
+            topic = "Play"
+            text = ["Every trait is a die code such as 3D+1: roll that many six-sided dice and add the pips. One die is the red Wild Die: a 6 is a Critical Success and rolls again, adding up; a 1 on its first roll is a Critical Failure, which the gamemaster turns into a complication or uses to cancel the highest die (both totals are shown).", "Rolls ask for a dice bonus or penalty and the difficulty: Very Easy 5, Easy 10, Moderate 15, Difficult 20, Very Difficult 25, Heroic 30. Leave the difficulty empty to see only the total. After a roll, spend Character Points with the button under the result for extra Wild Dice; turn on Fate Point before rolling to double your dice."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Initiative is a Perception roll. To hit, beat the combat difficulty: 10, or the target's active defense (dodge, block, parry; plus 10 on a full defense), modified for range (Point Blank -5, Short 0, Medium +5, Long +10) and cover. Each action after the first in a round is -1D.", "Damage is the weapon's dice, plus Strength Damage for weapons written +xD, plus 1 for every 5 points the attack beat the difficulty. The target rolls its armour as damage resistance and loses the rest in Body Points. The wound level follows the Body Points left: Stunned and Wounded -1D, Severely Wounded -2D, Incapacitated -3D, then Mortally Wounded and Dead."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = od6Char
+    creatures = od6Npc
+    Vehicles = od6Vehicle
+    Weapons = od6WeaponStats
+    Armor = od6ArmorStats
+    Equipment = od6GearStats
+    Advantages = od6OptionStats
+    Disadvantages = od6FlawStats
+    'Special Abilities' = od6PowerStats
+    secondaryTypes = ["Weapons", "Armor", "Equipment", "Advantages", "Disadvantages", "Special Abilities"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/opend6/vehicle-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Gamemaster character", "Gamemaster characters")]
+    description = "OpenD6 D6 Adventure: die codes in six attributes and their skills, the Wild Die, Character and Fate Points, Body Points and wound levels, and vehicles"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    quickdice = [1d6, 2d6, 3d6, 4d6]
+    cssFiles = ["/systems/opend6/opend6.css"]
+    libraries = ["/systems/names/spies.json", "/systems/names/weirdwest.json", "/systems/names/heroes.json"]
+    nameSettings = [od6NameSetting]
+}
+
+'Die codes are written in dice and pips' = test
+{
+    holds = od6Code (10) == "3D+1" and od6Code (12) == "4D" and od6Code (2) == "0D+2" and od6Code (0) == "0D" and od6Plus (4) == "+1D+1" and od6Extra (11) == 2
+}
+
+'A fresh character has 3D in each attribute and 30 Body Points' = test
+{
+    holds = od6Char.Attributes.Reflexes == 9 and od6Char.Attributes.'Attribute Dice' == "18D of 18D" and od6Char.Health.'Max Body Points' == 30 and od6Char.Health.'Body Points' == 30 and od6Char.Health.'Wound Level' == "Healthy" and od6Char.Health.Penalty == 0 and od6Char.Combat.'Combat Difficulty' == 10 and od6Char.Combat.'Strength Damage' == 6 and od6Char.Points.'Character Points' == 5 and od6Char.Points.'Fate Points' == 1
+}
+
+'Skills add their pips to the attribute' = test
+{
+    given = { Attributes = { Reflexes = 10  Physique = 12 }  'Reflexes Skills' = { dodge = { Adds = 4 } }  'Physique Skills' = { lifting = { Adds = 9 } } }
+    holds = od6SkillPips (od6Char, "dodge") == 14 and od6SkillPips (od6Char, "brawling") == 10 and od6Char.Defenses.Dodge == 14 and od6StrDamageOf (od6Char) == 12 and od6StrengthDamage (9) == 6 and od6StrengthDamage (20) == 9
+}
+
+'Wound levels follow the Body Points left' = test
+{
+    given = { Health = { 'Max Body Points' = 30  'Body Points' = 17 } }
+    holds = od6Char.Health.'Wound Level' == "Wounded" and od6Char.Health.Penalty == 3 and od6Char.Health.State == "Wounded" and od6WoundName (24, 30) == "Stunned" and od6WoundName (25, 30) == "Healthy" and od6WoundName (11, 30) == "Severely Wounded" and od6WoundName (5, 30) == "Incapacitated" and od6WoundName (2, 30) == "Mortally Wounded" and od6WoundName (0, 30) == "Dead" and od6WoundPenalty (5, 30) == 9
+}
+
+'Wounds take dice from the rolls' = test
+{
+    given = { Health = { 'Max Body Points' = 30  'Body Points' = 10 } }
+    holds = od6Effective (od6Char, 12) == 6 and od6Char.Defenses.Dodge == 3
+}
+
+'Damage comes off Body Points and never below zero' = test
+{
+    holds = (after (od6TakeDamage (od6Char, 8))).Health.'Body Points' == 22 and (after (od6TakeDamage (od6Char, 50))).Health.'Body Points' == 0 and (after (od6TakeDamage (od6Char, 50))).Health.'Wound Level' == "Dead" and count (od6TakeDamage (od6Char, 0)) == 0
+}
+
+'Character Points are spent from the sheet' = test
+{
+    holds = (after (od6SpendCp (5))).Points.'Character Points' == 4 and has (od6Result (12, 8, 3, 15, true, 2, 0).Push) and od6Result (12, 8, 3, 15, true, 0, 0).Push == 0 and od6Result (12, 8, 3, 15, true, 2, 5).Push == 0
+}
+
+'The damage bonus is one per five points over' = test
+{
+    holds = od6Bonus (0) == 0 and od6Bonus (1) == 1 and od6Bonus (5) == 1 and od6Bonus (6) == 2 and od6Bonus (13) == 3
+}
+
+'Active and full defense replace the combat difficulty' = test
+{
+    given = { Combat = { 'Active Defense' = 13  'Full Defense' = true } }
+    holds = od6Char.Combat.'Combat Difficulty' == 23 and od6Difficulty (0, true, 10) == 10 and od6Difficulty (8, false, 10) == 8
+}
+
+'Healing dice follow the chart' = test
+{
+    holds = od6HealDiceFor (5) == 0 and od6HealDiceFor (6) == 1 and od6HealDiceFor (15) == 2 and od6HealDiceFor (31) == 6 and od6HealText (4) == "4: recover 2 Body Points"
+}
+
+'Unarmed attacks use brawling and Strength Damage' = test
+{
+    given = { Attributes = { Reflexes = 10 }  'Reflexes Skills' = { brawling = { Adds = 3 } } }
+    holds = first (od6Char.Attacks).Name == "Unarmed" and first (od6Char.Attacks).Attack == 13 and first (od6Char.Attacks).Damage == 6
+}
+
+'NPCs take damage on their own Body Points' = test
+{
+    sheet = "creatures"
+    holds = od6Npc.Health.'Max Body Points' == 27 and (after (od6TakeDamage (od6Npc, 10))).Health.'Body Points' == 17 and (after (od6TakeDamage (od6Npc, 10))).Health.'Wound Level' == "Stunned"
+}
+
+'Vehicle damage levels climb from Heavy on' = test
+{
+    sheet = "Vehicles"
+    given = { Condition = { Damage = "Heavy" } }
+    holds = (after (od6VehicleDamage (od6Vehicle, 2))).Condition.Damage == "Severe" and od6VehicleAfter (1, 1) == 1 and od6VehicleAfter (2, 1) == 2 and od6VehicleAfter (0, 3) == 3 and od6VehicleAfter (4, 1) == 5 and od6VehicleHit (16) == 5 and od6Vehicle.Condition.State == "Heavy" and count (od6VehicleDamage (od6Vehicle, 0)) == 0
+}
