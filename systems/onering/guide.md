@@ -27,3 +27,7 @@ Heroes share a fellowship pool to recover Hope. Councils, audiences and hard cho
 
 ## Style
 Middle-earth is fading. Make victories small and costly, the road long, and kindness rewarded.
+
+## Wizards
+- **Create hero**: heroic culture (cultural blessing, starting skills, Endurance, Hope and Parry bases), one of the culture's six sets of Strength, Heart and Wits, the cultural favoured skill, combat proficiencies (one of the culture's weapons at 2, another at 1), two distinctive features, calling (two favoured skills, its distinctive feature and shadow path), 10 points of previous experience (a skill costs its new rating, 5 for rating 4; a proficiency twice its new rating), a virtue and a reward, war gear, then name, age and patron.
+- **Fellowship phase** shows above the sheet from 4 skill or adventure points: train a skill with skill points, or raise a combat proficiency, Valour (and take a reward) or Wisdom (and take a virtue) with adventure points. A new rating costs 4, 8, 12, 20, 26 or 30 for ratings 1 to 6.
