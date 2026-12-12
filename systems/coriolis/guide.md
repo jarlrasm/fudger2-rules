@@ -28,3 +28,7 @@ Explorers may be bonded to a **Bird**, a companion with its own Health, Energy a
 
 ## Delves
 **Supply** (D6 at the start of a delve) stands for food, water and air. Rest in a haven restores the trackers; the *Rest in the haven* button does that.
+
+## Wizards
+- **Create explorer** follows the book's order: origin (talent, faction, contact), profession, specialty (a talent), key attribute, 24 attribute points (2 to 5, the key attribute up to 6), talents (origin and specialty talents at level 1 plus 3 more levels, 5 in all, none above 3), equipment, then quirk, keepsake and the rest of the details.
+- **Spend experience** shows above the sheet from 5 XP: a new talent at level 1 for 5 XP, or one talent raised by a level for 5 XP times the new level.
