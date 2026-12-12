@@ -1,0 +1,717 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+esoNoAbility = { Rating = 0  Pool = 0 }
+
+esoRating (group, name) = valueOr (valueOr (group, name, esoNoAbility), "Rating", 0)
+
+esoPool (group, name) = valueOr (valueOr (group, name, esoNoAbility), "Pool", esoRating (group, name))
+
+esoIsFighting (name) = name == "Scuffling" or name == "Shooting"
+
+esoSpentOf (wanted, pool, floor) = max (0, min (wanted, pool - floor))
+
+esoPoolField (prefix, group, name) = prefix + "." + group + "." + name + ".Pool"
+
+esoPayFor (field, pool, spent) = if spent > 0 then [{ Field = field  Value = pool - spent }] else []
+
+esoPaid (name, pool, spent) =
+{
+    Text = "Paid " + toString (spent) + " " + name + ", " + toString (pool - spent) + " left"
+    Value = pool - spent
+}
+
+esoPayDice (name, pool, spent) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->esoPaid (name, pool, spent)))
+
+esoPenalty (health, stability) = (if health < 1 then 1 else 0) + (if stability < 1 then 1 else 0)
+
+esoPenaltyOf (char) = esoPenalty (char.Health.Pool, char.Stability.Pool)
+
+esoPenaltyText (penalty) = if penalty > 0 then " (+" + toString (penalty) + " hurt or shaken)" else ""
+
+esoMisfires (name, rating, die) = name == "Shooting" and rating == 0 and die == 1
+
+esoAutoFails (name, rating) = rating < 1 and not (esoIsFighting (name))
+
+esoPassWord (attack) = if attack then "Hit" else "Success"
+
+esoFailWord (attack) = if attack then "Miss" else "Failure"
+
+esoOutcome (name, rating, total, die, difficulty, known, attack) =
+    if esoAutoFails (name, rating) then "Failure"
+    else if esoMisfires (name, rating, die) then "Fumble"
+    else if not (known) then ""
+    else if total >= difficulty then esoPassWord (attack)
+    else esoFailWord (attack)
+
+esoTotalText (die, spent) =
+    if spent > 0 then toString (die) + " + " + toString (spent) + " spent = " + toString (die + spent)
+    else toString (die)
+
+esoJudgedText (name, rating, total, die, difficulty, penalty, known, attack) =
+    if known then " vs " + toString (difficulty + penalty) + esoPenaltyText (penalty) + ": " + esoOutcome (name, rating, total, die, difficulty + penalty, known, attack)
+    else ""
+
+esoMisfireText (name, rating, die) = if esoMisfires (name, rating, die) then ", a 1 with no Shooting rating: you hit yourself or an ally" else ""
+
+esoTestResult (field, name, rating, pool, spent, die, difficulty, penalty, known, attack) =
+{
+    Text = if esoAutoFails (name, rating) then "No " + name + " rating: the test fails" else esoTotalText (die, spent) + esoJudgedText (name, rating, die + spent, die, difficulty, penalty, known, attack) + esoMisfireText (name, rating, die)
+    Value = die + spent
+    Outcome = esoOutcome (name, rating, die + spent, die, difficulty + penalty, known, attack)
+    Push = if spent > 0 then esoPayDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = esoPayFor (field, pool, spent)
+}
+
+esoTestDice (field, name, rating, pool, spent, penalty, attack) = ([1d6], ((baseline, throws)->esoTestResult (field, name, rating, pool, spent, first (first (throws).rolls), asked, penalty, answered, attack)))
+
+esoGeneralTest (field, name, rating, pool, floor, penalty, label, attack) =
+    ask ("Points to spend", 0, (n)->ask (label, esoTestDice (field, name, rating, pool, esoSpentOf (n, pool, floor), penalty, attack)))
+
+esoCharacterTest (char, name, rating, pool) = esoGeneralTest (esoPoolField ("characterTable", "General", name), name, rating, pool, 0, esoPenaltyOf (char), "Difficulty", false)
+
+esoShakenNote (stability) = if stability < 1 then ", after a Stability test against " + toString (abs (stability)) + " (you are shaken; the spend happens either way)" else ""
+
+esoInvestigativeText (name, pool, spent, health, stability) =
+    if health < -5 then "Seriously wounded: you can do nothing"
+    else if spent == 0 and pool > 0 then name + ": core clues come free. Spend points for more"
+    else if spent == 0 then "No " + name + " points left. Core clues still come free"
+    else if health < 1 then "Hurt: the pain stops you spending " + name + " points"
+    else "Spend " + toString (spent) + " " + name + " for a benefit" + esoShakenNote (stability)
+
+esoCanSpend (spent, health) = spent > 0 and health > 0
+
+esoInvestigativeResult (field, name, pool, spent, health, stability) =
+{
+    Text = esoInvestigativeText (name, pool, spent, health, stability)
+    Value = spent
+    Outcome = if esoCanSpend (spent, health) then "Spend" else ""
+    Push = if esoCanSpend (spent, health) then esoPayDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = if esoCanSpend (spent, health) then esoPayFor (field, pool, spent) else []
+}
+
+esoInvestigativeDice (field, name, pool, spent, health, stability) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->esoInvestigativeResult (field, name, pool, spent, health, stability)))
+
+esoInvestigativeSpend (char, group, name, pool) =
+    ask ("Points to spend", 1, (n)->esoInvestigativeDice (esoPoolField ("characterTable", group, name), name, pool, esoSpentOf (n, pool, 0), char.Health.Pool, char.Stability.Pool))
+
+esoInvestigative (group, name, about) = custom
+{
+    Rating = integer { description = about + " Rating: the most points it holds. With 1 or more you get every core clue it can find." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left to spend. They come back at the end of the operation." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Spend = integer { description = "Spend points for a benefit beyond the core clue. The window's Pay button takes them off the pool." value = Pool  valuedice = esoInvestigativeSpend (characterTable, group, name, Pool)  editable = none }
+}
+
+esoGeneral (name, about) = custom
+{
+    Rating = integer { description = about + " Rating: the most points it holds." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them before a test, one for one, to add to the die." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty, usually 4. Pay takes the spend off the pool." value = Pool  valuedice = esoCharacterTest (characterTable, name, Rating, Pool)  editable = none }
+}
+
+esoHealthState (pool) =
+    if pool < -11 then "Dead"
+    else if pool < -5 then "Seriously wounded"
+    else if pool < 1 then "Hurt"
+    else ""
+
+esoStabilityState (pool) =
+    if pool < -11 then "Incurably insane"
+    else if pool < -5 then "Mentally ill"
+    else if pool < 1 then "Shaken"
+    else ""
+
+esoHitThreshold (athletics) = if athletics >= 8 then 4 else 3
+
+esoFirstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+esoPoolNumber (text) = bonusWithValue ([[text]], "pool ([0-9]+)")
+
+esoInitiativeOrder (a, b) =
+    if esoFirstNumber (a) != esoFirstNumber (b) then compare (esoFirstNumber (a), esoFirstNumber (b))
+    else compare (esoPoolNumber (a), esoPoolNumber (b))
+
+esoInitiativeResult (name, rating, pool, surprised) =
+{
+    Text = if surprised then "0 (surprised, acts last)" else if rating < 1 then "0 (no " + name + " rating, acts last)" else toString (rating) + " " + name + " (pool " + toString (pool) + ")"
+    Value = if surprised then 0 else rating
+}
+
+esoInitiativeDice (name, rating, pool, surprised) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->esoInitiativeResult (name, rating, pool, surprised)))
+
+esoDamageResult (die, bonus, unskilled, where) =
+{
+    Text = toString (max (0, die + bonus)) + " damage" + where + (if unskilled then " (2 less, no rating)" else "")
+    Value = max (0, die + bonus)
+    Outcome = "Damage"
+}
+
+esoDamageDice (bonus, unskilled, where) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->esoDamageResult (first (first (throws).rolls), bonus, unskilled, where)))
+
+esoUnskilledCut (unskilled) = if unskilled then -2 else 0
+
+esoFirearmDamage (dmg, unskilled) = ask ("Range", ["Beyond point blank", "Point blank"], 0, (close)->esoDamageDice (dmg + 2 * close + esoUnskilledCut (unskilled), unskilled, if close > 0 then " from a gun at point blank range" else " from a gun"))
+
+esoHandDamage (dmg, unskilled) = esoDamageDice (dmg + esoUnskilledCut (unskilled), unskilled, "")
+
+esoArmourVs (char, damageText) = sum (map ((a)->valueAt (a.data, if contains (toLower (damageText), "gun") then "esoArmourStats.Stats.Against Bullets" else "esoArmourStats.Stats.Against Blades", 0), char.Armour))
+
+esoCreatureArmour (armour, damageText) =
+    if contains (toLower (armour), "bullet") or contains (toLower (armour), "gun") then (if contains (toLower (damageText), "gun") then abs (numberIn (armour)) else 0)
+    else abs (numberIn (armour))
+
+esoAttackKind (ability) = if ability == "Shooting" then "ranged" else "melee"
+
+esoRangeOf (metres) = if metres > 0 then metres else 50
+
+esoWeaponAttack (char, name, ability, dmg, metres) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { description = "d6 plus the points you spend against the target's Hit Threshold." value = esoPool (char.General, ability)  valuedice = esoGeneralTest (esoPoolField ("characterTable", "General", ability), ability, esoRating (char.General, ability), esoPool (char.General, ability), 0, esoPenaltyOf (char), "Hit Threshold", true)  action = esoAttackKind (ability)  reach = 2  range = esoRangeOf (metres)  editable = none }
+    Damage = modifier { description = "d6 plus the weapon's damage modifier. Guns ask whether the shot is point blank." value = dmg  valuedice = if ability == "Shooting" then esoFirearmDamage (dmg, esoRating (char.General, ability) < 1) else esoHandDamage (dmg, esoRating (char.General, ability) < 1)  editable = none }
+}
+
+esoWeaponStat (weapon, stat, fallback) = valueAt (weapon.data, "esoWeaponStats.Stats." + stat, fallback)
+
+esoAttackFor (char, weapon) = esoWeaponAttack (char, weapon.Name, esoWeaponStat (weapon, "Ability", "Scuffling"), esoWeaponStat (weapon, "Damage", 0), esoWeaponStat (weapon, "Range", 0))
+
+esoTakeDamage (char, amount, damageText) = changes { (root.Health.Pool) = max (-12, char.Health.Pool - max (0, amount - esoArmourVs (char, damageText))) }
+
+esoDayOfRest (char) = changes { (root.Health.Pool) = if char.Health.Pool < -5 then char.Health.Pool else min (char.Health.Rating, char.Health.Pool + 2) }
+
+esoFightingPools (char) = changes
+{
+        (root.General.Athletics.Pool) = esoRating (char.General, "Athletics")
+        (root.General.Driving.Pool) = esoRating (char.General, "Driving")
+        (root.General.Scuffling.Pool) = esoRating (char.General, "Scuffling")
+        (root.General.Shooting.Pool) = esoRating (char.General, "Shooting")
+}
+
+esoEndOfOperation (char) = changes
+{
+        (root.Academic.Anthropology.Pool) = esoRating (char.Academic, "Anthropology")
+        (root.Academic.Archaeology.Pool) = esoRating (char.Academic, "Archaeology")
+        (root.Academic.Architecture.Pool) = esoRating (char.Academic, "Architecture")
+        (root.Academic.'Art History'.Pool) = esoRating (char.Academic, "Art History")
+        (root.Academic.'Forensic Accounting'.Pool) = esoRating (char.Academic, "Forensic Accounting")
+        (root.Academic.'Forensic Psychology'.Pool) = esoRating (char.Academic, "Forensic Psychology")
+        (root.Academic.History.Pool) = esoRating (char.Academic, "History")
+        (root.Academic.Languages.Pool) = esoRating (char.Academic, "Languages")
+        (root.Academic.Law.Pool) = esoRating (char.Academic, "Law")
+        (root.Academic.Linguistics.Pool) = esoRating (char.Academic, "Linguistics")
+        (root.Academic.'Natural History'.Pool) = esoRating (char.Academic, "Natural History")
+        (root.Academic.'Occult Studies'.Pool) = esoRating (char.Academic, "Occult Studies")
+        (root.Academic.Pathology.Pool) = esoRating (char.Academic, "Pathology")
+        (root.Academic.Research.Pool) = esoRating (char.Academic, "Research")
+        (root.Academic.'Textual Analysis'.Pool) = esoRating (char.Academic, "Textual Analysis")
+        (root.Academic.Trivia.Pool) = esoRating (char.Academic, "Trivia")
+        (root.Interpersonal.'Bullshit Detector'.Pool) = esoRating (char.Interpersonal, "Bullshit Detector")
+        (root.Interpersonal.Bureaucracy.Pool) = esoRating (char.Interpersonal, "Bureaucracy")
+        (root.Interpersonal.'Cop Talk'.Pool) = esoRating (char.Interpersonal, "Cop Talk")
+        (root.Interpersonal.Flattery.Pool) = esoRating (char.Interpersonal, "Flattery")
+        (root.Interpersonal.Flirting.Pool) = esoRating (char.Interpersonal, "Flirting")
+        (root.Interpersonal.Impersonate.Pool) = esoRating (char.Interpersonal, "Impersonate")
+        (root.Interpersonal.Interrogation.Pool) = esoRating (char.Interpersonal, "Interrogation")
+        (root.Interpersonal.Intimidation.Pool) = esoRating (char.Interpersonal, "Intimidation")
+        (root.Interpersonal.Negotiation.Pool) = esoRating (char.Interpersonal, "Negotiation")
+        (root.Interpersonal.Reassurance.Pool) = esoRating (char.Interpersonal, "Reassurance")
+        (root.Interpersonal.Streetwise.Pool) = esoRating (char.Interpersonal, "Streetwise")
+        (root.Technical.Astronomy.Pool) = esoRating (char.Technical, "Astronomy")
+        (root.Technical.Ballistics.Pool) = esoRating (char.Technical, "Ballistics")
+        (root.Technical.Chemistry.Pool) = esoRating (char.Technical, "Chemistry")
+        (root.Technical.Cryptography.Pool) = esoRating (char.Technical, "Cryptography")
+        (root.Technical.'Data Retrieval'.Pool) = esoRating (char.Technical, "Data Retrieval")
+        (root.Technical.'Document Analysis'.Pool) = esoRating (char.Technical, "Document Analysis")
+        (root.Technical.'Electronic Surveillance'.Pool) = esoRating (char.Technical, "Electronic Surveillance")
+        (root.Technical.'Evidence Collection'.Pool) = esoRating (char.Technical, "Evidence Collection")
+        (root.Technical.'Explosive Devices'.Pool) = esoRating (char.Technical, "Explosive Devices")
+        (root.Technical.Fingerprinting.Pool) = esoRating (char.Technical, "Fingerprinting")
+        (root.Technical.'Forensic Anthropology'.Pool) = esoRating (char.Technical, "Forensic Anthropology")
+        (root.Technical.'Forensic Entomology'.Pool) = esoRating (char.Technical, "Forensic Entomology")
+        (root.Technical.Photography.Pool) = esoRating (char.Technical, "Photography")
+        (root.General.Athletics.Pool) = esoRating (char.General, "Athletics")
+        (root.General.Driving.Pool) = esoRating (char.General, "Driving")
+        (root.General.Filch.Pool) = esoRating (char.General, "Filch")
+        (root.General.Infiltration.Pool) = esoRating (char.General, "Infiltration")
+        (root.General.Mechanics.Pool) = esoRating (char.General, "Mechanics")
+        (root.General.Medic.Pool) = esoRating (char.General, "Medic")
+        (root.General.Preparedness.Pool) = esoRating (char.General, "Preparedness")
+        (root.General.Scuffling.Pool) = esoRating (char.General, "Scuffling")
+        (root.General.Shooting.Pool) = esoRating (char.General, "Shooting")
+        (root.General.Shrink.Pool) = esoRating (char.General, "Shrink")
+        (root.General.Surveillance.Pool) = esoRating (char.General, "Surveillance")
+        (root.Stability.Pool) = char.Stability.Rating
+}
+
+esoOffDuty = ["Police detective", "Crime scene technician", "Forensic accountant", "Pathologist", "Journalist", "University lecturer", "Priest", "Paramedic", "Soldier", "Psychiatrist", "Hacker", "Lawyer", "Photographer", "Private investigator", "Lab technician"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Health, Stability, Combat, Attacks, General]
+        defence = Combat.'Hit Threshold'
+        takeDamage = esoTakeDamage (characterTable, amount, damage)
+    }
+    Agent = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Current Cover' = string { description = "The identity you wear on this operation: who the locals think you are." }
+        'Off Duty Occupation' = string { description = "Your real job. The Ordo recruits experts who keep their careers between operations." autocomplete = esoOffDuty }
+        Description = string { description = "Looks, manner and how the Ordo found you." multiline = true }
+        'Why You Joined' = string { description = "What you saw that made you say yes to the Ordo Veritatis." multiline = true }
+    }
+
+    Combat = table
+    {
+        description = "Hit Threshold and the order of the fight." reference = ["gsrd", 58]
+        tableLayout = layout { columns = 2 }
+        'Hit Threshold' = integer { description = "What an attacker must roll to hit you: 3, or 4 with Athletics 8 or more." value = esoHitThreshold (esoRating (General, "Athletics"))  editable = none }
+        'Fighting With' = string { description = "Scuffling up close, Shooting in a gunfight. The order goes from the highest rating down, ties by the larger pool." keys = ["Scuffling", "Shooting"]  default = "Scuffling"  editable = live }
+        Initiative = integer { description = "Your place in the order: the rating of the ability you fight with. With no rating you act last." value = esoRating (General, Combat.'Fighting With')  valuedice = esoInitiativeDice (Combat.'Fighting With', esoRating (General, Combat.'Fighting With'), esoPool (General, Combat.'Fighting With'), Combat.Surprised)  editable = none }
+        Surprised = bool { description = "Surprised: +2 to the Difficulty of your next general test, and you act last." default = false  editable = live  indicator = "#d4b106" }
+    }
+
+    Health = table
+    {
+        description = "Physical well-being. At 0 or less you are hurt, at -6 seriously wounded, at -12 dead." reference = ["gsrd", 59]
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Health rating. Everyone starts with 1 free." default = 1  minvalue = 1 }
+        Pool = integer { description = "Health points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
+        Test = integer { description = "Consciousness test when below 0: d6 plus Health spent against how far below 0 you are." value = Pool  valuedice = esoGeneralTest (esoPoolField ("characterTable", "Health", "Health"), "Health", Rating, Pool, -11, 0, "Difficulty", false)  editable = none }
+        State = string { value = esoHealthState (Pool)  visible = none  indicator = "#d64545" }
+    }
+
+    Stability = table
+    {
+        description = "Mental well-being. Seeing the Outer Dark takes it away; at 0 or less you are shaken, at -6 you gain a mental illness, at -12 you are lost to the Ordo." reference = ["gsrd", 65]
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Stability rating. Everyone starts with 1 free." default = 1  minvalue = 1 }
+        Pool = integer { description = "Stability points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
+        Test = integer { description = "Stability test: d6 plus Stability spent against 4, or the GM's number. You may spend into the negatives." value = Pool  valuedice = esoGeneralTest (esoPoolField ("characterTable", "Stability", "Stability"), "Stability", Rating, Pool, -11, esoPenaltyOf (characterTable), "Difficulty", false)  editable = none }
+        State = string { value = esoStabilityState (Pool)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Academic = table
+    {
+        description = "Academic investigative abilities. With a rating you find every core clue; spend points for more."
+        Anthropology = esoInvestigative ("Academic", "Anthropology", "Cultures, customs and rituals, living or dead.")
+        Archaeology = esoInvestigative ("Academic", "Archaeology", "Digs, ruins and the age and origin of old things.")
+        Architecture = esoInvestigative ("Academic", "Architecture", "How buildings are made, and where their hidden spaces are.")
+        'Art History' = esoInvestigative ("Academic", "Art History", "Telling real art from fakes, and who made what, when.")
+        'Forensic Accounting' = esoInvestigative ("Academic", "Forensic Accounting", "Following money through books, shell companies and transfers.")
+        'Forensic Psychology' = esoInvestigative ("Academic", "Forensic Psychology", "Profiling the person behind a crime from what they left.")
+        History = esoInvestigative ("Academic", "History", "Past events, people and places, and the records they left.")
+        Languages = esoInvestigative ("Academic", "Languages", "One language for each point, chosen as you need them.")
+        Law = esoInvestigative ("Academic", "Law", "Statutes, procedure and how the courts really work.")
+        Linguistics = esoInvestigative ("Academic", "Linguistics", "How a language is built: dialect, origin and odd turns of phrase.")
+        'Natural History' = esoInvestigative ("Academic", "Natural History", "Animals, plants and the land, and what is out of place in them.")
+        'Occult Studies' = esoInvestigative ("Academic", "Occult Studies", "Esoteric lore, cults and fringe beliefs, real and invented.")
+        Pathology = esoInvestigative ("Academic", "Pathology", "What a body shows about disease and the cause of death.")
+        Research = esoInvestigative ("Academic", "Research", "Libraries, archives and databases: finding the record.")
+        'Textual Analysis' = esoInvestigative ("Academic", "Textual Analysis", "Who wrote a text, when, and whether it is genuine.")
+        Trivia = esoInvestigative ("Academic", "Trivia", "Odd facts from pop culture, sport and everything else.")
+    }
+
+    Interpersonal = table
+    {
+        description = "Interpersonal investigative abilities: getting people to tell you things."
+        'Bullshit Detector' = esoInvestigative ("Interpersonal", "Bullshit Detector", "Telling when someone lies or holds something back.")
+        Bureaucracy = esoInvestigative ("Interpersonal", "Bureaucracy", "Getting what you need out of officials and paperwork.")
+        'Cop Talk' = esoInvestigative ("Interpersonal", "Cop Talk", "Talking to police as one of them.")
+        Flattery = esoInvestigative ("Interpersonal", "Flattery", "Getting people to help you by making them feel good.")
+        Flirting = esoInvestigative ("Interpersonal", "Flirting", "Charm and attraction to get people to open up.")
+        Impersonate = esoInvestigative ("Interpersonal", "Impersonate", "Passing yourself off as someone else, for a short while.")
+        Interrogation = esoInvestigative ("Interpersonal", "Interrogation", "Getting answers from suspects and witnesses under pressure.")
+        Intimidation = esoInvestigative ("Interpersonal", "Intimidation", "Getting your way through menace.")
+        Negotiation = esoInvestigative ("Interpersonal", "Negotiation", "Making deals that both sides can live with.")
+        Reassurance = esoInvestigative ("Interpersonal", "Reassurance", "Calming people so they tell you what they saw.")
+        Streetwise = esoInvestigative ("Interpersonal", "Streetwise", "Moving among criminals and the street, knowing the rules there.")
+    }
+
+    Technical = table
+    {
+        description = "Technical investigative abilities: the forensic toolkit of an Ordo team."
+        Astronomy = esoInvestigative ("Technical", "Astronomy", "The night sky, star charts and the calendar they keep.")
+        Ballistics = esoInvestigative ("Technical", "Ballistics", "What guns, bullets and wounds say about a shooting.")
+        Chemistry = esoInvestigative ("Technical", "Chemistry", "Analysing substances: drugs, poisons, residues.")
+        Cryptography = esoInvestigative ("Technical", "Cryptography", "Making and breaking codes and ciphers.")
+        'Data Retrieval' = esoInvestigative ("Technical", "Data Retrieval", "Recovering and finding data on computers and phones.")
+        'Document Analysis' = esoInvestigative ("Technical", "Document Analysis", "Paper, ink, handwriting and forgeries.")
+        'Electronic Surveillance' = esoInvestigative ("Technical", "Electronic Surveillance", "Bugs, taps and cameras: placing and finding them.")
+        'Evidence Collection' = esoInvestigative ("Technical", "Evidence Collection", "Spotting, gathering and keeping physical evidence.")
+        'Explosive Devices' = esoInvestigative ("Technical", "Explosive Devices", "Bombs: how they were built, and how to make them safe.")
+        Fingerprinting = esoInvestigative ("Technical", "Fingerprinting", "Finding, lifting and matching prints.")
+        'Forensic Anthropology' = esoInvestigative ("Technical", "Forensic Anthropology", "What bones and remains say about the dead.")
+        'Forensic Entomology' = esoInvestigative ("Technical", "Forensic Entomology", "What insects on a body say about time and place of death.")
+        Photography = esoInvestigative ("Technical", "Photography", "Taking pictures, and spotting doctored ones.")
+    }
+
+    General = table
+    {
+        description = "General abilities. A test is d6 plus the points you spend against a Difficulty, usually 4. Health and Stability have their own boxes." reference = ["gsrd", 58]
+        tableLayout = layout { columns = 2 }
+        Athletics = esoGeneral ("Athletics", "Running, jumping, climbing and dodging. 8 or more raises your Hit Threshold to 4.")
+        Driving = esoGeneral ("Driving", "Car chases and driving under pressure.")
+        Filch = esoGeneral ("Filch", "Picking pockets and palming things unseen.")
+        Infiltration = esoGeneral ("Infiltration", "Getting in where you should not be: locks, alarms, stealth.")
+        Mechanics = esoGeneral ("Mechanics", "Building, repairing and sabotaging machines and devices.")
+        Medic = esoGeneral ("Medic", "First aid: each point spent gives back Health to someone else.")
+        Preparedness = esoGeneral ("Preparedness", "Having the right ordinary item with you when you need it.")
+        Scuffling = esoGeneral ("Scuffling", "Fighting hand to hand, with fists or weapons.")
+        Shooting = esoGeneral ("Shooting", "Firing guns.")
+        Shrink = esoGeneral ("Shrink", "Calming the shaken: each point spent gives back Stability to someone else.")
+        Surveillance = esoGeneral ("Surveillance", "Following, watching and staking out without being seen.")
+    }
+
+    Refreshes = table
+    {
+        description = "Pools come back with time: fighting pools after a day, Health with rest, the rest at the end of the operation."
+        tableLayout = layout { columns = 2  rowTitle = hidden }
+        'Fighting pools' = button { description = "Athletics, Driving, Scuffling and Shooting come back 24 hours after you last spent them."  editable = live  onClick = esoFightingPools (characterTable) }
+        'End of operation' = button { description = "At the end of an operation every investigative and general pool refreshes, and Stability too. Health does not."  editable = live  onClick = esoEndOfOperation (characterTable) }
+        'Day of rest' = button { description = "A day of rest gives back 2 Health, unless you are seriously wounded and need a hospital."  editable = live  onClick = esoDayOfRest (characterTable) }
+        'Fully healed' = button { description = "Health back to the rating, after the hospital stay is over."  editable = live  onClick = changes { (root.Health.Pool) = Health.Rating } }
+    }
+
+    'Mental Illnesses' = list
+    {
+        description = "Illnesses gained at -6 Stability or worse. They stay after the pool comes back." reference = ["gsrd", 74]
+        source = secondary.'Mental Illnesses'
+        singular = "Mental illness"
+        editable = character
+    }
+
+    Clues = list
+    {
+        tableLayout = layout { size = wide }
+        description = "What you found, where, and where it points."
+        singular = "Clue"
+        editable = live
+        valueType = custom
+        {
+            Clue = string {}
+            Location = string {}
+            'Leads To' = string {}
+        }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against the target's Hit Threshold, and damage rolls."
+        source = concat ([esoWeaponAttack (characterTable, "Unarmed", "Scuffling", -2, 0)], map ((weapon)->esoAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = esoWeaponAttack
+    }
+
+    'Notes and Contacts' = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Contacts = string { description = "People you can call: colleagues from your day job, Ordo handlers, sources." multiline = true }
+        Notes = string { description = "The operation, the Veil-out cover story, and what the last one left behind." multiline = true }
+    }
+}
+
+esoCreatureTest (name, rating, pool, label, attack) = esoGeneralTest (esoPoolField ("creatureTable", "Abilities", name), name, rating, pool, 0, 0, label, attack)
+
+esoCreatureAbility (name) = custom
+{
+    Rating = integer { default = 0  minvalue = 0 }
+    Pool = integer { default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { value = Pool  valuedice = esoCreatureTest (name, Rating, Pool, "Difficulty", false)  editable = none }
+}
+
+esoCreatureAttack (char, name, ability, dmg) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { value = esoPool (char.Abilities, ability)  valuedice = esoCreatureTest (ability, esoRating (char.Abilities, ability), esoPool (char.Abilities, ability), "Hit Threshold", true)  action = esoAttackKind (ability)  reach = 2  range = 50  editable = none }
+    Damage = modifier { value = dmg  valuedice = esoHandDamage (dmg, false)  editable = none }
+}
+
+esoCreatureTakeDamage (char, amount, damageText) = changes { (root.Abilities.Health.Pool) = max (0, char.Abilities.Health.Pool - max (0, amount - esoCreatureArmour (char.Profile.Armour, damageText))) }
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/esoterrorists/entity.svg"
+        important = [Profile, Abilities, Attacks]
+        defence = Profile.'Hit Threshold'
+        takeDamage = esoCreatureTakeDamage (creatureTable, amount, damage)
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "An Outer Dark Entity, a human Esoterrorist, or a cultist they lead." keys = ["Outer Dark Entity", "Esoterrorist", "Cultist", "Bystander"]  default = "Outer Dark Entity" }
+        'Hit Threshold' = integer { description = "What an agent must roll to hit it." default = 3 }
+        'Alertness Modifier' = modifier { description = "Added to the Difficulty of Infiltration, Surveillance and Filch against it." default = 0 }
+        'Stealth Modifier' = modifier { description = "Added to the Difficulty of noticing it before it strikes." default = 0 }
+        Armour = string { description = "Points taken off each instance of damage, such as -2 vs bullets." default = "" }
+        'Stability Loss' = string { description = "What seeing it, or being attacked by it, costs on a failed Stability test." default = "" }
+        Initiative = integer { description = "Its place in the order: its best fighting rating." value = max (Abilities.Scuffling.Rating, Abilities.Shooting.Rating)  valuedice = esoInitiativeDice ("", max (Abilities.Scuffling.Rating, Abilities.Shooting.Rating), max (Abilities.Scuffling.Pool, Abilities.Shooting.Pool), false)  editable = none }
+        Defeated = string { value = if Abilities.Health.Pool < 1 then "Defeated" else ""  visible = none  indicator = "#d64545" }
+    }
+    Abilities = table
+    {
+        description = "Ratings and pools. The GM spends from them like a player."
+        tableLayout = layout { columns = 3  size = wide }
+        Athletics = esoCreatureAbility ("Athletics")
+        Health = esoCreatureAbility ("Health")
+        Scuffling = esoCreatureAbility ("Scuffling")
+        Shooting = esoCreatureAbility ("Shooting")
+    }
+    'Natural Weapons' = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Its claws, teeth, tools and guns, with the ability each uses and the damage modifier."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Attack" }
+            Ability = string { keys = ["Scuffling", "Shooting"]  default = "Scuffling" }
+            Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against an agent's Hit Threshold, and damage rolls."
+        source = map ((weapon)->esoCreatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Scuffling"), valueOr (weapon, "Damage", 0)), creatureTable.'Natural Weapons')
+        singular = "Attack"
+        editable = none
+        valueType = esoCreatureAttack
+    }
+    Powers = list
+    {
+        source = secondary.'Creature Powers'
+        singular = "Power"
+        editable = character
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'What It Wants' = string { description = "Why it crossed the membrane, and how it hunts." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+esoWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        Ability = string { description = "The ability used to attack: Scuffling up close, Shooting for guns." keys = ["Scuffling", "Shooting"]  default = "Scuffling" }
+        Damage = modifier { description = "Damage modifier added to a d6. Guns add 2 more at point blank range." default = 0 }
+        Range = integer { description = "How far it shoots accurately, in metres. Leave 0 for hand weapons." default = 0  minvalue = 0 }
+        Notes = string {}
+    }
+}
+
+esoArmourStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        'Against Bullets' = integer { description = "Points taken off each instance of bullet damage." default = 0 }
+        'Against Blades' = integer { description = "Points taken off each instance of cutting or stabbing damage." default = 0 }
+        Notes = string {}
+    }
+}
+
+esoEquipmentStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Notes = string {}
+    }
+}
+
+esoIllnessStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/fearitself/illness.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Cause }
+        filters = [filter { name = "Cause" prefix = "" filter = Stats.Cause }]
+    }
+    Stats = table
+    {
+        Cause = string { description = "What brings it on: a mundane horror or a supernatural one." keys = ["Mundane", "Supernatural"]  default = "Supernatural" }
+        Treatment = string { description = "How Shrink can hold it back or cure it." multiline = true }
+    }
+}
+
+esoPowerStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/fearitself/power.svg" }
+    Stats = table
+    {
+        Effect = string { multiline = true }
+    }
+}
+
+esoNameSetting = nameSetting
+{
+    name = "Ordo Veritatis"
+    characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Outer Black" variant = "Person" }]
+    creatures = [generator { library = "Outer Black" variant = "Entity" }, generator { library = "Outer Black" variant = "Person" }, generator { library = "Spy thriller" variant = "Codename" }]
+    Location = [generator { library = "Outer Black" variant = "Place" }, generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Spy thriller" variant = "Operation" }]
+}
+
+Esoterrorists = system
+{
+    hints = [
+        hint
+        {
+            title = "Agents of the Ordo"
+            topic = "Getting started"
+            text = ["The characters are agents of the Ordo Veritatis, a secret group that hunts the Esoterrorists: occultists who stage horrors to weaken the membrane between our world and the Outer Dark.", "Each agent keeps a day job, the Off Duty Occupation, and takes on a Current Cover for each operation."]
+        },
+        hint
+        {
+            title = "Clues are free"
+            topic = "Getting started"
+            text = ["An agent with 1 or more in the right investigative ability always gets the core clue. Never roll for clues.", "Points spent from an investigative pool buy extra benefits. Hurt agents cannot spend them; shaken ones test Stability first."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["A general test is d6 plus the points spent against a Difficulty, usually 4. The roll asks what you spend and the Difficulty; leave the Difficulty empty if only the GM knows it.", "Press Pay in the roll window to take the points off the pool. Hurt and shaken each add 1 to the Difficulty, and with no rating in a non-fighting ability the test fails."]
+        },
+        hint
+        {
+            title = "Stability"
+            topic = "Play"
+            text = ["Seeing the work of the Outer Dark calls for a Stability test against 4; a failure loses the points the creature or scene sets.", "At 0 or less you are shaken, at -6 you gain a mental illness, at -12 you are lost to the Ordo."]
+        },
+        hint
+        {
+            title = "Fighting order"
+            topic = "Initiative"
+            text = ["Combatants act from the highest Scuffling or Shooting rating down, ties by the larger pool. Pick it in Fighting With and roll Initiative. Surprised fighters, and those with no rating, act last."]
+        },
+        hint
+        {
+            title = "Damage"
+            topic = "Combat"
+            text = ["Roll against the target's Hit Threshold, then roll the weapon's Damage: d6 plus its modifier, 2 more for a gun at point blank. Armour takes points off each hit.", "Outer Dark Entities are far tougher than people, and their Stability Loss hits before their claws do."]
+        },
+        hint
+        {
+            title = "The Veil-out"
+            topic = "Play"
+            text = ["An operation ends with the Veil-out: the agents make up and plant a mundane cover story so the public never learns the truth, and so belief cannot thin the membrane.", "Then press End of operation to refresh the pools."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Weapons = esoWeaponStats
+    Armour = esoArmourStats
+    Equipment = esoEquipmentStats
+    'Mental Illnesses' = esoIllnessStats
+    'Creature Powers' = esoPowerStats
+    secondaryTypes = ["Weapons", "Armour", "Equipment", "Mental Illnesses", "Creature Powers"]
+    description = "The Esoterrorists: GUMSHOE investigative horror, Ordo Veritatis agents against the Outer Dark"
+    initiativeCompare (item1, item2) = esoInitiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/esoterrorists/esoterrorists.css"]
+    libraries = ["/systems/esoterrorists/esoterrorists-gumshoe-srd.json", "/systems/names/outerblack.json", "/systems/names/spies.json", "/systems/names/cosmic.json", "/systems/tables/modern.json"]
+    nameSettings = [esoNameSetting, cosmicHorrorNameSetting]
+}
+
+'Armour against bullets counts only for gun damage' = test
+{
+    holds = esoArmourVs ({ Armour = [{ Name = "Vest"  data = { esoArmourStats = { Stats = { 'Against Bullets' = 2 } } } }] }, "5 damage from a gun") == 2
+        and esoArmourVs ({ Armour = [{ Name = "Vest"  data = { esoArmourStats = { Stats = { 'Against Bullets' = 2 } } } }] }, "5 damage") == 0
+}
+
+'Creature armour against bullets counts only for gun damage' = test
+{
+    holds = esoCreatureArmour ("-2 vs bullets", "5 damage from a gun") == 2 and esoCreatureArmour ("-2 vs bullets", "5 damage") == 0 and esoCreatureArmour ("-1", "5 damage") == 1
+}
+
+'Hit Threshold rises at Athletics 8' = test
+{
+    given = { General = { Athletics = { Rating = 8 } } }
+    holds = characterTable.Combat.'Hit Threshold' == 4 and esoHitThreshold (7) == 3
+}
+
+'Damage takes Health down to minus 12 at most' = test
+{
+    given = { Health = { Rating = 10  Pool = 4 } }
+    holds = (after (esoTakeDamage (characterTable, 5, "5 damage"))).Health.Pool == -1 and (after (esoTakeDamage (characterTable, 30, "30 damage"))).Health.Pool == -12
+}
+
+'Creature damage stops at 0 and armour counts' = test
+{
+    given = { Profile = { Armour = "-1" }  Abilities = { Health = { Rating = 8  Pool = 8 } } }
+    holds = (after (esoCreatureTakeDamage (creatureTable, 4, "4 damage"))).Abilities.Health.Pool == 5 and (after (esoCreatureTakeDamage (creatureTable, 20, "20 damage"))).Abilities.Health.Pool == 0
+    sheet = "creatures"
+}
+
+'A day of rest heals 2 but not the seriously wounded' = test
+{
+    given = { Health = { Rating = 8  Pool = 7 } }
+    holds = (after (esoDayOfRest (characterTable))).Health.Pool == 8
+}
+
+'The seriously wounded need a hospital' = test
+{
+    given = { Health = { Rating = 8  Pool = -7 } }
+    holds = (after (esoDayOfRest (characterTable))).Health.Pool == -7 and characterTable.Health.State == "Seriously wounded"
+}
+
+'End of operation refreshes pools and Stability' = test
+{
+    given = { Academic = { Research = { Rating = 3  Pool = 0 } }  General = { Shooting = { Rating = 6  Pool = 1 } }  Stability = { Rating = 9  Pool = -2 }  Health = { Rating = 8  Pool = 2 } }
+    holds = (after (esoEndOfOperation (characterTable))).Academic.Research.Pool == 3 and (after (esoEndOfOperation (characterTable))).General.Shooting.Pool == 6 and (after (esoEndOfOperation (characterTable))).Stability.Pool == 9 and (after (esoEndOfOperation (characterTable))).Health.Pool == 2
+}
+
+'Fighting pools refresh only the fighting abilities' = test
+{
+    given = { General = { Scuffling = { Rating = 4  Pool = 0 }  Medic = { Rating = 5  Pool = 1 } } }
+    holds = (after (esoFightingPools (characterTable))).General.Scuffling.Pool == 4 and (after (esoFightingPools (characterTable))).General.Medic.Pool == 1
+}
+
+'Shaken and hurt each add 1 to the Difficulty' = test
+{
+    given = { Health = { Rating = 8  Pool = 0 }  Stability = { Rating = 8  Pool = -1 } }
+    holds = esoPenaltyOf (characterTable) == 2 and characterTable.Stability.State == "Shaken"
+}
