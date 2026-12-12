@@ -26,3 +26,7 @@ Everything is **1d20 against a value**:
 
 ## Glory
 Glory comes from battles, tournaments, deeds and courtly skill. The *Glory roll* field rolls against Glory / 1,000 for being recognized.
+
+## Making and advancing knights
+The **Create knight** wizard follows the 6th edition quick method: homeland, culture, religion and age (21 to 25), one of six knight templates (Adventuring, Champion, Courtier, Hardy, Hunter, Religious) that sets characteristics, traits, passions and skills, the religion's +3 to six traits, a rolled Hate (Saxons) for Salisbury knights, and one improvement for each year past 21.
+Players tick **Check** on skills, traits and passions as the knight earns checks. While any is ticked, the **Winter phase** wizard rolls 1d20 for each (over the value raises it by 1; at 20 only a 20 does), clears the checks, lets the knight train one thing (a trait, a passion, a characteristic up to age 35, 6 points among skills under 15, or 1 point on a skill of 15 or more), and adds a year to the knight's age. Glory rewards and aging rolls past 35 are left to the gamemaster.
