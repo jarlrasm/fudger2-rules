@@ -1,0 +1,825 @@
+#include "/systems/common.frules"
+
+arkhamSkillNames = ["Agility", "Athletics", "Wits", "Presence", "Intuition", "Knowledge", "Resolve", "Melee Combat", "Ranged Combat", "Lore"]
+
+arkhamAtLeast (rolls, need) = count (filter ((x)->x >= need, rolls))
+
+arkhamOnes (rolls) = count (filter ((x)->x == 1, rolls))
+
+arkhamLowest (rolls) = firstOr (sort (rolls), 0)
+
+arkhamHighest (rolls) = firstOr (reverse (sort (rolls)), 0)
+
+arkhamRemovesLow (edge) = edge == "Advantage" or edge == "Both"
+
+arkhamRemovesHigh (edge) = edge == "Disadvantage" or edge == "Both"
+
+arkhamEdgeDice (edge) = switch edge case "Advantage", "Disadvantage" then 1 case "Both" then 2 else 0
+
+arkhamSuccesses (regular, horror, need, edge) =
+    let rolled = concat (regular, horror)
+        low = if arkhamRemovesLow (edge) and count (rolled) > 0 and arkhamLowest (rolled) >= need then 1 else 0
+        high = if arkhamRemovesHigh (edge) and count (rolled) > 0 and arkhamHighest (rolled) >= need then 1 else 0
+    in max (0, arkhamAtLeast (rolled, need) - low - high)
+
+arkhamHorrorOnes (regular, horror, edge) =
+    let rolled = concat (regular, horror)
+        ones = arkhamOnes (horror)
+        afterLow = if arkhamRemovesLow (edge) and arkhamLowest (rolled) == 1 and ones > 0 then ones - 1 else ones
+        afterHigh = if arkhamRemovesHigh (edge) and arkhamHighest (rolled) == 1 and count (regular) == 0 then afterLow - 1 else afterLow
+    in max (0, afterHigh)
+
+'Advantage drops the lowest die and disadvantage the highest' = test
+{
+    holds = arkhamSuccesses ([5, 2], [], 4, "Normal") == 1 and arkhamSuccesses ([5, 2, 6], [], 4, "Advantage") == 2 and arkhamSuccesses ([5, 2, 6], [], 4, "Disadvantage") == 1 and arkhamSuccesses ([5, 4, 6], [], 4, "Advantage") == 2 and arkhamSuccesses ([5, 4, 6, 1], [], 4, "Both") == 2 and arkhamSuccesses ([], [], 4, "Normal") == 0
+}
+
+'A horror die that shows 1 brings a trauma unless advantage drops it' = test
+{
+    holds = arkhamHorrorOnes ([3], [1, 1], "Normal") == 2 and arkhamHorrorOnes ([3, 4], [1], "Advantage") == 0 and arkhamHorrorOnes ([1, 4], [1], "Advantage") == 0 and arkhamHorrorOnes ([1], [1], "Disadvantage") == 1 and arkhamHorrorOnes ([], [1, 1], "Disadvantage") == 1 and arkhamHorrorOnes ([2, 5], [1], "Disadvantage") == 1
+}
+
+arkhamWithout (rolls, die) =
+    (fold ({ Kept = []  Dropped = false }, (acc, x)->if not (acc.Dropped) and x == die then { Kept = acc.Kept  Dropped = true } else { Kept = concat (acc.Kept, [x])  Dropped = acc.Dropped }, rolls)).Kept
+
+'Taking one die out of a roll leaves its twins' = test
+{
+    holds = count (arkhamWithout ([2, 5, 2], 2)) == 2 and sum (arkhamWithout ([2, 5, 2], 2)) == 7 and count (arkhamWithout ([3], 4)) == 1
+}
+
+arkhamText (successes, target, modifier, ones, injury) =
+    "{pluralOf (successes, "success", "successes")} at {target}+"
+    + (if modifier != 0 then " ({withSign (modifier)} on each die)" else "")
+    + (if injury then ", inflicts an injury" else "")
+    + (if ones == 1 then ", a horror die shows 1: trauma" else if ones > 1 then ", {ones} horror dice show 1: trauma" else "")
+
+arkhamOutcome (successes, ones) =
+    if successes > 0 and ones > 0 then "Success and trauma"
+    else if successes > 0 then "Success"
+    else if ones > 0 then "Failure and trauma"
+    else "Failure"
+
+arkhamRerollable (rolls, need) = filter ((x)->x < need and x > 1, rolls)
+
+arkhamRerollableRegular (rolls, need) = filter ((x)->x < need, rolls)
+
+arkhamResult (regular, horror, target, modifier, edge, rating, traumaBonus, canReroll) =
+    let need = target - modifier
+        successes = arkhamSuccesses (regular, horror, need, edge)
+        ones = arkhamHorrorOnes (regular, horror, edge)
+        injury = rating > 0 and successes >= rating
+        rerollRegular = count (arkhamRerollableRegular (regular, need)) > 0
+        rerollHorror = count (arkhamRerollable (horror, need)) > 0
+    in {
+        Text = arkhamText (successes, target, modifier, ones, injury)
+        Value = successes
+        Outcome = arkhamOutcome (successes, ones)
+        Push = if ones > 0 then arkhamTraumaRoll (ones + traumaBonus)
+            else if canReroll and rerollRegular then arkhamReroll (arkhamWithout (regular, arkhamLowest (arkhamRerollableRegular (regular, need))), horror, false, target, modifier, edge, rating, traumaBonus)
+            else if canReroll and rerollHorror then arkhamReroll (regular, arkhamWithout (horror, arkhamLowest (arkhamRerollable (horror, need))), true, target, modifier, edge, rating, traumaBonus)
+            else 0
+        PushLabel = if ones > 0 then "Trauma roll" else "Reroll a die"
+    }
+
+arkhamReroll (keptRegular, keptHorror, horrorDie, target, modifier, edge, rating, traumaBonus) =
+    ([dice { number = 1  sides = 6  color = if horrorDie then "green" else "white"  label = "Reroll" }],
+        ((baseline, throws)->arkhamResult (
+            if horrorDie then keptRegular else concat (keptRegular, first (throws).rolls),
+            if horrorDie then concat (keptHorror, first (throws).rolls) else keptHorror,
+            target, modifier, edge, rating, traumaBonus, false)))
+
+arkhamPoolDice (standard, horror, edge) = [dice { number = max (0, standard) + arkhamEdgeDice (edge)  sides = 6 }, dice { number = max (0, horror)  sides = 6  color = "green"  label = "Horror" }]
+
+arkhamPool (standard, horror, modifier, edge, rating, traumaBonus) =
+    (arkhamPoolDice (standard, horror, edge),
+        ((baseline, throws)->arkhamResult (first (throws).rolls, item (1, throws).rolls, baseline, modifier, edge, rating, traumaBonus, true)))
+
+arkhamPoolAt (target, standard, horror, modifier, edge, rating, traumaBonus) =
+    (arkhamPoolDice (standard, horror, edge),
+        ((baseline, throws)->arkhamResult (first (throws).rolls, item (1, throws).rolls, target, modifier, edge, rating, traumaBonus, true)))
+
+arkhamEdge (who) = valueAt (who, "Dice pool.Edge", "Normal")
+
+arkhamModifier (who) = valueAt (who, "Dice pool.Die modifier", 0)
+
+arkhamTraumaBonus (who) = valueAt (who, "Condition.Trauma severity", 0)
+
+arkhamDice (who, standard, horror, rating) = arkhamPool (standard, horror, arkhamModifier (who), arkhamEdge (who), rating, arkhamTraumaBonus (who))
+
+arkhamCheck (who, rating) = ask ("Dice from your pool", 1, (n)->ask ("Horror dice", 0, (h)->arkhamDice (who, n, h, rating)))
+
+arkhamReaction (who) = ask ("Die from your pool", ["Standard die", "Horror die"], 0, (k)->arkhamDice (who, 1 - k, k, 0))
+
+arkhamNpcCheck (rating) = ask ("Dice from the pool", 1, (n)->arkhamPool (n, 0, 0, "Normal", rating, 0))
+
+arkhamNpcReaction = arkhamPool (1, 0, 0, "Normal", 0, 0)
+
+arkhamTraumaText (total) =
+    if total <= 2 then "Subtle strangeness: something seems wrong for a moment, with no further effect"
+    else if total == 3 then "Shocked: discard one die from your pool, or add 1 to later trauma rolls this session if you have none"
+    else if total == 4 then "Stunned: discard every die in your pool, or add 1 to later trauma rolls this session if you have none"
+    else if total <= 7 then "Overcome by horror: spend 1 insight or trigger the negative side of your personality trait"
+    else if total <= 10 then "Mind undone: spend 2 insight or trigger the negative side of your personality trait for longer; add 1 to later trauma rolls this session"
+    else "Lost forever: the investigator is gone"
+
+arkhamTraumaOutcome (total) =
+    if total <= 2 then "Shaken"
+    else if total <= 4 then "Shocked"
+    else if total <= 7 then "Overcome"
+    else if total <= 10 then "Mind undone"
+    else "Lost forever"
+
+arkhamTraumaResult (total) =
+{
+    Text = "Trauma {total}: {arkhamTraumaText (total)}"
+    Value = total
+    Outcome = arkhamTraumaOutcome (total)
+    Color = if total >= 8 then "red" else ""
+}
+
+arkhamTraumaRoll (bonus) = ([dice { number = 1  sides = 6  label = "Trauma" }], ((baseline, throws)->arkhamTraumaResult (firstOr (first (throws).rolls, 0) + bonus)))
+
+arkhamTraumaCheck (bonus) = ask ("Horror dice showing 1", 1, (n)->arkhamTraumaRoll (max (0, n) + bonus))
+
+arkhamInjuryText (total) =
+    switch total
+        case 1 then "Heavy blow: knocked prone, and the first die of your next turn clears your head"
+        case 2 then "Slowed: you move at half speed"
+        case 3 then "Nasty cut: your dice pool limit can't rise above 3 until it is healed"
+        case 4 then "Concussed: -1 on each die for Wits, Intuition, Knowledge and Lore"
+        case 5 then "Injured arm: actions with that arm become complex, -1 on each die for Athletics, Agility and both combat skills"
+        case 6 then "Injured leg: moving becomes complex, -1 on each die for Athletics, Agility and Melee Combat"
+        case 7 then "Senses disabled: one sense is lost; 2 successes to heal"
+        case 8 then "Severely injured: -2 on each die for complex actions; 2 successes to heal"
+        case 9 then "Comatose: dice pool limit 0 until healed; 2 successes to heal"
+        case 10 then "Dire: dice pool limit 0 until healed, 3 successes to heal, and death within the hour without medical care"
+        else if total < 1 then "Heavy blow: knocked prone, and the first die of your next turn clears your head" else "Dead"
+
+arkhamInjuryResult (total) =
+{
+    Text = "Injury {total}: {arkhamInjuryText (total)}"
+    Value = total
+    Outcome = if total >= 11 then "Dead" else if total >= 9 then "Down" else "Injured"
+    Color = if total >= 9 then "red" else ""
+}
+
+arkhamInjuryRoll = ([dice { number = 1  sides = 6  label = "Injury" }], ((baseline, throws)->arkhamInjuryResult (firstOr (first (throws).rolls, 0) + baseline)))
+
+'The trauma and injury tables climb to death and madness' = test
+{
+    holds = arkhamTraumaOutcome (2) == "Shaken" and arkhamTraumaOutcome (4) == "Shocked" and arkhamTraumaOutcome (7) == "Overcome" and arkhamTraumaOutcome (10) == "Mind undone" and arkhamTraumaOutcome (11) == "Lost forever" and arkhamInjuryResult (8).Outcome == "Injured" and arkhamInjuryResult (10).Outcome == "Down" and arkhamInjuryResult (12).Text == "Injury 12: Dead"
+}
+
+arkhamDamageResult (points) =
+{
+    Text = "{points} damage"
+    Value = points
+}
+
+arkhamDamage (fullAuto) = ask ("Extra successes", 0, ([dice { number = 0  sides = 6 }], ((baseline, throws)->arkhamDamageResult (baseline + (if fullAuto then max (0, asked) else 0)))))
+
+arkhamHit (attack) =
+    if attack.Value > 0 and contains (attack.Text, "injury") then { Outcome = "Hit and injury"  Text = attack.Text  Degree = attack.Value - 1 }
+    else if attack.Value > 0 then { Outcome = "Hit"  Text = attack.Text  Degree = attack.Value - 1 }
+    else { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+
+combatOutcome (attack, defence) =
+    if defence != "" and defence.Value > 0 then { Outcome = "Avoided"  Text = "The reaction succeeds: no damage and no other effect"  Degree = 0 }
+    else arkhamHit (attack)
+
+'A reaction that succeeds stops the whole attack' = test
+{
+    holds = combatOutcome ({ Text = "2 successes at 4+"  Value = 2 }, "").Outcome == "Hit" and combatOutcome ({ Text = "2 successes at 4+"  Value = 2 }, "").Degree == 1 and combatOutcome ({ Text = "3 successes at 4+, inflicts an injury"  Value = 3 }, "").Outcome == "Hit and injury" and combatOutcome ({ Text = "0 successes at 4+"  Value = 0 }, "").Outcome == "Miss" and combatOutcome ({ Text = "2 successes at 4+"  Value = 2 }, { Text = "1 success at 5+"  Value = 1 }).Outcome == "Avoided" and combatOutcome ({ Text = "2 successes at 4+"  Value = 2 }, { Text = "0 successes at 5+"  Value = 0 }).Outcome == "Hit"
+}
+
+arkhamAfterHit (limit, taken) = max (0, limit - taken)
+
+arkhamTaken (amount, armor) = max (0, amount - armor)
+
+arkhamKept (pool, limit) = min (pool.'Standard dice' + pool.'Horror dice', limit)
+
+arkhamKeptHorror (pool, limit) = min (pool.'Horror dice', arkhamKept (pool, limit))
+
+arkhamHurtTo (who, limit, outcome) = changes
+{
+    (root.'Dice pool'.'Dice pool limit') = limit
+    (root.'Dice pool'.'Horror dice') = arkhamKeptHorror (who.'Dice pool', limit)
+    (root.'Dice pool'.'Standard dice') = arkhamKept (who.'Dice pool', limit) - arkhamKeptHorror (who.'Dice pool', limit)
+    (root.Condition.'Injury due') = who.Condition.'Injury due' or contains (toLower (outcome), "injury")
+}
+
+arkhamHurt (who, amount, outcome) = arkhamHurtTo (who, arkhamAfterHit (who.'Dice pool'.'Dice pool limit', arkhamTaken (amount, who.Combat.'Armor rating')), outcome)
+
+arkhamInjuryFrom (outcome) = if contains (toLower (outcome), "injury") then 1 else 0
+
+arkhamNpcHurtTo (who, limit, outcome) = changes
+{
+    (root.Pool.'Dice pool limit') = limit
+    (root.Pool.'Dice left') = min (who.Pool.'Dice left', limit)
+    (root.Pool.Injuries) = who.Pool.Injuries + arkhamInjuryFrom (outcome)
+}
+
+arkhamNpcHurt (who, amount, outcome) = arkhamNpcHurtTo (who, arkhamAfterHit (who.Pool.'Dice pool limit', arkhamTaken (amount, who.Pool.Armor)), outcome)
+
+'Damage less armour comes off the dice pool limit and standard dice go first' = test
+{
+    given = { 'Dice pool' = { 'Dice pool limit' = 6  'Horror dice limit' = 2  'Standard dice' = 4  'Horror dice' = 2 } }
+    holds = (after (arkhamHurt (arkhamCharacter, 3, "Hit"))).'Dice pool'.'Dice pool limit' == 3 and (after (arkhamHurt (arkhamCharacter, 3, "Hit"))).'Dice pool'.'Horror dice' == 2 and (after (arkhamHurt (arkhamCharacter, 3, "Hit"))).'Dice pool'.'Standard dice' == 1 and (after (arkhamHurt (arkhamCharacter, 9, "Hit and injury"))).'Dice pool'.'Dice pool limit' == 0 and (after (arkhamHurt (arkhamCharacter, 9, "Hit and injury"))).Condition.'Injury due' and not ((after (arkhamHurt (arkhamCharacter, 1, "Hit"))).Condition.'Injury due')
+}
+
+'Armour takes its value off each hit' = test
+{
+    holds = arkhamTaken (2, 1) == 1 and arkhamTaken (1, 2) == 0 and arkhamAfterHit (2, 5) == 0
+}
+
+'An NPC loses dice from its limit and counts injuries' = test
+{
+    sheet = "creatures"
+    given = { Pool = { 'Dice pool maximum' = 5 } }
+    holds = (after (arkhamNpcHurt (arkhamCreature, 3, "Hit and injury"))).Pool.'Dice pool limit' == 2 and (after (arkhamNpcHurt (arkhamCreature, 3, "Hit and injury"))).Pool.'Dice left' == 2 and (after (arkhamNpcHurt (arkhamCreature, 3, "Hit and injury"))).Pool.Injuries == 1 and (after (arkhamNpcHurt (arkhamCreature, 1, "Hit"))).Pool.Injuries == 0
+}
+
+arkhamFill (who, limit) = changes
+{
+    (root.'Dice pool'.'Horror dice') = min (who.'Dice pool'.'Horror dice limit', limit)
+    (root.'Dice pool'.'Standard dice') = limit - min (who.'Dice pool'.'Horror dice limit', limit)
+}
+
+arkhamRefill (who) = arkhamFill (who, who.'Dice pool'.'Dice pool limit')
+
+arkhamStrain (who) = combine (arkhamFill (who, who.'Dice pool'.'Dice pool maximum'), changes
+    {
+        (root.'Dice pool'.'Dice pool limit') = who.'Dice pool'.'Dice pool maximum'
+        (root.Condition.'Injury due') = true
+    })
+
+arkhamNewSession (who) = combine (arkhamRefill (who), changes
+    {
+        (root.Insight.Current) = who.Insight.Maximum
+        (root.Condition.'Trauma severity') = 0
+    })
+
+arkhamWeekOfRest (who) = combine (arkhamFill (who, who.'Dice pool'.'Dice pool maximum'), changes
+    {
+        (root.'Dice pool'.'Dice pool limit') = who.'Dice pool'.'Dice pool maximum'
+        (root.Condition.Injuries) = 0
+        (root.Condition.'Injury due') = false
+    })
+
+arkhamRecordInjury (who) = changes
+{
+    (root.Condition.Injuries) = who.Condition.Injuries + 1
+    (root.Condition.'Injury due') = false
+}
+
+'Refilling puts horror dice in first' = test
+{
+    given = { 'Dice pool' = { 'Dice pool limit' = 4  'Horror dice limit' = 3  'Standard dice' = 0  'Horror dice' = 0 } }
+    holds = (after (arkhamRefill (arkhamCharacter))).'Dice pool'.'Horror dice' == 3 and (after (arkhamRefill (arkhamCharacter))).'Dice pool'.'Standard dice' == 1
+}
+
+'A pool hurt below its horror dice is all horror dice' = test
+{
+    given = { 'Dice pool' = { 'Dice pool limit' = 2  'Horror dice limit' = 3 } }
+    holds = (after (arkhamRefill (arkhamCharacter))).'Dice pool'.'Horror dice' == 2 and (after (arkhamRefill (arkhamCharacter))).'Dice pool'.'Standard dice' == 0
+}
+
+'Straining restores the limit and brings an injury' = test
+{
+    given = { 'Dice pool' = { 'Dice pool limit' = 1  'Horror dice limit' = 1 } }
+    holds = (after (arkhamStrain (arkhamCharacter))).'Dice pool'.'Dice pool limit' == 6 and (after (arkhamStrain (arkhamCharacter))).'Dice pool'.'Standard dice' == 5 and (after (arkhamStrain (arkhamCharacter))).Condition.'Injury due'
+}
+
+'A new session refills insight and calms trauma' = test
+{
+    given = { Insight = { Current = 0  Maximum = 2 }  Condition = { 'Trauma severity' = 2 } }
+    holds = (after (arkhamNewSession (arkhamCharacter))).Insight.Current == 2 and (after (arkhamNewSession (arkhamCharacter))).Condition.'Trauma severity' == 0 and (after (arkhamNewSession (arkhamCharacter))).'Dice pool'.'Standard dice' == 6
+}
+
+'A week of rest heals damage and injuries' = test
+{
+    given = { 'Dice pool' = { 'Dice pool limit' = 2 }  Condition = { Injuries = 2  'Injury due' = true } }
+    holds = (after (arkhamWeekOfRest (arkhamCharacter))).'Dice pool'.'Dice pool limit' == 6 and (after (arkhamWeekOfRest (arkhamCharacter))).Condition.Injuries == 0 and (after (arkhamRecordInjury (arkhamCharacter))).Condition.Injuries == 3 and not ((after (arkhamRecordInjury (arkhamCharacter))).Condition.'Injury due')
+}
+
+arkhamWounded (limit) = if limit < 1 then "Wounded" else ""
+
+arkhamNpcState (limit, rule, strained) =
+    if limit > 0 then ""
+    else if rule == "Minor NPC" or strained then "Down"
+    else "Wounded"
+
+'A wounded minor NPC goes down' = test
+{
+    holds = arkhamWounded (0) == "Wounded" and arkhamWounded (2) == "" and arkhamNpcState (0, "Minor NPC", false) == "Down" and arkhamNpcState (0, "Major NPC", false) == "Wounded" and arkhamNpcState (0, "Major NPC", true) == "Down" and arkhamNpcState (3, "Minor NPC", false) == ""
+}
+
+arkhamNpcStrain (who) =
+    if who.Profile.'NPC rule' == "Minor NPC" then refused ("A minor NPC can't strain itself")
+    else if who.Profile.Strained then refused ("This NPC has already strained itself")
+    else changes
+    {
+        (root.Pool.'Dice pool limit') = who.Pool.'Dice pool maximum'
+        (root.Pool.'Dice left') = who.Pool.'Dice pool maximum'
+        (root.Profile.Strained) = true
+    }
+
+'A major NPC strains once' = test
+{
+    sheet = "creatures"
+    given = { Pool = { 'Dice pool maximum' = 5  'Dice pool limit' = 0 } }
+    holds = (after (arkhamNpcStrain (arkhamCreature))).Pool.'Dice pool limit' == 5 and (after (arkhamNpcStrain (arkhamCreature))).Profile.Strained
+}
+
+arkhamSkillTarget (who, skillName) =
+    switch skillName
+        case "Agility" then who.Skills.Agility
+        case "Athletics" then who.Skills.Athletics
+        case "Wits" then who.Skills.Wits
+        case "Presence" then who.Skills.Presence
+        case "Intuition" then who.Skills.Intuition
+        case "Knowledge" then who.Skills.Knowledge
+        case "Resolve" then who.Skills.Resolve
+        case "Melee Combat" then who.Skills.'Melee Combat'
+        case "Ranged Combat" then who.Skills.'Ranged Combat'
+        case "Lore" then who.Skills.Lore
+        else 6
+
+arkhamFeet (rangeText) = if contains (toLower (rangeText), "engaged") then 5 else max (5, numberIn (rangeText))
+
+arkhamKind (skillName, rangeText) =
+    if skillName == "Melee Combat" then "melee"
+    else if contains (toLower (rangeText), "engaged") or rangeText == "" then "melee"
+    else "ranged"
+
+'Ranges are read in feet and engaged is melee' = test
+{
+    holds = arkhamFeet ("45 feet") == 45 and arkhamFeet ("Engaged") == 5 and arkhamFeet ("") == 5 and arkhamKind ("Ranged Combat", "75 feet") == "ranged" and arkhamKind ("Melee Combat", "10 feet") == "melee" and arkhamKind ("Athletics", "Engaged") == "melee" and arkhamKind ("Lore", "30 feet") == "ranged"
+}
+
+arkhamAttack (attackName, skillName, skillTarget, who, weaponDamage, injuryRating, attackKind, distanceFeet, rangeText, fullAuto) = custom
+{
+    Name = attackName
+    Attack = integer { description = "The skill's target number. Pick how many dice from your pool to roll; each die at or over the target is a success."  value = skillTarget  render = "{skillTarget}+ {skillName}"  valuedice = arkhamCheck (who, injuryRating)  action = attackKind  reach = 5  range = distanceFeet  editable = none }
+    Damage = integer { description = "Damage of a hit, less the target's armour, taken off its dice pool limit."  value = weaponDamage  valuedice = arkhamDamage (fullAuto)  editable = none }
+    'Injury rating' = integer { description = "An attack with at least this many successes also inflicts an injury."  value = injuryRating  editable = none }
+    Range = string { value = rangeText  editable = none }
+}
+
+arkhamWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "arkhamWeapon.Stats." + field, fallback)
+
+arkhamSpellStat (spell, field, fallback) = valueAt (spell.data, "arkhamSpell.Stats." + field, fallback)
+
+arkhamArmorValue (armor) = if valueAt (armor.data, "arkhamArmor.Stats.Worn", true) then valueAt (armor.data, "arkhamArmor.Stats.Armor", 0) else 0
+
+arkhamWeaponAttack (who, weapon) =
+    let skillName = arkhamWeaponStat (weapon, "Skill", "Melee Combat")
+        rangeText = arkhamWeaponStat (weapon, "Range", "Engaged")
+    in arkhamAttack (weapon.Name, skillName, arkhamSkillTarget (who, skillName), who, arkhamWeaponStat (weapon, "Damage", 1), arkhamWeaponStat (weapon, "Injury rating", 4), arkhamKind (skillName, rangeText), arkhamFeet (rangeText), rangeText, arkhamWeaponStat (weapon, "Full auto", false))
+
+arkhamSpellAttack (who, spell) =
+    let rangeText = arkhamSpellStat (spell, "Range", "30 feet")
+    in arkhamAttack (spell.Name, "Lore", arkhamSkillTarget (who, "Lore"), who, arkhamSpellStat (spell, "Damage", 0), arkhamSpellStat (spell, "Injury rating", 0), arkhamKind ("Lore", rangeText), arkhamFeet (rangeText), rangeText, false)
+
+arkhamAttackRows (who) = concat (concat (
+    [arkhamAttack ("Punch or kick", "Melee Combat", arkhamSkillTarget (who, "Melee Combat"), who, 1, 5, "melee", 5, "Engaged", false)],
+    map ((weapon)->arkhamWeaponAttack (who, weapon), who.Weapons)),
+    map ((spell)->arkhamSpellAttack (who, spell), filter ((spell)->arkhamSpellStat (spell, "Damage", 0) > 0, who.Spells)))
+
+'Weapons left at their defaults are engaged melee hitting for 1' = test
+{
+    given = { Skills = { 'Melee Combat' = 4 } }
+    holds = arkhamWeaponAttack (arkhamCharacter, { Name = "Club"  data = { Unset = 0 } }).Attack == 4 and arkhamWeaponAttack (arkhamCharacter, { Name = "Club"  data = { Unset = 0 } }).Damage == 1 and arkhamWeaponAttack (arkhamCharacter, { Name = "Club"  data = { Unset = 0 } }).'Injury rating' == 4 and arkhamWeaponAttack (arkhamCharacter, { Name = "Club"  data = { Unset = 0 } }).Range == "Engaged" and count (arkhamAttackRows (arkhamCharacter)) == 1 and arkhamArmorValue ({ Name = "Coat"  data = { Unset = 0 } }) == 0
+}
+
+'A pistol rolls Ranged Combat to its range' = test
+{
+    given = { Skills = { 'Ranged Combat' = 3 } }
+    holds = arkhamWeaponAttack (arkhamCharacter, { Name = "Colt"  data = { arkhamWeapon = { Stats = { Skill = "Ranged Combat"  Damage = 2  'Injury rating' = 3  Range = "75 feet" } } } }).Attack == 3 and arkhamWeaponAttack (arkhamCharacter, { Name = "Colt"  data = { arkhamWeapon = { Stats = { Skill = "Ranged Combat"  Damage = 2  'Injury rating' = 3  Range = "75 feet" } } } }).Damage == 2 and arkhamSpellAttack (arkhamCharacter, { Name = "Shriveling"  data = { Unset = 0 } }).Damage == 0 and arkhamArmorValue ({ Name = "Jacket"  data = { arkhamArmor = { Stats = { Armor = 1 } } } }) == 1
+}
+
+arkhamSkillDescription (what) = what + " Rolled as a number of dice from the pool; each die at or over the target is a success."
+
+arkhamSkill (what) = integer { description = arkhamSkillDescription (what)  default = 6  minvalue = 2  maxvalue = 6  valuedice = arkhamCheck (arkhamCharacter, 0) }
+
+arkhamCap = integer { description = "The best this skill can become with your archetype."  default = 2  minvalue = 2  maxvalue = 6 }
+
+arkhamNpcSkill (what) = integer { description = what  default = 6  minvalue = 2  maxvalue = 7  valuedice = arkhamNpcCheck (0) }
+
+arkhamCharacter = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Dice pool', Insight, Skills, Combat, Attacks, Condition]
+        takeDamage = arkhamHurt (arkhamCharacter, amount, outcome)
+        movement = 10 ft
+        kind = Investigator.Archetype
+    }
+
+    Investigator = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Archetype = string { description = "Your archetype sets the knacks you can learn and how far each skill can improve." keys = ["Adventurer", "Believer", "Guardian", "Hunter", "Mystic", "Rogue", "Seeker", "Survivor"] }
+        Occupation = string { description = "What you do for a living, such as librarian or private eye." }
+        'Personality trait' = string { description = "Your trait has a positive side you trigger with insight and a negative side a trauma can trigger." }
+    }
+
+    Insight = table
+    {
+        description = "Spend insight for an extra success after a success, for advantage before a roll, to add a detail to the scene or to shrug off some traumas."
+        Current = integer { description = "Insight left this session." default = Maximum  minvalue = 0  editable = live }
+        Maximum = integer { description = "Insight you start each session with." default = 1  minvalue = 0  maxvalue = 6 }
+    }
+
+    Skills = table
+    {
+        description = "Ten skills from 2+ (best) to 6+ (worst). Roll dice from your pool; one die at or over the number succeeds."
+        tableLayout = layout { columns = 2 }
+        Agility = arkhamSkill ("Moving nimbly, sneaking, dodging and driving.")
+        Knowledge = arkhamSkill ("Facts, research, first aid and healing wounds.")
+        Athletics = arkhamSkill ("Strength and endurance.")
+        Resolve = arkhamSkill ("Keeping calm, resisting mental strain and magic, and healing your own horror.")
+        Wits = arkhamSkill ("Quick thinking, noticing things, searching and spotting lies.")
+        'Melee Combat' = arkhamSkill ("Fighting up close, grappling, blocking and disengaging.")
+        Presence = arkhamSkill ("Persuading, deceiving, intimidating and calming others.")
+        'Ranged Combat' = arkhamSkill ("Guns and thrown weapons.")
+        Intuition = arkhamSkill ("Reading people and danger, and surviving in the wild.")
+        Lore = arkhamSkill ("The occult and the otherworldly, and casting spells.")
+    }
+
+    'Skill maximums' = table
+    {
+        description = "How far each skill can improve with your archetype, as printed beside it on the portfolio."
+        tableLayout = layout { columns = 5  size = wide }
+        Agility = arkhamCap {}
+        Athletics = arkhamCap {}
+        Wits = arkhamCap {}
+        Presence = arkhamCap {}
+        Intuition = arkhamCap {}
+        Knowledge = arkhamCap {}
+        Resolve = arkhamCap {}
+        'Melee Combat' = arkhamCap {}
+        'Ranged Combat' = arkhamCap {}
+        Lore = arkhamCap {}
+    }
+
+    'Dice pool' = table
+    {
+        description = "Your dice are both your health and the effort you can spend in a scene or a turn."
+        tableLayout = layout { columns = 3  size = wide }
+        'Dice pool maximum' = integer { description = "The most dice your pool can hold, usually 6." default = 6  minvalue = 1  maxvalue = 12 }
+        'Dice pool limit' = integer { description = "The dice your pool refills to. Damage lowers it; at 0 you are wounded and can only strain yourself." default = 'Dice pool maximum'  minvalue = 0  editable = live }
+        'Horror dice limit' = integer { description = "Horror you suffer. A refill puts this many horror dice in your pool before the standard dice." default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Horror" }
+        'Standard dice' = integer { description = "Standard dice left in your pool now." default = 'Dice pool limit' - min ('Horror dice limit', 'Dice pool limit')  minvalue = 0  editable = live }
+        'Horror dice' = integer { description = "Horror dice left in your pool now. A 1 on a horror die brings a trauma." default = min ('Horror dice limit', 'Dice pool limit')  minvalue = 0  editable = live }
+        Edge = selector { description = "Advantage adds a die and drops the lowest; disadvantage adds a die and drops the highest; both drop both."  options = ["Disadvantage", "Normal", "Advantage", "Both"]  labels = ["Dis", "Normal", "Adv", "Both"]  colors = ["red", "white", "green", "blue"]  hold = ["Ctrl", "", "Shift", ""]  default = "Normal"  editable = live  save = nosave }
+        'Die modifier' = modifier { description = "Added to each die rolled, such as -1 from a concussion."  default = 0  editable = live }
+        'Refill pool' = button { description = "At the start of a scene or of your side's turn the pool refills to its limit, horror dice first."  editable = live  onClick = arkhamRefill (arkhamCharacter) }
+        'Strain yourself' = button { description = "Before your pool refills, heal all damage; you suffer an injury at the end of the turn."  editable = live  onClick = arkhamStrain (arkhamCharacter) }
+        State = string { value = arkhamWounded ('Dice pool limit')  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Armor rating' = integer { description = "Taken off the damage of each hit, from the armour you wear."  value = sum (map ((armor)->arkhamArmorValue (armor), arkhamCharacter.Armor))  editable = none }
+        Dodge = integer { description = "A reaction with one die to avoid a ranged attack: success stops all its damage and effects."  value = Skills.Agility  valuedice = arkhamReaction (arkhamCharacter)  defend = kind != "melee"  editable = none }
+        Block = integer { description = "A reaction with one die to block a melee attack: success stops all its damage and effects."  value = Skills.'Melee Combat'  valuedice = arkhamReaction (arkhamCharacter)  defend = kind != "ranged"  editable = none }
+        Resist = integer { description = "A reaction with one die to resist a magic attack: success stops all its effects."  value = Skills.Resolve  valuedice = arkhamReaction (arkhamCharacter)  defend = true  editable = none }
+        Initiative = integer { description = "Sides take turns, and the side that starts the fight goes first. Roll only to order characters within a side."  default = 0  valuedice = 1d6 }
+    }
+
+    Attacks = list
+    {
+        description = "Weapons and damaging spells, rolled with their skill. An attack's successes against its injury rating also inflict an injury."
+        tableLayout = layout { size = wide }
+        source = arkhamAttackRows (arkhamCharacter)
+        singular = "Attack"
+        editable = none
+        valueType = arkhamAttack
+    }
+
+    Condition = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Injuries = integer { description = "Injuries not yet healed. Each adds 1 to the next injury roll."  default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Injury due' = bool { description = "An injury from straining or from a hard hit that is still to be rolled."  default = false  editable = live  indicator = "#d64545" }
+        'Injury roll' = integer { description = "Roll d6 plus 1 for each injury you already have."  value = Injuries  valuedice = arkhamInjuryRoll  editable = none }
+        'Record injury' = button { description = "Count the injury just rolled."  editable = live  onClick = arkhamRecordInjury (arkhamCharacter) }
+        'Trauma severity' = integer { description = "Added to every trauma roll for the rest of the session, from shocks and a mind undone."  default = 0  minvalue = 0  editable = live }
+        'Trauma roll' = integer { description = "Roll d6 plus 1 for each horror die showing 1, plus the trauma severity."  value = 'Trauma severity'  valuedice = arkhamTraumaCheck ('Trauma severity')  editable = none }
+        'Injury notes' = string { description = "Each injury and its effect until it heals."  multiline = true  editable = live }
+        Traumas = string { description = "Traumas and how long their effects last."  multiline = true  editable = live }
+        'New session' = button { description = "Insight back to its maximum, trauma severity cleared and the pool refilled."  editable = live  onClick = arkhamNewSession (arkhamCharacter) }
+        'Week of rest' = button { description = "A week heals damage and most injuries; senses lost, severe injuries and comas take two."  editable = live  onClick = arkhamWeekOfRest (arkhamCharacter) }
+    }
+
+    Knacks = list
+    {
+        description = "Special talents bought with experience from your archetype's lists."
+        tableLayout = layout { size = wide }
+        source = secondary.Knacks
+        singular = "Knack"
+        editable = character
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+    Spells = list
+    {
+        description = "Spells are knacks cast with Lore."
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+    Armor = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armour"
+        editable = character
+    }
+    Equipment = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Belongings = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Other equipment' = string { multiline = true }
+        Money = string { description = "Dollars and cents on hand." }
+    }
+
+    Background = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Place of origin' = string {}
+        'Family and friends' = string {}
+        Employment = string {}
+        'Weekly salary' = string {}
+        'First supernatural encounter' = string { multiline = true }
+        'Notable enemies' = string {}
+        'Total XP earned' = integer { description = "Experience earned in all." default = 0  minvalue = 0 }
+        'Unused XP' = integer { description = "Experience still to spend on skills and knacks." default = 0  minvalue = 0 }
+    }
+
+    Personality = table
+    {
+        description = "The positive side is triggered by spending insight; the negative side when you suffer a trauma."
+        Trait = string { description = "Such as Cautious, Ambitious, Selfless or Stubborn." }
+        Positive = string { multiline = true }
+        Negative = string { multiline = true }
+    }
+
+    Story = table
+    {
+        tableLayout = layout { size = wide }
+        'Your story so far' = string { multiline = true }
+    }
+}
+
+arkhamNpcTarget (who, skillName) = arkhamSkillTarget (who, skillName)
+
+arkhamNpcAttackFeet (rangeText) = arkhamFeet (rangeText)
+
+arkhamCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/arkham/creature.svg"
+        important = [Pool, Skills, Attacks]
+        takeDamage = arkhamNpcHurt (arkhamCreature, amount, outcome)
+        movement = 10 ft
+        kind = Profile.Type
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { description = "What it is, such as sorcerer, cultist or abomination." }
+        'NPC rule' = string { description = "A minor NPC falls when wounded; a major NPC may strain itself once, and falls when wounded after that." keys = ["Major NPC", "Minor NPC"]  default = "Major NPC" }
+        Strained = bool { description = "Ticked once a major NPC has strained itself."  default = false  editable = live }
+    }
+
+    Pool = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Dice pool maximum' = integer { description = "The diamonds on its profile."  default = 4  minvalue = 0  maxvalue = 20 }
+        'Dice pool limit' = integer { description = "What the pool refills to. Damage lowers it; at 0 it is wounded."  default = 'Dice pool maximum'  minvalue = 0  editable = live }
+        'Dice left' = integer { description = "Dice left this turn; kept dice pay for reactions."  default = 'Dice pool limit'  minvalue = 0  editable = live }
+        Armor = integer { description = "Taken off the damage of each hit."  default = 0  minvalue = 0 }
+        Injuries = integer { description = "Injuries suffered."  default = 0  minvalue = 0  editable = live }
+        Initiative = integer { description = "Sides take turns. Roll only to order characters within a side."  default = 0  valuedice = 1d6 }
+        Refill = button { description = "Fill the pool to its limit at the start of its side's turn."  editable = live  onClick = changes { (root.Pool.'Dice left') = 'Dice pool limit' } }
+        'Strain itself' = button { description = "A major NPC may restore its pool limit once."  editable = live  onClick = arkhamNpcStrain (arkhamCreature) }
+        State = string { value = arkhamNpcState ('Dice pool limit', Profile.'NPC rule', Profile.Strained)  visible = none  indicator = "#d64545" }
+    }
+
+    Skills = table
+    {
+        description = "Each from 2+ (best) to 6+; 7 means the NPC can't use the skill."
+        tableLayout = layout { columns = 5  size = wide }
+        Agility = arkhamNpcSkill ("Agility")
+        Athletics = arkhamNpcSkill ("Athletics")
+        Wits = arkhamNpcSkill ("Wits")
+        Presence = arkhamNpcSkill ("Presence")
+        Intuition = arkhamNpcSkill ("Intuition")
+        Knowledge = arkhamNpcSkill ("Knowledge")
+        Resolve = arkhamNpcSkill ("Resolve")
+        'Melee Combat' = arkhamNpcSkill ("Melee Combat")
+        'Ranged Combat' = arkhamNpcSkill ("Ranged Combat")
+        Lore = arkhamNpcSkill ("Lore")
+    }
+
+    Reactions = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Dodge = integer { value = Skills.Agility  valuedice = arkhamNpcReaction  defend = kind != "melee"  editable = none }
+        Block = integer { value = Skills.'Melee Combat'  valuedice = arkhamNpcReaction  defend = kind != "ranged"  editable = none }
+        Resist = integer { value = Skills.Resolve  valuedice = arkhamNpcReaction  defend = true  editable = none }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Skill = string { default = "Melee Combat"  keys = ["Melee Combat", "Ranged Combat", "Lore", "Athletics", "Agility"] }
+            Attack = integer { description = "Rolled with dice from the pool against the skill."  value = arkhamNpcTarget (arkhamCreature, Skill)  valuedice = arkhamNpcCheck ('Injury rating')  action = arkhamKind (Skill, Range)  reach = 5  range = arkhamNpcAttackFeet (Range)  editable = none }
+            Damage = integer { default = 1  minvalue = 0  valuedice = arkhamDamage (false) }
+            'Injury rating' = integer { default = 3  minvalue = 0 }
+            Range = string { default = "Engaged" }
+            Special = string { default = "" }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Knacks and abilities' = string { multiline = true }
+        Weaknesses = string { multiline = true }
+        'Gear carried' = string { multiline = true }
+    }
+}
+
+'An NPC attack rolls the skill it names' = test
+{
+    sheet = "creatures"
+    given = { Skills = { 'Melee Combat' = 3  Lore = 4 } }
+    holds = arkhamNpcTarget (arkhamCreature, "Melee Combat") == 3 and arkhamNpcTarget (arkhamCreature, "Lore") == 4 and arkhamNpcTarget (arkhamCreature, "Agility") == 6
+}
+
+arkhamKnack = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+        filters = [filter { name = "Archetype" prefix = "" filter = Stats.Archetype }, filter { name = "Tier" prefix = "Tier" filter = Stats.Tier }]
+    }
+    Stats = table
+    {
+        Archetype = string { default = "Any"  keys = ["Any", "Adventurer", "Believer", "Guardian", "Hunter", "Mystic", "Rogue", "Seeker", "Survivor"] }
+        Tier = integer { default = 1  minvalue = 1  maxvalue = 5 }
+        Keywords = string { default = "" }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+arkhamSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+        filters = [filter { name = "Archetype" prefix = "" filter = Stats.Archetype }, filter { name = "Tier" prefix = "Tier" filter = Stats.Tier }]
+    }
+    Stats = table
+    {
+        Archetype = string { default = "Any"  keys = ["Any", "Adventurer", "Believer", "Guardian", "Hunter", "Mystic", "Rogue", "Seeker", "Survivor"] }
+        Tier = integer { default = 1  minvalue = 1  maxvalue = 5 }
+        Keywords = string { default = "Spell" }
+        Range = string { default = "30 feet" }
+        Damage = integer { description = "Damage of a spell that attacks, rolled with Lore. 0 for other spells." default = 0  minvalue = 0 }
+        'Injury rating' = integer { default = 0  minvalue = 0 }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+arkhamWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        Skill = string { default = "Melee Combat"  keys = ["Melee Combat", "Ranged Combat", "Athletics", "Lore"] }
+        Damage = integer { default = 1  minvalue = 0 }
+        'Injury rating' = integer { description = "An attack with this many successes also inflicts an injury." default = 4  minvalue = 0 }
+        Range = string { description = "Engaged, or a range in feet." default = "Engaged" }
+        Ammunition = string { default = "" }
+        'Full auto' = bool { description = "Each extra success deals 1 more damage." default = false }
+        Cost = string { default = "" }
+        Special = string { default = ""  multiline = true }
+    }
+}
+
+arkhamArmor = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        Armor = integer { description = "Taken off the damage of each hit." default = 0  minvalue = 0 }
+        Worn = bool { default = true }
+        Cost = string { default = "" }
+        Special = string { default = ""  multiline = true }
+    }
+}
+
+arkhamGear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Cost = string { default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+arkhamNameSetting = nameSetting
+{
+    name = "Arkham 1920s"
+    characters = [generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    creatures = [generator { library = "Cosmic horror" variant = "Entity" }, generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    Location = [generator { library = "Cosmic horror" variant = "Town" }, generator { library = "Cosmic horror" variant = "Cult" }]
+    Spells = generator { library = "Cosmic horror" variant = "Tome" }
+}
+
+'Arkham Horror RPG' = system
+{
+    description = "Arkham Horror RPG: investigators in 1920s Arkham spend d6 dice pools that are also their health, while horror dice bring trauma"
+    characters = arkhamCharacter
+    creatures = arkhamCreature
+    Knacks = arkhamKnack
+    Spells = arkhamSpell
+    Weapons = arkhamWeapon
+    Armor = arkhamArmor
+    Equipment = arkhamGear
+    secondaryTypes = ["Knacks", "Spells", "Weapons", "Armor", "Equipment"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
+    distanceUnit = "ft"
+    squareSize = 5
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6, 3d6, 4d6, 6d6]
+    cssFiles = ["/systems/arkham/arkham.css"]
+    libraries = ["/systems/names/cosmic.json", "/systems/tables/modern.json"]
+    nameSettings = [arkhamNameSetting]
+    hints = [
+        hint
+        {
+            title = "The dice pool"
+            topic = "Getting started"
+            text = ["Each investigator has a pool of up to six dice. It is both their health and the effort they can spend: simple actions cost a die in a fight and nothing in a narrative scene, and a complex action rolls as many dice from the pool as the player wants. One die at or over the skill's number (2+ to 6+) is a success.", "The pool refills at the start of each scene, and in a fight at the start of each side's turn. Use Refill pool on the sheet, and lower Standard dice and Horror dice as they are spent."]
+        },
+        hint
+        {
+            title = "Horror and trauma"
+            topic = "Play"
+            text = ["Horror raises the horror dice limit; a refill puts that many green horror dice in the pool first. When a horror die rolled shows 1, the investigator suffers a trauma: use the Trauma roll button on the result."]
+        },
+        hint
+        {
+            title = "Damage, wounds and straining"
+            topic = "Combat"
+            text = ["A hit's damage less armour lowers the target's dice pool limit; at 0 it is wounded. An attack with as many successes as the weapon's injury rating also inflicts an injury. A successful reaction (Dodge, Block or Resist, one die) stops the attack.", "At the start of their turn a wounded investigator can strain themselves to restore the limit, and suffers an injury at the end of the turn."]
+        },
+        hint
+        {
+            title = "Turns"
+            topic = "Combat"
+            text = ["The side that starts the fight acts first; then the investigators' turn and the gamemaster's turn alternate. Investigators act in any order they like, and keep dice back for reactions by passing. Initiative rolls only order characters within a side."]
+        },
+        hint
+        {
+            title = "Insight"
+            topic = "Play"
+            text = ["Investigators start each session with insight up to their maximum, and spend it for an extra success, for advantage, or to add a detail to the scene. Set Edge on the sheet for advantage or disadvantage before rolling."]
+        }
+    ]
+}

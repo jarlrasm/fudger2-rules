@@ -1,0 +1,418 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+tcCount (rolls, face) = count (filter ((r)->r == face, rolls))
+
+tcHopeSixes (hopeRolls) = count (filter ((r)->r >= 5, hopeRolls))
+
+tcSixes (n) = if n == 1 then "1 six" else toString (n) + " sixes"
+
+tcGroup (throws, index) = orElse (item (index, throws).rolls, [])
+
+tcOnesNote (ones) =
+    if ones == 0 then ""
+    else if ones == 1 then " One die showed 1 and leaves the pool for this scene."
+    else " " + toString (ones) + " dice showed 1 and leave the pool for this scene."
+
+tcSuccessText (sixes) =
+    if sixes > 0 then tcSixes (sixes) + ": success, the scene goes on."
+    else "No sixes: failure. A candle goes out, the scene ends and Truths are spoken. At the last candle, the character dies."
+
+tcOutcome (sixes) = if sixes > 0 then "Success" else "Failure"
+
+tcCards = ["Virtue", "Vice", "Moment", "Brink"]
+
+tcOrders = ["Virtue, Vice, Moment", "Vice, Virtue, Moment", "Virtue, Moment, Vice", "Vice, Moment, Virtue", "Moment, Virtue, Vice", "Moment, Vice, Virtue"]
+
+tcOrder (order) = switch order
+    case "Vice, Virtue, Moment" then ["Vice", "Virtue", "Moment", "Brink"]
+    case "Virtue, Moment, Vice" then ["Virtue", "Moment", "Vice", "Brink"]
+    case "Vice, Moment, Virtue" then ["Vice", "Moment", "Virtue", "Brink"]
+    case "Moment, Virtue, Vice" then ["Moment", "Virtue", "Vice", "Brink"]
+    case "Moment, Vice, Virtue" then ["Moment", "Vice", "Virtue", "Brink"]
+    else ["Virtue", "Vice", "Moment", "Brink"]
+
+tcIsBurned (flag) = orElse (flag, false) == true
+
+tcBurnedCard (card, virtue, vice, moment, brink) = switch card
+    case "Virtue" then tcIsBurned (virtue)
+    case "Vice" then tcIsBurned (vice)
+    case "Moment" then tcIsBurned (moment)
+    else tcIsBurned (brink)
+
+tcTopOf (order, virtue, vice, moment, brink) = orElse (first (filter ((card)->not (tcBurnedCard (card, virtue, vice, moment, brink)), tcOrder (order))), "None")
+
+tcLeftOf (virtue, vice, moment, brink) = count (filter ((card)->not (tcBurnedCard (card, virtue, vice, moment, brink)), tcCards))
+
+tcTop (char) = tcTopOf (char.Character.'Card order', char.Cards.Virtue.Burned, char.Cards.Vice.Burned, char.Cards.Moment.Burned, char.Cards.Brink.Burned)
+
+tcHasHope (char) = orElse (char.Character.'Hope die', false) == true
+
+'The top unburned card follows the chosen order with the Brink always last' = test
+{
+    holds = tcTopOf ("Virtue, Vice, Moment", false, false, false, false) == "Virtue" and tcTopOf ("Vice, Virtue, Moment", false, true, false, false) == "Virtue" and tcTopOf ("Moment, Vice, Virtue", false, false, true, false) == "Vice" and tcTopOf ("Virtue, Vice, Moment", true, true, true, false) == "Brink" and tcTopOf ("Virtue, Vice, Moment", true, true, true, true) == "None" and tcLeftOf (true, false, true, false) == 2
+}
+
+'A fresh character shows the Virtue on top and four cards' = test
+{
+    holds = characterTable.Character.'Top card' == "Virtue" and characterTable.Character.'Cards left' == 4
+}
+
+'Burning the Virtue puts the next card of the order on top' = test
+{
+    given = { Character = { 'Card order' = "Moment, Virtue, Vice" }  Cards = { Moment = { Burned = true } } }
+    holds = characterTable.Character.'Top card' == "Virtue" and characterTable.Character.'Cards left' == 3
+}
+
+tcCanBurn (top, sixes, ones) = ((top == "Virtue" or top == "Vice") and ones > 0) or (top == "Brink" and sixes == 0)
+
+tcRerollResult (sixes, rerolled, card) =
+    let newSixes = tcCount (rerolled, 6)
+        lost = tcCount (rerolled, 1)
+        total = sixes + newSixes
+    in
+    {
+        Text = "You burn your " + card + " and reroll " + toString (count (rerolled)) + ". " + (if total > 0 and sixes == 0 then tcSixes (newSixes) + ": the failure turns into a success, the scene goes on." else tcSuccessText (total)) + " " + toString (count (rerolled) - lost) + " back in the pool, " + toString (lost) + " lost for the scene."
+        Value = total
+        Outcome = tcOutcome (total)
+    }
+
+tcBrinkResult (rolls, hopeRolls) =
+    let sixes = tcCount (rolls, 6) + tcHopeSixes (hopeRolls) in
+    {
+        Text = if sixes > 0 then "You embrace your Brink and reroll every die. " + tcSixes (sixes) + ": success, and you keep your Brink." + tcOnesNote (tcCount (rolls, 1))
+            else "You embrace your Brink and reroll every die. Still no sixes: burn your Brink. A candle goes out and the scene ends."
+        Value = sixes
+        Outcome = tcOutcome (sixes)
+    }
+
+tcOnesPush (sixes, ones, card) = ([dice { number = ones  sides = 6 }], ((baseline, throws)->tcRerollResult (sixes, first (throws).rolls, card)))
+
+tcBrinkPush (dieCount, hope) = ([dice { number = dieCount  sides = 6 }, dice { number = if hope then 1 else 0  sides = 6  color = "yellow"  label = "Hope" }], ((baseline, throws)->tcBrinkResult (first (throws).rolls, tcGroup (throws, 1))))
+
+tcPushFor (dieCount, hope, sixes, ones, top) =
+    if not (tcCanBurn (top, sixes, ones)) then 0
+    else if top == "Brink" then tcBrinkPush (dieCount, hope)
+    else tcOnesPush (sixes, ones, top)
+
+tcPushLabel (top) = if top == "Brink" then "Embrace your Brink: reroll all" else "Burn your " + top + ": reroll the 1s"
+
+tcPushSets (top) =
+    if top == "Brink" then changes { (root.Character.'Brink embraced') = true }
+    else [{ Field = "root.Cards." + top + ".Burned"  Value = true }]
+
+tcConflictResult (dieCount, hope, rolls, hopeRolls, top) =
+    let sixes = tcCount (rolls, 6) + tcHopeSixes (hopeRolls)
+        ones = tcCount (rolls, 1)
+    in
+    {
+        Text = tcSuccessText (sixes) + tcOnesNote (ones)
+        Value = sixes
+        Outcome = tcOutcome (sixes)
+        Push = tcPushFor (dieCount, hope, sixes, ones, top)
+        PushLabel = tcPushLabel (top)
+        PushSets = tcPushSets (top)
+    }
+
+'A six succeeds ones leave the pool and the Hope die succeeds on a 5' = test
+{
+    holds = tcConflictResult (3, false, [6, 1, 3], [], "Virtue").Outcome == "Success" and tcConflictResult (3, false, [6, 1, 3], [], "Virtue").Value == 1 and tcConflictResult (3, false, [2, 1, 1], [], "Virtue").Outcome == "Failure" and tcConflictResult (3, true, [2, 3, 4], [5], "Moment").Outcome == "Success" and tcConflictResult (3, true, [2, 3, 4], [4], "Moment").Outcome == "Failure" and tcConflictResult (0, false, [], [], "Virtue").Value == 0
+}
+
+'Burning a Virtue or Vice needs a 1 to reroll and the Brink only follows a failure' = test
+{
+    holds = tcCanBurn ("Virtue", 0, 1) and not (tcCanBurn ("Vice", 1, 0)) and not (tcCanBurn ("Moment", 0, 2)) and tcCanBurn ("Brink", 0, 0) and not (tcCanBurn ("Brink", 1, 1)) and not (tcCanBurn ("None", 0, 3))
+}
+
+'Rerolled ones can turn a failure into a success' = test
+{
+    holds = tcRerollResult (0, [6, 1], "Vice").Outcome == "Success" and tcRerollResult (0, [3, 1], "Vice").Outcome == "Failure" and tcRerollResult (2, [1], "Virtue").Value == 2 and tcBrinkResult ([2, 6], []).Outcome == "Success" and tcBrinkResult ([2, 3], [4]).Outcome == "Failure" and tcBrinkResult ([2, 3], [5]).Outcome == "Success"
+}
+
+'Burning marks the top card and the Brink is only embraced' = test
+{
+    holds = first (tcPushSets ("Vice")).Field == "root.Cards.Vice.Burned" and first (tcPushSets ("Brink")).Field == "root.Character.Brink embraced"
+}
+
+tcPoolDice (dieCount, hope) = [dice { number = dieCount  sides = 6 }, dice { number = if hope then 1 else 0  sides = 6  color = "yellow"  label = "Hope" }]
+
+tcPoolSize (n) = max (0, min (10, n))
+
+tcConflictDice (dieCount, hope, top) = (tcPoolDice (dieCount, hope), ((baseline, throws)->tcConflictResult (dieCount, hope, first (throws).rolls, tcGroup (throws, 1), top)))
+
+tcPoolNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+tcConflictRoll (char) = ask ("Dice in the pool", tcPoolNumbers, (n)->tcConflictDice (tcPoolSize (n), tcHasHope (char), tcTop (char)))
+
+tcMomentResult (rolls) =
+    let sixes = tcCount (rolls, 6) in
+    {
+        Text = if sixes > 0 then tcSixes (sixes) + ": you live your Moment and gain the Hope die. Burn your Moment." + tcOnesNote (tcCount (rolls, 1))
+            else "No sixes: your Moment slips away. Burn it; a candle goes out and the scene ends."
+        Value = sixes
+        Outcome = tcOutcome (sixes)
+        Push = ([1d1], ((baseline, throws)->{ Text = if sixes > 0 then "The Hope die is yours and the Moment is burned." else "The Moment is burned."  Outcome = tcOutcome (sixes) }))
+        PushLabel = if sixes > 0 then "Take the Hope die" else "Burn your Moment"
+        PushSets = tcMomentSets (sixes > 0)
+    }
+
+tcMomentSets (lived) =
+    if lived then changes
+        {
+        (root.Character.'Hope die') = true
+        (root.Cards.Moment.Burned) = true
+        }
+    else changes { (root.Cards.Moment.Burned) = true }
+
+'Living the Moment gives the Hope die and burns the card either way' = test
+{
+    holds = tcMomentResult ([6, 2]).Outcome == "Success" and tcMomentResult ([3, 1]).Outcome == "Failure" and count (tcMomentSets (true)) == 2 and first (tcMomentSets (false)).Field == "root.Cards.Moment.Burned"
+}
+
+tcMomentDice (dieCount) = ([dice { number = dieCount  sides = 6 }], ((baseline, throws)->tcMomentResult (first (throws).rolls)))
+
+tcMomentRoll = ask ("Dice in the pool", tcPoolNumbers, (n)->tcMomentDice (tcPoolSize (n)))
+
+tcPlainDice (dieCount) = (tcPoolDice (dieCount, false), ((baseline, throws)->tcConflictResult (dieCount, false, first (throws).rolls, [], "None")))
+
+tcGmResult (gm, player, known) =
+    if not (known) then { Text = "The GM rolls " + tcSixes (gm) + "."  Value = gm }
+    else if gm > player then { Text = "The GM rolls " + tcSixes (gm) + " against the player's " + toString (player) + ": the GM narrates the outcome."  Value = gm  Outcome = "GM narrates" }
+    else { Text = "The GM rolls " + tcSixes (gm) + " against the player's " + toString (player) + ": the player narrates the outcome."  Value = gm  Outcome = "Player narrates" }
+
+'The GM narrates only with more sixes than the player' = test
+{
+    holds = tcGmResult (2, 1, true).Outcome == "GM narrates" and tcGmResult (1, 1, true).Outcome == "Player narrates" and tcGmResult (0, 1, true).Outcome == "Player narrates" and tcGmResult (2, 0, false).Value == 2
+}
+
+tcGmDice (dieCount) = ask ("Player's sixes", ([dice { number = dieCount  sides = 6  color = "black"  label = "GM" }], ((baseline, throws)->tcGmResult (tcCount (first (throws).rolls, 6), asked, answered))))
+
+tcSceneName (lit) = if lit < 1 then "The darkness: the game is over" else "Scene " + toString (11 - lit)
+
+tcCandleNote (lit) =
+    if lit < 1 then "Every candle is out. Any character still alive dies as They come."
+    else if lit == 1 then "The last candle: a failed roll kills the character who made it. Only a six keeps them alive."
+    else ""
+
+tcCandleOut (scene) =
+    if scene.Candles.'Candles lit' < 1 then refused ("Every candle is already out")
+    else changes
+        {
+        (root.Candles.'Candles lit') = scene.Candles.'Candles lit' - 1
+        (root.Candles.'Lost to ones') = 0
+        }
+
+'A candle going out ends the scene and refills the pool from the candles left' = test
+{
+    sheet = "Scenes"
+    given = { Candles = { 'Candles lit' = 7  'Lost to ones' = 3 } }
+    holds = (after (tcCandleOut (sceneTable))).Candles.'Candles lit' == 6 and (after (tcCandleOut (sceneTable))).Candles.'Lost to ones' == 0 and (after (tcCandleOut (sceneTable))).Candles.'Player pool' == 6 and (after (tcCandleOut (sceneTable))).Candles.'GM pool' == 4
+}
+
+'A fresh scene has ten candles ten player dice and no GM dice' = test
+{
+    sheet = "Scenes"
+    holds = sceneTable.Candles.'Player pool' == 10 and sceneTable.Candles.'GM pool' == 0 and sceneTable.Candles.Scene == "Scene 1" and (after (tcCandleOut (sceneTable))).Candles.'Candles lit' == 9
+}
+
+'Ones come off the player pool and the last candle warns' = test
+{
+    sheet = "Scenes"
+    given = { Candles = { 'Candles lit' = 1  'Lost to ones' = 0 } }
+    holds = sceneTable.Candles.Warning != "" and sceneTable.Candles.Scene == "Scene 10" and tcSceneName (0) == "The darkness: the game is over" and tcCandleNote (5) == ""
+}
+
+tcCardDescriptions = {
+    Virtue = "A good trait, given to you by the player on your left. Burn it after a roll to reroll every die that showed 1."
+    Vice = "A bad trait, given to you by the player on your right. Burn it after a roll to reroll every die that showed 1."
+    Moment = "A moment that would give your character hope. When it happens in play, roll the pool: a six gives you the Hope die. The card burns either way."
+    Brink = "What you do when pushed too far, written by another player as I have seen you... Always the last card. Once it is your top card, embrace it after a failure to reroll every die; burn it if that still fails."
+}
+
+tcDeadState (status) = if status == "Dead" then "Dead" else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Character, Cards, Rolls] }
+
+    Character = table
+    {
+        description = "An ordinary person in a world gone dark, built from the Virtue and Vice the other players gave you."
+        tableLayout = layout { columns = 3  size = wide }
+        Concept = string { description = "Who you are in a few words, built around your Virtue and Vice and the scenario." default = "" }
+        Look = string { description = "What the others see." default = "" }
+        Status = string { description = "Everyone dies by the end. A dead character's player may still help tell the story." default = "Alive"  keys = ["Alive", "Dead"]  editable = live }
+        'Card order' = string { description = "How you stacked your trait cards. You can only burn the card on top. The Brink is always at the bottom." keys = tcOrders  default = "Virtue, Vice, Moment" }
+        'Top card' = string { description = "The card you can burn next." value = tcTopOf ('Card order', Cards.Virtue.Burned, Cards.Vice.Burned, Cards.Moment.Burned, Cards.Brink.Burned)  editable = none }
+        'Cards left' = integer { description = "Trait cards not yet burned." value = tcLeftOf (Cards.Virtue.Burned, Cards.Vice.Burned, Cards.Moment.Burned, Cards.Brink.Burned)  editable = none }
+        'Hope die' = bool { description = "Gained by living your Moment. Roll it with the pool: a 5 or 6 is a success, and it is never lost to a 1." default = false  editable = live  indicator = "#d4b106" }
+        'Brink embraced' = bool { description = "You have used your Brink to reroll. It stays until a Brink reroll fails." default = false  editable = live  indicator = "#8e5cc4" }
+        'Message recorded' = bool { description = "The final message you recorded at the end of character creation, played when your character dies." default = false }
+        State = string { value = tcDeadState (Status)  editable = none  visible = none  indicator = "#555555" }
+    }
+
+    Cards = keyvalues
+    {
+        description = "Your four trait cards, written on index cards and stacked in the Card order with the Brink at the bottom. Burned cards are gone, but the trait still shapes your character."
+        keys = ["Virtue", "Vice", "Moment", "Brink"]
+        descriptions = tcCardDescriptions
+        valueType = custom
+        {
+            Trait = string { description = "What the card says." default = ""  multiline = true }
+            Burned = bool { description = "Burned in a candle flame. It can't be used again." default = false  editable = live }
+        }
+    }
+
+    Rolls = table
+    {
+        description = "Roll the shared pool: one die for each lit candle, less the dice lost to 1s this scene. The Scene sheet shows how many."
+        tableLayout = layout { columns = 2  size = wide }
+        'Conflict roll' = modifier { description = "When the outcome is uncertain: a six succeeds and every 1 leaves the pool for the scene. With no six, a candle goes out and the scene ends. Your Hope die is added. Burn your top card from the roll window." value = 0  render = "Roll"  editable = none  valuedice = tcConflictRoll (characterTable) }
+        'Live your Moment' = modifier { description = "When your Moment happens in play, roll the pool: a six gives you the Hope die. The Moment burns either way." value = 0  render = "Roll"  editable = none  valuedice = tcMomentRoll }
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Only what you have on you when the game starts. More can be found if the story goes there."
+        source = secondary.Gear
+        singular = "Gear"
+        editable = live
+    }
+
+    Notes = table
+    {
+        description = "Who you are, what you have done, and who you care about."
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+npcTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Character] }
+    Character = table
+    {
+        description = "Them, or another survivor met in the dark. They have no numbers: the GM plays them."
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { default = "Survivor"  keys = ["Them", "Survivor", "Other"] }
+        Status = string { default = "Alive"  keys = ["Alive", "Dead", "Gone"]  editable = live }
+        State = string { value = tcDeadState (Status)  editable = none  visible = none  indicator = "#555555" }
+        Description = string { multiline = true }
+        'What they want' = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+sceneTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/tencandles/scene-entity.svg"  important = [Candles] }
+
+    Candles = table
+    {
+        description = "The ten candles are the game's clock and its dice. Each failed roll blows one out and ends the scene; candles that go out by themselves end the scene too."
+        tableLayout = layout { columns = 3  size = wide }
+        'Candles lit' = integer { description = "Candles still burning. The player pool starts each scene with one die per lit candle." default = 10  minvalue = 0  maxvalue = 10  editable = live }
+        Scene = string { value = tcSceneName ('Candles lit')  editable = none }
+        'Lost to ones' = integer { description = "Dice that showed 1 this scene. They leave the pool until the scene ends." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Player pool' = integer { description = "The players' shared dice for this scene: a six succeeds." value = max (0, 'Candles lit' - 'Lost to ones')  editable = none  valuedice = tcPlainDice (max (0, 'Candles lit' - 'Lost to ones')) }
+        'GM pool' = integer { description = "One die for each darkened candle. After a player's success the GM rolls them: with more sixes than the player, the GM narrates." value = 10 - 'Candles lit'  editable = none  valuedice = tcGmDice (10 - 'Candles lit') }
+        Warning = string { value = tcCandleNote ('Candles lit')  editable = none }
+        'Candle goes out' = button { description = "A failed roll, or a candle that went out by itself: one fewer candle, a new scene and a full pool." editable = live  onClick = tcCandleOut (sceneTable) }
+    }
+
+    Truths = list
+    {
+        tableLayout = layout { size = wide }
+        description = "After each failed roll, in the dark, everyone speaks one Truth that can't be contradicted. The GM begins: These things are true. The world is dark, and... The last is always: And we are alive."
+        singular = "Truth"
+        editable = live
+        valueType = string
+    }
+
+    Them = table
+    {
+        description = "What is known about Them, the things that came with the dark."
+        tableLayout = layout { size = wide }
+        Facts = string { description = "Facts about Them established in character creation and in play." multiline = true  editable = live }
+        'Their Brink' = string { description = "What They do when pushed too far, written by the player on the GM's right." multiline = true }
+    }
+
+    Scenario = table
+    {
+        description = "Where the story happens and how the dark began."
+        tableLayout = layout { size = wide }
+        Setting = string { description = "The place, such as a stranded ship or a small town." default = "" }
+        'Module' = string { description = "The scenario played, if any." default = "" }
+        'How it began' = string { description = "The sun did not rise, the stars went out, and then They came." multiline = true }
+    }
+}
+
+gearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Light" prefix = "" filter = Stats.Light }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { keys = ["Light", "Tool", "Weapon", "Supplies", "Keepsake", "Other"]  default = "Other" }
+        Light = string { description = "Light matters: They keep to the dark." keys = ["No light", "Gives light"]  default = "No light" }
+    }
+}
+
+tcNameSetting = nameSetting
+{
+    name = "The dark"
+    characters = [generator { library = "Small town" variant = "Grown-up" }, generator { library = "Deadworld" variant = "Survivor" }, generator { library = "Small town" variant = "Kid" }]
+    creatures = [generator { library = "Deadworld" variant = "Survivor" }, generator { library = "Small town" variant = "Grown-up" }]
+    Location = [generator { library = "Small town" variant = "Business" }, generator { library = "Small town" variant = "Street" }, generator { library = "Deadworld" variant = "Safehouse" }]
+    Scenes = generator { library = "Deadworld" variant = "Town" }
+}
+
+'Ten Candles' = system
+{
+    hints = [
+        hint
+        {
+            title = "Character creation"
+            topic = "Getting started"
+            text = ["Light the candles as you go. Each player writes a Virtue for the player on the left and a Vice for the player on the right, then builds a character around the two they receive, writes a Moment that would give them hope and a Brink for the player on the left (I have seen you...). Stack the cards with the Brink at the bottom and set the Card order on the sheet.", "Make one Scene entity: it counts the lit candles and both dice pools."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["When the outcome is uncertain, roll the shared pool: one d6 per lit candle, less the dice lost to 1s this scene. A six succeeds and every 1 leaves the pool until the scene ends. With no six, a candle goes out, the scene ends and everyone speaks a Truth.", "After a success the GM may roll the GM pool, one die per dark candle: with more sixes than the player, the GM narrates."]
+        },
+        hint
+        {
+            title = "Burning cards"
+            topic = "Play"
+            text = ["After a roll, burn your top Virtue or Vice to reroll the 1s. When your Moment happens, roll the pool to gain the Hope die, which succeeds on 5 or 6 and is never lost. Once only your Brink is left, embrace it after a failure to reroll every die; it burns if that fails too."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative or combat system: the GM moves the spotlight between the characters. Everyone dies by the end; the story is about how."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = npcTable
+    Gear = gearStats
+    Scenes = sceneTable
+    secondaryTypes = ["Gear"]
+    itemTypes = ["Gear"]
+    extraEntityTypes = [entityTypeDescription ("Scenes", "scene", false, "/systems/tencandles/scene-entity.svg", [])]
+    description = "Ten Candles: tragic horror by candlelight; ten candles are the dice pool and the clock, a six succeeds, and nobody survives"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 10d6]
+    cssFiles = ["/systems/tencandles/tencandles.css"]
+    libraries = ["/systems/names/smalltown.json", "/systems/names/deadworld.json", "/systems/tables/modern.json"]
+    nameSettings = [tcNameSetting]
+}
