@@ -1,0 +1,660 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+dx3EncroachDice (er) =
+    if er >= 300 then 8
+    else if er >= 240 then 7
+    else if er >= 200 then 6
+    else if er >= 160 then 5
+    else if er >= 130 then 4
+    else if er >= 100 then 3
+    else if er >= 80 then 2
+    else if er >= 60 then 1
+    else 0
+dx3EffectBonus (er) = if er >= 160 then 2 else if er >= 100 then 1 else 0
+dx3Step (s, v, crit) =
+    let n = s.Cur + 1 in
+    if v >= crit then { Cur = n  Best = s.Best  Last = s.Last }
+    else if n > s.Best then { Cur = 0  Best = n  Last = v }
+    else if n == s.Best then { Cur = 0  Best = n  Last = max (s.Last, v) }
+    else { Cur = 0  Best = s.Best  Last = s.Last }
+dx3Chains (rolls, crit) = fold ({ Cur = 0  Best = 0  Last = 0 }, (s, v)->dx3Step (s, v, crit), rolls)
+dx3Rounds (rolls, crit) = max (0, (dx3Chains (rolls, crit)).Best - 1)
+dx3DiceValue (rolls, crit) =
+    if (dx3Chains (rolls, crit)).Best == 0 then 0
+    else 10 * dx3Rounds (rolls, crit) + (dx3Chains (rolls, crit)).Last
+dx3Fumble (rolls) = count (rolls) > 0 and all ((v)->v == 1, rolls)
+dx3Clamp (crit) = max (2, crit)
+dx3CritText (rounds) = if rounds == 0 then "" else if rounds == 1 then ", critical" else ", critical x{rounds}"
+dx3Vs (dc, given) = if given then " vs {dc}" else ""
+dx3Outcome (total, rounds, dc, given) =
+    if given then (if total >= dc then (if rounds > 0 then "Critical success" else "Success") else "Failure")
+    else if rounds > 0 then "Critical"
+    else "Rolled"
+dx3Suffix (total, rounds, dc, given) = if given then ": " + dx3Outcome (total, rounds, dc, given) else ""
+dx3TitusResult (total, d, dc, given) =
+{
+    Text = "{total + d} (Titus +{d}){dx3Vs (dc, given)}{dx3Suffix (total + d, 0, dc, given)}"
+    Value = total + d
+    Outcome = dx3Outcome (total + d, 0, dc, given)
+}
+dx3Titus (total, dc, given) = ([1d10], ((baseline, throws)->dx3TitusResult (total, sum (first (throws).rolls), dc, given)))
+dx3Total (rolls, crit, level, bonus) = dx3DiceValue (rolls, dx3Clamp (crit)) + level + bonus
+dx3Result (rolls, crit, level, bonus, dc, given) =
+    if count (rolls) == 0 then { Text = "No dice: automatic failure"  Value = 0  Outcome = "Failure" }
+    else if dx3Fumble (rolls) then { Text = "Fumble: every die shows 1, automatic failure"  Value = 0  Outcome = "Fumble" }
+    else
+    {
+        Text = "{dx3Total (rolls, crit, level, bonus)}{dx3CritText (dx3Rounds (rolls, dx3Clamp (crit)))}{dx3Vs (dc, given)}{dx3Suffix (dx3Total (rolls, crit, level, bonus), dx3Rounds (rolls, dx3Clamp (crit)), dc, given)}"
+        Value = dx3Total (rolls, crit, level, bonus)
+        Outcome = dx3Outcome (dx3Total (rolls, crit, level, bonus), dx3Rounds (rolls, dx3Clamp (crit)), dc, given)
+        Push = if given and dx3Total (rolls, crit, level, bonus) >= dc then 0 else dx3Titus (dx3Total (rolls, crit, level, bonus), dc, given)
+        PushLabel = "Sublimate a Titus: +1D10"
+    }
+dx3Pool (pool, crit, level, bonus) = ([dice { number = max (0, pool)  sides = 10  explode = dx3Clamp (crit) }], ((baseline, throws)->dx3Result (first (throws).rolls, crit, level, bonus, asked, answered)))
+dx3Dice (pool, crit, level, bonus) = ask ("Dice bonus or penalty", 0, (n)->ask ("Difficulty", dx3Pool (pool + n, crit, level, bonus)))
+dx3DamageResult (rolled, ap) =
+{
+    Text = "{max (0, rolled + ap)} damage ({rolled} {withSign (ap)} attack power)"
+    Value = max (0, rolled + ap)
+}
+dx3Damage (ap) = ask ("Damage dice (achievement / 10 + 1)", 1, (n)->([dice { number = max (1, n)  sides = 10 }], ((baseline, throws)->dx3DamageResult (sum (first (throws).rolls), ap))))
+dx3Backtrack (loises, er, times) = ([dice { number = max (0, loises * times)  sides = 10 }], ((baseline, throws)->dx3BacktrackResult (er, sum (first (throws).rolls), times)))
+dx3Xp (er) = if er >= 100 then 0 else if er > 70 then 5 else if er > 50 then 4 else if er > 30 then 3 else 2
+dx3BacktrackResult (er, rolled, times) =
+{
+    Text = if er - rolled >= 100 then "-{rolled}: Encroachment {er - rolled}%, lost to the Gjaum" else if times > 1 then "-{rolled}: Encroachment {er - rolled}%, back (3 XP)" else "-{rolled}: Encroachment {er - rolled}%, back ({dx3Xp (er - rolled)} XP)"
+    Value = er - rolled
+    Outcome = if er - rolled >= 100 then "Failure" else "Success"
+}
+dx3StaticInit = ([dice { number = 0  sides = 10 }], ((baseline, throws)->baseline))
+dx3Kind (rangeText) = if rangeText == "Close" or rangeText == "" then "melee" else "ranged"
+dx3RangeOf (rangeText) = if numberIn (rangeText) > 0 then numberIn (rangeText) else 300
+dx3SkillTable (skill) =
+    switch skill
+        case "Melee", "Dodge", "Ride", "Body" then "Body"
+        case "Ranged", "Perception", "Art", "Sense" then "Sense"
+        case "RC", "Will", "Knowledge", "Mind" then "Mind"
+        else "Social"
+dx3Attr (char, skill) =
+    switch dx3SkillTable (skill)
+        case "Body" then char.Attributes.Body
+        case "Sense" then char.Attributes.Sense
+        case "Mind" then char.Attributes.Mind
+        else char.Attributes.Social
+dx3Level (char, skill) = if skill == "Body" or skill == "Sense" or skill == "Mind" or skill == "Social" then 0 else valueAt (char, dx3SkillTable (skill) + " Skills." + skill + ".Level", 0)
+dx3StatusDice (char) = if char.'Bad Status'.Dazed then -2 else 0
+dx3CharPool (char, attr) = attr + dx3EncroachDice (char.Encroachment.Current) + dx3StatusDice (char)
+dx3Crit (char) = char.Combat.'Critical Value'
+dx3SkillCheck (char, attr, level) = dx3Dice (dx3CharPool (char, attr), dx3Crit (char), level, 0)
+dx3Armors (char) = char.'Armour Worn'
+dx3ArmourValue (char) = sum (map ((a)->orElse (a.data.dx3ArmourStats.Armour.'Armour Value', 0), dx3Armors (char)))
+dx3ArmourInit (char) = sum (map ((a)->orElse (a.data.dx3ArmourStats.Armour.Initiative, 0), dx3Armors (char)))
+dx3ArmourDodge (char) = sum (map ((a)->orElse (a.data.dx3ArmourStats.Armour.Dodge, 0), dx3Armors (char)))
+dx3Loises (char) = count (filter ((l)->not (orElse (l.Titus, false)), char.Loises))
+dx3Titusses (char) = count (filter ((l)->orElse (l.Titus, false), char.Loises))
+dx3Attack (attackName, skillName, accuracy, ap, rangeText) = custom
+{
+    Name = attackName
+    Skill = skillName
+    Range = rangeText
+    Check = integer { description = "Attribute dice plus Encroachment dice; the highest die plus the skill level, with the weapon's accuracy. The target dodges with an opposed roll or guards." value = dx3Level (characterTable, skillName)  valuedice = dx3Dice (dx3CharPool (characterTable, dx3Attr (characterTable, skillName)), dx3Crit (characterTable), dx3Level (characterTable, skillName), accuracy)  action = dx3Kind (rangeText)  reach = 5  range = dx3RangeOf (rangeText)  editable = none }
+    Damage = integer { description = "Achievement value / 10 + 1 dice of d10, plus attack power." value = ap  valuedice = dx3Damage (ap)  editable = none }
+}
+dx3WeaponAttack (w) =
+    dx3Attack (
+        w.Name,
+        orElse (w.data.dx3WeaponStats.Weapon.Skill, "Melee"),
+        orElse (w.data.dx3WeaponStats.Weapon.Accuracy, 0),
+        orElse (w.data.dx3WeaponStats.Weapon.'Attack Power', 0),
+        orElse (w.data.dx3WeaponStats.Weapon.Range, "Close"))
+dx3Attacks (char) = concat ([dx3Attack ("Unarmed", "Melee", 0, -5, "Close")], map ((w)->dx3WeaponAttack (w), char.Weapons))
+dx3TakeDamage (char, amount) = changes { (root.Combat.HP) = max (0, char.Combat.HP - max (0, amount - char.Combat.Armour)) }
+dx3NpcTakeDamage (npc, amount) = changes { (root.Profile.HP) = max (0, npc.Profile.HP - max (0, amount - npc.Profile.Armour)) }
+dx3EndOfSession (char) =
+    if char.Encroachment.Current >= 100 then refused ("At 100% or more the character is lost and becomes a Gjaum")
+    else if char.Encroachment.Current == char.Encroachment.Base and char.Combat.HP == char.Combat.'Max HP' then changes {}
+    else changes
+    {
+        (root.Encroachment.Current) = char.Encroachment.Base
+        (root.Combat.HP) = char.Combat.'Max HP'
+    }
+dx3Rise (char) = if char.Combat.HP > 0 then changes {} else changes { (root.Combat.HP) = 1 }
+dx3ClearStatus (char) =
+    if char.'Bad Status'.Taint == 0 and not (char.'Bad Status'.Rigor) and not (char.'Bad Status'.Pressure) and not (char.'Bad Status'.Dazed) and not (char.'Bad Status'.Berserk) and char.'Bad Status'.Hatred == "" then changes {}
+    else changes
+    {
+        (root.'Bad Status'.Taint) = 0
+        (root.'Bad Status'.Rigor) = false
+        (root.'Bad Status'.Pressure) = false
+        (root.'Bad Status'.Dazed) = false
+        (root.'Bad Status'.Berserk) = false
+        (root.'Bad Status'.Hatred) = ""
+    }
+dx3Down (hp) = if hp <= 0 then "Incapacitated" else ""
+dx3Overload (er) = if er >= 100 then "Encroachment {er}%" else ""
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Fumble" or attack.Value <= 0 then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = "{attack.Text}, not dodged"  Degree = attack.Value / 10 + 1 }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = "{attack.Text}, beats the dodge of {defence.Value}"  Degree = attack.Value / 10 + 1 }
+    else { Outcome = "Dodged"  Text = "Dodged: {defence.Text}"  Degree = 0 }
+dx3Char = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Combat, Encroachment, 'Bad Status', Combos, Attacks]
+        kind = 'Personal Data'.Breed
+        opposedRolls = true
+        takeDamage = dx3TakeDamage (characterTable, amount)
+        movement = Combat.Move
+        dash = Combat.Dash
+    }
+    'Personal Data' = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Codename = string { description = "The name the UGN and your enemies know you by." }
+        Age = string {}
+        Gender = string {}
+        Height = string {}
+        Works = string { description = "What you are in the world of Overeds: UGN Agent, UGN Child, High School Student, FH Agent and so on. It gives starting skills and +1 to an attribute." default = "" }
+        Cover = string { description = "The everyday life you show the world." }
+        Breed = string { description = "Pure-Breed: one syndrome, Effects up to 2 levels higher. Cross-Breed: two syndromes. Tri-Breed: three, the third an optional syndrome." default = "Cross"  keys = ["Pure", "Cross", "Tri"] }
+        'Syndrome 1' = string { default = "Angel Halo"  keys = ["Angel Halo", "Balor", "Black Dog", "Bram Stoker", "Chimera", "Exile", "Hanuman", "Morpheus", "Neumann", "Orcus", "Salamandra", "Solaris", "Ouroboros"] }
+        'Syndrome 2' = string { default = ""  keys = ["", "Angel Halo", "Balor", "Black Dog", "Bram Stoker", "Chimera", "Exile", "Hanuman", "Morpheus", "Neumann", "Orcus", "Salamandra", "Solaris", "Ouroboros"] }
+        'Syndrome 3' = string { description = "The optional syndrome of a Tri-Breed." default = ""  keys = ["", "Angel Halo", "Balor", "Black Dog", "Bram Stoker", "Chimera", "Exile", "Hanuman", "Morpheus", "Neumann", "Orcus", "Salamandra", "Solaris", "Ouroboros"] }
+    }
+    Attributes = table
+    {
+        description = "Each attribute is the number of d10s rolled for its skills."
+        tableLayout = layout { columns = 4  size = wide }
+        Body = integer { description = "Physical strength and toughness: Melee, Dodge, Ride. Adds to HP." default = 1  minvalue = 0 }
+        Sense = integer { description = "Perception and reflexes: Ranged, Perception, Art. Counts double for Initiative." default = 1  minvalue = 0 }
+        Mind = integer { description = "Intellect and will: RC (Renegade Control), Will, Knowledge." default = 1  minvalue = 0 }
+        Social = integer { description = "Dealing with people and society: Negotiation, Procure, Info. Sets Stock points." default = 1  minvalue = 0 }
+    }
+    'Body Skills' = keyvalues
+    {
+        description = "Ride needs a field, such as Ride Bike: add one row per field."
+        keys = ["Melee", "Dodge", "Ride"]
+        editablekeys = character
+        valueType = custom
+        {
+            Level = integer { description = "Skill level, added to the highest die." default = 0  minvalue = 0 }
+            Check = integer { description = "Roll the attribute's dice plus Encroachment dice; the highest die (10 more for each critical round) plus the level is the achievement value." value = Level  valuedice = dx3SkillCheck (characterTable, characterTable.Attributes.Body, Level)  editable = none }
+        }
+    }
+    'Sense Skills' = keyvalues
+    {
+        description = "Art needs a field, such as Art Music: add one row per field."
+        keys = ["Ranged", "Perception", "Art"]
+        editablekeys = character
+        valueType = custom
+        {
+            Level = integer { description = "Skill level, added to the highest die." default = 0  minvalue = 0 }
+            Check = integer { description = "Roll the attribute's dice plus Encroachment dice; the highest die (10 more for each critical round) plus the level is the achievement value." value = Level  valuedice = dx3SkillCheck (characterTable, characterTable.Attributes.Sense, Level)  editable = none }
+        }
+    }
+    'Mind Skills' = keyvalues
+    {
+        description = "RC is Renegade Control, used for most powers. Knowledge needs a field, such as Knowledge Renegade."
+        keys = ["RC", "Will", "Knowledge"]
+        editablekeys = character
+        valueType = custom
+        {
+            Level = integer { description = "Skill level, added to the highest die." default = 0  minvalue = 0 }
+            Check = integer { description = "Roll the attribute's dice plus Encroachment dice; the highest die (10 more for each critical round) plus the level is the achievement value." value = Level  valuedice = dx3SkillCheck (characterTable, characterTable.Attributes.Mind, Level)  editable = none }
+        }
+    }
+    'Social Skills' = keyvalues
+    {
+        description = "Info needs a field, such as Info UGN or Info Underworld."
+        keys = ["Negotiation", "Procure", "Info"]
+        editablekeys = character
+        valueType = custom
+        {
+            Level = integer { description = "Skill level, added to the highest die." default = 0  minvalue = 0 }
+            Check = integer { description = "Roll the attribute's dice plus Encroachment dice; the highest die (10 more for each critical round) plus the level is the achievement value." value = Level  valuedice = dx3SkillCheck (characterTable, characterTable.Attributes.Social, Level)  editable = none }
+        }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max HP' = integer { description = "Body x2 + Mind + 20, plus bonuses." value = Attributes.Body * 2 + Attributes.Mind + 20 + 'HP Bonus'  editable = none }
+        HP = integer { description = "At 0 HP you are incapacitated. An Overed can Resurrect, raising Encroachment by the HP regained." default = 'Max HP'  maxvalue = 'Max HP'  editable = live }
+        'HP Bonus' = integer { default = 0 }
+        Armour = integer { description = "Armour value of what you wear; it comes off each hit's damage." value = dx3ArmourValue (characterTable)  editable = none }
+        Initiative = integer { description = "Sense x2 + Mind, plus armour and bonuses. Highest acts first; no roll." value = Attributes.Sense * 2 + Attributes.Mind + dx3ArmourInit (characterTable) + 'Initiative Bonus'  valuedice = dx3StaticInit  editable = none }
+        'Initiative Bonus' = integer { default = 0 }
+        Move = integer { description = "Initiative + 5 metres with a minor action." value = max (0, Initiative + 5)  render = "{max (0, Initiative + 5)} m"  editable = none }
+        Dash = integer { description = "Twice the move, with a major action." value = Move * 2  render = "{Move * 2} m"  editable = none }
+        'Critical Value' = integer { description = "Dice at or above it are critical: they are rolled again and add 10. Normally 10; effects such as Concentration lower it, never below 2." default = 10  minvalue = 2  editable = live }
+        'Dodge Modifier' = integer { description = "Armour's dodge modifier, added to dodge rolls." value = dx3ArmourDodge (characterTable)  editable = none }
+        Dodge = integer { description = "The reaction to an attack: Body dice plus Encroachment dice, plus the Dodge level and armour's dodge modifier. It must beat the attack's achievement value." value = dx3Level (characterTable, "Dodge")  valuedice = dx3Dice (dx3CharPool (characterTable, Attributes.Body), 'Critical Value', dx3Level (characterTable, "Dodge"), 'Dodge Modifier')  editable = none  defend = true }
+        State = string { value = dx3Down (HP)  visible = none  indicator = "#d64545" }
+        'End of session' = button { description = "Under 100%: Encroachment back to its base and HP back to full."  editable = live  onClick = dx3EndOfSession (characterTable) }
+        'Rise after battle' = button { description = "An incapacitated character who was not finished off gets up with 1 HP."  editable = live  onClick = dx3Rise (characterTable) }
+    }
+    Encroachment = table
+    {
+        description = "The Renegade virus's hold on you, in percent. It rises by 1d10 for each scene you enter and by the cost of every Effect. More gives more dice and Effect levels; at 100% and up you risk becoming a Gjaum."
+        tableLayout = layout { columns = 4  size = wide }
+        Awakening = string { description = "How the Renegade woke in you." default = ""  keys = ["", "Birth", "Infection", "Craving", "Oblivion", "Sacrifice", "Order", "Seeking", "Death", "Ignorance", "Atonement", "Rage", "Other"] }
+        'Awakening ER' = integer { label = "Awakening %"  description = "Encroachment from the Awakening table." default = 0  minvalue = 0 }
+        Impulse = string { description = "The urge that drives your Renegade and makes you go berserk." default = ""  keys = ["", "Release", "Bloodsucking", "Hunger", "Slaughter", "Destruction", "Torture", "Revulsion", "Battle", "Delusion", "Self Mutilation", "Fear", "Hatred"] }
+        'Impulse ER' = integer { label = "Impulse %"  description = "Encroachment from the Impulse table." default = 0  minvalue = 0 }
+        'Other ER' = integer { label = "Other %"  description = "Permanent Encroachment from Effects such as installed weapons." default = 0  minvalue = 0 }
+        Base = integer { description = "Starting Encroachment: Awakening + Impulse + other." value = 'Awakening ER' + 'Impulse ER' + 'Other ER'  editable = none }
+        Current = integer { description = "Encroachment now, in percent." default = Base  minvalue = 0  editable = live }
+        'Dice Bonus' = integer { description = "Extra dice on every check: +1 at 60%, +2 at 80%, +3 at 100%, +4 at 130%, +5 at 160%, +6 at 200%, +7 at 240%, +8 at 300%." value = dx3EncroachDice (Current)  editable = none }
+        'Effect Levels' = integer { description = "Effect level bonus: +1 at 100%, +2 at 160%." value = dx3EffectBonus (Current)  editable = none }
+        'Scene Entry' = integer { description = "Roll 1d10 and add it to Current when you enter a scene." value = 0  valuedice = 1d10  editable = none }
+        'Impulse Surge' = integer { description = "A failed Impulse check (Will, difficulty 9) adds 2d10 and sends you berserk." value = 0  valuedice = 2d10  editable = none }
+        'Loises Held' = integer { description = "Loises that are not Titus: one d10 each when you backtrack." value = dx3Loises (characterTable)  editable = none }
+        Backtrack = integer { description = "After the climax roll a d10 for each Lois and subtract them from Encroachment." value = 'Loises Held'  valuedice = dx3Backtrack ('Loises Held', Current, 1)  editable = none }
+        'Double Backtrack' = integer { description = "Two d10 for each Lois; you then get only 3 experience points for Encroachment." value = 'Loises Held' * 2  valuedice = dx3Backtrack ('Loises Held', Current, 2)  editable = none }
+        Overload = string { value = dx3Overload (Current)  visible = none  indicator = "#8e5cc4" }
+    }
+    'Bad Status' = table
+    {
+        description = "Bad statuses from Effects. A minor action removes them, except Taint, which goes at the end of the scene."
+        tableLayout = layout { columns = 3  size = wide }
+        Taint = integer { description = "Lose 3 HP per rank at each cleanup." default = 0  minvalue = 0  editable = live  indicator = "#3fa34d" }
+        Rigor = bool { description = "You can't move." default = false  editable = live  indicator = "#e8913a" }
+        Pressure = bool { description = "You can't use Auto Effects." default = false  editable = live  indicator = "#8e5cc4" }
+        Dazed = bool { description = "-2 dice on every check." default = false  editable = live  indicator = "#d4b106" }
+        Berserk = bool { description = "No reactions: you can't dodge or guard." default = false  editable = live  indicator = "#d64545" }
+        Hatred = string { description = "Whom you must attack." default = ""  editable = live  indicator = "#8e5cc4" }
+        'Clear all' = button { description = "End of the scene or a recovery Effect: remove every bad status."  editable = live  onClick = dx3ClearStatus (characterTable) }
+    }
+    Loises = list
+    {
+        description = "Ties to people and things that keep you human. Up to seven. A Lois that breaks becomes a Titus: it no longer helps backtracking, and can be sublimated once for a burst of power (+10 dice, +1D10 to an achievement value, -1 critical value, rise from 0 HP or clear bad statuses)."
+        tableLayout = layout { size = wide }
+        singular = "Lois"
+        editable = live
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Relation = string { default = "" }
+            Positive = string { default = ""  keys = ["", "Admiration", "Affection", "Empathy", "Friendship", "Gratitude", "Interest", "Loyalty", "Pity", "Protectiveness", "Respect", "Trust", "Yearning"] }
+            Negative = string { default = ""  keys = ["", "Anxiety", "Contempt", "Envy", "Fear", "Hatred", "Inferiority", "Insecurity", "Jealousy", "Mistrust", "Obsession", "Rage", "Unease"] }
+            Shown = string { description = "The feeling you show; the other stays hidden." default = "Positive"  keys = ["Positive", "Negative"] }
+            Titus = bool { default = false }
+        }
+    }
+    Combos = list
+    {
+        description = "Effects used together in one action. Pay the total Encroachment cost; the roll uses the skill's attribute dice, the combo's dice and critical value, and the level of the skill."
+        tableLayout = layout { size = wide }
+        singular = "Combo"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            'Effects Used' = string { label = "Effects"  default = "" }
+            Skill = string { default = "Melee"  keys = ["Melee", "Ranged", "RC", "Will", "Dodge", "Perception", "Negotiation", "Procure", "Body", "Sense", "Mind", "Social"] }
+            Range = string { description = "Close, a distance in metres, or View." default = "Close" }
+            Dice = integer { description = "Extra dice from the Effects." default = 0 }
+            Crit = integer { description = "Critical value." default = 10  minvalue = 2 }
+            Achieve = integer { label = "Achv"  description = "Bonus to the achievement value." default = 0 }
+            AP = integer { description = "Attack power." default = 0 }
+            Cost = integer { description = "Encroachment cost." default = 0  minvalue = 0 }
+            Check = integer { value = dx3Level (characterTable, Skill)  valuedice = dx3Dice (dx3CharPool (characterTable, dx3Attr (characterTable, Skill)) + Dice, Crit, dx3Level (characterTable, Skill), Achieve)  action = dx3Kind (Range)  reach = 5  range = dx3RangeOf (Range)  editable = none }
+            Damage = integer { value = AP  valuedice = dx3Damage (AP)  editable = none }
+        }
+    }
+    Attacks = list
+    {
+        description = "Unarmed and your weapons."
+        tableLayout = layout { size = wide }
+        source = dx3Attacks (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = dx3Attack
+    }
+    Effects = list
+    {
+        description = "Your syndromes' Effects (powers), with level, timing, skill, difficulty, target, range and Encroachment cost."
+        tableLayout = layout { size = wide }
+        source = secondary.Effects
+        singular = "Effect"
+        editable = character
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+    'Armour Worn' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+    Items = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Items
+        singular = "Item"
+        editable = character
+    }
+    Resources = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Stock Points' = integer { description = "Social x2 + Procure x2: what you can keep as standard equipment." value = Attributes.Social * 2 + valueAt (characterTable, "Social Skills.Procure.Level", 0) * 2  editable = none }
+        Wealth = integer { description = "Wealth points to spend on Procure checks." default = 0  minvalue = 0  editable = live }
+        Experience = integer { default = 0  minvalue = 0 }
+        'Spent XP' = integer { default = 0  minvalue = 0 }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Appearance = string { multiline = true }
+        Background = string { multiline = true }
+    }
+}
+characterTable = dx3Char
+dx3Npc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Profile, Attacks]
+        kind = Profile.Syndromes
+        opposedRolls = true
+        takeDamage = dx3NpcTakeDamage (dx3Npc, amount)
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Syndromes = string { default = "" }
+        Encroachment = integer { description = "Encroachment rate; gives the same extra dice as for a player character." default = 100  minvalue = 0  editable = live }
+        'Max HP' = integer { default = 30  minvalue = 1 }
+        HP = integer { default = 'Max HP'  editable = live }
+        Armour = integer { default = 0  minvalue = 0 }
+        Initiative = integer { description = "Highest acts first." default = 8  valuedice = dx3StaticInit }
+        Body = integer { default = 3  minvalue = 0 }
+        Sense = integer { default = 3  minvalue = 0 }
+        Mind = integer { default = 3  minvalue = 0 }
+        Social = integer { default = 2  minvalue = 0 }
+        'Dodge Level' = integer { default = 1  minvalue = 0 }
+        Dodge = integer { description = "Body dice plus Encroachment dice, plus the Dodge level." value = 'Dodge Level'  valuedice = dx3Dice (Body + dx3EncroachDice (Encroachment), 10, 'Dodge Level', 0)  editable = none  defend = true }
+        Down = string { value = dx3Down (HP)  visible = none  indicator = "#d64545" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Attack" }
+            Dice = integer { description = "Dice rolled, before Encroachment dice." default = 3  minvalue = 0 }
+            Level = integer { default = 1 }
+            Crit = integer { default = 10  minvalue = 2 }
+            Range = string { default = "Close" }
+            AP = integer { default = 5 }
+            Check = integer { value = Level  valuedice = dx3Dice (Dice + dx3EncroachDice (characterTable.Profile.Encroachment), Crit, Level, 0)  action = dx3Kind (Range)  reach = 5  range = dx3RangeOf (Range)  editable = none }
+            Damage = integer { value = AP  valuedice = dx3Damage (AP)  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Effects = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+dx3EffectStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Effect.Syndrome }
+        filters = [
+            filter { name = "Syndrome" prefix = "" filter = Effect.Syndrome },
+            filter { name = "Timing" prefix = "" filter = Effect.Timing }
+        ]
+    }
+    Effect = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Syndrome = string { default = "General"  keys = ["General", "Angel Halo", "Balor", "Black Dog", "Bram Stoker", "Chimera", "Exile", "Hanuman", "Morpheus", "Neumann", "Orcus", "Salamandra", "Solaris", "Ouroboros"] }
+        Level = integer { default = 1  minvalue = 1 }
+        'Max Level' = integer { description = "Pure-Breeds may go 2 higher." default = 1  minvalue = 1 }
+        Timing = string { default = "Major"  keys = ["Auto", "Minor", "Major", "Reaction", "Major or Reaction", "Setup", "Initiative", "Cleanup", "Constant"] }
+        Skill = string { default = "Syndrome" }
+        Difficulty = string { default = "Opposed" }
+        Target = string { default = "Single" }
+        Range = string { default = "Close" }
+        Cost = integer { description = "Encroachment it adds each use." default = 2  minvalue = 0 }
+        Restriction = string { default = ""  keys = ["", "Pure", "80%", "100%", "120%"] }
+        Text = string { multiline = true }
+    }
+}
+dx3WeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Weapon.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Weapon.Skill }]
+    }
+    Weapon = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Skill = string { default = "Melee"  keys = ["Melee", "Ranged", "RC"] }
+        Accuracy = integer { description = "Added to the achievement value." default = 0 }
+        'Attack Power' = integer { default = 0 }
+        Guard = integer { description = "Damage stopped when you guard with it." default = 0 }
+        Range = string { description = "Close, or metres." default = "Close" }
+        Stock = integer { description = "Stock points to keep it." default = 0 }
+        Procure = integer { description = "Procure difficulty to get it." default = 0 }
+        Notes = string { multiline = true }
+    }
+}
+dx3ArmourStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Armour.'Armour Value' }
+    }
+    Armour = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Dodge = integer { default = 0 }
+        Initiative = integer { default = 0 }
+        'Armour Value' = integer { default = 0 }
+        Stock = integer { default = 0 }
+        Procure = integer { default = 0 }
+        Notes = string { multiline = true }
+    }
+}
+dx3ItemStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Item.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Item.Kind }]
+    }
+    Item = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "General"  keys = ["General", "Consumable", "Vehicle", "Connection", "Other"] }
+        Stock = integer { default = 0 }
+        Procure = integer { default = 0 }
+        Effect = string { multiline = true }
+    }
+}
+dx3NameSetting = nameSetting
+{
+    name = "UGN Files"
+    characters = [generator { library = "Shadow War" variant = "Male" }, generator { library = "Shadow War" variant = "Female" }, generator { library = "Superheroes" variant = "Hero" }]
+    creatures = [generator { library = "Superheroes" variant = "Villain" }, generator { library = "Shadow War" variant = "Male" }, generator { library = "Shadow War" variant = "Female" }]
+    Location = [generator { library = "Shadow War" variant = "Place" }, generator { library = "Shadow War" variant = "School" }]
+    Effects = generator { library = "Shadow War" variant = "Technique" }
+}
+'A plain roll takes the highest die' = test
+{
+    holds = dx3DiceValue ([3, 7, 5], 10) == 7 and dx3Rounds ([3, 7, 5], 10) == 0
+}
+'A critical adds 10 and rerolls' = test
+{
+    holds = dx3DiceValue ([10, 4, 7], 10) == 14 and dx3DiceValue ([10, 10, 4, 7], 10) == 24
+}
+'Only the last round counts after a critical' = test
+{
+    holds = dx3DiceValue ([9, 3, 8, 5, 2], 8) == 15 and dx3Rounds ([9, 3, 8, 5, 2], 8) == 1
+}
+'Two dice that crit twice' = test
+{
+    holds = dx3DiceValue ([10, 10, 2, 10, 6], 10) == 22
+}
+'All ones fumble' = test
+{
+    holds = dx3Fumble ([1, 1, 1]) and not (dx3Fumble ([1, 2]))
+}
+'Encroachment dice thresholds' = test
+{
+    holds = dx3EncroachDice (59) == 0 and dx3EncroachDice (60) == 1 and dx3EncroachDice (80) == 2 and dx3EncroachDice (100) == 3 and dx3EncroachDice (130) == 4 and dx3EncroachDice (160) == 5 and dx3EncroachDice (200) == 6 and dx3EncroachDice (240) == 7 and dx3EncroachDice (300) == 8
+}
+'Effect level thresholds' = test
+{
+    holds = dx3EffectBonus (99) == 0 and dx3EffectBonus (100) == 1 and dx3EffectBonus (160) == 2
+}
+'Derived values' = test
+{
+    given = { Attributes = { Body = 3  Sense = 4  Mind = 2  Social = 1 }  'Social Skills' = { Procure = { Level = 2 } } }
+    holds = characterTable.Combat.'Max HP' == 28 and characterTable.Combat.HP == 28 and characterTable.Combat.Initiative == 10 and characterTable.Combat.Move == 15 and characterTable.Combat.Dash == 30 and characterTable.Resources.'Stock Points' == 6
+}
+'Base Encroachment starts the rate' = test
+{
+    given = { Encroachment = { 'Awakening ER' = 17  'Impulse ER' = 16 } }
+    holds = characterTable.Encroachment.Base == 33 and characterTable.Encroachment.Current == 33 and characterTable.Encroachment.'Dice Bonus' == 0
+}
+'High Encroachment gives dice and levels' = test
+{
+    given = { Encroachment = { Current = 112 } }
+    holds = characterTable.Encroachment.'Dice Bonus' == 3 and characterTable.Encroachment.'Effect Levels' == 1 and characterTable.Encroachment.Overload == "Encroachment 112%"
+}
+'Pools add Encroachment dice and Dazed' = test
+{
+    given = { Attributes = { Body = 3 }  Encroachment = { Current = 85 }  'Bad Status' = { Dazed = true } }
+    holds = dx3CharPool (characterTable, characterTable.Attributes.Body) == 3
+}
+'Combos read the skill of their attribute' = test
+{
+    given = { Attributes = { Sense = 4 }  'Sense Skills' = { Ranged = { Level = 3 } } }
+    holds = dx3Attr (characterTable, "Ranged") == 4 and dx3Level (characterTable, "Ranged") == 3 and dx3Level (characterTable, "Sense") == 0 and dx3Level (characterTable, "Negotiation") == 0
+}
+'Unarmed is always an attack' = test
+{
+    holds = count (characterTable.Attacks) == 1 and first (characterTable.Attacks).Damage == -5 and first (characterTable.Attacks).Skill == "Melee"
+}
+'A weapon with nothing stored uses the defaults' = test
+{
+    holds = (dx3WeaponAttack ({ Name = "Bare"  data = {} })).Skill == "Melee" and (dx3WeaponAttack ({ Name = "Bare"  data = {} })).Range == "Close" and (dx3WeaponAttack ({ Name = "Bare"  data = {} })).Damage == 0
+}
+'Loises count until they turn' = test
+{
+    holds = dx3Loises (dx3Char with { Loises = [{ Name = "Mother"  Titus = false }, { Name = "Rival"  Titus = true }, { Name = "Teacher"  Titus = false }] }) == 2
+}
+'A Lois row with nothing stored counts' = test
+{
+    holds = dx3Loises (dx3Char with { Loises = [{ Name = "Sister" }, { Name = "Friend" }] }) == 2
+}
+'Armour comes off damage' = test
+{
+    given = { Combat = { HP = 25 } }
+    holds = (after (dx3TakeDamage (characterTable, 12))).Combat.HP == 13 and (after (dx3TakeDamage (characterTable, 40))).Combat.HP == 0 and (after (dx3TakeDamage (characterTable, 40))).Combat.State == "Incapacitated"
+}
+'End of session resets Encroachment and HP' = test
+{
+    given = { Encroachment = { 'Awakening ER' = 17  'Impulse ER' = 14  Current = 88 }  Combat = { HP = 5 } }
+    holds = (after (dx3EndOfSession (characterTable))).Encroachment.Current == 31 and (after (dx3EndOfSession (characterTable))).Combat.HP == 23
+}
+'End of session refuses at 100 percent' = test
+{
+    given = { Encroachment = { Current = 104 } }
+    holds = count (dx3EndOfSession (characterTable)) == 1 and not (has (first (dx3EndOfSession (characterTable)).Field))
+}
+'End of session does nothing when fresh' = test
+{
+    holds = count (dx3EndOfSession (characterTable)) == 0
+}
+'Rising after battle gives 1 HP' = test
+{
+    given = { Combat = { HP = -3 } }
+    holds = (after (dx3Rise (characterTable))).Combat.HP == 1 and count (dx3Rise (dx3Char with { Combat = { HP = 5 } })) == 0
+}
+'Clearing bad statuses' = test
+{
+    given = { 'Bad Status' = { Taint = 2  Dazed = true  Hatred = "Kirishima" } }
+    holds = (after (dx3ClearStatus (characterTable))).'Bad Status'.Taint == 0 and not ((after (dx3ClearStatus (characterTable))).'Bad Status'.Dazed) and (after (dx3ClearStatus (characterTable))).'Bad Status'.Hatred == ""
+}
+'Nothing to clear' = test
+{
+    holds = count (dx3ClearStatus (characterTable)) == 0
+}
+'Experience from the final rate' = test
+{
+    holds = dx3Xp (25) == 2 and dx3Xp (45) == 3 and dx3Xp (65) == 4 and dx3Xp (99) == 5 and dx3Xp (100) == 0
+}
+'NPC damage comes off HP after armour' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Armour = 3 } }
+    holds = (after (dx3NpcTakeDamage (dx3Npc, 13))).Profile.HP == 20 and dx3Npc.Profile.Down == ""
+}
+DoubleCross = system
+{
+    description = "Double Cross 3rd: Overeds infected by the Renegade virus fight in secret, d10 pools with criticals and a rising Encroachment rate"
+    characters = dx3Char
+    creatures = dx3Npc
+    Effects = dx3EffectStats
+    Weapons = dx3WeaponStats
+    Armour = dx3ArmourStats
+    Items = dx3ItemStats
+    secondaryTypes = ["Effects", "Weapons", "Armour", "Items"]
+    itemTypes = ["Weapons", "Armour", "Items"]
+    entityTypeNames = [entityTypeName ("Character", "Overed", "Overeds")]
+    distanceUnit = "m"
+    squareSize = 2
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d10, 2d10, 3d10, 5d10]
+    cssFiles = ["/systems/doublecross/doublecross.css"]
+    libraries = ["/systems/names/shinobigami.json", "/systems/names/heroes.json"]
+    nameSettings = [dx3NameSetting]
+    hints = [
+        hint
+        {
+            title = "Overeds"
+            topic = "Getting started"
+            text = ["Each player picks a Breed (Pure, Cross or Tri) and one to three Syndromes, a Works and a Cover, then an Awakening and an Impulse, whose Encroachment numbers add up to the starting rate.", "Write three Loises to start: people the character cares about. The gamemaster gives each player a scenario Lois too."]
+        },
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["Roll as many d10s as the skill's attribute, plus Encroachment dice. Every die at or above the critical value (10 unless an Effect lowers it) is rolled again and adds 10; the highest die of the last round, plus the skill level, is the achievement value. Meet the difficulty to succeed. All 1s is a fumble.", "Sublimating a Titus adds 1D10 to a roll after it is made: use the push button."]
+        },
+        hint
+        {
+            title = "Encroachment"
+            topic = "Play"
+            text = ["Entering a scene adds 1d10 to Encroachment, and every Effect adds its cost. At 60% and up you roll extra dice, at 100% Effects gain a level. After the climax, backtrack: roll a d10 per Lois and subtract it. At 100% or more the character is lost."]
+        },
+        hint
+        {
+            title = "Battle"
+            topic = "Combat"
+            text = ["Highest Initiative acts first, with a minor and a major action. The target dodges with an opposed Dodge roll (a tie goes to the dodger) or guards. Damage is achievement value / 10 + 1 d10s plus attack power, less armour. At 0 HP an Overed can Resurrect by raising Encroachment."]
+        }
+    ]
+}
