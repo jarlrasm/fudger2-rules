@@ -24,5 +24,9 @@ In a session, the gamemaster can let the target parry with **Melee** or dodge wi
 ## Journeys
 Travel hex by hex in quarter days. Each day one player leads the way, one keeps watch, and others forage, hunt, fish or make camp. Food and water are resource dice (d6 to d12): roll when used, and on a 1 or 2 the die steps down. Each shift of rest restores one point to every damaged attribute, except that hunger blocks Strength, thirst Strength and Agility, sleeplessness Wits, and cold Strength and Wits.
 
+## Wizards
+- **Create character**: kin (key attribute and kin talent), profession (key attribute, skills, talent paths), age (Young, Adult or Old: 15, 14 or 13 attribute points, 8, 10 or 12 skill points, 1, 2 or 3 general talents, and Reputation 0, 1 or 2), attributes (2 to 4, 5 for a key attribute of kin or profession, 6 if both), skills (profession skills up to 3, others up to 1), a profession talent, all starting talents, gear and resource dice, then Pride and dark secret.
+- **Spend experience** shows above the sheet while the character has 3 XP or more. A skill level costs 5 XP times the new level, a talent rank 3 XP times the new rank; the wizard adds up the cost and takes it from Experience.
+
 ## Style
 The land is wild and the players choose where to go. Reward exploring, building a stronghold, and surviving.
