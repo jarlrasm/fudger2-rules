@@ -1,0 +1,780 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+pulpValue (units, tens) =
+    if mod (tens, 10) == 0 and mod (units, 10) == 0 then 100
+    else mod (tens, 10) * 10 + mod (units, 10)
+
+pulpPick (extra, units, tens) =
+    if extra > 0 then min (map ((t)->pulpValue (first (units), t), tens))
+    else if extra < 0 then max (map ((t)->pulpValue (first (units), t), tens))
+    else pulpValue (first (units), first (tens))
+
+pulpLevel (target, roll) =
+    if roll == 1 then "Critical"
+    else if roll == 100 or (target < 50 and roll > 95) then "Fumble"
+    else if roll > target then "Failure"
+    else if roll <= target / 5 then "Extreme success"
+    else if roll <= target / 2 then "Hard success"
+    else "Regular success"
+
+pulpCanSpend (target, roll, mode, luck) =
+    (mode == "skill" or mode == "combat" or mode == "luckonly") and pulpLevel (target, roll) == "Failure" and roll - target <= luck
+
+pulpCanPush (target, roll, mode) = (mode == "skill" or mode == "pushonly") and pulpLevel (target, roll) == "Failure"
+
+pulpLuckSets (luck, cost) = changes
+{
+    (root.Status.Luck.Current) = luck - cost
+}
+
+pulpBought (target, roll, cost) = ([dice { number = 0  sides = 10  label = "Luck" }],
+    ((baseline, throws)->{ Text = toString (roll) + " vs " + toString (target) + ": Regular success for " + toString (cost) + " Luck"  Value = target  Outcome = "Regular success" }))
+
+pulpResult (target, roll, extra, mode, luck) =
+{
+    Text = toString (roll) + " vs " + toString (target) + ": " + pulpLevel (target, roll)
+    Value = roll
+    Outcome = pulpLevel (target, roll)
+    Push = if pulpCanSpend (target, roll, mode, luck) then pulpBought (target, roll, roll - target)
+        else if pulpCanPush (target, roll, mode) then pulpPushed (extra)
+        else 0
+    PushLabel = if pulpCanSpend (target, roll, mode, luck) then "Spend " + toString (roll - target) + " Luck to succeed" else "Push the roll"
+    PushSets = if pulpCanSpend (target, roll, mode, luck) then pulpLuckSets (luck, roll - target) else []
+}
+
+pulpTensColor (extra) = if extra > 0 then "green" else if extra < 0 then "red" else ""
+
+pulpTens (extra) = dice { number = 1 + abs (extra)  sides = 10  label = "Tens"  color = pulpTensColor (extra) }
+
+pulpRoll (extra, mode, luck) = ([pulpTens (extra), dice { number = 1  sides = 10  label = "Units" }],
+    ((baseline, throws)->pulpResult (baseline, pulpPick (extra, item (1, throws).rolls, first (throws).rolls), extra, mode, luck)))
+
+pulpPushed (extra) = ([pulpTens (extra), dice { number = 1  sides = 10  label = "Units" }],
+    ((baseline, throws)->pulpResult (baseline, pulpPick (extra, item (1, throws).rolls, first (throws).rolls), extra, "pushed", 0)))
+
+pulpExtra (dicePick) =
+    switch dicePick
+        case "Two penalty" then -2
+        case "Penalty" then -1
+        case "Bonus" then 1
+        case "Two bonus" then 2
+        else 0
+
+pulpMode (char, mode) =
+    if mode == "skill" and char.Combat.'After a Failure' == "Push" then "pushonly"
+    else if mode == "skill" and char.Combat.'After a Failure' == "Spend Luck" then "luckonly"
+    else mode
+
+pulpDice (char, mode) = pulpRoll (pulpExtra (char.Combat.Dice), pulpMode (char, mode), char.Status.Luck.Current)
+
+pulpD100 = pulpRoll (0, "fixed", 0)
+
+'A roll over the skill offers Luck point for point and a push only when asked' = test
+{
+    holds = pulpLevel (50, 1) == "Critical" and pulpLevel (40, 96) == "Fumble" and pulpLevel (60, 96) == "Failure" and pulpLevel (60, 12) == "Extreme success" and pulpLevel (60, 30) == "Hard success" and pulpLevel (60, 60) == "Regular success" and pulpCanSpend (50, 62, "luckonly", 12) and not (pulpCanSpend (50, 62, "luckonly", 11)) and not (pulpCanSpend (50, 62, "pushed", 50)) and not (pulpCanSpend (50, 62, "fixed", 50)) and pulpCanPush (50, 62, "skill") and pulpCanPush (50, 62, "pushonly") and not (pulpCanPush (50, 62, "luckonly")) and not (pulpCanPush (50, 62, "combat"))
+}
+
+pulpCharacteristic (base) = custom
+{
+    Value = integer { description = "Characteristic out of 100. Roll d100 at or under it; half is a hard and a fifth an extreme success." default = base  valuedice = pulpDice (pulpHero, "skill") }
+    Half = Value / 2
+    Fifth = Value / 5
+}
+
+pulpSkill (base) = custom
+{
+    Value = integer { description = "Skill out of 100. Roll d100 at or under it; half is a hard and a fifth an extreme success." default = base  valuedice = pulpDice (pulpHero, "skill") }
+    Half = Value / 2
+    Fifth = Value / 5
+    Improve = bool { description = "Tick after a success made without spending Luck. At the end of the session, try to improve the skill." default = false  editable = live }
+}
+
+pulpDefenceSkill (base) = custom
+{
+    Value = integer { description = "Skill out of 100. Roll d100 at or under it; half is a hard and a fifth an extreme success." default = base  valuedice = pulpDice (pulpHero, "skill")  defend = true }
+    Half = Value / 2
+    Fifth = Value / 5
+    Improve = bool { description = "Tick after a success made without spending Luck. At the end of the session, try to improve the skill." default = false  editable = live }
+}
+
+pulpNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+pulpWound (amount, armour) = max (0, amount - pulpNumber (armour))
+
+pulpStrSiz (char) = char.Characteristics.STR.Value + char.Characteristics.SIZ.Value
+
+pulpDamageBonus (total) =
+    if total < 65 then "-2"
+    else if total < 85 then "-1"
+    else if total < 125 then "None"
+    else if total < 165 then "+1d4"
+    else if total < 205 then "+1d6"
+    else if total < 285 then "+2d6"
+    else "+3d6"
+
+pulpHalfDamageBonus (total) =
+    if total < 85 then "-1"
+    else if total < 125 then "None"
+    else if total < 165 then "+1d2"
+    else if total < 205 then "+1d3"
+    else if total < 285 then "+1d6"
+    else "+1d6+1d3"
+
+pulpThrownDamage (damage, total) =
+    if pulpHalfDamageBonus (total) == "None" then damage
+    else damage + " " + pulpHalfDamageBonus (total) + " (half DB)"
+
+pulpMeleeDamage (damage, total) =
+    if pulpDamageBonus (total) == "None" then damage
+    else damage + " " + pulpDamageBonus (total)
+
+pulpBuild (total) =
+    if total < 65 then -2
+    else if total < 85 then -1
+    else if total < 125 then 0
+    else if total < 165 then 1
+    else if total < 205 then 2
+    else if total < 285 then 3
+    else 4
+
+pulpMove (str, dex, siz) =
+    if dex < siz and str < siz then 7
+    else if dex > siz and str > siz then 9
+    else 8
+
+pulpHitPoints (con, siz, rule) = if rule == "Low pulp" then (con + siz) / 10 else (con + siz) / 5
+
+'Damage bonus build move and hit points follow the tables' = test
+{
+    holds = pulpDamageBonus (64) == "-2" and pulpDamageBonus (100) == "None" and pulpDamageBonus (130) == "+1d4" and pulpBuild (170) == 2 and pulpMove (60, 70, 50) == 9 and pulpMove (40, 30, 50) == 7 and pulpMove (60, 30, 50) == 8 and pulpHitPoints (60, 70, "Pulp heroes") == 26 and pulpHitPoints (60, 70, "Low pulp") == 13 and pulpMeleeDamage ("1d3", 100) == "1d3" and pulpThrownDamage ("1d6", 130) == "1d6 +1d2 (half DB)"
+}
+
+'A fresh hero has doubled hit points and pulp derived values' = test
+{
+    given = { Characteristics = { CON = { Value = 60 }  SIZ = { Value = 70 }  STR = { Value = 65 } } }
+    holds = pulpHero.Status.'Hit Points'.Max == 26 and pulpHero.Status.'Hit Points'.Current == 26 and pulpHero.Combat.'Damage Bonus' == "+1d4" and pulpHero.Combat.Build == 1 and pulpHero.Status.'Magic Points'.Max == 10 and pulpHero.Status.Sanity.Max == 99
+}
+
+pulpNoSkill = { Value = 0 }
+
+pulpSkillValue (char, name) = valueOr (valueOr (char.Skills, name, pulpNoSkill), "Value", 0)
+
+pulpHasTalent (char, name) = any ((t)->toLower (t.Name) == toLower (name), char.'Pulp Talents')
+
+pulpHealRate (char) = if pulpHasTalent (char, "Quick Healer") then 3 else 2
+
+pulpWeaponSkill (weapon) = valueOr (weapon.data.pulpWeaponStats.Stats, "Skill", "Fighting Brawl")
+
+pulpWeaponDamage (weapon) = valueOr (weapon.data.pulpWeaponStats.Stats, "Damage", "")
+
+pulpWeaponRange (weapon) = pulpNumber (valueOr (weapon.data.pulpWeaponStats.Stats, "Range", ""))
+
+pulpWeaponAttack (name, target, damage, kind, distance) = custom
+{
+    Name = name
+    Skill = integer
+    {
+        value = target
+        valuedice = pulpDice (pulpHero, "combat")
+        action = kind
+        reach = 2
+        range = distance
+    }
+    Damage = string { value = damage }
+}
+
+pulpAttackFor (char, weapon) =
+    if pulpWeaponSkill (weapon) == "Throw" then
+        pulpWeaponAttack (weapon.Name, pulpSkillValue (char, "Throw"), pulpThrownDamage (pulpWeaponDamage (weapon), pulpStrSiz (char)), "ranged", if pulpWeaponRange (weapon) > 0 then pulpWeaponRange (weapon) else char.Characteristics.STR.Value / 5)
+    else if pulpWeaponSkill (weapon) == "Fighting Brawl" then
+        pulpWeaponAttack (weapon.Name, pulpSkillValue (char, "Fighting Brawl"), pulpMeleeDamage (pulpWeaponDamage (weapon), pulpStrSiz (char)), "melee", 0)
+    else
+        pulpWeaponAttack (weapon.Name, pulpSkillValue (char, pulpWeaponSkill (weapon)), pulpWeaponDamage (weapon), "ranged", pulpWeaponRange (weapon))
+
+pulpRecoveryGain (check, luck, big, small, lucky) =
+    (if check > luck then sum (big) + 10 else sum (small) + 5) + sum (lucky)
+
+pulpRecoveryText (check, luck, gain) =
+    toString (check) + (if check > luck then " over " else " not over ") + "Luck " + toString (luck) + ": recover " + toString (gain) + " Luck"
+
+pulpLuckGain (luck, gain) = changes
+{
+    (root.Status.Luck.Current) = min (99, luck + gain)
+}
+
+pulpRecoveryResult (check, luck, gain) =
+{
+    Text = pulpRecoveryText (check, luck, gain)
+    Value = gain
+    Outcome = if check > luck then "Success" else ""
+    Push = ([dice { number = 0  sides = 10  label = "Luck" }], ((baseline, throws)->{ Text = "Luck is now " + toString (min (99, luck + gain))  Value = min (99, luck + gain) }))
+    PushLabel = "Add " + toString (gain) + " Luck"
+    PushSets = pulpLuckGain (luck, gain)
+}
+
+pulpLuckRecovery (char) = ([dice { number = 1  sides = 100  label = "Check" }, dice { number = 2  sides = 10  label = "If over: 2d10+10" }, dice { number = 1  sides = 10  label = "If not: 1d10+5" }, dice { number = if pulpHasTalent (char, "Lucky") then 1 else 0  sides = 10  label = "Lucky" }],
+    ((baseline, throws)->pulpRecoveryResult (first (first (throws).rolls), char.Status.Luck.Current, pulpRecoveryGain (first (first (throws).rolls), char.Status.Luck.Current, item (1, throws).rolls, item (2, throws).rolls, item (3, throws).rolls))))
+
+'Spending Luck and recovering it change current Luck' = test
+{
+    given = { Status = { Luck = { Current = 45 } } }
+    holds = (after (pulpLuckSets (45, 12))).Status.Luck.Current == 33 and (after (pulpLuckGain (90, 17))).Status.Luck.Current == 99 and (after (pulpScratchSets (45, 10, 20, 6))).Status.'Hit Points'.Current == 16 and (after (pulpScratchSets (45, 18, 20, 6))).Status.'Hit Points'.Current == 20 and (after (pulpDeathSets (0, 20, 5))).Status.Luck.Current == 0 and not ((after (pulpDeathSets (0, 20, 5))).Status.'Hit Points'.Dying)
+}
+
+'Luck recovery gives 2d10 plus 10 over Luck and 1d10 plus 5 otherwise' = test
+{
+    holds = pulpRecoveryGain (80, 45, [3, 4], [6], []) == 17 and pulpRecoveryGain (30, 45, [3, 4], [6], []) == 11 and pulpRecoveryGain (30, 45, [3, 4], [6], [5]) == 16
+}
+
+pulpScratchSets (luck, current, maxHp, healed) = changes
+{
+    (root.Status.Luck.Current) = luck - 20
+    (root.Status.'Hit Points'.Current) = min (maxHp, current + healed)
+}
+
+pulpScratchResult (char, healed) =
+{
+    Text = if char.Status.Luck.Current >= 20 then "Heal " + toString (healed) + " for 20 Luck" else "Needs 20 Luck, has " + toString (char.Status.Luck.Current)
+    Value = healed
+    Push = if char.Status.Luck.Current >= 20 then ([dice { number = 0  sides = 6  label = "Luck" }], ((baseline, throws)->{ Text = "Only a scratch: healed " + toString (healed)  Value = healed  Outcome = "Success" })) else 0
+    PushLabel = "Spend 20 Luck"
+    PushSets = if char.Status.Luck.Current >= 20 then pulpScratchSets (char.Status.Luck.Current, char.Status.'Hit Points'.Current, char.Status.'Hit Points'.Max, healed) else []
+}
+
+pulpScratch (char) = ([dice { number = 1  sides = 6  label = "Healed" }], ((baseline, throws)->pulpScratchResult (char, first (first (throws).rolls))))
+
+pulpDeathSets (current, maxHp, healed) = changes
+{
+    (root.Status.Luck.Current) = 0
+    (root.Status.'Hit Points'.Current) = min (maxHp, current + healed)
+    (root.Status.'Hit Points'.Dying) = false
+    (root.Status.'Hit Points'.Dead) = false
+}
+
+pulpDeathResult (char, healed) =
+{
+    Text = if char.Status.Luck.Current >= 30 then "Spend all " + toString (char.Status.Luck.Current) + " Luck: survive with " + toString (healed) + " hit points back" else "Needs 30 Luck, has " + toString (char.Status.Luck.Current)
+    Value = healed
+    Push = if char.Status.Luck.Current >= 30 then ([dice { number = 0  sides = 6  label = "Luck" }], ((baseline, throws)->{ Text = "Cheated death: " + toString (healed) + " hit points back"  Value = healed  Outcome = "Success" })) else 0
+    PushLabel = "Spend all Luck"
+    PushSets = if char.Status.Luck.Current >= 30 then pulpDeathSets (char.Status.'Hit Points'.Current, char.Status.'Hit Points'.Max, healed) else []
+}
+
+pulpCheatDeath (char) = ([dice { number = 1  sides = 6  label = "Healed" }], ((baseline, throws)->pulpDeathResult (char, first (first (throws).rolls) + 1)))
+
+pulpHeroDamage (char, hurt) = changes
+{
+    (root.Status.'Hit Points'.Current) = max (0, char.Status.'Hit Points'.Current - hurt)
+    (root.Status.'Hit Points'.Dead) = char.Status.'Hit Points'.Dead or hurt >= char.Status.'Hit Points'.Max
+    (root.Status.'Hit Points'.Dying) = char.Status.'Hit Points'.Dying or (hurt * 2 >= char.Status.'Hit Points'.Max and char.Status.'Hit Points'.Current - hurt <= 0)
+    (root.Status.'Hit Points'.Unconscious) = char.Status.'Hit Points'.Unconscious or char.Status.'Hit Points'.Current - hurt <= 0
+}
+
+pulpRest (char) = changes
+{
+    (root.Status.'Hit Points'.Current) = if char.Status.'Hit Points'.Dying or char.Status.'Hit Points'.Dead then char.Status.'Hit Points'.Current else min (char.Status.'Hit Points'.Max, char.Status.'Hit Points'.Current + pulpHealRate (char))
+    (root.Status.'Magic Points'.Current) = char.Status.'Magic Points'.Max
+}
+
+pulpNameSetting = nameSetting
+{
+    name = "Pulp horror"
+    characters = [generator { library = "Pulp adventure" variant = "Explorer" }, generator { library = "Pulp adventure" variant = "Adventuress" }, generator { library = "Cosmic horror" variant = "Man" }, generator { library = "Cosmic horror" variant = "Woman" }]
+    creatures = [generator { library = "Pulp adventure" variant = "Villain" }, generator { library = "Cosmic horror" variant = "Entity" }]
+    Location = [generator { library = "Cosmic horror" variant = "Town" }, generator { library = "Pulp adventure" variant = "Lost place" }, generator { library = "Cosmic horror" variant = "Cult" }]
+    Vehicles = generator { library = "Pulp adventure" variant = "Airship" }
+    'Other items' = generator { library = "Cosmic horror" variant = "Tome" }
+}
+
+pulpArchetypes = ["Adventurer", "Beefcake", "Bon Vivant", "Cold Blooded", "Dreamer", "Egghead", "Explorer", "Femme Fatale", "Grease Monkey", "Hard Boiled", "Harlequin", "Hunter", "Mystic", "Outsider", "Rogue", "Scholar", "Seeker", "Sidekick", "Steadfast", "Swashbuckler", "Thrill Seeker", "Two Fisted", "Other"]
+
+pulpHero = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Status, Combat, Attacks, Skills.Dodge, 'Pulp Talents']
+        takeDamage = pulpHeroDamage (pulpHero, amount)
+    }
+    Hero = table
+    {
+        tableLayout = layout { columns = 2 }
+        Player = string {}
+        Archetype = string { description = "The pulp archetype: the kind of hero, with a core characteristic, 100 bonus skill points and talents." keys = pulpArchetypes }
+        'Core Characteristic' = string { description = "The archetype's core characteristic, rolled as 1D6+13 times 5." keys = ["STR", "CON", "SIZ", "DEX", "APP", "INT", "POW", "EDU"] }
+        Occupation = string {}
+        Age = integer { description = "Any age from 15 to 90. Pulp heroes take no age modifiers." default = 25 }
+        Pronoun = string {}
+        Residence = string {}
+        Birthplace = string {}
+    }
+
+    Characteristics = table
+    {
+        description = "The eight characteristics that describe body, mind and social standing."
+        tableLayout = layout { columns = 4 }
+        STR = pulpCharacteristic (50)
+        CON = pulpCharacteristic (50)
+        SIZ = pulpCharacteristic (50)
+        DEX = pulpCharacteristic (50)
+        APP = pulpCharacteristic (50)
+        INT = pulpCharacteristic (50)
+        POW = pulpCharacteristic (50)
+        EDU = pulpCharacteristic (50)
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Hit Points' = table
+        {
+            description = "Pulp heroes have (CON + SIZ) / 5 hit points, twice an investigator's. Heroes have no major wounds."
+            Max = integer { value = pulpHitPoints (Characteristics.CON.Value, Characteristics.SIZ.Value, campaignRule ("Hit points"))  editable = none }
+            Current = integer { description = "Current hit points. At 0 you fall unconscious; with a wound of half your hit points or more you are dying." default = Max  editable = live }
+            Dying = bool { description = "Make a CON roll every round until First Aid stabilises you, or spend all your Luck (30 or more) to cheat death." default = false  editable = live  indicator = "#d64545" }
+            Unconscious = bool { default = false  editable = live  indicator = "#555555" }
+            Dead = bool { description = "A single wound of your maximum hit points or more kills outright." default = false  editable = live  indicator = "#d64545" }
+            'Day of rest' = button
+            {
+                description = "A wounded hero heals 2 hit points a day (3 with Quick Healer). Magic points come back in full."
+                editable = live
+                onClick = pulpRest (pulpHero)
+            }
+        }
+        Sanity = table
+        {
+            description = "Sanity points. Losing your grip on reality leads to madness."
+            Start = integer { description = "Starting Sanity, equal to POW." value = Characteristics.POW.Value  editable = none }
+            Max = integer { description = "Highest Sanity you can have: 99 minus Cthulhu Mythos." value = 99 - pulpSkillValue (pulpHero, "Cthulhu Mythos")  editable = none }
+            Current = integer { description = "Current Sanity. Roll under it for sanity checks; Luck can't change the roll, but can halve the loss." default = Start  editable = live  valuedice = pulpDice (pulpHero, "fixed") }
+            'Temporary Insanity' = bool { description = "Losing 5 or more Sanity at once can bring a short bout of madness." default = false  editable = live  indicator = "#8e5cc4" }
+            'Indefinite Insanity' = bool { description = "Losing a fifth of your Sanity in a day brings lasting madness." default = false  editable = live  indicator = "#8e5cc4" }
+        }
+        Luck = table
+        {
+            description = "Luck points. Spend them point for point after a roll, to stay up, shrug off wounds or cheat death."
+            Current = integer { description = "Current Luck, up to 99. Roll under it for chance; Luck rolls can't be bought with Luck." default = 50  maxvalue = 99  editable = live  valuedice = pulpDice (pulpHero, "fixed") }
+            Recovery = integer { description = "At the start of each session roll d100: over your Luck recovers 2D10+10, otherwise 1D10+5 (Lucky adds 1D10)." value = Current  valuedice = pulpLuckRecovery (pulpHero)  render = "Recover"  editable = none }
+            'Only a Scratch' = integer { description = "Spend 20 Luck to heal 1D6 hit points." value = 20  valuedice = pulpScratch (pulpHero)  render = "20 Luck"  editable = none }
+            'Cheat Death' = integer { description = "Facing certain death, spend all your Luck (at least 30) to survive with 1D6+1 hit points back." value = 30  valuedice = pulpCheatDeath (pulpHero)  render = "All Luck"  editable = none }
+        }
+        'Magic Points' = table
+        {
+            description = "Magic points, from POW, spent on spells and psychic powers."
+            Max = integer { value = Characteristics.POW.Value / 5  editable = none }
+            Current = integer { default = Max  editable = live }
+        }
+    }
+
+    Skills = table
+    {
+        description = "The skills, with starting values. Roll d100 at or under the value."
+        tableLayout = layout { columns = 4  size = wide }
+        Accounting = pulpSkill (5)
+        Anthropology = pulpSkill (1)
+        Appraise = pulpSkill (5)
+        Archaeology = pulpSkill (1)
+        'Art and Craft' = pulpSkill (5)
+        Charm = pulpSkill (15)
+        Climb = pulpSkill (20)
+        'Credit Rating' = pulpSkill (0)
+        'Cthulhu Mythos' = pulpSkill (0)
+        Disguise = pulpSkill (5)
+        Dodge = pulpDefenceSkill (Characteristics.DEX.Value / 2)
+        'Drive Auto' = pulpSkill (20)
+        'Elec Repair' = pulpSkill (10)
+        'Fast Talk' = pulpSkill (5)
+        'Fighting Brawl' = pulpDefenceSkill (25)
+        'Firearms Handgun' = pulpSkill (20)
+        'Firearms Rifle Shotgun' = pulpSkill (25)
+        'First Aid' = pulpSkill (30)
+        History = pulpSkill (5)
+        Intimidate = pulpSkill (15)
+        Jump = pulpSkill (20)
+        'Language Other' = pulpSkill (1)
+        'Language Own' = pulpSkill (Characteristics.EDU.Value)
+        Law = pulpSkill (5)
+        'Library Use' = pulpSkill (20)
+        Listen = pulpSkill (20)
+        Locksmith = pulpSkill (1)
+        'Mech Repair' = pulpSkill (10)
+        Medicine = pulpSkill (1)
+        'Natural World' = pulpSkill (10)
+        Navigate = pulpSkill (10)
+        Occult = pulpSkill (5)
+        'Operate Heavy Machinery' = pulpSkill (1)
+        Persuade = pulpSkill (10)
+        Pilot = pulpSkill (1)
+        Psychoanalysis = pulpSkill (1)
+        Psychology = pulpSkill (10)
+        Ride = pulpSkill (5)
+        Science = pulpSkill (1)
+        'Sleight of Hand' = pulpSkill (10)
+        'Spot Hidden' = pulpSkill (25)
+        Stealth = pulpSkill (20)
+        Survival = pulpSkill (10)
+        Swim = pulpSkill (20)
+        Throw = pulpSkill (20)
+        Track = pulpSkill (10)
+    }
+
+    'Other Skills' = keyvalues
+    {
+        description = "Extra skills such as a second language, a science, Animal Handling, Diving or a psychic power (Clairvoyance, Divination, Medium, Psychometry, Telekinesis start at 0)."
+        singular = "Skill"
+        editablekeys = character
+        keys = []
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Value = integer { default = 1  valuedice = pulpDice (pulpHero, "skill") }
+            Improve = bool { description = "Tick after a success made without spending Luck. At the end of the session, try to improve the skill." default = false  editable = live }
+        }
+    }
+
+    'Pulp Talents' = list
+    {
+        description = "Two talents for a pulp hero (one for low pulp, three for high). Many cost Luck to use."
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        source = concat ([pulpWeaponAttack ("Unarmed", pulpSkillValue (pulpHero, "Fighting Brawl"), pulpMeleeDamage ("1d3", pulpStrSiz (pulpHero)), "melee", 0)], map ((weapon)->pulpAttackFor (pulpHero, weapon), pulpHero.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = pulpWeaponAttack
+    }
+
+    Combat = table
+    {
+        'Damage Bonus' = string { description = "Extra damage added to melee and thrown attacks, from STR and SIZ." value = pulpDamageBonus (pulpStrSiz (pulpHero))  editable = none }
+        Build = integer { description = "Size and strength class, used for combat maneuvers." value = pulpBuild (pulpStrSiz (pulpHero))  editable = none }
+        Move = integer { description = "Movement rate, from STR, DEX and SIZ compared. Pulp heroes take no age penalty." value = pulpMove (Characteristics.STR.Value, Characteristics.DEX.Value, Characteristics.SIZ.Value)  editable = none }
+        Initiative = integer { description = "Acting order in combat: highest DEX acts first; a readied firearm adds 50." value = Characteristics.DEX.Value  valuedice = ([1d1], ((baseline, throws)->baseline))  editable = none }
+        Dice = selector
+        {
+            description = "Bonus or penalty dice for the next roll. Keep the best or worst tens die."
+            options = ["Two penalty", "Penalty", "Normal", "Bonus", "Two bonus"]
+            labels = ["2 pen", "Pen", "Normal", "Bonus", "2 bon"]
+            colors = ["red", "red", "white", "green", "green"]
+            hold = ["", "Ctrl", "", "Shift", ""]
+            default = "Normal"
+            editable = live
+            save = nosave
+        }
+        'After a Failure' = selector
+        {
+            description = "What a failed skill roll offers: spending Luck point for point to succeed when you have enough, or pushing the roll."
+            options = ["Spend Luck", "Push"]
+            labels = ["Luck", "Push"]
+            colors = ["green", "red"]
+            default = "Spend Luck"
+            editable = live
+            save = nosave
+        }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    'Gear and Possessions' = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Backstory = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Personal Description' = string { multiline = true }
+        'Ideology and Beliefs' = string { multiline = true }
+        'Significant People' = string { multiline = true }
+        'Meaningful Locations' = string { multiline = true }
+        'Treasured Possessions' = string { multiline = true }
+        Traits = string { multiline = true }
+        'Key Connection' = string { description = "The one backstory entry that matters most: time with it restores Sanity." multiline = true }
+        'Injuries and Scars' = string { multiline = true }
+        'Phobias and Manias' = string { multiline = true }
+        'Arcane Tomes and Spells' = string { multiline = true }
+        'Encounters with Strange Entities' = string { multiline = true }
+    }
+
+    Wealth = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Spending Level' = string { description = "What the hero can spend day to day, from Credit Rating." }
+        Cash = string {}
+        Assets = string { multiline = true }
+    }
+}
+
+'A wound of maximum hit points kills and half or more to zero leaves the hero dying' = test
+{
+    given = { Characteristics = { CON = { Value = 50 }  SIZ = { Value = 50 } }  Status = { 'Hit Points' = { Current = 8 } } }
+    holds = (after (pulpHeroDamage (pulpHero, 20))).Status.'Hit Points'.Dead and (after (pulpHeroDamage (pulpHero, 10))).Status.'Hit Points'.Dying and (after (pulpHeroDamage (pulpHero, 10))).Status.'Hit Points'.Unconscious and not ((after (pulpHeroDamage (pulpHero, 10))).Status.'Hit Points'.Dead) and (after (pulpHeroDamage (pulpHero, 8))).Status.'Hit Points'.Unconscious and not ((after (pulpHeroDamage (pulpHero, 8))).Status.'Hit Points'.Dying) and (after (pulpHeroDamage (pulpHero, 3))).Status.'Hit Points'.Current == 5 and not ((after (pulpHeroDamage (pulpHero, 3))).Status.'Hit Points'.Unconscious)
+}
+
+'A day of rest heals two hit points and refills magic points but not a dying hero' = test
+{
+    given = { Status = { 'Hit Points' = { Current = 10 }  'Magic Points' = { Current = 2 } } }
+    holds = (after (pulpRest (pulpHero))).Status.'Hit Points'.Current == 12 and (after (pulpRest (pulpHero))).Status.'Magic Points'.Current == 10
+}
+
+'A dying hero does not heal by resting' = test
+{
+    given = { Status = { 'Hit Points' = { Current = 0  Dying = true } } }
+    holds = (after (pulpRest (pulpHero))).Status.'Hit Points'.Current == 0
+}
+
+'Quick Healer heals three a day' = test
+{
+    holds = pulpHealRate (pulpHero with { 'Pulp Talents' = [{ Name = "Quick Healer" }] }) == 3 and pulpHealRate (pulpHero) == 2
+}
+
+pulpVillain = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, 'Natural Attacks']
+        takeDamage = changes
+        {
+            (root.Stats.'Current HP') = max (0, Stats.'Current HP' - pulpWound (amount, Stats.Armour))
+            (root.Stats.Dying) = Stats.Dying or Stats.'Current HP' - pulpWound (amount, Stats.Armour) <= 0
+        }
+    }
+    Characteristics = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        STR = integer { description = "Strength out of 100." default = 50  valuedice = pulpD100 }
+        CON = integer { description = "Constitution out of 100." default = 50  valuedice = pulpD100 }
+        SIZ = integer { description = "Size out of 100." default = 50  valuedice = pulpD100 }
+        DEX = integer { description = "Dexterity out of 100. Highest DEX acts first." default = 50  valuedice = pulpD100 }
+        INT = integer { description = "Intelligence out of 100." default = 50  valuedice = pulpD100 }
+        POW = integer { description = "Power: willpower and magic, out of 100." default = 50  valuedice = pulpD100 }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Hit Points' = integer { description = "Hit points when unhurt. Henchmen and monsters use the normal (CON + SIZ) / 10." default = 10 }
+        'Current HP' = integer { description = "Current hit points." default = 10  editable = live }
+        'Damage Bonus' = string {}
+        Build = integer { default = 0 }
+        Move = integer { default = 8 }
+        'Magic Points' = integer { description = "Magic points for spells and powers." default = 10 }
+        Luck = integer { description = "Major villains may have Luck to spend like heroes." default = 0  editable = live }
+        'Attacks per Round' = integer { default = 1 }
+        Armour = string {}
+        'Sanity Loss' = string { description = "Sanity lost on seeing the creature: on a success, and on a failure." }
+        Fighting = integer { description = "Fighting skill for the villain's attacks." default = 40  valuedice = pulpD100  defend = true }
+        Dodge = integer { description = "Skill for dodging attacks." default = 25  valuedice = pulpD100  defend = true }
+        Initiative = integer { value = Characteristics.DEX  valuedice = ([1d1], ((baseline, throws)->baseline))  editable = none }
+        Dying = bool { default = false  editable = live  indicator = "#d64545" }
+    }
+    'Natural Attacks' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Skill = integer { default = 40  valuedice = pulpD100  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range }
+            Damage = string {}
+            Range = integer { description = "Yards for a firearm or thrown attack; 0 for melee." default = 0 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Spells and Powers' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+'A villain loses damage less armour and is dying at zero' = test
+{
+    sheet = "creatures"
+    given = { Stats = { 'Current HP' = 10  Armour = "2 leather" } }
+    holds = pulpWound (7, "2 leather") == 5 and pulpWound (1, "2 leather") == 0 and pulpVillain.Stats.'Current HP' == 10
+}
+
+pulpVehicleLoss (amount, armour) = pulpWound (amount, armour) / 10
+
+pulpVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/pulpcthulhu/vehicle-entity.svg"
+        important = [Vehicle]
+        takeDamage = changes
+        {
+            (root.Vehicle.'Current Build') = max (0, Vehicle.'Current Build' - pulpVehicleLoss (amount, Vehicle.Armour))
+        }
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { keys = ["Car", "Truck", "Motorcycle", "Aeroplane", "Boat", "Airship", "Other"] }
+        MOV = integer { description = "Movement rate in a chase." default = 13 }
+        Build = integer { description = "Size and toughness. Each full 10 points of damage after armour takes 1 Build off." default = 5 }
+        'Current Build' = integer { description = "Build left. At 0 the vehicle is wrecked." default = Build  editable = live }
+        Armour = string { description = "Armour for the people inside." }
+        Passengers = string {}
+        Wrecked = string { value = if 'Current Build' <= 0 then "Wrecked" else ""  visible = none  editable = none  indicator = "#d64545" }
+        Notes = string { multiline = true }
+    }
+}
+
+'A vehicle loses a point of Build for each full ten damage' = test
+{
+    sheet = "Vehicles"
+    holds = pulpVehicleLoss (25, "") == 2 and pulpVehicleLoss (12, "3") == 0 and pulpVehicle.Vehicle.'Current Build' == 5
+}
+
+pulpWeaponStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/gun.svg"  sortedBy = sort { prefix = "" sort = Stats.Skill }  filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }] }
+    Stats = table
+    {
+        Skill = string { keys = ["Fighting Brawl", "Firearms Handgun", "Firearms Rifle Shotgun", "Throw"] }
+        Damage = string {}
+        Range = string {}
+        Uses = string {}
+        'Bullets in Gun' = string {}
+        Malfunction = string {}
+        Cost = string {}
+    }
+}
+
+pulpGearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg"  sortedBy = sort { prefix = "" sort = Stats.Cost } }
+    Stats = table
+    {
+        Cost = string {}
+    }
+}
+
+pulpTalentStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/talent.svg"  sortedBy = sort { prefix = "" sort = Stats.Category }  filters = [filter { name = "Category" prefix = "" filter = Stats.Category }] }
+    Stats = table
+    {
+        Category = string { keys = ["Physical", "Mental", "Combat", "Miscellaneous", "Insane"] }
+        'Luck Cost' = string { description = "Luck spent to use the talent, if any." }
+    }
+}
+
+pulpGadgetStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/artifact.svg"  sortedBy = sort { prefix = "" sort = Stats.Skill }  filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }] }
+    Stats = table
+    {
+        Skill = string { description = "The skill rolled to use it." }
+        'Magic Points' = string { description = "Magic points it costs to use, if any." }
+        Malfunction = string {}
+    }
+}
+
+pulpTomeStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/book.svg"  sortedBy = sort { prefix = "" sort = Stats.Language }  filters = [filter { name = "Language" prefix = "" filter = Stats.Language }] }
+    Stats = table
+    {
+        Language = string {}
+        'Sanity Loss' = string {}
+        'Mythos Rating' = string {}
+        'Cthulhu Mythos' = string {}
+        'Study Weeks' = string {}
+        Spells = string { multiline = true }
+    }
+}
+
+pulpSpellStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/spell.svg"  sortedBy = sort { prefix = "" sort = Stats.Cost } }
+    Stats = table
+    {
+        Cost = string {}
+        'Casting Time' = string {}
+        'Deeper Version' = string { multiline = true }
+    }
+}
+
+PulpCthulhu = system
+{
+    lowRollsAreLucky = [100]
+    hints = [
+        hint
+        {
+            title = "Heroes"
+            topic = "Getting started"
+            text = ["Pulp heroes are bigger than life: pick an archetype, roll its core characteristic as 1D6+13 times 5, and take two pulp talents. The 1930s are the usual era.", "The gamemaster picks pulp or low pulp hit points in the campaign settings."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Rolls are d100 at or under the skill. Half is a Hard success, a fifth Extreme. Use the Dice slider for bonus and penalty dice.", "After a failure the roll offers to spend Luck point for point, or to push it when After a Failure is set to Push. Combat rolls can spend Luck but not push; Sanity and Luck rolls can do neither."]
+        },
+        hint
+        {
+            title = "Luck"
+            topic = "Play"
+            text = ["Luck pays for success, shrugs off wounds (Only a Scratch: 20 Luck for 1D6 hit points) and cheats death (all Luck, at least 30). Roll Recovery at the start of each session."]
+        },
+        hint
+        {
+            title = "DEX order"
+            topic = "Initiative"
+            text = ["Combat goes in DEX order; a readied firearm adds 50. Players roll the Initiative field to put their DEX in the list."]
+        },
+        hint
+        {
+            title = "Wounds"
+            topic = "Combat"
+            text = ["Heroes have no major wounds. A wound of their maximum hit points kills outright; a wound of half or more that takes them to 0 leaves them dying."]
+        }
+    ]
+    campaignRules = [
+        campaignRule
+        {
+            name = "Hit points"
+            text = "How tough the heroes are."
+            options = [
+                { name = "Pulp heroes"  text = "(CON + SIZ) / 5: twice an investigator's hit points." },
+                { name = "Low pulp"  text = "(CON + SIZ) / 10, as in Call of Cthulhu, for a grittier game." } ]
+        }
+    ]
+    distanceUnit = "yd"
+    characters = pulpHero
+    creatures = pulpVillain
+    Vehicles = pulpVehicle
+    entityTypeNames = [entityTypeName ("Character", "Hero", "Heroes"), entityTypeName ("Creature", "Villain", "Villains and Monsters")]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/pulpcthulhu/vehicle-entity.svg", [])]
+    Weapons = pulpWeaponStats
+    Gear = pulpGearStats
+    Talents = pulpTalentStats
+    Gadgets = pulpGadgetStats
+    Tomes = pulpTomeStats
+    Spells = pulpSpellStats
+    secondaryTypes = ["Weapons", "Gear", "Talents", "Spells"]
+    itemTypes = ["Weapons", "Gear"]
+    otherLibararyTypes = ["Tomes", "Gadgets"]
+    description = "Pulp Cthulhu: two-fisted heroes against the Mythos in the 1930s"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d100, 1d10, 1d6, 1d4, 1d3]
+    cssFiles = ["/systems/pulpcthulhu/pulpcthulhu.css"]
+    libraries = ["/systems/names/pulp.json", "/systems/names/cosmic.json", "/systems/tables/modern.json"]
+    nameSettings = [pulpNameSetting, cosmicHorrorNameSetting]
+}
