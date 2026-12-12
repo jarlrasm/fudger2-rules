@@ -1,0 +1,228 @@
+#include "/systems/common.frules"
+
+dreadChance (pulled) = min (95, max (1, (pulled - 15) * 2))
+
+dreadStep (pulled, acc, roll) =
+{
+    Index = acc.Index + 1
+    Fell = if acc.Fell == 0 and roll <= dreadChance (pulled + acc.Index) then acc.Index + 1 else acc.Fell
+}
+
+dreadStart = { Index = 0  Fell = 0 }
+
+dreadFellAt (pulled, rolls) =
+    let last = fold (dreadStart, (acc, roll)->dreadStep (pulled, acc, roll), rolls)
+    in last.Fell
+
+dreadPulls (n) = pluralOf (n, "pull", "pulls")
+
+dreadResult (pulled, known, rolls) =
+    let pullCount = count (rolls)
+        fell = dreadFellAt (pulled, rolls)
+        start = if known then toString (pulled) + " blocks out, " else "blocks out not given, counted from a fresh tower, "
+        odds = start + "chance of a fall " + toString (dreadChance (pulled)) + "% on the next pull"
+    in
+    if pullCount == 0 then
+        { Text = "No pull: you refuse to pull and your character fails, but stays in the game." Outcome = "Failure" }
+    else if fell > 0 then
+        { Text = "The tower falls on pull " + toString (fell) + " of " + toString (pullCount) + " (" + odds + "). Your character is removed from the game. Rebuild the tower." Outcome = "Failure: the tower falls"  Value = fell }
+    else
+        { Text = dreadPulls (pullCount) + " made and the tower stands (" + odds + "): you succeed. " + toString (pulled + pullCount) + " blocks are now out." Outcome = "Success"  Value = pullCount }
+
+dreadDice (pullsAsked) = [dice { number = max (0, min (5, pullsAsked))  sides = 100  label = "Pulls" }]
+
+dreadAskedPull (pullsAsked) = ask ("Blocks already out of the tower", (dreadDice (pullsAsked), ((baseline, throws)->dreadResult (asked, answered, first (throws).rolls))))
+
+dreadPullRoll = ask ("Pulls the host asks for", 1, (n)->dreadAskedPull (n))
+
+dreadTowerPull (pulled) = ask ("Pulls the host asks for", 1, (n)->(dreadDice (n), ((baseline, throws)->dreadResult (pulled, true, first (throws).rolls))))
+
+'The chance of a fall rises with every block out' = test
+{
+    holds = dreadChance (0) == 1 and dreadChance (15) == 1 and dreadChance (16) == 2 and dreadChance (20) == 10 and dreadChance (30) == 30 and dreadChance (80) == 95
+}
+
+'A pull at or under the chance topples the tower' = test
+{
+    holds = dreadResult (20, true, [50]).Outcome == "Success" and dreadResult (20, true, [10]).Outcome == "Failure: the tower falls" and dreadResult (20, true, [11]).Outcome == "Success"
+}
+
+'Several pulls each count one more block out' = test
+{
+    holds = dreadFellAt (20, [50, 12, 5]) == 2 and dreadFellAt (20, [50, 13, 14]) == 3 and dreadFellAt (20, [50, 13, 15]) == 0 and dreadResult (20, true, [50, 13, 15]).Value == 3
+}
+
+'No pull means failing but staying in' = test
+{
+    holds = dreadResult (20, true, []).Outcome == "Failure"
+}
+
+dreadState (removed) = if removed then "Removed" else ""
+
+dreadPulled (char) = changes
+{
+    (root.Status.'Pulls made') = char.Status.'Pulls made' + 1
+}
+
+dreadRemove (char) = changes
+{
+    (root.Status.Removed) = true
+}
+
+'A pull counts on the sheet and a fall removes the character' = test
+{
+    given = { Status = { 'Pulls made' = 2 } }
+    holds = (after (dreadPulled (characterTable))).Status.'Pulls made' == 3 and (after (dreadRemove (characterTable))).Status.State == "Removed" and characterTable.Status.State == ""
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Status] }
+
+    Character = table
+    {
+        description = "The host hands you a questionnaire for one character in the story. Your answers are your character: there are no numbers."
+        tableLayout = layout { columns = 2  size = wide }
+        Role = string { description = "The title at the top of your questionnaire, such as The Ranger or The Deputy. Your name comes from your answers." default = "" }
+        Story = string { description = "The story or scenario the host is running." default = "" }
+    }
+
+    Questionnaire = list
+    {
+        description = "The host writes the questions, a dozen or so, some of them leading. Answer every one; the host may ask you more during play. Your answers say what your character can do, and the host holds you to them."
+        tableLayout = layout { size = wide }
+        singular = "Question"
+        editable = character
+        valueType = custom
+        {
+            Question = string { description = "The question the host wrote." default = "" }
+            Answer = string { description = "Your answer, in your character's words or yours." default = ""  multiline = true }
+        }
+    }
+
+    Status = table
+    {
+        description = "When your character tries something hard, the host asks for a pull from the tower. A pull that stays up succeeds; a tower that falls takes your character out of the story."
+        tableLayout = layout { columns = 2  size = wide }
+        Pull = modifier { description = "Pull from the tower (approximated by a d100 roll per pull, with a chance of a fall that rises with every block already out; see the guide). Give the number of pulls the host asks for and how many blocks are out." value = 0  render = "Roll"  editable = none  valuedice = dreadPullRoll }
+        'Pulls made' = integer { description = "Blocks you have pulled in this game." default = 0  minvalue = 0  editable = live }
+        'Pulled a block' = button { description = "Count one more pull on your sheet." editable = live  onClick = dreadPulled (characterTable) }
+        Removed = bool { description = "The tower fell on your pull, or you knocked it over on purpose: your character dies, goes mad or is otherwise out of the story." default = false  editable = live }
+        'Tower fell' = button { description = "Mark your character removed from the game." editable = live  onClick = dreadRemove (characterTable) }
+        State = string { value = dreadState (Removed)  editable = none  visible = none  indicator = "#d64545" }
+    }
+
+    Notes = table
+    {
+        description = "What you carry, who you trust, and what has happened so far."
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+dreadKinds = ["Threat", "Victim", "Ally", "Bystander", "Other"]
+
+'A fresh threat is unseen and pulls once' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Seen = true } }
+    holds = npcTable.Threat.'Pulls to resist' == 1 and npcTable.Threat.State == "Seen"
+}
+
+npcTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/monster.svg"  important = [Threat] }
+    Threat = table
+    {
+        description = "The killer, the thing in the woods, or a person the characters meet. They have no numbers and never pull: the host plays them and sets how many pulls it takes to get past them."
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { keys = dreadKinds  default = "Threat" }
+        'Pulls to resist' = integer { description = "How many pulls the host asks for to fight, flee or fool them." default = 1  minvalue = 0  editable = live }
+        Wants = string { description = "What they want." default = "" }
+        Weakness = string { description = "What can stop or delay them, if anything." default = "" }
+        Seen = bool { description = "The characters have seen it, or know it is there." default = false  editable = live }
+        State = string { value = if Seen then "Seen" else ""  editable = none  visible = none  indicator = "#d4b106" }
+        Notes = string { multiline = true }
+    }
+}
+
+dreadRebuildCount (players) = 3 * max (1, players)
+
+dreadTowerPulled (tower) = changes
+{
+    (root.Tower.'Blocks out') = tower.Tower.'Blocks out' + 1
+}
+
+dreadRebuild (tower) = changes
+{
+    (root.Tower.'Blocks out') = dreadRebuildCount (tower.Tower.Players)
+    (root.Tower.Falls) = tower.Tower.Falls + 1
+}
+
+'A pull adds a block and a rebuild starts again with three blocks per player' = test
+{
+    sheet = "Towers"
+    given = { Tower = { 'Blocks out' = 27  Players = 4  Falls = 1 } }
+    holds = (after (dreadTowerPulled (towerTable))).Tower.'Blocks out' == 28 and (after (dreadRebuild (towerTable))).Tower.'Blocks out' == 12 and (after (dreadRebuild (towerTable))).Tower.Falls == 2 and towerTable.Tower.'Fall chance percent' == 24
+}
+
+towerTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/dread/tower-entity.svg"  important = [Tower] }
+    Tower = table
+    {
+        description = "The block tower everyone pulls from. If you play with a real tower, count the blocks here; if not, this sheet stands in for it."
+        tableLayout = layout { columns = 2  size = wide }
+        Players = integer { description = "Players at the table, not counting the host. Before play each one pulls three blocks." default = 4  minvalue = 1  maxvalue = 12 }
+        'Blocks out' = integer { description = "Blocks pulled from the tower since it was last built, the pulls before play included." default = 12  minvalue = 0  maxvalue = 51  editable = live }
+        'Fall chance percent' = integer { description = "The chance in percent that the next pull topples the tower (an approximation, see the guide)." value = dreadChance ('Blocks out')  editable = none }
+        'Next pull' = modifier { description = "Roll the pulls the host asks for against this tower." value = 0  render = "Roll"  editable = none  valuedice = dreadTowerPull ('Blocks out') }
+        'Block pulled' = button { description = "One more block is out of the tower." editable = live  onClick = dreadTowerPulled (towerTable) }
+        Falls = integer { description = "How often the tower has fallen this game." default = 0  minvalue = 0  editable = live }
+        Rebuild = button { description = "The tower fell: build it again and take out three blocks per player before play goes on." editable = live  onClick = dreadRebuild (towerTable) }
+        Notes = string { multiline = true }
+    }
+}
+
+dreadNameSetting = nameSetting
+{
+    name = "Dread"
+    characters = [generator { library = "Small town" variant = "Grown-up" }, generator { library = "Small town" variant = "Kid" }]
+    creatures = [generator { library = "Small town" variant = "Grown-up" }]
+    Location = [generator { library = "Small town" variant = "Business" }, generator { library = "Small town" variant = "Street" }]
+}
+
+Dread = system
+{
+    hints = [
+        hint
+        {
+            title = "Character creation"
+            topic = "Getting started"
+            text = ["The host writes a questionnaire for each character, about a dozen questions, some of them leading. Answer them all in the Questionnaire list: the answers are the character, and there are no numbers.", "Make one Tower entity. Before play each player pulls three blocks, so a game with four players starts with 12 blocks out."]
+        },
+        hint
+        {
+            title = "Pulling"
+            topic = "Play"
+            text = ["When a character tries something they might fail, the host asks for one or more pulls from the tower. If the tower stands, they succeed. If it falls, the character is removed from the game. You may refuse to pull and fail instead.", "Without a real tower, roll Pull: one d100 per pull against a chance of a fall that rises with every block out. A character may knock the tower over on purpose to succeed heroically, and is removed."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative or combat system: the host moves the spotlight and asks for pulls when danger comes."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = npcTable
+    Towers = towerTable
+    extraEntityTypes = [entityTypeDescription ("Towers", "tower", false, "/systems/dread/tower-entity.svg", [])]
+    description = "Dread: horror played with a tumbling block tower; answer the host's questionnaire, pull a block to succeed, and when the tower falls your character is gone"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d100, 1d6]
+    cssFiles = ["/systems/dread/dread.css"]
+    libraries = ["/systems/names/smalltown.json"]
+    nameSettings = [dreadNameSetting]
+}
