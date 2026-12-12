@@ -42,3 +42,6 @@ Morale drops for failures, every death and empty stores. Losing morale at 0 make
 Spies go on simple assignments or long-term ones: roll a die (two for a Master) and tick the assignment's clock 1, 2, 3 or 5; on 1-3 the spy is wounded, and a wounded spy wounded again dies. Alchemists roll a die each for a brew, then again for the corruption they take (3, 2, 1 or none).
 
 There is no initiative: the spotlight moves with the fiction.
+
+## Making and advancing Legionnaires
+The **Create Legionnaire** wizard makes a Rookie, Soldier or Specialist: playbook (which places its starting action dots and the specialist action's first rank), heritage and two heritage traits, four more action dots (none above 2), one special ability, then name, look and squad. When the playbook XP track (8), an attribute's XP track (6) or the specialist XP track (6) fills, the **Advance** wizard shows above the sheet. A Rookie's first playbook advance promotes them to Soldier with a rank of Grit; a Soldier then takes an ability or trains as a Specialist whose starting ratings they meet; every playbook advance brings a special ability. Attribute XP buys a dot in one of its actions, up to 3 (4 with Elite), and specialist XP one more use of the specialist action.
