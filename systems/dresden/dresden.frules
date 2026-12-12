@@ -1,0 +1,425 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+dfaLadder (n) =
+    if n > 8 then "Beyond Legendary +" + toString (n)
+    else if n < -2 then "Terrible " + toString (n)
+    else switch n
+        case 8 then "Legendary +8"
+        case 7 then "Epic +7"
+        case 6 then "Fantastic +6"
+        case 5 then "Superb +5"
+        case 4 then "Great +4"
+        case 3 then "Good +3"
+        case 2 then "Fair +2"
+        case 1 then "Average +1"
+        case 0 then "Mediocre +0"
+        case -1 then "Poor -1"
+        else "Terrible -2"
+
+dfaLevels = ["Terrible -2", "Poor -1", "Mediocre +0", "Average +1", "Fair +2", "Good +3", "Great +4", "Superb +5", "Fantastic +6", "Epic +7", "Legendary +8"]
+
+dfaScales = ["Mundane", "Supernatural", "Otherworldly", "Legendary", "Godlike"]
+
+dfaShiftsOutcome (shifts) =
+    if shifts > 2 then "Success with style"
+    else if shifts > 0 then "Success"
+    else if shifts == 0 then "Tie"
+    else "Failure"
+
+dfaVersus (total, opposition, opposed) =
+    if opposed then " vs " + dfaLadder (opposition) + ": " + dfaShiftsOutcome (total - opposition) + ", " + toString (total - opposition) + " shifts" else ""
+
+dfaResult (total, opposition, opposed) =
+{
+    Text = dfaLadder (total) + dfaVersus (total, opposition, opposed)
+    Value = total
+    Outcome = if opposed then dfaShiftsOutcome (total - opposition) else ""
+}
+
+dfaSpendPoint (points) = changes { (root.Character.'Fate Points') = max (0, points - 1) }
+
+dfaInvoked (total, opposition, opposed, points, rating) =
+{
+    Text = dfaLadder (total) + dfaVersus (total, opposition, opposed)
+    Value = total
+    Outcome = if opposed then dfaShiftsOutcome (total - opposition) else ""
+    Push = if points > 0 then dfaReroll (rating, opposition, opposed, points - 1) else 0
+    PushLabel = "Invoke for a reroll"
+    PushSets = dfaSpendPoint (points)
+}
+
+dfaReroll (rating, opposition, opposed, left) = ([4df], ((baseline, throws)->dfaInvoked (rating + sum (first (throws).rolls), opposition, opposed, left, rating)))
+
+dfaRoll (opposition, opposed) = ([4df], ((baseline, throws)->dfaResult (baseline + first (throws).bonus + sum (first (throws).rolls), opposition, opposed)))
+
+dfaPointRoll (points, extra) = ([4df], ((baseline, throws)->dfaInvoked (baseline + extra + first (throws).bonus + sum (first (throws).rolls), asked, answered, points, baseline + extra + first (throws).bonus)))
+
+dfaAskedRoll (extra) = ([4df], ((baseline, throws)->dfaResult (baseline + extra + first (throws).bonus + sum (first (throws).rolls), asked, answered)))
+
+dfaDice (char) = ask ("Bonus", 0, (extra)->ask ("Opposition", dfaLevels, -2, dfaPointRoll (char.Character.'Fate Points', extra)))
+
+dfaNpcDice = ask ("Bonus", 0, (extra)->ask ("Opposition", dfaLevels, -2, dfaAskedRoll (extra)))
+
+'A Fate roll reads the total on the ladder and the shifts against the opposition' = test
+{
+    holds = dfaLadder (3) == "Good +3" and dfaLadder (-3) == "Terrible -3" and dfaLadder (10) == "Beyond Legendary +10" and dfaShiftsOutcome (3) == "Success with style" and dfaShiftsOutcome (1) == "Success" and dfaShiftsOutcome (0) == "Tie" and dfaShiftsOutcome (-1) == "Failure" and dfaResult (5, 2, true).Text == "Superb +5 vs Fair +2: Success with style, 3 shifts" and dfaResult (2, 0, false).Text == "Fair +2"
+}
+
+'Invoking for a reroll spends a fate point' = test
+{
+    given = { Character = { 'Fate Points' = 3 } }
+    holds = (after (dfaSpendPoint (3))).Character.'Fate Points' == 2 and (after (dfaSpendPoint (1))).Character.'Fate Points' == 0
+}
+
+dfaInitOrder (haste, focus) = haste * 100 + focus
+
+dfaAction (key) = if key == "Force" then "melee" else if key == "Focus" then "ranged" else ""
+
+dfaShifts (attack, defence) = attack.Value - (if defence == "" then 0 else defence.Value)
+
+dfaAgainst (defence) = if defence == "" then "Mediocre +0, not defended" else defence.Text
+
+dfaAttackText (attack, defence) = attack.Text + " against " + dfaAgainst (defence)
+
+combatOutcome (attack, defence) =
+    if dfaShifts (attack, defence) > 2 then { Outcome = "Hit"  Text = dfaAttackText (attack, defence) + ": success with style, " + toString (dfaShifts (attack, defence)) + " shifts"  Degree = dfaShifts (attack, defence) }
+    else if dfaShifts (attack, defence) > 0 then { Outcome = "Hit"  Text = dfaAttackText (attack, defence) + ": " + toString (dfaShifts (attack, defence)) + " shifts"  Degree = dfaShifts (attack, defence) }
+    else if dfaShifts (attack, defence) == 0 then { Outcome = "Miss"  Text = dfaAttackText (attack, defence) + ": a tie, the attacker gets a boost"  Degree = 0 }
+    else { Outcome = "Defended"  Text = dfaAttackText (attack, defence) + ": the defence holds"  Degree = 0 }
+
+dfaStressBoxes = 6
+
+dfaFreeStress (char) = max (0, dfaStressBoxes - char.Conditions.Stress.realvalue)
+
+dfaAbsorb (shifts, free, perilFree, doomFree) =
+    if shifts < 1 then "None"
+    else if shifts <= free then "Stress"
+    else if perilFree and shifts <= 4 + free then "Peril"
+    else if doomFree and shifts <= 6 + free then "Doom"
+    else if perilFree and doomFree and shifts <= 10 + free then "Both"
+    else "Out"
+
+dfaPlan (char, shifts) = dfaAbsorb (shifts, dfaFreeStress (char), not (char.Conditions.'In Peril'), not (char.Conditions.Doomed))
+
+dfaStressAfter (marked, shifts, plan) =
+    switch plan
+        case "Stress" then marked + shifts
+        case "Peril" then marked + max (0, shifts - 4)
+        case "Doom" then marked + max (0, shifts - 6)
+        case "Both" then marked + max (0, shifts - 10)
+        else marked
+
+dfaTakeHit (char, shifts) = changes
+{
+    (root.Conditions.Stress.realvalue) = min (dfaStressBoxes, dfaStressAfter (char.Conditions.Stress.realvalue, shifts, dfaPlan (char, shifts)))
+    (root.Conditions.'In Peril') = char.Conditions.'In Peril' or dfaPlan (char, shifts) == "Peril" or dfaPlan (char, shifts) == "Both"
+    (root.Conditions.Doomed) = char.Conditions.Doomed or dfaPlan (char, shifts) == "Doom" or dfaPlan (char, shifts) == "Both"
+    (root.Conditions.'Taken Out') = char.Conditions.'Taken Out' or dfaPlan (char, shifts) == "Out"
+}
+
+'Shifts go on stress boxes first then In Peril then Doomed' = test
+{
+    holds = dfaAbsorb (0, 6, true, true) == "None" and dfaAbsorb (3, 6, true, true) == "Stress" and dfaAbsorb (6, 6, true, true) == "Stress" and dfaAbsorb (5, 2, true, true) == "Peril" and dfaAbsorb (7, 2, true, true) == "Doom" and dfaAbsorb (7, 2, false, true) == "Doom" and dfaAbsorb (12, 2, true, true) == "Both" and dfaAbsorb (9, 2, false, true) == "Out" and dfaAbsorb (13, 2, true, true) == "Out"
+}
+
+'A hit marks stress boxes on a fresh character' = test
+{
+    holds = (after (dfaTakeHit (dfaChar, 3))).Conditions.Stress.realvalue == 3 and not ((after (dfaTakeHit (dfaChar, 3))).Conditions.'In Peril')
+}
+
+'A big hit marks In Peril and the rest on stress' = test
+{
+    given = { Conditions = { Stress = { realvalue = 4 } } }
+    holds = (after (dfaTakeHit (dfaChar, 5))).Conditions.'In Peril' and (after (dfaTakeHit (dfaChar, 5))).Conditions.Stress.realvalue == 5 and not ((after (dfaTakeHit (dfaChar, 5))).Conditions.Doomed)
+}
+
+'With In Peril marked a big hit goes to Doomed' = test
+{
+    given = { Conditions = { Stress = { realvalue = 6 }  'In Peril' = true } }
+    holds = (after (dfaTakeHit (dfaChar, 6))).Conditions.Doomed and (after (dfaTakeHit (dfaChar, 7))).Conditions.'Taken Out' and not ((after (dfaTakeHit (dfaChar, 7))).Conditions.Doomed)
+}
+
+dfaFleetingRow (kind, marked, path) = if kind == "Fleeting" and marked > 0 then [{ Field = path  Value = 0 }] else []
+
+dfaEndOfScene (char) = combine (
+    if char.Conditions.Stress.realvalue > 0 then changes { (root.Conditions.Stress.realvalue) = 0 } else changes {},
+    dfaFleetingRow (char.'Mantle Conditions'.First.Kind, char.'Mantle Conditions'.First.Marked.realvalue, "root.Mantle Conditions.First.Marked.realvalue"),
+    dfaFleetingRow (char.'Mantle Conditions'.Second.Kind, char.'Mantle Conditions'.Second.Marked.realvalue, "root.Mantle Conditions.Second.Marked.realvalue"),
+    dfaFleetingRow (char.'Mantle Conditions'.Third.Kind, char.'Mantle Conditions'.Third.Marked.realvalue, "root.Mantle Conditions.Third.Marked.realvalue"),
+    dfaFleetingRow (char.'Mantle Conditions'.Fourth.Kind, char.'Mantle Conditions'.Fourth.Marked.realvalue, "root.Mantle Conditions.Fourth.Marked.realvalue"))
+
+'The end of a scene clears stress and fleeting conditions only' = test
+{
+    given = { Conditions = { Stress = { realvalue = 4 }  'In Peril' = true }  'Mantle Conditions' = { First = { Kind = "Fleeting"  Marked = { realvalue = 2 } }  Second = { Marked = { realvalue = 1 } } } }
+    holds = (after (dfaEndOfScene (dfaChar))).Conditions.Stress.realvalue == 0 and (after (dfaEndOfScene (dfaChar))).'Mantle Conditions'.First.Marked.realvalue == 0 and (after (dfaEndOfScene (dfaChar))).'Mantle Conditions'.Second.Marked.realvalue == 1 and (after (dfaEndOfScene (dfaChar))).Conditions.'In Peril'
+}
+
+'An unstored mantle condition row reads its defaults' = test
+{
+    given = { 'Mantle Conditions' = { Third = { Marked = { realvalue = 1 } } } }
+    holds = dfaChar.'Mantle Conditions'.Third.Kind == "Sticky" and dfaChar.'Mantle Conditions'.Third.Boxes == 1 and dfaChar.'Mantle Conditions'.Third.Absorbs == 0 and count (dfaEndOfScene (dfaChar)) == 0
+}
+
+dfaNewSession (char) = if char.Character.'Fate Points' < char.Character.Refresh then changes { (root.Character.'Fate Points') = char.Character.Refresh } else changes {}
+
+'A new session tops fate points up to refresh' = test
+{
+    given = { Character = { Refresh = 3  'Fate Points' = 1 } }
+    holds = (after (dfaNewSession (dfaChar))).Character.'Fate Points' == 3 and dfaChar.Approaches.Initiative == 0
+}
+
+dfaNpcFree (npc) = max (0, npc.Threat.'Stress Boxes' - npc.Threat.Stress.realvalue)
+
+dfaNpcHit (npc, shifts) =
+    if shifts < 1 then changes {}
+    else if shifts <= dfaNpcFree (npc) then changes { (root.Threat.Stress.realvalue) = npc.Threat.Stress.realvalue + shifts }
+    else changes { (root.Threat.'Taken Out') = true }
+
+'A threat soaks shifts with its stress boxes and is then taken out' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Stress = { realvalue = 1 } } }
+    holds = (after (dfaNpcHit (dfaNpc, 2))).Threat.Stress.realvalue == 3 and not ((after (dfaNpcHit (dfaNpc, 2))).Threat.'Taken Out') and (after (dfaNpcHit (dfaNpc, 3))).Threat.'Taken Out' and dfaNpc.Approaches.Initiative == 101
+}
+
+dfaChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Character.'Fate Points', Aspects, Approaches, Conditions, 'Mantle Conditions']
+        kind = Character.Mantle
+        opposedRolls = true
+        automaticDamage = max (1, degree)
+        takeDamage = dfaTakeHit (dfaChar, amount)
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Mantle = string { default = ""  description = "The mantle: the bundle of stunts and conditions that says what kind of player in the supernatural world the character is." }
+        Scale = string { default = "Mundane"  keys = ["Mundane", "Supernatural", "Otherworldly", "Legendary", "Godlike"]  description = "How much raw power the character brings. Each step above the other side is an edge the GM adds as a bonus." }
+        Refresh = integer { default = 3  minvalue = 0  description = "Fate points the character starts each session with. Extra mantle stunts lower it." }
+        'Fate Points' = integer { default = 3  minvalue = 0  editable = live  description = "Spend one to invoke an aspect for +2 or a reroll; earn one when a compel complicates your life." }
+        'New session' = button { editable = live  description = "Fate points go back up to refresh at the start of a session."  onClick = dfaNewSession (dfaChar) }
+        Description = string { multiline = true }
+    }
+
+    Aspects = table
+    {
+        description = "Short phrases that are true about the character, invoked for a bonus or compelled for trouble."
+        tableLayout = layout { columns = 1 }
+        'High Concept' = string { default = ""  description = "Who the character is, and the mantle in a phrase." }
+        Trouble = string { default = ""  description = "What keeps making the character's life harder." }
+        'Other Aspect' = string { default = ""  description = "Something from the character's past adventures or ties." }
+        'Fourth Aspect' = string { default = "" }
+        'Fifth Aspect' = string { default = "" }
+    }
+
+    Approaches = table
+    {
+        description = "How the character acts. Roll 4dF and add the approach that fits what they do. Start with one Good +3, two Fair +2, two Average +1 and one Mediocre +0."
+        tableLayout = layout { columns = 1 }
+        Flair = modifier { description = "Acting with style, charm or showmanship, so people notice."  default = 0  minvalue = -2  maxvalue = 8  valuedice = dfaDice (dfaChar)  editable = character  defend = true  render = dfaLadder (Flair) }
+        Focus = modifier { description = "Acting with care, patience and precision, including aimed shots."  default = 0  minvalue = -2  maxvalue = 8  valuedice = dfaDice (dfaChar)  editable = character  defend = true  action = ranged  render = dfaLadder (Focus) }
+        Force = modifier { description = "Acting with raw power: strength, toughness and brute might."  default = 0  minvalue = -2  maxvalue = 8  valuedice = dfaDice (dfaChar)  editable = character  defend = true  action = melee  reach = 2  render = dfaLadder (Force) }
+        Guile = modifier { description = "Acting through trickery, stealth and misdirection."  default = 0  minvalue = -2  maxvalue = 8  valuedice = dfaDice (dfaChar)  editable = character  defend = true  render = dfaLadder (Guile) }
+        Haste = modifier { description = "Acting quickly: speed, reflexes and getting there first."  default = 0  minvalue = -2  maxvalue = 8  valuedice = dfaDice (dfaChar)  editable = character  defend = true  render = dfaLadder (Haste) }
+        Intellect = modifier { description = "Acting with knowledge, reason, deduction and lore."  default = 0  minvalue = -2  maxvalue = 8  valuedice = dfaDice (dfaChar)  editable = character  defend = true  render = dfaLadder (Intellect) }
+        Initiative = modifier { description = "Turn order in a physical conflict: Haste, with Focus breaking ties."  value = dfaInitOrder (Haste, Focus)  valuedice = ([1d1], ((baseline, throws)->{ Text = dfaLadder (Haste)  Value = baseline }))  editable = none  render = dfaLadder (Haste) }
+    }
+
+    Conditions = table
+    {
+        description = "Every character has stress, In Peril, Doomed and Indebted. Each stress box soaks one shift of a hit; In Peril soaks 4 and Doomed 6."
+        tableLayout = layout { columns = 1 }
+        Stress = slots { number = 6  labels = ["1", "1", "1", "1", "1", "1"]  editable = live  indicator = "#d64545"  description = "Six boxes, each soaking one shift. They clear at the end of the scene." }
+        'In Peril' = bool { default = false  editable = live  indicator = "#d64545"  description = "Sticky: soaks 4 shifts. Write down how you are in danger; it clears when you act to get out of it." }
+        Doomed = bool { default = false  editable = live  indicator = "#555555"  description = "Lasting: soaks 6 shifts. Something terrible will happen unless you deal with it, and it takes time to recover." }
+        Indebted = slots { number = 5  editable = live  indicator = "#8e5cc4"  description = "Sticky: favours you owe. Powers and stunts mark it; whoever you owe can call it in. Clear it by paying the debt back." }
+        'Taken Out' = bool { default = false  editable = live  indicator = "#555555"  description = "A hit nothing could soak: whoever took you out decides what happens to you." }
+        'End of scene' = button { editable = live  description = "Stress boxes and fleeting conditions clear at the end of a scene."  onClick = dfaEndOfScene (dfaChar) }
+    }
+
+    'Mantle Conditions' = keyvalues
+    {
+        description = "The conditions your mantle gives you: their kind, how many boxes, how many are marked, and how many shifts one soaks when it is marked against a hit."
+        tableLayout = layout { rowTitle = hidden }
+        singular = "Condition"
+        keys = ["First", "Second", "Third", "Fourth"]
+        valueType = custom
+        {
+            Condition = string { default = "" }
+            Kind = string { default = "Sticky"  keys = ["Fleeting", "Sticky", "Lasting", "Special"]  description = "Fleeting clears after the scene, sticky when you act to clear it, lasting after time and an action." }
+            Boxes = integer { default = 1  minvalue = 1  maxvalue = 6 }
+            Marked = slots { number = Boxes  editable = live  indicator = "#e8913a" }
+            Absorbs = integer { default = 0  minvalue = 0  maxvalue = 8  description = "Shifts soaked when this condition is marked to absorb a hit; 0 if it can't." }
+        }
+    }
+
+    Mantles = list
+    {
+        description = "The character's mantles from the library, with their stunts and conditions."
+        tableLayout = layout { size = wide }
+        source = secondary.Mantles
+        singular = "Mantle"
+        editable = character
+    }
+
+    Stunts = list
+    {
+        description = "Stunts bend the rules: a bonus, a new use for an approach, or a power that marks a condition."
+        tableLayout = layout { size = wide }
+        source = secondary.Stunts
+        singular = "Stunt"
+        editable = character
+    }
+
+    'Own Stunts' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Stunt"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    'Situation Aspects' = list
+    {
+        description = "Aspects on the scene or on others, often made by creating an advantage, with their free invokes."
+        tableLayout = layout { size = wide }
+        singular = "Aspect"
+        editable = live
+        valueType = custom
+        {
+            Aspect = string {}
+            'Free Invokes' = integer { default = 1  minvalue = 0  editable = live }
+        }
+    }
+}
+
+dfaNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat, Approaches]
+        opposedRolls = true
+        automaticDamage = max (1, degree)
+        takeDamage = dfaNpcHit (dfaNpc, amount)
+    }
+    Aspects = table
+    {
+        tableLayout = layout { size = wide  columns = 2 }
+        'High Concept' = string { default = "" }
+        'Other Aspects' = string { default = "" }
+    }
+    Approaches = table
+    {
+        description = "The threat's approaches; leave the ones it doesn't care about at Average."
+        tableLayout = layout { columns = 3  size = wide }
+        Flair = modifier { description = "Style and presence."  default = 1  minvalue = -2  maxvalue = 8  valuedice = dfaNpcDice  defend = true  render = dfaLadder (Flair) }
+        Focus = modifier { description = "Care and precision, including shooting."  default = 1  minvalue = -2  maxvalue = 8  valuedice = dfaNpcDice  defend = true  action = ranged  render = dfaLadder (Focus) }
+        Force = modifier { description = "Raw power: claws, fists and strength."  default = 1  minvalue = -2  maxvalue = 8  valuedice = dfaNpcDice  defend = true  action = melee  reach = 2  render = dfaLadder (Force) }
+        Guile = modifier { description = "Tricks, stealth and lies."  default = 1  minvalue = -2  maxvalue = 8  valuedice = dfaNpcDice  defend = true  render = dfaLadder (Guile) }
+        Haste = modifier { description = "Speed and reflexes."  default = 1  minvalue = -2  maxvalue = 8  valuedice = dfaNpcDice  defend = true  render = dfaLadder (Haste) }
+        Intellect = modifier { description = "Knowledge and cunning."  default = 1  minvalue = -2  maxvalue = 8  valuedice = dfaNpcDice  defend = true  render = dfaLadder (Intellect) }
+        Initiative = modifier { description = "Haste, with Focus breaking ties."  value = dfaInitOrder (Haste, Focus)  valuedice = ([1d1], ((baseline, throws)->{ Text = dfaLadder (Haste)  Value = baseline }))  editable = none  render = dfaLadder (Haste) }
+    }
+    Threat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Scale = string { default = "Mundane"  keys = ["Mundane", "Supernatural", "Otherworldly", "Legendary", "Godlike"] }
+        'Stress Boxes' = integer { default = 3  minvalue = 0  maxvalue = 10  description = "Mooks have few or none; major threats more, and conditions of their own." }
+        Stress = slots { number = 'Stress Boxes'  editable = live  indicator = "#d64545" }
+        Conditions = string { default = ""  editable = live  description = "Conditions the threat has marked, as aspects." }
+        'Taken Out' = bool { default = false  editable = live  indicator = "#555555" }
+        'End of conflict' = button { editable = live  onClick = if Stress.realvalue > 0 then changes { (root.Threat.Stress.realvalue) = 0 } else changes {} }
+    }
+    Stunts = table
+    {
+        tableLayout = layout { size = wide }
+        'Stunts and Powers' = string { multiline = true  default = "" }
+    }
+}
+
+dfaMantleStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/role.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        Category = string { default = "Mortal"  keys = ["Mortal", "Clued In Mortal", "Practitioner", "Supernatural"] }
+        Conditions = string { multiline = true  default = "" }
+        Stunts = string { multiline = true  default = "" }
+    }
+}
+
+dfaStuntStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/move.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Mantle }
+        filters = [filter { name = "Mantle" prefix = "" filter = Stats.Mantle }]
+    }
+    Stats = table
+    {
+        Mantle = string { default = "" }
+        Cost = string { default = "From the mantle" }
+    }
+}
+
+dfaNameSetting = nameSetting
+{
+    name = "Paranet"
+    characters = [generator { library = "Night world" variant = "Mortal" }, generator { library = "Faerie courts" variant = "Changeling" }]
+    creatures = [generator { library = "Night world" variant = "Undying" }, generator { library = "Faerie courts" variant = "Fey" }, generator { library = "Faerie courts" variant = "Fey noble" }]
+    Location = [generator { library = "Night world" variant = "Club" }, generator { library = "Faerie courts" variant = "Glade" }]
+    Factions = [generator { library = "Faerie courts" variant = "Court" }, generator { library = "Night world" variant = "Coterie" }]
+}
+
+'The Dresden Files Accelerated' = system
+{
+    hints = [
+        hint
+        {
+            title = "Factions first"
+            topic = "Getting started"
+            text = ["Pick a city and the factions that move in it: courts, vampires, wizards, cops, mobs. Each wants something; the player characters get caught between them.", "Make each character from a mantle, three aspects (High Concept, Trouble and one more), six approaches rated +3, +2, +2, +1, +1 and +0, and refresh 3."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["4dF plus the approach that fits. The roll asks a Bonus (invokes, stunts, scale, marked conditions) and the Opposition on the ladder; leave the Opposition at Not set when only the GM knows it.", "After the roll, Invoke for a reroll spends a fate point and rolls the four dice again."]
+        },
+        hint
+        {
+            title = "Stress and conditions"
+            topic = "Play"
+            text = ["Each of six stress boxes soaks one shift. In Peril soaks 4 and Doomed 6; what can't be soaked takes the character out. Mantle conditions are marked to power stunts, and clear by their kind: fleeting at the end of the scene, sticky by an action, lasting by time."]
+        },
+        hint
+        {
+            title = "Haste goes first"
+            topic = "Initiative"
+            text = ["In a physical conflict the highest Haste acts first, with Focus breaking ties. Roll the Initiative field to join the list."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = dfaChar
+    creatures = dfaNpc
+    Mantles = dfaMantleStats
+    Stunts = dfaStuntStats
+    secondaryTypes = ["Mantles", "Stunts"]
+    description = "The Dresden Files Accelerated: wizards, changelings and clued-in mortals caught between the factions of a supernatural city, with Fate's approaches, mantles and conditions"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [4df, 1d6]
+    cssFiles = ["/systems/dresden/dresden.css"]
+    libraries = ["/systems/names/nightworld.json", "/systems/names/faerie.json"]
+    nameSettings = [dfaNameSetting]
+}
