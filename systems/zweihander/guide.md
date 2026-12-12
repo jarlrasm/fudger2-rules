@@ -46,6 +46,10 @@ Stress, Fear and Terror call for a Resolve test. A failure means a **Peril roll*
 ## Magick
 Casting is an **Incantation** test. Petty spells default to Routine, Lesser to Standard, Greater to Challenging; the roll asks Channel Power (0 to 3 steps, +10 each, at most +30 in all) and the Difficulty. Each step of Channel Power adds a Chaos Die; any 6 on them brings a **Chaos Manifestation**. A Critical Success or Failure triggers the spell's own critical effect.
 
+## Wizards
+- **Create character** follows the book: Primary Attributes rolled as 25 + 3d10 in order (then swap two, or make one below 42 into 42), Ancestry (the gamemaster can allow only Humans in the campaign settings), a rolled Ancestral Trait, a rolled or chosen Archetype and Basic Profession, season of birth, age group, upbringing and social class, money by social class, Alignment, an optional Drawback, the Professional Trait for 100 of the starting 1000 Reward Points, then up to 900 RP of advances at 100 each, trappings and details.
+- **Spend Reward Points** shows above the sheet while the unspent Reward Points cover an advance of the character's Tier (100, 200 or 300). It prices skill ranks, Bonus Advances and talents, caps skill ranks by Tier, and handles entering the next Tier's Profession.
+
 ## The sheet
 - Primary Attributes roll their own test; skills roll at their Base Chance after Peril.
 - Attacks lists a test and a damage roll for each weapon; Casting one Incantation test per spell.
