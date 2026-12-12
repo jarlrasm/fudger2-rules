@@ -784,6 +784,7 @@ Every part of a step is an expression on the entity the wizard is filling in, wo
   - `dice`, the dice as text, worked out on the draft, so it can depend on an earlier choice: `"3d6"`, `"d8"` (one die), `"1d8+2"`, `"2d6+1d4"`, `"4d6kh3"` (keep the highest 3), `"3d6kl1"` (keep the lowest). Dice text that can't be read blocks the step and says why.
   - `plus` (0 if left out) and `times` (1 if left out): the field is set to `plus + times * total`. Both are worked out on the draft before the roll, so `plus = Combat.MaxHP` reads the old value.
   - `min`: the lowest value the field gets, such as 1 hit point.
+  - `visible`: false leaves the roll out, so a step can roll only for the skills that were ticked in play: `roll { field = Skills.Climb.Value  dice = "1d10"  plus = Skills.Climb.Value  visible = Skills.Climb.Improve }`. A step whose rolls are all left out has no Roll button and isn't blocked.
 
   A step is rolled once. `rerolls = n` on the step lets the player roll the whole set again n more times; a reroll works from the values as they were before the first roll. The step's `blocked` is checked after rolling, so it can ask for a reroll ("Your scores are too low; roll again"). `result` runs when the player leaves the step, after the rolls, so it can read the rolled values. Going back to a rolled step shows its roll; going back past it undoes the roll, and the step is rolled again.
 

@@ -17,5 +17,9 @@ At the start of each round everyone draws an initiative card from 1 to 10 and ac
 4. At 0 HP a character is **dying**: each turn they make a death roll on CON. Three successes stabilise them; three failures and they die. A Healing roll gets them back up.
 5. **Willpower Points** pay for heroic abilities and magic, and come back with rest. A round rest restores some WP, a stretch rest some HP and conditions.
 
+## Wizards
+- **Create character**: kin, profession (a mage picks a school of magic), age, attributes (4D6 drop the lowest, in order, then one swap; age changes them), trained skills (6 from the profession plus 2, 4 or 6 of the player's choice by age), kin and heroic abilities or a mage's magic, a gear set, silver and food rations, and details.
+- **Advancement** shows above the sheet while any skill is marked. The player answers the end-of-session questions for extra marks, rolls D20 for each marked skill (above the skill level raises it by 1), and may take a heroic ability when a skill reaches 18.
+
 ## Style
 Fast, funny and dangerous adventure in a land of ducks, dragons and demons. Encourage bold play and keep the pace up.

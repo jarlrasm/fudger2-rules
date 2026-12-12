@@ -9,6 +9,10 @@ The Old World, mostly the Empire, in the years after the Storm of Chaos. The cha
 - **Secondary profile**: A (Attacks), W (Wounds), SB and TB (the tens digit of S and T), M (Movement), Mag (Magic), IP (Insanity Points), FP (Fate Points).
 - **Careers**: each has an **advance scheme**, how far each characteristic may grow while in it (+5% steps in the main profile, +1 in the secondary). The sheet's Advance box holds the scheme, Taken what has been bought. Every advance, skill or talent costs 100 experience points. Changing career costs 100 XP through a listed exit, or 200 otherwise.
 
+## Wizards
+- **Create character** (Character (wizard) in the add menu): race, the characteristics with Wounds and Fate Points rolled on the race tables, Shallya's Mercy (one characteristic set to the race's average), racial skills and talents, a starting career (two rolled, pick one, or chosen with the GM's approval) and its advance scheme, the free advance, 2d10 gold crowns and trappings.
+- **Spend experience** shows above the sheet at 100 XP or more: advances within the career's scheme, skills and talents at 100 XP each, and a career change at 100 XP through an exit or 200 XP otherwise.
+
 ## Tests
 Roll **d100** at or under the target: the characteristic or skill after the difficulty.
 

@@ -23,3 +23,7 @@ Fatigue grows with exertion: Winded, Tired, Wearied and worse make skills harder
 
 ## Magic
 Five traditions: **Folk Magic** (small cantrips for Magic Points), **Animism** (spirits), **Mysticism** (inner powers), **Sorcery** (formulas shaped by skill) and **Theism** (miracles from gods). Each casts from Magic Points (POW) or devotion.
+
+## Making and improving adventurers
+The **Create adventurer** wizard follows the book: characteristics (rolled, or 80 points if the gamemaster sets point buy in the campaign settings), culture and its 100 skill points, career and its 100 points (5 to 15 per skill, up to three professional skills each), age and the bonus skill points it brings (100 to 300), Passions, and starting silver by culture.
+The gamemaster hands out **experience rolls** after a session (usually two or three, more for a high Experience Modifier) and adds them on the sheet. While any are left, **Spend an experience roll** above the sheet improves one skill: d100 + INT over the skill gains 1d4+1, otherwise 1.

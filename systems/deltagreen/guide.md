@@ -1,11 +1,14 @@
 # Playing Delta Green
 
+## Making an agent
+The **Create agent** wizard follows the Agent's Handbook: statistics (4d6 keep the best three and arranged, 72 points from 3 to 18 each, or one of three ready sets, as set under Statistics in the campaign settings), a profession with its fixed skills and the ones it lets the player choose, derived attributes (HP, WP, SAN = POW × 5, breaking point = SAN − POW), eight bonus picks of +20% (none past 80%), bonds at CHA, motivations and details.
+
 ## Rolling
 Roll d100 **at or under** a skill or a statistic ×5. The Modifier slider adds or takes away 20 or 40 for easy or hard situations (Shift for +20, Ctrl for −20).
 
 - **Critical success:** 01, or doubles (11, 22 …) at or under the target. **Fumble:** 00 (100), or doubles over the target.
 - Opposed rolls: both roll; a success beats a failure, a critical beats a success, and otherwise the higher roll wins.
-- Tick **Failed** when an agent fails a skill roll. After an operation, each ticked skill gains 1d4.
+- Tick **Failed** when an agent fails a skill roll. After an operation, each ticked skill gains 1d4. The **After the operation** wizard above the sheet rolls the gains and clears the ticks.
 - Only call for a roll when failure would matter and time or danger stops the agent from just doing it.
 
 ## Sanity and Bonds
