@@ -29,6 +29,11 @@ Roll the approach: 10+ use two techniques, 7-9 one, 6- one and then mark fatigue
 
 In a session, a battlemap attack (Advance and Attack) is resolved without a defence roll: a hit strikes for 2 fatigue, which the GM can change for the techniques used. The target marks fatigue; once its fatigue is full the rest marks conditions (a character marks Afraid, Angry, Guilty, Insecure, Troubled in turn, so swap them for the fitting one, and is taken out when none is left; an NPC adds to its marked conditions). On a miss the GM makes a move instead.
 
+## Wizards
+**Character (wizard)** in the add menu walks through creation: playbook, era, training (no airbending in the Hundred Year War and Aang eras), background, demeanor, hometown and look, the playbook's stats with +1 to one (none above +2), the principles on the balance track with an optional first shift, two playbook moves (a move that raises a stat raises it, to +3 at most), the playbook's technique and one from the training, history and connections. Moves in the gamemaster's library are attached; the others are written under Other moves.
+
+With four growth marked, **Growth advancement** shows above the sheet: a new move from your playbook or another, +1 to a stat (up to +2), shifting your center one step, or unlocking your Moment of Balance again, each at most twice. It records the advancement under Advancements and clears growth.
+
 ## NPCs
 Minor NPCs have 3 fatigue and 2 conditions, major ones 5 and 3, legendary ones 10 and 5, and groups 6 and 3 (the sheet sets them by kind); major and legendary ones have principles and balance too. An NPC is out of the fight when it runs out of fatigue and conditions, or gives up.
 
