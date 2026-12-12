@@ -16,6 +16,8 @@ Every roll first asks for **help or interference**: another character who helps 
 
 The basic moves are on the sheet: do something under fire (Cool), go aggro and seize by force (Hard), seduce or manipulate (Hot), read a sitch and read a person (Sharp), open your brain to the psychic maelstrom (Weird). Battle moves and road war moves are below them; road war rolls also ask for your vehicle's power minus the other vehicle's.
 
+**Wizards.** The **Create character** wizard walks through the playbook, one of its stat lines, its moves (the count is checked), gear and extras, name and look, Hx and the two highlighted stats. At 5 experience an **Improve** wizard shows above the sheet: it erases the experience, offers the playbook's improvements not yet taken (written to Improvements on the sheet), raises a stat up to its cap, or asks for the new move. After five improvements the advanced ones open: +1 to any stat (max +3), retire, a second character, a new playbook, advanced basic moves. The Quarantine, Faceless, Hoarder and other playbooks get a generic list.
+
 ## Harm
 Weapons inflict their **harm** minus the target's **armor**. A character who suffers harm marks the countdown and rolls **suffer harm**: 2d6 plus the harm suffered. Here high is bad: on 10+ the MC picks something serious (out of action, worse than it looked), on 7–9 something smaller (lose footing, grip or track of something), on a miss the MC may still pick one but the harm is 1 less.
 
