@@ -2,6 +2,10 @@
 
 The player characters are Godbound: mortals who have bound Words of Creation (Fire, Sword, Death, Sky...) and become demigods in a broken world whose heavens have fallen. Play big. Most things a Godbound does inside a Word need no roll; roll when the outcome is in doubt or someone resists.
 
+## Making and advancing a Godbound
+- **Create character** (Character (wizard) in the add menu): attributes from the array 16, 14, 13, 13, 10, 8, or six 3d6 rolls placed as the player likes (Ability scores in the campaign settings); three Words from the library or written by hand; each Word that names an attribute sets it to 16, or 18 if it was 16 or more; 6 points of gifts (lesser 1, greater 2, +1 for an unbound Word's gift, a fourth Word 3), leftovers kept under Gift points; three facts; origin and goal; gear and armor.
+- **Level up** shows above the sheet when XP and Dominion spent reach the next level (3/2, 6/4, 12/10, 24/22, 48/38, 72/57, 96/76, 130/95, 170/124). It adds 2 gift points, names the gift of apotheosis of that level (free), checks the cost of new gifts and Words, clears Divine Fury, and asks for a new fact. HP, Effort, Influence, attack and saves follow the level on their own.
+
 ## Attribute checks
 Roll **d20** and reach **21 minus the attribute score** (the sheet's Check). A fact from the character's past that fits the task gives a bonus, which the roll asks for first. A natural 20 always succeeds and a natural 1 always fails. Mortals roll the same way.
 

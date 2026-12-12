@@ -11,7 +11,7 @@
 
 ## What was taken and changed
 
-- Firearms, melee and thrown weapons and grenades; armor, suits and accessories; cyberware of the body, head, skin, limb, sensory, medical and nerve systems; cyberdecks; program verbs and subjects; Edges and Foci.
+- Firearms, melee and thrown weapons and grenades; armor, suits and accessories; cyberware of the body, head, skin, limb, sensory, medical and nerve systems; cyberdecks; program verbs and subjects; Edges, Foci and Backgrounds (free skill, quick skills, Growth and Learning tables, read 2026-12-05 from https://cwn.quadrifons.com/character-creation/backgrounds/).
 - Numbers are as in the SRD. Effects, Edges and Foci are summarised in our own words rather than quoted. Weapon traits are written out (Burst, Non-lethal).
 - Not taken: drug and gear lists, cyberware mods, weapon and armor mods, heavy weapons, drone fittings, vehicle fittings. Drone and vehicle model numbers are in the rules file as starting values for the Drones and Vehicles entities.
 

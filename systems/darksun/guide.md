@@ -24,3 +24,6 @@ A day of rest heals 1 hit point, restores PSPs and spells. An hour of rest gives
 
 ## Sheet fields that matter
 Combat (AC, THAC0, HP), Saving Throws, Attacks, Psionics and Power Checks, Water, and the Character Tree of reserve heroes for when the active one dies.
+
+## Wizards
+Create character rolls 4d4+4 for each ability (in order, or arranged if the gamemaster says so in the campaign settings), applies the racial adjustments, offers the classes the race may take and checks their minimums, rolls exceptional strength for warriors with 18, then alignment, a cleric's element or a druid's or templar's patron, hit points for the starting level (3rd by default; half-giants double their hit dice), weapon and nonweapon proficiency slots, the wild talent or a psionicist's discipline and powers, spell slots, ceramic pieces by class group, gear, and the character tree. Multi-class characters are made by hand. Level up shows when XP reach Next Level: it rolls the hit die (fixed hit points after 9th or 10th), sets wizard and priest spell slots, and asks for new proficiencies and a psionicist's PSPs and powers.

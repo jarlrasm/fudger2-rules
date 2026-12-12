@@ -22,5 +22,10 @@ Psychics commit **Effort** to use their disciplines' techniques; Effort comes ba
 ## Ships
 Make a Spaceships entity for the crew's ship. Ship weapons use the gunner's Shoot and the ship's numbers; damage beyond Armor lowers HP.
 
+## Making and advancing characters
+**Character (wizard)** in the add menu makes a character the book's way: 3d6 in order with one score changed to 14, or the 14, 12, 11, 10, 9, 7 array (the gamemaster picks the method under *Attribute scores* in the campaign settings); a background with its free skill and either its quick skills, two Learning picks or three rolls on Growth and Learning; class (Adventurers pick two partial classes), psychic disciplines, foci with their bonus skills, a hobby skill, hit points and an equipment package or 2d6 x 100 credits. No skill starts above level-1.
+
+At 3, 6, 12, 18, 27, 39, 54, 72 and 93 XP a **Level up** button appears above the sheet. It rerolls hit points (keep the new total if higher, else +1), offers a focus level at levels 2, 5, 7 and 10 (a new focus's bonus skill gets three skill points), and checks the skill points spent: 3 a level (+1 non-combat for Experts), a skill level costs its new level plus one, level-2 skills need character level 3, level-3 level 6, level-4 level 9, and attribute boosts cost 1 to 5 points. Unspent points are kept in Skill Points. Psychic techniques are written in Notes.
+
 ## Style
 Build a sector of worlds with tags, factions with goals, and problems. Let the players choose where to go, and let the factions move between sessions.

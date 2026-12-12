@@ -215,6 +215,29 @@ SUBJECTS = [
     ("Turret", "Device", 0, "A security turret or other fixed automatic weapon."),
 ]
 
+BACKGROUNDS = [
+    ("Bum", "A street survivor who has lived on next to nothing.", "Survive", "Connect, Sneak", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Survive, Any Skill", "Any Combat, Survive, Connect, Sneak, Notice, Talk, Fix, Trade"),
+    ("Bureaucrat", "Worked the paperwork of a city agency.", "Administer", "Connect, Talk", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Administer, Any Skill", "Any Skill, Connect, Talk, Notice, Know, Work, Lead, Sneak"),
+    ("Clergy", "A minister of some faith, formal or not.", "Talk", "Heal, Lead", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Talk, Any Skill", "Any Skill, Heal, Lead, Connect, Know, Notice, Perform, Survive"),
+    ("Coder", "Wrote and maintained code for somebody.", "Program", "Fix, Know", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Program, Any Skill", "Any Skill, Fix, Know, Connect, Talk, Notice, Work, Sneak"),
+    ("Corp Security", "Armed muscle for a corp.", "Shoot", "Notice, Lead", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Shoot, Any Skill", "Any Combat, Notice, Lead, Connect, Talk, Survive, Drive, Sneak"),
+    ("Corper", "A cog in a corp's machine.", "Administer", "Connect, Talk", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Administer, Any Skill", "Any Skill, Connect, Talk, Notice, Know, Work, Lead, Sneak"),
+    ("Criminal", "A thief, mugger or worse.", "Sneak", "Connect, Notice", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Sneak, Any Skill", "Any Combat, Connect, Notice, Talk, Survive, Fix, Trade, Work"),
+    ("Doctor", "A corp medic or a street doc.", "Heal", "Fix, Know", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Heal, Any Skill", "Any Skill, Fix, Know, Connect, Talk, Notice, Work, Survive"),
+    ("Drone Jockey", "Ran drones on overwatch.", "Drive", "Fix, Notice", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Drive, Any Skill", "Any Combat, Fix, Notice, Connect, Talk, Program, Work, Sneak"),
+    ("Ganger", "Rank and file of a street gang.", "Any Combat", "Connect, Notice", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Any Combat, Any Skill", "Any Combat, Connect, Notice, Talk, Survive, Fix, Trade, Work"),
+    ("Laborer", "Took whatever day labor there was.", "Exert", "Fix, Notice", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Exert, Any Skill", "Any Combat, Fix, Notice, Connect, Talk, Survive, Work, Trade"),
+    ("Law Enforcement", "Carried a badge, for what it is worth now.", "Notice", "Connect, Talk", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Notice, Any Skill", "Any Combat, Connect, Talk, Lead, Survive, Fix, Work, Sneak"),
+    ("Manager", "Kept the cogs turning for a corp.", "Lead", "Connect, Talk", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Lead, Any Skill", "Any Skill, Connect, Talk, Notice, Know, Work, Administer, Sneak"),
+    ("Outlander", "Born beyond the city.", "Survive", "Connect, Notice", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Survive, Any Skill", "Any Combat, Notice, Connect, Talk, Fix, Work, Trade, Sneak"),
+    ("Performer", "A musician, actor or other artist.", "Perform", "Talk, Connect", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Perform, Any Skill", "Any Skill, Talk, Connect, Notice, Lead, Work, Survive, Sneak"),
+    ("Soldier", "Served a government's army.", "Any Combat", "Notice, Lead", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Any Combat, Any Skill", "Any Combat, Notice, Lead, Connect, Talk, Survive, Fix, Work"),
+    ("Spy", "Deep cover for a real employer.", "Sneak", "Connect, Notice", "+1 Any Stat, +2 Physical, +2 Physical, +2 Mental, Sneak, Any Skill", "Any Combat, Notice, Connect, Talk, Lead, Work, Fix, Survive"),
+    ("Trader", "A peddler, hawker or dealer.", "Trade", "Talk, Connect", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Trade, Any Skill", "Any Skill, Connect, Talk, Notice, Lead, Work, Survive, Sneak"),
+    ("Streetwalker", "Sold company, cheap or high-class.", "Talk", "Connect, Notice", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Talk, Any Skill", "Any Skill, Connect, Notice, Perform, Lead, Work, Survive, Sneak"),
+    ("Technician", "Fixed things, freelance or for a corp.", "Fix", "Know, Program", "+1 Any Stat, +2 Mental, +2 Mental, +2 Physical, Fix, Any Skill", "Any Skill, Know, Program, Connect, Talk, Notice, Work, Survive"),
+]
+
 EDGES = [
     ("Educated", "One bonus skill, and one extra skill point each time you gain skill points."),
     ("Face", "Gain Connect. Once a game week, gain a temporary Acquaintance Contact of your choice."),
@@ -231,6 +254,15 @@ EDGES = [
     ("Voice of the People", "Gain both levels of Pop Idol and a Friend Contact tied to your art."),
     ("Wired", "Start with up to $200,000 of cyber installed free, with two months of maintenance paid."),
 ]
+
+EDGE_SKILLS = {
+    "Educated": "Any",
+    "Face": "Connect",
+    "Ghost": "Sneak",
+    "Hacker": "Program",
+    "Killing Blow": "Any combat",
+    "On Target": "Any combat"
+}
 
 FOCI = [
     ("Ace Driver", "Drive", "Replace lost vehicles cheaply; reroll a failed driving or vehicle repair check once a scene.", "Gain Fix; your vehicles get +1 Speed and a free mod each."),
@@ -291,13 +323,17 @@ def main():
         items.append(entity("Programs", name, effect, "cwnProgram", {
             "Element": "Subject", "Access": 0, "Mod": mod, "Duration": "", "Targets": kind}))
     for name, effect in EDGES:
-        items.append(entity("Edges", name, effect, "cwnEdge", {"Source": "SRD"}))
+        items.append(entity("Edges", name, effect, "cwnEdge", {"Source": "SRD", "Bonus Skill": EDGE_SKILLS.get(name, ""), "Summary": effect}))
+    for name, blurb, free, quick, growth, learning in BACKGROUNDS:
+        text = blurb + " Free skill " + free + "; quick skills " + quick + "."
+        items.append(entity("Backgrounds", name, text, "cwnBackground", {
+            "Free Skill": free, "Quick Skills": quick, "Growth": growth, "Learning": learning}))
     for name, skill, one, two in FOCI:
         text = "Level 1: " + one + (" Level 2: " + two if two else "")
-        items.append(entity("Foci", name, text, "cwnFocus", {"Bonus Skill": skill, "Levels": 2 if two else 1}))
+        items.append(entity("Foci", name, text, "cwnFocus", {"Bonus Skill": skill, "Levels": 2 if two else 1, "Summary": text}))
     library = {
         "name": "Cities Without Number SRD",
-        "description": "Weapons, armor, cyberware, cyberdecks, program verbs and subjects, Edges and Foci from the Cities Without Number System Reference Document by Kevin Crawford (Sine Nomine Publishing, 2023), dedicated to the public domain under CC0 1.0 Universal. Tables transcribed from the SRD's HTML editions; effects summarised in our own words. Not an official Sine Nomine product.",
+        "description": "Weapons, armor, cyberware, cyberdecks, program verbs and subjects, Edges, Foci and Backgrounds from the Cities Without Number System Reference Document by Kevin Crawford (Sine Nomine Publishing, 2023), dedicated to the public domain under CC0 1.0 Universal. Tables transcribed from the SRD's HTML editions; effects summarised in our own words. Not an official Sine Nomine product.",
         "url": "/systems/cwn/cwn.json",
         "gamemaster": "",
         "entities": items,

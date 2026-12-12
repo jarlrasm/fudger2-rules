@@ -22,3 +22,6 @@ Stat blocks list AC, movement, hit dice, THAC0, number of attacks, damage per at
 
 ## Experience
 Experience comes from defeating foes, finding treasure and doing what the class does best. A prime requisite of 16 or more gives 10% more.
+
+## Wizards
+Create character rolls the six abilities by the method the gamemaster picks in the campaign settings (Methods I to V of the Player's Handbook), checks the race's minimums and maximums before applying its adjustments, offers the classes the race may take and checks their minimums, rolls exceptional strength for warriors with 18, then alignment, hit points, weapon and nonweapon proficiency slots, thief or bard ability points, spell slots, and starting gold by class group. Multi-class and dual-class characters are made by hand. Level up shows when XP reach Next Level: it rolls the hit die (fixed hit points after 9th or 10th), sets the spell slots, and asks for new proficiencies and thief points when they are due.
