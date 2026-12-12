@@ -1,5 +1,8 @@
 # Playing Call of Cthulhu (7th edition)
 
+## Making an investigator
+The **Create investigator** wizard goes through the book's steps: characteristics (rolled, point buy or quick fire, as set under Characteristics in the campaign settings), age (EDU improvement checks, and penalties to STR, CON, DEX and APP from 40 on, or to STR, SIZ and EDU under 20), Luck, an occupation with its skill points (EDU × 4 or a mix of characteristics) and Credit Rating range, INT × 2 personal interest points, backstory, and cash and assets from Credit Rating for the campaign's Era.
+
 ## Rolling
 Every check is a d100 roll **at or under** a skill or characteristic. The sheet shows each value with its half and fifth.
 
@@ -9,7 +12,7 @@ Every check is a d100 roll **at or under** a skill or characteristic. The sheet 
 - **Bonus and penalty dice:** set the Dice slider before rolling (hold Shift for one bonus die, Ctrl for one penalty die). Each extra tens die is rolled, and the best (bonus) or worst (penalty) tens digit is kept.
 - **Pushing:** after a failed roll the window offers *Push the roll*, except for combat, Sanity and Luck rolls, which cannot be pushed. Only push when the player explains how they try harder, and decide what goes badly wrong if the push fails too.
 - **Luck** can be spent point for point to turn a near miss into a success (not on Sanity, Luck or combat rolls). Lower Current Luck by hand.
-- Tick **Improve** on a skill after a success with it. At the end of the session, roll d100 for each ticked skill; a roll over the skill (or over 95) adds 1d10.
+- Tick **Improve** on a skill after a success with it. At the end of the session, roll d100 for each ticked skill; a roll over the skill (or over 95) adds 1d10. The **Development phase** wizard above the sheet does these rolls, clears the ticks, and rolls 2d6 Sanity for each skill that reaches 90.
 
 ## Sanity
 When an investigator sees something terrible, roll Sanity (the Current value). The loss is written like `1/1d6`: the first part on a success, the second on a failure. Losing 5 or more at once can bring **Temporary Insanity** after an INT roll; losing a fifth of current Sanity in one day brings **Indefinite Insanity**. Max Sanity is 99 minus Cthulhu Mythos.
