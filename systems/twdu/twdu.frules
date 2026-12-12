@@ -1,0 +1,930 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+twduSixes (rolls) = count (filter ((x)->x == 6, rolls))
+
+twduWalkers (rolls) = count (filter ((x)->x == 1, rolls))
+
+twduGoal (needed, given) = if given and needed > 0 then needed else 1
+
+twduSuccessText (n) = toString (n) + (if n == 1 then " success" else " successes")
+
+twduText (hits, walkers, needed, given) =
+    twduSuccessText (hits)
+    + (if given and needed > 1 then " of " + toString (needed) + " needed" else "")
+    + (if walkers > 0 then ", messed up: a walker on a stress die" else "")
+
+twduOutcome (hits, walkers, needed, given) =
+    if hits >= twduGoal (needed, given) and walkers > 0 then "Success, but messed up"
+    else if hits >= twduGoal (needed, given) then "Success"
+    else if walkers > 0 then "Failure, and messed up"
+    else "Failure"
+
+twduResult (base, stress, needed, given, pushable, spend) =
+{
+    Text = twduText (twduSixes (base) + twduSixes (stress), twduWalkers (stress), needed, given)
+    Value = twduSixes (base) + twduSixes (stress)
+    Outcome = twduOutcome (twduSixes (base) + twduSixes (stress), twduWalkers (stress), needed, given)
+    Push = if pushable and twduSixes (base) + twduSixes (stress) < twduGoal (needed, given) then twduPush (filter ((x)->x == 6, base), filter ((x)->x == 6 or x == 1, stress), count (filter ((x)->x < 6, base)), count (filter ((x)->x > 1 and x < 6, stress)), needed, given) else 0
+    PushLabel = "Push (+1 Stress)"
+    PushSets = spend
+}
+
+twduPush (keptBase, keptStress, baseCount, stressCount, needed, given) = ([dice { number = baseCount  sides = 6 }, dice { number = stressCount + 1  sides = 6  color = "red"  label = "Stress" }],
+    ((baseline, throws)->twduResult (concat (keptBase, first (throws).rolls), concat (keptStress, item (1, throws).rolls), needed, given, false, [])))
+
+twduStressUp (c) = changes { (root.Status.Stress) = min (10, c.Status.Stress + 1) }
+
+twduDice (pool, stress, pushable, spend) = ([dice { number = max (0, pool)  sides = 6 }, dice { number = max (0, stress)  sides = 6  color = "red"  label = "Stress" }],
+    ((baseline, throws)->twduResult (first (throws).rolls, item (1, throws).rolls, asked, answered, pushable, spend)))
+
+twduCharacterDice (c, pool) = twduDice (pool, c.Status.Stress, true, twduStressUp (c))
+
+twduPool (c, pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Successes needed", [1, 2, 3], twduCharacterDice (c, pool + n)))
+
+twduNpcPool (pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Successes needed", [1, 2, 3], twduDice (pool + n, 0, false, [])))
+
+twduInjuryPenalty (c) = sum (map ((row)->orElse (row.Penalty, -1), c.'Critical Injuries'))
+
+twduArmourStat (armour, field, fallback) = valueAt (armour.data, "twduArmourStats.Stats." + field, fallback)
+
+twduWornArmour (c) = filter ((a)->twduArmourStat (a, "Worn", true), c.Armor)
+
+twduArmourLevel (c) = max (0, max (map ((a)->twduArmourStat (a, "Armor Level", 4), twduWornArmour (c))))
+
+twduArmourPenalty (c) = sum (map ((a)->twduArmourStat (a, "Mobility Penalty", 0), twduWornArmour (c)))
+
+twduSkillPool (c, attribute, level, mobility) = attribute + level + twduInjuryPenalty (c) + (if mobility then twduArmourPenalty (c) else 0)
+
+twduSkill (attribute, guards, mobility, what) = custom
+{
+    Level = integer { description = "Skill level from 0 to 5, added to the attribute's dice."  default = 0  minvalue = 0  maxvalue = 5 }
+    Pool = integer { description = "Dice for " + what + ": attribute plus skill level, less injury penalties. Stress dice are added when you roll."  value = twduSkillPool (characterTable, attribute, Level, mobility)  valuedice = twduPool (characterTable, twduSkillPool (characterTable, attribute, Level, mobility))  editable = none  defend = guards }
+}
+
+twduArmourText (n) = toString (n) + (if n == 1 then " damage stopped" else " damage stopped")
+
+twduArmourRoll (level) = ([dice { number = max (0, level)  sides = 6  label = "Armor" }],
+    ((baseline, throws)->{ Text = twduArmourText (twduSixes (first (throws).rolls))  Value = twduSixes (first (throws).rolls) }))
+
+twduFearDice (c) = ([dice { number = max (0, max (c.Attributes.Wits, c.Attributes.Empathy) + 2 * c.Mind.'Living Anchors')  sides = 6 }],
+    ((baseline, throws)->twduFearResult (twduSixes (first (throws).rolls))))
+
+twduFearResult (hits) =
+{
+    Text = if hits > 0 then twduSuccessText (hits) + ": you handle your fear" else "No success: you are overwhelmed, roll on the Overwhelmed table"
+    Value = hits
+    Outcome = if hits > 0 then "Success" else "Failure"
+    Push = if hits > 0 then 0 else twduOverwhelmedRoll
+    PushLabel = "Roll Overwhelmed (d6)"
+}
+
+twduOverwhelmed (n) =
+    if n <= 2 then "you lose your Drive until you find something worth fighting for"
+    else if n <= 5 then "you become Shattered: note a lasting mental scar"
+    else "your Issue changes, or you gain another one"
+
+twduOverwhelmedRoll = ([dice { number = 1  sides = 6  label = "Overwhelmed" }],
+    ((baseline, throws)->{ Text = toString (first (first (throws).rolls)) + ": " + twduOverwhelmed (first (first (throws).rolls))  Value = first (first (throws).rolls)  Outcome = "Overwhelmed" }))
+
+twduRestRoll = ([dice { number = 2  sides = 6  label = "Double low" }],
+    ((baseline, throws)->{ Text = "Rest relieves " + toString (min (first (throws).rolls)) + " stress"  Value = min (first (throws).rolls) }))
+
+twduD66 = [dice { number = 1  sides = 6  label = "Tens" }, dice { number = 1  sides = 6  label = "Ones" }]
+
+twduD66Of (throws) = 10 * first (first (throws).rolls) + first (item (1, throws).rolls)
+
+twduInjuries = [
+    { Roll = 11  Name = "Winded"  Lethal = ""  Penalty = -1  Recovery = "hours" },
+    { Roll = 12  Name = "Broken fingers"  Lethal = ""  Penalty = -1  Recovery = "hours" },
+    { Roll = 13  Name = "Ruptured tendons"  Lethal = ""  Penalty = -1  Recovery = "hours" },
+    { Roll = 14  Name = "Skin lesion"  Lethal = ""  Penalty = -1  Recovery = "hours" },
+    { Roll = 15  Name = "Fracture"  Lethal = ""  Penalty = -1  Recovery = "hours" },
+    { Roll = 16  Name = "Slashed shoulder"  Lethal = ""  Penalty = -1  Recovery = "hours" },
+    { Roll = 21  Name = "Knee injury"  Lethal = ""  Penalty = -1  Recovery = "days" },
+    { Roll = 22  Name = "Knocked out teeth"  Lethal = ""  Penalty = -1  Recovery = "days" },
+    { Roll = 23  Name = "Ripped off ear"  Lethal = ""  Penalty = -1  Recovery = "days" },
+    { Roll = 24  Name = "Broken nose"  Lethal = ""  Penalty = -1  Recovery = "days" },
+    { Roll = 25  Name = "Broken ribs"  Lethal = ""  Penalty = -1  Recovery = "days" },
+    { Roll = 26  Name = "Crushed foot"  Lethal = ""  Penalty = -2  Recovery = "days" },
+    { Roll = 31  Name = "Damaged throat"  Lethal = "basic care within days"  Penalty = -2  Recovery = "days" },
+    { Roll = 32  Name = "Cut open leg"  Lethal = "basic care within days"  Penalty = -2  Recovery = "days" },
+    { Roll = 33  Name = "Deep flesh wound"  Lethal = "basic care within days"  Penalty = -2  Recovery = "days" },
+    { Roll = 34  Name = "Loose bone splinters"  Lethal = "basic care within days"  Penalty = -2  Recovery = "days" },
+    { Roll = 35  Name = "Cracked head"  Lethal = "basic care within days"  Penalty = -2  Recovery = "weeks" },
+    { Roll = 36  Name = "Punctured lung"  Lethal = "basic care within days"  Penalty = -2  Recovery = "weeks" },
+    { Roll = 41  Name = "Internal bleeding"  Lethal = "basic care within hours"  Penalty = -2  Recovery = "days" },
+    { Roll = 42  Name = "Severe internal bleeding"  Lethal = "basic care within hours"  Penalty = -2  Recovery = "weeks" },
+    { Roll = 43  Name = "Dirty wound"  Lethal = "basic care within days"  Penalty = -2  Recovery = "days" },
+    { Roll = 44  Name = "Crushed leg"  Lethal = "basic care within hours"  Penalty = -3  Recovery = "weeks" },
+    { Roll = 45  Name = "Crushed intestines"  Lethal = "basic care within hours"  Penalty = -3  Recovery = "weeks" },
+    { Roll = 46  Name = "Severe bleeding"  Lethal = "basic care within hours"  Penalty = -3  Recovery = "weeks" },
+    { Roll = 51  Name = "Destroyed eye"  Lethal = "advanced care within days"  Penalty = -3  Recovery = "weeks" },
+    { Roll = 52  Name = "Ruptured bowel"  Lethal = "basic care within hours"  Penalty = -3  Recovery = "weeks" },
+    { Roll = 53  Name = "Shattered kidney"  Lethal = "advanced care within days"  Penalty = -3  Recovery = "weeks" },
+    { Roll = 54  Name = "Caved in forehead"  Lethal = "advanced care within days"  Penalty = -4  Recovery = "weeks" },
+    { Roll = 55  Name = "Spinal injury"  Lethal = "advanced care within hours"  Penalty = -4  Recovery = "months" },
+    { Roll = 56  Name = "Coma"  Lethal = "advanced care within days"  Penalty = -5  Recovery = "months" },
+    { Roll = 61  Name = "Severed limb"  Lethal = "advanced care within hours"  Penalty = -4  Recovery = "weeks" },
+    { Roll = 62  Name = "Ruptured aorta"  Lethal = "advanced care within minutes"  Penalty = -5  Recovery = "weeks" },
+    { Roll = 63  Name = "Crushed body"  Lethal = "dead"  Penalty = 0  Recovery = "" },
+    { Roll = 64  Name = "Disemboweled"  Lethal = "dead"  Penalty = 0  Recovery = "" },
+    { Roll = 65  Name = "Pierced head"  Lethal = "dead"  Penalty = 0  Recovery = "" },
+    { Roll = 66  Name = "Impaled heart"  Lethal = "dead"  Penalty = 0  Recovery = "" }
+]
+
+twduInjuryText (n) =
+    let injury = find ((i)->i.Roll == n, twduInjuries)
+    in if not (has (injury)) then toString (n)
+    else if injury.Lethal == "dead" then toString (n) + ": " + injury.Name + ", you die"
+    else toString (n) + ": " + injury.Name + ", " + toString (injury.Penalty) + " to skill rolls, heals in " + injury.Recovery
+        + (if injury.Lethal == "" then "" else ", lethal without " + injury.Lethal)
+
+twduInjuryRoll = (twduD66, ((baseline, throws)->{ Text = twduInjuryText (twduD66Of (throws))  Value = twduD66Of (throws)  Outcome = if twduD66Of (throws) >= 63 then "Fatal injury" else "Critical injury" }))
+
+twduWalkerAttacks = [
+    { Roll = 11  Damage = 0  Text = "it comes after you, but you get away; 1 stress" },
+    { Roll = 12  Damage = 0  Text = "you hold it off, but it drools in your face and you throw up; 1 stress" },
+    { Roll = 13  Damage = 0  Text = "cornered, you somehow live through it; say how; 1 stress" },
+    { Roll = 14  Damage = 0  Text = "you kill it, but break or lose your weapon or something else important" },
+    { Roll = 15  Damage = 0  Text = "you pin it down and smash its head with a stone; 1 stress" },
+    { Roll = 16  Damage = 1  Text = "it rips at your hair before you beat it to death; 1 damage" },
+    { Roll = 21  Damage = 1  Text = "it knocks you to the floor before you kill it; 1 damage" },
+    { Roll = 22  Damage = 1  Text = "its weight drives your head into the ground as you kill it; 1 damage" },
+    { Roll = 23  Damage = 1  Text = "you cut yourself on something sharp; 1 damage, and 1 more unless a Medicine roll stops the bleeding" },
+    { Roll = 24  Damage = 0  Text = "you leap away; Mobility roll or fall for 1 damage" },
+    { Roll = 25  Damage = 0  Text = "they pile on you; Force roll or black out under the bodies for D6 minutes" },
+    { Roll = 26  Damage = 0  Text = "you run; Mobility roll or fall and hit your head for 2 damage" },
+    { Roll = 31  Damage = 0  Text = "it goes for your face; Close Combat roll or 2 damage" },
+    { Roll = 32  Damage = 2  Text = "you break its skull with your elbow, but your arm is a mess; 2 damage" },
+    { Roll = 33  Damage = 0  Text = "you kill it and hit yourself too; take your own weapon's damage" },
+    { Roll = 34  Damage = 1  Text = "a long struggle on the ground before it dies; 1 damage and 1 stress" },
+    { Roll = 35  Damage = 2  Text = "it tears off an ear; 2 damage" },
+    { Roll = 36  Damage = 2  Text = "two of them pull you apart; 2 damage, Endure roll or pass out for D6 minutes" },
+    { Roll = 41  Damage = 2  Text = "something sharp stuck in its hand stabs you again and again; 2 damage" },
+    { Roll = 42  Damage = 2  Text = "it forces you back into sharp things and twists your limbs; 2 damage" },
+    { Roll = 43  Damage = 3  Text = "it hammers your head against the ground; 3 damage" },
+    { Roll = 44  Damage = 3  Text = "it breaks your arm; 3 damage" },
+    { Roll = 45  Damage = 3  Text = "bitten in the knee; amputate the leg within D6 x 10 minutes or die; 3 damage" },
+    { Roll = 46  Damage = 2  Text = "bitten in the earlobes; cut them off within D6 hours or die; 2 damage" },
+    { Roll = 51  Damage = 2  Text = "a small scratch; cut out the infected flesh within D6 hours or die in days; 2 damage" },
+    { Roll = 52  Damage = 2  Text = "bitten in a toe; amputate the foot within D6 hours or die; 2 damage" },
+    { Roll = 53  Damage = 2  Text = "a finger bitten off; amputate the hand within D6 minutes or die; 2 damage" },
+    { Roll = 54  Damage = 0  Text = "bitten in the stomach; fever, and dead within D6 days" },
+    { Roll = 55  Damage = 0  Text = "bitten in the throat; you die" },
+    { Roll = 56  Damage = 0  Text = "bitten in the back again and again; dead within D6 hours" },
+    { Roll = 61  Damage = 0  Text = "hit in the head by your own weapon or a friend's; you die" },
+    { Roll = 62  Damage = 0  Text = "a walker on the ground bites out your calf; you bleed to death" },
+    { Roll = 63  Damage = 0  Text = "one you missed bites into your back; you die" },
+    { Roll = 64  Damage = 0  Text = "they drag you down and eat you alive; you die" },
+    { Roll = 65  Damage = 0  Text = "it eats your face; you bleed to death" },
+    { Roll = 66  Damage = 0  Text = "they tear the flesh from your bones; you die" }
+]
+
+twduWalkerAttackOf (n) = orElse (find ((a)->a.Roll == n, twduWalkerAttacks), { Roll = n  Damage = 0  Text = "" })
+
+twduWalkerAttackRoll = (twduD66, ((baseline, throws)->
+    {
+        Text = "Walker attack " + toString (twduD66Of (throws)) + ": " + twduWalkerAttackOf (twduD66Of (throws)).Text
+        Value = twduWalkerAttackOf (twduD66Of (throws)).Damage
+        Outcome = if twduD66Of (throws) >= 54 then "Bitten, fatal" else "Walker attack"
+    }))
+
+twduDamageRoll (damage, blast) =
+    if blast > 0 then ask ("Extra successes", 0, ([dice { number = blast  sides = 6  label = "Blast Power" }], ((baseline, throws)->{ Text = toString (twduSixes (first (throws).rolls) + asked) + " damage from the blast"  Value = twduSixes (first (throws).rolls) + asked })))
+    else ask ("Extra successes", 0, ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = toString (damage + asked) + " damage"  Value = damage + asked })))
+
+twduRangeMetres (range) = switch range
+    case "Long" then 100
+    case "Extreme" then 1000
+    else 25
+
+twduWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "twduWeaponStats.Stats." + field, fallback)
+
+twduSkillOf (c, name) =
+    if name == "Ranged Combat" then twduSkillPool (c, c.Attributes.Agility, c.Skills.'Ranged Combat'.Level, false)
+    else twduSkillPool (c, c.Attributes.Strength, c.Skills.'Close Combat'.Level, false)
+
+twduAttack (name, skillName, pool, damage, blast, kind, distance) = custom
+{
+    Name = name
+    Skill = skillName
+    Pool = integer { description = "Dice for this attack: skill pool plus the weapon's bonus. Each 6 is a success; beat the defender's successes in a duel."  value = pool  valuedice = twduPool (characterTable, pool)  action = kind  reach = 2  range = distance }
+    Damage = integer { description = "Weapon damage. Each success beyond the one you needed adds 1. Explosives roll their Blast Power in dice."  value = damage  render = if blast > 0 then "BP " + toString (blast) else toString (damage)  valuedice = twduDamageRoll (damage, blast)  editable = none }
+}
+
+twduAttackFor (c, weapon) =
+    if twduWeaponStat (weapon, "Kind", "Close") == "Ranged" then
+        twduAttack (weapon.Name, "Ranged Combat", twduSkillOf (c, "Ranged Combat") + twduWeaponStat (weapon, "Bonus", 0), twduWeaponStat (weapon, "Damage", 1), twduWeaponStat (weapon, "Blast Power", 0), "ranged", twduRangeMetres (twduWeaponStat (weapon, "Range", "Short")))
+    else
+        twduAttack (weapon.Name, "Close Combat", twduSkillOf (c, "Close Combat") + twduWeaponStat (weapon, "Bonus", 0), twduWeaponStat (weapon, "Damage", 1), 0, "melee", 2)
+
+twduAttacks (c) = concat ([twduAttack ("Unarmed", "Close Combat", twduSkillOf (c, "Close Combat"), 1, 0, "melee", 2)], map ((weapon)->twduAttackFor (c, weapon), c.Weapons))
+
+twduSlotHalves (slots) = switch slots
+    case "None" then 0
+    case "Half" then 1
+    case "2" then 4
+    case "3" then 6
+    else 2
+
+twduItemHalves (items, rulesetName) = sum (map ((i)->twduSlotHalves (valueAt (i.data, rulesetName + ".Stats.Slots", "1")), items))
+
+twduHalvesText (halves) = toString (halves / 2) + (if mod (halves, 2) == 1 then " and a half" else "")
+
+twduCarried (c) = twduItemHalves (c.Weapons, "twduWeaponStats") + twduItemHalves (c.Armor, "twduArmourStats") + twduItemHalves (c.Gear, "twduGearStats") + max (0, c.Supplies.Rations)
+
+twduHealthState (health) = switch health
+    case 3 then ""
+    case 2 then "Bruised"
+    case 1 then "Battered"
+    else "Broken"
+
+twduHurt (c, hurt) =
+    if hurt <= 0 then changes {}
+    else changes
+    {
+        (root.Status.Health) = max (0, c.Status.Health - hurt)
+        (root.Status.Stress) = if c.Status.Health > 0 and c.Status.Health - hurt <= 0 then min (10, c.Status.Stress + 1) else c.Status.Stress
+    }
+
+twduHealDay (c) =
+    if c.Status.Health >= 3 then changes {}
+    else if c.Supplies.Rations < 1 then refused ("You need a ration to heal")
+    else changes
+    {
+        (root.Status.Health) = c.Status.Health + 1
+        (root.Supplies.Rations) = c.Supplies.Rations - 1
+    }
+
+twduTalk (c) = if c.Status.Stress > 0 then changes { (root.Status.Stress) = c.Status.Stress - 1 } else changes {}
+
+twduAnchorTime (c) = if c.Status.Stress > 0 then changes { (root.Status.Stress) = 0 } else changes {}
+
+twduPhaseNumber (action) = switch action
+    case "Take Cover" then 1
+    case "Ranged Combat" then 2
+    case "Close Combat" then 3
+    case "Movement" then 4
+    case "First Aid" then 5
+    else 6
+
+twduPhaseRoll (action) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = toString (twduPhaseNumber (action)) + " " + action  Value = twduPhaseNumber (action) }))
+
+twduPhaseOrder (text) = toInt (first (split (" ", text)))
+
+twduDuel (attack, defence) =
+    if attack.Value == 0 and defence.Value == 0 then { Outcome = "Miss"  Text = "Neither side gets a success"  Degree = 0 }
+    else if attack.Value == defence.Value then { Outcome = "Hit"  Text = "Tie: both sides deal their weapon damage"  Degree = 0 }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = "Wins the duel by " + twduSuccessText (attack.Value - defence.Value)  Degree = attack.Value - defence.Value - 1 }
+    else { Outcome = "Defended"  Text = "The defender wins the duel and deals their own weapon damage"  Degree = 0 }
+
+combatOutcome (attack, defence) =
+    if contains (attack.Text, "Walker attack") then
+        (if defence != "" and defence.Value > 0 then { Outcome = "Defended"  Text = "The walker is put down before it bites"  Degree = 0 }
+        else { Outcome = "Hit"  Text = attack.Text  Degree = attack.Value })
+    else if defence != "" then twduDuel (attack, defence)
+    else if contains (orElse (attack.Outcome, ""), "Success") then { Outcome = "Hit"  Text = attack.Text  Degree = max (0, attack.Value - 1) }
+    else { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Status, Attributes, Skills, Attacks]
+        kind = Survivor.Archetype
+        takeDamage = twduHurt (characterTable, amount)
+    }
+
+    Survivor = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Archetype = string { description = "Who you were when the world ended, and what you are good at now."  keys = ["Criminal", "Doctor", "Farmer", "Homemaker", "Kid", "Law Enforcer", "Nobody", "Outcast", "Politician", "Preacher", "Scientist", "Soldier"] }
+        Haven = string { description = "Where your group lives." }
+        Appearance = string {}
+        Drive = string { description = "What keeps you going. Once a session, acting on it gives +2 to a roll."  multiline = true }
+        'Drive Used' = bool { description = "Tick when you have used your Drive's +2 this session."  default = false  editable = live }
+        'Drive Lost' = bool { description = "Lost when overwhelmed, until you find something worth fighting for again."  default = false  editable = live }
+        Issues = string { description = "Flaws and troubles that make your character human and give the gamemaster challenges to throw at you."  multiline = true }
+        Experience = integer { description = "Experience points to spend on skills and talents."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Mind = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'PC Anchor' = string { description = "The player character you are closest to. An hour with them clears your stress." }
+        'NPC Anchor' = string { description = "The survivor in your haven you hold on to." }
+        'Living Anchors' = integer { description = "Anchors still alive and with you. Each adds two dice when you handle your fear."  default = 2  minvalue = 0  maxvalue = 2  editable = live }
+        'Handle Your Fear' = integer { description = "At the end of a session with a breaking point: roll the higher of Wits and Empathy plus two dice per living anchor, without stress dice."  value = max (Attributes.Wits, Attributes.Empathy) + 2 * 'Living Anchors'  valuedice = twduFearDice (characterTable)  editable = none }
+        Shattered = string { description = "A lasting mental scar from being overwhelmed, such as seeing dead people or involuntary rage."  default = ""  editable = live  indicator = "#8e5cc4" }
+    }
+
+    Attributes = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = integer { description = "Toughness, endurance and raw power. Sets your encumbrance."  default = 2  minvalue = 1  maxvalue = 5  valuedice = twduPool (characterTable, Strength + twduInjuryPenalty (characterTable)) }
+        Agility = integer { description = "Speed, balance and coordination."  default = 2  minvalue = 1  maxvalue = 5  valuedice = twduPool (characterTable, Agility + twduInjuryPenalty (characterTable)) }
+        Wits = integer { description = "Awareness, smarts and problem solving."  default = 2  minvalue = 1  maxvalue = 5  valuedice = twduPool (characterTable, Wits + twduInjuryPenalty (characterTable)) }
+        Empathy = integer { description = "Understanding people and moving them."  default = 2  minvalue = 1  maxvalue = 5  valuedice = twduPool (characterTable, Empathy + twduInjuryPenalty (characterTable)) }
+    }
+
+    Skills = table
+    {
+        description = "Twelve skills, three under each attribute. Roll attribute plus skill level; every 6 is a success."
+        tableLayout = layout { columns = 4  size = wide }
+        'Close Combat' = twduSkill (Attributes.Strength, true, false, "fighting hand to hand")
+        Endure = twduSkill (Attributes.Strength, false, false, "withstanding hunger, cold, poison and exhaustion")
+        Force = twduSkill (Attributes.Strength, false, false, "brute strength")
+        Mobility = twduSkill (Attributes.Agility, false, true, "running, climbing, driving and taking cover")
+        'Ranged Combat' = twduSkill (Attributes.Agility, true, false, "shooting and throwing")
+        Stealth = twduSkill (Attributes.Agility, false, false, "sneaking, hiding and picking locks")
+        Scout = twduSkill (Attributes.Wits, false, false, "spotting danger and finding a way in")
+        Survival = twduSkill (Attributes.Wits, false, false, "camping, scavenging, hunting and tracking")
+        Tech = twduSkill (Attributes.Wits, false, false, "building and repairing")
+        Leadership = twduSkill (Attributes.Empathy, false, false, "inspiring and swaying a group")
+        Manipulation = twduSkill (Attributes.Empathy, false, false, "lying, threatening and bribing")
+        Medicine = twduSkill (Attributes.Empathy, false, false, "treating injuries and disease")
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Health = integer { description = "3 Unharmed, 2 Bruised, 1 Battered, 0 Broken. Broken: you can only crawl and talk, and roll a critical injury."  default = 3  minvalue = 0  maxvalue = 3  editable = live }
+        Condition = string { value = twduHealthState (Health)  visible = none  indicator = "#d64545" }
+        Stress = integer { description = "Each point adds a stress die to your rolls. A 1 on a stress die means you mess up."  default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#8e5cc4" }
+        'Brawl Action' = string { description = "The action you take this round. Brawls go by phase: cover, ranged, close, movement, first aid, other."  keys = ["Take Cover", "Ranged Combat", "Close Combat", "Movement", "First Aid", "Other"]  default = "Other"  editable = live }
+        Initiative = integer { description = "Your brawl phase this round. Lower phases act first."  value = twduPhaseNumber ('Brawl Action')  render = 'Brawl Action'  valuedice = twduPhaseRoll ('Brawl Action')  editable = none }
+        'Armor Level' = integer { description = "Armor level of the armor you wear. Roll it when hit: each 6 stops one damage."  value = twduArmourLevel (characterTable)  valuedice = twduArmourRoll (twduArmourLevel (characterTable))  editable = none }
+        Starving = bool { description = "Missed rations. You don't heal until you have eaten."  default = false  editable = live  indicator = "#3fa34d" }
+        Exhausted = bool { default = false  editable = live  indicator = "#d4b106" }
+        'Walker Attack' = integer { description = "Roll D66 when walkers get to you."  value = 0  render = "D66"  valuedice = twduWalkerAttackRoll  editable = none }
+        'Critical Injury' = integer { description = "Roll D66 when you are Broken."  value = 0  render = "D66"  valuedice = twduInjuryRoll  editable = none }
+        Rest = integer { description = "A good rest relieves a double low roll of stress."  value = 0  render = "2D6 low"  valuedice = twduRestRoll  editable = none }
+        'Talk it out' = button { description = "A real talk with someone relieves one stress, once until you take more."  editable = live  onClick = twduTalk (characterTable) }
+        'Time with anchor' = button { description = "An hour with your anchor clears all stress, once a day."  editable = live  onClick = twduAnchorTime (characterTable) }
+        'Day of healing' = button { description = "A day with a ration eaten heals one health."  editable = live  onClick = twduHealDay (characterTable) }
+    }
+
+    'Critical Injuries' = list
+    {
+        description = "Each injury's penalty is taken off every skill roll until it heals."
+        tableLayout = layout { size = wide }
+        singular = "Injury"
+        editable = live
+        valueType = custom
+        {
+            Injury = string {}
+            Penalty = integer { default = -1  minvalue = -5  maxvalue = 0 }
+            Lethal = string { default = "" }
+            Recovery = string { default = "" }
+        }
+    }
+
+    Talents = list
+    {
+        description = "Special knacks. You start with one from your archetype."
+        tableLayout = layout { size = wide }
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = twduAttacks (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = twduAttack
+    }
+
+    Supplies = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Rations = integer { description = "Food for one day each. Eat one a day away from the haven, or starve."  default = 0  minvalue = 0  editable = live }
+        Encumbrance = integer { description = "Slots you can carry: Strength plus 2. Rations take half a slot each."  value = Attributes.Strength + 2  editable = none }
+        Carried = string { description = "Slots taken by weapons, armor, gear and rations."  value = twduHalvesText (twduCarried (characterTable)) }
+        'Tiny Items' = string { description = "Small things that take no slots."  multiline = true }
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+twduNpcLevels = ["Base", "Trained", "Expert", "Master"]
+
+twduNpcDiceFor (level) = switch level
+    case "Trained" then 5
+    case "Expert" then 8
+    case "Master" then 10
+    else 4
+
+twduNpcSkill (guards) = custom
+{
+    Level = string { description = "Base 4 dice, Trained 5, Expert 8, Master 10."  keys = ["Base", "Trained", "Expert", "Master"]  default = "Base" }
+    Pool = integer { value = twduNpcDiceFor (Level)  valuedice = twduNpcPool (twduNpcDiceFor (Level))  editable = none  defend = guards }
+}
+
+twduSwarmSize (walkers) =
+    if walkers >= 1000 then 6
+    else if walkers > 100 then 5
+    else if walkers > 50 then 4
+    else if walkers > 20 then 3
+    else if walkers > 10 then 2
+    else if walkers >= 5 then 1
+    else 0
+
+twduThreatText (level) = switch level
+    case 0 then "Cleared and safe, for now"
+    case 1 then "Walkers around, unaware of you"
+    case 2 then "Walkers close by, still unaware"
+    case 3 then "The walkers know you are here: everyone present takes 1 stress"
+    case 4 then "The walkers are closing in"
+    case 5 then "They are at arm's length"
+    else "Surrounded by the dead"
+
+twduSwarmSkills (level) = switch level
+    case 3 then "Endure, Force, Mobility, Ranged Combat, Stealth; single attack or block"
+    case 4 then "Force, Mobility, Ranged Combat; single attack or block"
+    case 5 then "Force, Close Combat, Ranged Combat; single attack or block"
+    case 6 then "Force, Close Combat; mass attack"
+    else "Avoid them with Stealth or Mobility, or wait for them to pass"
+
+twduNpcAttackPool (c, skillName, bonus) = bonus + (if skillName == "Ranged Combat" then twduNpcDiceFor (c.Skills.'Ranged Combat'.Level) else twduNpcDiceFor (c.Skills.'Close Combat'.Level))
+
+twduCreatureHurt (c, hurt) =
+    if hurt <= 0 then changes {}
+    else if c.Profile.Kind == "Walkers" then changes { (root.Walkers.Count) = max (0, c.Walkers.Count - 1) }
+    else changes { (root.Profile.Health) = max (0, c.Profile.Health - hurt) }
+
+twduCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/twdu/walker.svg"
+        important = [Profile, Skills, 'NPC Attacks', Walkers]
+        kind = Profile.Kind
+        takeDamage = twduCreatureHurt (twduCreature, amount)
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "A living survivor, an animal, or walkers."  keys = ["Survivor", "Animal", "Walkers"]  default = "Survivor" }
+        Background = string {}
+        'Max Health' = integer { description = "Survivors have 3. Animals vary."  default = 3  minvalue = 1  visible = visibleIf (Kind != "Walkers") }
+        Health = integer { description = "At 0 the creature is Broken, and the next attack kills it."  default = 'Max Health'  minvalue = 0  editable = live  visible = visibleIf (Kind != "Walkers") }
+        Down = string { value = if Kind != "Walkers" and Health < 1 then "Broken" else ""  visible = none  indicator = "#d64545" }
+        Armor = integer { description = "Armor level: roll this many dice when hit, each 6 stops one damage."  default = 0  minvalue = 0  valuedice = twduArmourRoll (Armor)  visible = visibleIf (Kind != "Walkers") }
+        'Brawl Action' = string { keys = ["Take Cover", "Ranged Combat", "Close Combat", "Movement", "First Aid", "Other"]  default = "Other"  editable = live }
+        Initiative = integer { value = twduPhaseNumber ('Brawl Action')  render = 'Brawl Action'  valuedice = twduPhaseRoll ('Brawl Action')  editable = none }
+        Issues = string { multiline = true }
+    }
+
+    Skills = table
+    {
+        description = "Survivors roll a fixed pool by how skilled they are. They roll no stress dice and can't push."
+        visible = visibleIf (Profile.Kind == "Survivor")
+        tableLayout = layout { columns = 4  size = wide }
+        'Close Combat' = twduNpcSkill (Profile.Kind == "Survivor")
+        Endure = twduNpcSkill (false)
+        Force = twduNpcSkill (false)
+        Mobility = twduNpcSkill (false)
+        'Ranged Combat' = twduNpcSkill (Profile.Kind == "Survivor")
+        Stealth = twduNpcSkill (false)
+        Scout = twduNpcSkill (false)
+        Survival = twduNpcSkill (false)
+        Tech = twduNpcSkill (false)
+        Leadership = twduNpcSkill (false)
+        Manipulation = twduNpcSkill (false)
+        Medicine = twduNpcSkill (false)
+    }
+
+    'NPC Attacks' = list
+    {
+        description = "Weapons and natural attacks. Survivors add the weapon bonus to their combat skill; animals roll their attack dice."
+        visible = visibleIf (Profile.Kind != "Walkers")
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Unarmed" }
+            Skill = string { keys = ["Close Combat", "Ranged Combat", "Animal"]  default = "Close Combat" }
+            Bonus = integer { description = "Weapon bonus dice, or an animal's attack dice."  default = 0 }
+            Distance = string { keys = ["Close", "Short", "Long", "Extreme"]  default = "Close" }
+            Attack = integer { value = if Skill == "Animal" then Bonus else twduNpcAttackPool (twduCreature, Skill, Bonus)  valuedice = twduNpcPool (if Skill == "Animal" then Bonus else twduNpcAttackPool (twduCreature, Skill, Bonus))  action = if Distance == "Close" then "melee" else "ranged"  reach = 2  range = twduRangeMetres (Distance)  editable = none }
+            Damage = integer { default = 1  minvalue = 0  valuedice = twduDamageRoll (Damage, 0) }
+        }
+    }
+
+    Walkers = table
+    {
+        description = "A swarm has no health or skills: each hit kills a walker, and the group fights the swarm as a whole."
+        visible = visibleIf (Profile.Kind == "Walkers")
+        tableLayout = layout { columns = 3  size = wide }
+        Count = integer { description = "How many walkers there are. Each hit puts one down."  default = 1  minvalue = 0  editable = live }
+        'Swarm Size' = integer { description = "1 for five to ten walkers, up to 5 for over a hundred and 6 for a thousand."  value = twduSwarmSize (Count)  editable = none }
+        'Threat Level' = integer { description = "How close the dead are to the group, 0 to 6."  default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Threat = string { value = twduThreatText ('Threat Level') }
+        'Swarm Attacks' = integer { description = "Each attack the swarm makes lowers its threat by one."  default = 0  minvalue = 0  editable = live }
+        'Swarm Threat' = integer { description = "Successes the fighters need this round: swarm size plus threat level, less the swarm's attacks. At 0 the walkers move on."  value = max (0, 'Swarm Size' + 'Threat Level' - 'Swarm Attacks')  editable = none }
+        'Fighting Skills' = string { value = twduSwarmSkills ('Threat Level') }
+        'Walker Attack' = integer { description = "D66 on the walker attack table against one survivor."  value = 0  render = "D66"  valuedice = twduWalkerAttackRoll  action = melee  reach = 2  editable = none }
+        Gone = string { value = if Count < 1 then "Gone" else ""  visible = none  indicator = "#555555" }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+twduProjectTotal (projects, what) = sum (map ((p)->if orElse (p.Done, false) and orElse (p.Effect, "Capacity") == what then orElse (p.Value, 1) else 0, projects))
+
+twduHavenDice (n) = ([dice { number = max (0, n)  sides = 6  label = "Defense" }],
+    ((baseline, throws)->{ Text = twduSuccessText (twduSixes (first (throws).rolls))  Value = twduSixes (first (throws).rolls)  Outcome = if twduSixes (first (throws).rolls) > 0 then "Success" else "Failure" }))
+
+twduHaven = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/twdu/haven-entity.svg"
+        important = [Haven]
+    }
+
+    Haven = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Base Capacity' = integer { description = "How many people the haven can house and feed before projects."  default = 1  minvalue = 0  maxvalue = 6 }
+        'Base Defense' = integer { description = "How well the haven keeps out the dead and raiders before projects."  default = 1  minvalue = 0  maxvalue = 6 }
+        Population = integer { description = "Survivors living here."  default = 0  minvalue = 0  editable = live }
+        Capacity = integer { description = "Base capacity plus finished capacity projects."  value = 'Base Capacity' + twduProjectTotal (twduHaven.Projects, "Capacity")  editable = none }
+        Defense = integer { description = "Base defense plus finished defense projects. Rolled when the haven is attacked."  value = 'Base Defense' + twduProjectTotal (twduHaven.Projects, "Defense")  valuedice = twduHavenDice ('Base Defense' + twduProjectTotal (twduHaven.Projects, "Defense"))  editable = none }
+        Rations = integer { description = "Stored food, one ration per person a day."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Projects = list
+    {
+        description = "Work that raises capacity or defense when done. Some need a Tech level to build."
+        tableLayout = layout { size = wide }
+        singular = "Project"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Effect = string { keys = ["Capacity", "Defense"]  default = "Capacity" }
+            Value = integer { default = 1  minvalue = 0 }
+            'Tech Needed' = integer { default = 0  minvalue = 0 }
+            Workforce = string { default = "" }
+            Done = bool { default = false }
+        }
+    }
+
+    Description = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Overall = string { multiline = true }
+        Structures = string { multiline = true }
+        Surroundings = string { multiline = true }
+        'Food Sources' = string { multiline = true }
+        'Stored Gear' = string { multiline = true }
+        Issues = string { description = "Problems the haven hides or faces."  multiline = true }
+    }
+
+    Survivors = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Survivor"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Background = string { default = "" }
+            Skills = string { default = "" }
+            Issues = string { default = "" }
+        }
+    }
+}
+
+twduVehicleHurt (c, hurt) = if hurt <= 0 then changes {} else changes { (root.Vehicle.Hull) = max (0, c.Vehicle.Hull - hurt) }
+
+twduVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/twdu/vehicle-entity.svg"
+        important = [Vehicle]
+        takeDamage = twduVehicleHurt (twduVehicle, amount)
+    }
+
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Model = string { default = "" }
+        Maneuverability = integer { description = "Bonus or penalty dice to Mobility when driving it."  default = 0 }
+        Damage = integer { description = "Damage it does when it rams."  default = 2  minvalue = 0 }
+        Armor = integer { description = "Armor level for those inside."  default = 0  minvalue = 0  valuedice = twduArmourRoll (Armor) }
+        'Max Hull' = integer { description = "Damage it can take before it stops working."  default = 4  minvalue = 1 }
+        Hull = integer { default = 'Max Hull'  minvalue = 0  editable = live }
+        Wrecked = string { value = if Hull < 1 then "Wrecked" else ""  visible = none  indicator = "#d64545" }
+        Seats = integer { default = 4  minvalue = 1 }
+        Issue = string { description = "What is wrong with it."  default = ""  multiline = true }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+twduWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        Kind = string { description = "Close weapons use Close Combat, ranged weapons Ranged Combat."  keys = ["Close", "Ranged"]  default = "Close" }
+        Damage = integer { default = 1  minvalue = 0 }
+        Bonus = integer { description = "Gear bonus dice added to the attack."  default = 0 }
+        Range = string { description = "Short is under 25 m. Long and Extreme need a ranged weapon."  keys = ["Short", "Long", "Extreme"]  default = "Short" }
+        'Blast Power' = integer { description = "Explosives: roll this many dice, each 6 is a point of damage to everyone close by."  default = 0  minvalue = 0 }
+        Slots = string { keys = ["1", "None", "Half", "2", "3"]  default = "1" }
+    }
+}
+
+twduArmourStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Level" sort = Stats.'Armor Level' }
+    }
+    Stats = table
+    {
+        'Armor Level' = integer { description = "Dice rolled when hit; each 6 stops one damage. 4 to 8."  default = 4  minvalue = 0 }
+        'Mobility Penalty' = integer { description = "Dice lost from Mobility rolls while worn."  default = 0  maxvalue = 0 }
+        Worn = bool { default = true }
+        Slots = string { keys = ["1", "None", "Half", "2", "3"]  default = "1" }
+    }
+}
+
+twduGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        Skill = string { description = "The skill the gear helps. Only one gear bonus counts on a roll."  keys = ["", "Close Combat", "Endure", "Force", "Mobility", "Ranged Combat", "Stealth", "Scout", "Survival", "Tech", "Leadership", "Manipulation", "Medicine"]  default = "" }
+        Bonus = integer { default = 0  minvalue = 0 }
+        Slots = string { keys = ["1", "None", "Half", "2", "3"]  default = "1" }
+    }
+}
+
+twduTalentStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Archetype }
+        filters = [filter { name = "Archetype" prefix = "" filter = Stats.Archetype }]
+    }
+    Stats = table
+    {
+        Archetype = string { description = "The archetype the talent belongs to, or General."  default = "General" }
+    }
+}
+
+twduNameSetting = nameSetting
+{
+    name = "After the outbreak"
+    characters = [generator { library = "Deadworld" variant = "Survivor" }]
+    creatures = [generator { library = "Deadworld" variant = "Survivor" }, generator { library = "Deadworld" variant = "Zombie" }]
+    Location = [generator { library = "Deadworld" variant = "Town" }, generator { library = "Deadworld" variant = "Safehouse" }]
+    Havens = generator { library = "Deadworld" variant = "Safehouse" }
+    Factions = generator { library = "Deadworld" variant = "Group" }
+    Vehicles = generator { library = "Deadworld" variant = "Vehicle" }
+}
+
+'The Walking Dead Universe RPG' = system
+{
+    hints = [
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Roll attribute plus skill in d6s, plus one red stress die per Stress. Each 6 is a success. A 1 on a stress die means the survivor messes up: the walkers hear, the ammo runs out, someone gets hurt. After a failed roll you may push once: reroll everything but 6s and walkers, add a stress die and take a Stress."]
+        },
+        hint
+        {
+            title = "Threat level"
+            topic = "Play"
+            text = ["Make a Walkers creature for each swarm and keep its Threat Level up to date. From 3 the dead know the group is there and won't leave on their own."]
+        },
+        hint
+        {
+            title = "Brawls"
+            topic = "Initiative"
+            text = ["There is no initiative roll. Each round everyone picks a Brawl Action; Initiative then sorts them by phase: cover, ranged, close combat, movement, first aid, other. Fights between two people are duels: both roll and the most successes wins."]
+        },
+        hint
+        {
+            title = "Havens"
+            topic = "Getting started"
+            text = ["Add a Haven for the group: its capacity, defense, projects and survivors. Its stored rations feed the people who live there."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = twduCreature
+    Havens = twduHaven
+    Vehicles = twduVehicle
+    Weapons = twduWeaponStats
+    Armor = twduArmourStats
+    Gear = twduGearStats
+    Talents = twduTalentStats
+    secondaryTypes = ["Weapons", "Armor", "Gear", "Talents"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Havens", "haven", false, "/systems/twdu/haven-entity.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/twdu/vehicle-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "NPC", "NPCs")]
+    description = "The Walking Dead Universe RPG: Year Zero Engine survival among walkers, with stress dice, threat level and havens"
+    initiativeCompare (item1, item2) = compare (twduPhaseOrder (item2), twduPhaseOrder (item1))
+    quickdice = [1d6, 2d6, 3d6]
+    cssFiles = ["/systems/twdu/twdu.css"]
+    libraries = ["/systems/names/deadworld.json", "/systems/tables/modern.json"]
+    nameSettings = [twduNameSetting]
+}
+
+'A fresh survivor rolls attribute plus skill' = test
+{
+    given = { Attributes = { Strength = 3  Agility = 4 }  Skills = { 'Close Combat' = { Level = 2 }  Mobility = { Level = 1 } } }
+    holds = characterTable.Skills.'Close Combat'.Pool == 5 and characterTable.Skills.Mobility.Pool == 5 and characterTable.Skills.Stealth.Pool == 4 and characterTable.Supplies.Encumbrance == 5 and characterTable.Status.'Armor Level' == 0 and characterTable.Status.Initiative == 6
+}
+
+'Worn armor slows Mobility and sets the armor level' = test
+{
+    holds = twduArmourPenalty ({ Armor = [{ Name = "Vest"  data = { twduArmourStats = { Stats = { 'Armor Level' = 6  'Mobility Penalty' = -2 } } } }] }) == -2
+        and twduArmourLevel ({ Armor = [{ Name = "Vest"  data = { twduArmourStats = { Stats = { 'Armor Level' = 6 } } } }, { Name = "Plate"  data = { twduArmourStats = { Stats = { 'Armor Level' = 8  Worn = false } } } }] }) == 6
+}
+
+'Armor with nothing stored is a soft vest worn' = test
+{
+    holds = twduArmourLevel ({ Armor = [{ Name = "Vest"  data = { Unset = 0 } }] }) == 4 and twduArmourPenalty ({ Armor = [{ Name = "Vest"  data = { Unset = 0 } }] }) == 0
+}
+
+'Critical injuries take their penalties off every roll' = test
+{
+    holds = twduInjuryPenalty ({ 'Critical Injuries' = [{ Injury = "Winded" }, { Injury = "Crushed leg"  Penalty = -3 }] }) == -4
+}
+
+'Injury penalties lower skill pools' = test
+{
+    holds = twduSkillPool (characterTable with { 'Critical Injuries' = [{ Injury = "Winded" }] }, 3, 2, false) == 4
+}
+
+'Damage takes health and being Broken adds a stress' = test
+{
+    given = { Status = { Health = 2  Stress = 1 } }
+    holds = (after (twduHurt (characterTable, 2))).Status.Health == 0 and (after (twduHurt (characterTable, 2))).Status.Stress == 2
+        and (after (twduHurt (characterTable, 1))).Status.Health == 1 and (after (twduHurt (characterTable, 1))).Status.Stress == 1
+        and count (twduHurt (characterTable, 0)) == 0 and characterTable.Status.Condition == "Bruised"
+}
+
+'A day of healing eats a ration' = test
+{
+    given = { Status = { Health = 1 }  Supplies = { Rations = 2 } }
+    holds = (after (twduHealDay (characterTable))).Status.Health == 2 and (after (twduHealDay (characterTable))).Supplies.Rations == 1
+}
+
+'No ration means no healing' = test
+{
+    given = { Status = { Health = 1 } }
+    holds = first (twduHealDay (characterTable)).Refused == "You need a ration to heal"
+}
+
+'Talking relieves one stress and an anchor all of it' = test
+{
+    given = { Status = { Stress = 3 } }
+    holds = (after (twduTalk (characterTable))).Status.Stress == 2 and (after (twduAnchorTime (characterTable))).Status.Stress == 0
+}
+
+'Rations count half a slot each' = test
+{
+    given = { Supplies = { Rations = 3 } }
+    holds = characterTable.Supplies.Carried == "1 and a half" and twduHalvesText (4) == "2" and twduSlotHalves ("Half") == 1 and twduItemHalves ([{ Name = "Rifle"  data = { Unset = 0 } }], "twduWeaponStats") == 2
+}
+
+'Handling fear rolls the better of Wits and Empathy plus two per anchor' = test
+{
+    given = { Attributes = { Wits = 2  Empathy = 4 }  Mind = { 'Living Anchors' = 1 } }
+    holds = characterTable.Mind.'Handle Your Fear' == 6
+}
+
+'Weapons with nothing stored are close weapons doing 1 damage' = test
+{
+    given = { Attributes = { Strength = 3 }  Skills = { 'Close Combat' = { Level = 1 } } }
+    holds = twduAttackFor (characterTable, { Name = "Bat"  data = { Unset = 0 } }).Damage == 1
+        and twduAttackFor (characterTable, { Name = "Bat"  data = { Unset = 0 } }).Pool == 4
+        and twduAttackFor (characterTable, { Name = "Rifle"  data = { twduWeaponStats = { Stats = { Kind = "Ranged"  Bonus = 2  Damage = 2  Range = "Long" } } } }).Pool == 4
+        and twduRangeMetres ("Long") == 100 and twduRangeMetres ("Short") == 25
+}
+
+'The critical injury table names the injury and its penalty' = test
+{
+    holds = twduInjuryText (35) == "35: Cracked head, -2 to skill rolls, heals in weeks, lethal without basic care within days"
+        and twduInjuryText (11) == "11: Winded, -1 to skill rolls, heals in hours"
+        and twduInjuryText (66) == "66: Impaled heart, you die"
+}
+
+'Brawl phases sort cover first' = test
+{
+    given = { Status = { 'Brawl Action' = "Take Cover" } }
+    holds = characterTable.Status.Initiative == 1 and twduPhaseOrder ("3 Close Combat") == 3 and twduPhaseNumber ("First Aid") == 5
+}
+
+'Duels go to the most successes' = test
+{
+    holds = combatOutcome ({ Text = "3 successes"  Value = 3  Outcome = "Success" }, { Text = "1 success"  Value = 1  Outcome = "Success" }).Degree == 1
+        and combatOutcome ({ Text = "2 successes"  Value = 2  Outcome = "Success" }, { Text = "2 successes"  Value = 2  Outcome = "Success" }).Outcome == "Hit"
+        and combatOutcome ({ Text = "0 successes"  Value = 0  Outcome = "Failure" }, { Text = "0 successes"  Value = 0  Outcome = "Failure" }).Outcome == "Miss"
+        and combatOutcome ({ Text = "1 success"  Value = 1  Outcome = "Success" }, { Text = "2 successes"  Value = 2  Outcome = "Success" }).Outcome == "Defended"
+        and combatOutcome ({ Text = "2 successes"  Value = 2  Outcome = "Success" }, "").Degree == 1
+        and combatOutcome ({ Text = "1 success of 2 needed"  Value = 1  Outcome = "Failure" }, "").Outcome == "Miss"
+        and combatOutcome ({ Text = "Walker attack 44: it breaks your arm; 3 damage"  Value = 3  Outcome = "Walker attack" }, "").Degree == 3
+}
+
+'Swarm size grows with the walkers' = test
+{
+    holds = twduSwarmSize (4) == 0 and twduSwarmSize (5) == 1 and twduSwarmSize (20) == 2 and twduSwarmSize (21) == 3 and twduSwarmSize (100) == 4 and twduSwarmSize (101) == 5 and twduSwarmSize (1000) == 6
+}
+
+'A swarm needs its size plus the threat level in successes' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Kind = "Walkers" }  Walkers = { Count = 30  'Threat Level' = 3  'Swarm Attacks' = 1 } }
+    holds = twduCreature.Walkers.'Swarm Size' == 3 and twduCreature.Walkers.'Swarm Threat' == 5 and (after (twduCreatureHurt (twduCreature, 2))).Walkers.Count == 29
+}
+
+'Survivors lose health and roll pools by training' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Health = 3 }  Skills = { 'Ranged Combat' = { Level = "Expert" } } }
+    holds = (after (twduCreatureHurt (twduCreature, 2))).Profile.Health == 1 and twduNpcAttackPool (twduCreature, "Ranged Combat", 2) == 10 and twduNpcAttackPool (twduCreature, "Close Combat", 0) == 4 and twduCreature.Profile.Down == ""
+}
+
+'Finished projects raise the haven' = test
+{
+    holds = twduProjectTotal ([{ Name = "Wall"  Effect = "Defense"  Value = 2  Done = true }, { Name = "Beds"  Done = true }, { Name = "Tower"  Effect = "Defense" }], "Defense") == 2
+        and twduProjectTotal ([{ Name = "Wall"  Effect = "Defense"  Value = 2  Done = true }, { Name = "Beds"  Done = true }], "Capacity") == 1
+}
+
+'A fresh haven has its base scores' = test
+{
+    sheet = "Havens"
+    holds = twduHaven.Haven.Capacity == 1 and twduHaven.Haven.Defense == 1
+}
+
+'Ramming damage comes off the hull' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Hull = 3 } }
+    holds = (after (twduVehicleHurt (twduVehicle, 2))).Vehicle.Hull == 1 and twduVehicle.Vehicle.Wrecked == ""
+}
