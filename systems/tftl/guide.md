@@ -18,3 +18,8 @@ There is no initiative or combat. When kids face danger, the GM sets how many su
 
 ## Everyday life
 Every mystery is played between school, chores and family. Each kid's **problem** and **drive** shape scenes, and relationships between kids matter as much as the mystery.
+
+## Making and advancing kids
+The *Create kid* wizard goes through type, age (attribute points equal the age, Luck 15 minus age), attributes, 10 skill points (only the type's three key skills above 1, up to 3), the kid's item, problem, drive, pride and anchor, relationships and the hideout.
+
+At the end of a mystery the kids get **Experience** from the GM's questions. The *Spend experience* wizard raises a skill one level for every 5 XP, up to 5.
