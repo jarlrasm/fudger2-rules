@@ -32,3 +32,7 @@ Healing magic is common. Without it, each wounded location heals by the **healin
 
 ## Experience
 Successful skills get an experience check; in **Sacred Time**, between seasons, roll over the skill to improve it.
+
+## Wizards
+- **Create adventurer** (Character (wizard) in the add menu) follows the book's order: homeland (its skill bonuses and passions are added), family history (worked out with the gamemaster), three elemental Runes at 60/40/20 plus the homeland's 10, two power Runes at 75, 50 points spread over the Runes, characteristics (3D6, SIZ and INT 2D6+6, up to 3 points more for low rolls, and the primary and secondary Rune bonuses), occupation (its skill bonuses, standard of living, ransom and Reputation), weapons and other bonuses placed by hand, cult (Worship, Cult Lore, Meditate, +20 and +15 to two skills, 3 Rune points, spirit magic) and the personal bonuses (+25 to four skills, +10 to five).
+- **Sacred Time** shows above the sheet while any skill has an experience check: it rolls d100 plus the skill's category modifier for each, adds 1D6 (or 3) to those that beat the skill, and clears the checks. Runes and passions are improved by hand.
