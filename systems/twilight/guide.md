@@ -29,3 +29,7 @@ Rest heals damage and stress slowly; critical injuries need Medical Aid and days
 
 ## Vehicles
 Vehicles are their own entity type with armor by facing, fuel and hit capacity.
+
+## Wizards
+- **Create character** uses the archetype method: archetype (key attribute, key skills, specialties, coolness under fire, gear), nationality, branch, rank, attributes (all C, raised 3 steps, one may drop to D for a fourth), skills (one key skill B, two C, three D), a specialty, gear with D6 food and water, D6 permanent rads, then moral code, big dream and the details. The life path is done on the sheet.
+- **Spend experience** shows above the sheet from 5 XP: one skill up one step, for 5 XP times the new level (D 5, C 10, B 15, A 20).
