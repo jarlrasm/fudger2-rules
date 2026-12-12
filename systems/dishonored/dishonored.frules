@@ -1,0 +1,615 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+dshSkill (char, skillName) =
+    switch skillName
+        case "Fight" then char.Skills.Fight
+        case "Move" then char.Skills.Move
+        case "Study" then char.Skills.Study
+        case "Survive" then char.Skills.Survive
+        case "Talk" then char.Skills.Talk
+        else char.Skills.Tinker
+
+dshStyle (char, styleName) =
+    switch styleName
+        case "Boldly" then char.Styles.Boldly
+        case "Carefully" then char.Styles.Carefully
+        case "Cleverly" then char.Styles.Cleverly
+        case "Forcefully" then char.Styles.Forcefully
+        case "Quietly" then char.Styles.Quietly
+        else char.Styles.Swiftly
+
+dshSuccessOf (x, target, focus) = if x <= focus then 2 else if x <= target then 1 else 0
+
+dshSuccessesIn (rolls, target, focus) = sum (map ((x)->dshSuccessOf (x, target, focus), rolls))
+
+dshComplicationsIn (rolls) = count (filter ((x)->x == 20, rolls))
+
+dshMissesIn (rolls, target) = count (filter ((x)->x > target, rolls))
+
+dshKeptComplications (rolls, target) = dshComplicationsIn (filter ((x)->x <= target, rolls))
+
+'Each die at or under the target is a success and at or under the focus two' = test
+{
+    holds = dshSuccessesIn ([3, 12, 17], 13, 3) == 3 and dshSuccessesIn ([1, 15], 12, 0) == 1 and dshSuccessesIn ([4, 5], 12, 4) == 3 and dshSuccessesIn ([14, 16], 13, 5) == 0 and dshComplicationsIn ([20, 19, 20]) == 2 and dshMissesIn ([2, 15, 20], 13) == 2 and dshKeptComplications ([20, 3], 13) == 0
+}
+
+dshOutcome (successes, difficulty) = if successes >= difficulty then "Success" else "Failure"
+
+dshComplicationText (n) = if n > 0 then ", " + pluralOf (n, "complication", "complications") + " (or Chaos)" else ""
+
+dshText (successes, target, focus, voidCrit, difficulty, complications, known) =
+    pluralOf (successes, "success", "successes")
+    + " (TN {target}" + (if focus > 0 then ", focus {focus}" else "") + (if voidCrit then ", Void critical" else "") + ")"
+    + (if known then " vs Difficulty {difficulty}: " + dshOutcome (successes, difficulty) + (if successes > difficulty then ", {successes - difficulty} Momentum" else "") else "")
+    + dshComplicationText (complications)
+
+dshSpendVoid (voidLeft) =
+    if voidLeft > 0 then changes { (root.'Stress and Void'.'Void Points') = voidLeft - 1 }
+    else refused ("No Void points left")
+
+'A Void reroll spends one Void point' = test
+{
+    given = { 'Stress and Void' = { 'Void Points' = 2 } }
+    holds = (after (dshSpendVoid (2))).'Stress and Void'.'Void Points' == 1 and count (dshSpendVoid (0)) == 1
+}
+
+dshFinal (successes, complications, target, focus, voidCrit, difficulty, known, reroll, voidLeft) =
+{
+    Text = dshText (successes, target, focus, voidCrit, difficulty, complications, known)
+    Value = successes
+    Outcome = if known then dshOutcome (successes, difficulty) else if successes > 0 then "Success" else "Failure"
+    Push = reroll
+    PushLabel = "Reroll misses (1 Void point)"
+    PushSets = dshSpendVoid (voidLeft)
+}
+
+dshReroll (kept, keptComplications, misses, target, focus, voidCrit) = ([dice { number = misses  sides = 20 }],
+    ((baseline, throws)->dshFinal (kept + dshSuccessesIn (first (throws).rolls, target, focus), keptComplications + dshComplicationsIn (first (throws).rolls), target, focus, voidCrit, asked, answered, 0, 0)))
+
+dshResult (rolls, target, focus, voidCrit, voidLeft, difficulty, known) =
+    dshFinal (dshSuccessesIn (rolls, target, focus) + (if voidCrit then 2 else 0), dshComplicationsIn (rolls), target, focus, voidCrit, difficulty, known,
+        if voidLeft > 0 and not (voidCrit) and dshMissesIn (rolls, target) > 0 then dshReroll (dshSuccessesIn (rolls, target, focus) + (if voidCrit then 2 else 0), dshKeptComplications (rolls, target), dshMissesIn (rolls, target), target, focus, voidCrit) else 0,
+        voidLeft)
+
+dshRoll (extra, target, focus, voidCrit, voidLeft) = ([dice { number = 2 + max (0, min (extra, 3))  sides = 20 }],
+    ((baseline, throws)->dshResult (first (throws).rolls, target, focus, voidCrit, voidLeft, asked, answered)))
+
+dshTest (target, focus, voidCrit, voidLeft) = ask ("Extra d20s (Momentum, Chaos)", 0, (n)->ask ("Difficulty", dshRoll (n, target, focus, voidCrit, voidLeft)))
+
+dshDamageDice (total) = ([dice { number = 0  sides = 6 }],
+    ((baseline, throws)->{
+        Text = "{total} stress"
+        Value = total
+    }))
+
+dshDamage (base) = ask ("Extra stress (Momentum)", 0, (n)->dshDamageDice (max (0, base + n)))
+
+dshStaticInitiative = ([dice { number = 0  sides = 20 }], ((baseline, throws)->baseline))
+
+dshRangeMetres (band) =
+    switch band
+        case "Reach" then 2
+        case "Close" then 10
+        case "Medium" then 30
+        else 100
+
+combatOutcome (strike, guard) =
+    if guard == "" then (if strike.Outcome == "Success" then { Outcome = "Hit"  Text = strike.Text  Degree = 0 } else { Outcome = "Miss"  Text = strike.Text  Degree = 0 })
+    else if strike.Value > guard.Value then { Outcome = "Hit"  Text = "{strike.Value} successes against {guard.Value}: the attack wins"  Degree = strike.Value - guard.Value }
+    else { Outcome = "Miss"  Text = "{strike.Value} successes against {guard.Value}: the defence holds"  Degree = 0 }
+
+dshAttack (name, style, target, focus, voidCrit, voidLeft, harm, qualities, kindName, distance) = custom
+{
+    Name = name
+    Style = style
+    TN = integer { value = target  valuedice = dshTest (target, focus, voidCrit, voidLeft)  action = kindName  reach = 2  range = distance  editable = none }
+    Damage = integer { value = harm  render = "{harm} stress"  valuedice = dshDamage (harm)  editable = none }
+    Qualities = qualities
+}
+
+dshWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "dshWeapon.Stats." + field, fallback)
+
+dshArmourStat (armour) = valueAt (armour.data, "dshArmour.Stats.Protection", 1)
+
+dshHeroAttack (char, name, style, harm, qualities, kindName, distance) =
+    dshAttack (name, style, char.Skills.Fight + dshStyle (char, style), char.Test.Focus, char.Test.'Void critical', char.'Stress and Void'.'Void Points', harm + char.Combat.'Damage bonus', qualities, kindName, distance)
+
+dshWeaponAttack (char, weapon) =
+    if dshWeaponStat (weapon, "Kind", "Melee") == "Ranged" then
+        dshHeroAttack (char, weapon.Name, char.Combat.'Ranged style', dshWeaponStat (weapon, "Damage", 2), dshWeaponStat (weapon, "Qualities", ""), "ranged", dshRangeMetres (dshWeaponStat (weapon, "Range", "Close")))
+    else
+        dshHeroAttack (char, weapon.Name, char.Combat.'Melee style', dshWeaponStat (weapon, "Damage", 2), dshWeaponStat (weapon, "Qualities", ""), "melee", 2)
+
+'A weapon or armour with no stored stats uses the field defaults' = test
+{
+    holds = dshWeaponStat ({ data = {} }, "Damage", 2) == 2 and dshWeaponStat ({ data = {} }, "Kind", "Melee") == "Melee" and dshRangeMetres (dshWeaponStat ({ data = {} }, "Range", "Close")) == 10 and dshArmourStat ({ data = {} }) == 1
+}
+
+dshHeroDamage (char, amount) = changes
+{
+    (root.'Stress and Void'.Stress.realvalue) = min (char.'Stress and Void'.'Max Stress', char.'Stress and Void'.Stress.realvalue + max (0, amount))
+    (root.'Stress and Void'.'Taken Out') = char.'Stress and Void'.'Taken Out' or char.'Stress and Void'.Stress.realvalue + amount > char.'Stress and Void'.'Max Stress'
+}
+
+dshEndOfScene (char) = changes
+{
+    (root.'Stress and Void'.Stress.realvalue) = 0
+    (root.'Stress and Void'.'Taken Out') = false
+}
+
+'Stress fills the track and going past it takes the character out' = test
+{
+    given = { Skills = { Survive = 6 }  'Stress and Void' = { Stress = { realvalue = 2 }  'Extra armour' = 1 } }
+    holds = characterTable.'Stress and Void'.'Max Stress' == 7 and (after (dshHeroDamage (characterTable, 3))).'Stress and Void'.Stress.realvalue == 5 and (after (dshHeroDamage (characterTable, 3))).'Stress and Void'.'Taken Out' == false and (after (dshHeroDamage (characterTable, 6))).'Stress and Void'.Stress.realvalue == 7 and (after (dshHeroDamage (characterTable, 6))).'Stress and Void'.'Taken Out' == true and (after (dshHeroDamage (characterTable, 5))).'Stress and Void'.'Taken Out' == false
+}
+
+'End of scene clears the stress track' = test
+{
+    given = { 'Stress and Void' = { Stress = { realvalue = 4 }  'Taken Out' = true  'Void Points' = 1 } }
+    holds = (after (dshEndOfScene (characterTable))).'Stress and Void'.Stress.realvalue == 0 and (after (dshEndOfScene (characterTable))).'Stress and Void'.'Taken Out' == false and (after (dshEndOfScene (characterTable))).'Stress and Void'.'Void Points' == 1
+}
+
+'A test adds the chosen skill and style' = test
+{
+    given = { Skills = { Fight = 7  Study = 5 }  Styles = { Quietly = 6  Boldly = 8 }  Test = { Skill = "Fight"  Style = "Quietly" }  Combat = { 'Melee style' = "Boldly"  'Damage bonus' = 1 } }
+    holds = characterTable.Test.Roll == 13 and dshSkill (characterTable, "Study") == 5 and dshStyle (characterTable, "Boldly") == 8 and (first (characterTable.Attacks)).TN == 15 and (first (characterTable.Attacks)).Damage == 2 and count (characterTable.Attacks) == 1
+}
+
+dshHeroState (char) = if char.'Stress and Void'.'Taken Out' then "Taken out" else ""
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Stress and Void', Skills, Styles, Test, Attacks]
+        defence = 1
+        takeDamage = dshHeroDamage (characterTable, amount)
+        kind = Character.Archetype
+    }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Age = integer { default = 30  minvalue = 0 }
+        'First Truth' = string { description = "A short statement of who the character is, where they come from or what they do. Truths make tests easier or harder." default = "" }
+        'Second Truth' = string { description = "A second statement about the character, often a bond, a secret or a flaw." default = "" }
+        Archetype = string { description = "What the character does best. It gives talents, a contact and starting belongings." default = "Assassin"  keys = ["Assassin", "Commander", "Courier", "Duelist", "Entrepreneur", "Explorer", "Guide", "Hunter", "Inventor", "Miscreant", "Scholar", "Scout", "Sharpshooter", "Other"] }
+        Experience = integer { description = "Unspent experience, for raising skills, styles and focuses and for new talents." default = 0  minvalue = 0  editable = live }
+    }
+
+    Skills = table
+    {
+        description = "What the character can do, 4 to 8. A test adds a skill and a style for its target number."
+        tableLayout = layout { columns = 1 }
+        Fight = integer { description = "Hand to hand and ranged combat, brawling and fighting with a weapon." default = 4  minvalue = 1  maxvalue = 8 }
+        Move = integer { description = "Running, climbing, jumping, sneaking and riding." default = 4  minvalue = 1  maxvalue = 8 }
+        Study = integer { description = "Learning, noticing, searching and remembering." default = 4  minvalue = 1  maxvalue = 8 }
+        Survive = integer { description = "Enduring pain, poison and the wilds, and finding food and shelter. It sets the stress track." default = 4  minvalue = 1  maxvalue = 8 }
+        Talk = integer { description = "Persuading, lying, charming and threatening." default = 4  minvalue = 1  maxvalue = 8 }
+        Tinker = integer { description = "Building, repairing and sabotaging devices, locks and whale oil machinery." default = 4  minvalue = 1  maxvalue = 8 }
+    }
+
+    'Stress and Void' = table
+    {
+        description = "Stress is harm, fatigue and fear in a scene. Going past the track takes the character out. Void points are the Outsider's favour."
+        tableLayout = layout { columns = 2 }
+        Stress = slots { description = "Marked as the character takes harm. It clears at the end of the scene." number = 'Max Stress'  editable = live  indicator = "#d64545" }
+        'Max Stress' = integer { description = "Survive plus armour." value = Skills.Survive + Armour  editable = none }
+        Armour = integer { description = "The best armour worn, plus extra armour. Armour lengthens the stress track." value = max (map ((a)->dshArmourStat (a), characterTable.Armour)) + 'Extra armour'  editable = none }
+        'Extra armour' = integer { description = "Armour not in the library, such as a talent." default = 0  minvalue = 0 }
+        'Taken Out' = bool { description = "Pushed past the stress track: out of the scene, captured, unconscious or worse, as the GM decides." default = false  editable = live  indicator = "#555555" }
+        'Void Points' = integer { description = "Spend one for an automatic critical (two successes), to reroll misses or to use a Void power. One per turn, except for powers." default = 1  minvalue = 0  editable = live  checks = [check { holds = 'Void Points' <= 'Void Max'  message = "Void points can't be above the maximum" }] }
+        'Void Max' = integer { description = "Usually 3; experience can raise it." default = 3  minvalue = 0 }
+        Momentum = integer { description = "The group's pool of successes over the Difficulty, at most 6. Spend it on extra d20s, extra stress, Truths and questions." default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Initiative = integer { description = "The player characters act first; the GM spends Chaos for an NPC to act before them." value = 2  valuedice = dshStaticInitiative  editable = none }
+        'End of scene' = button { description = "The stress track clears. Truths from injuries stay." editable = live  onClick = dshEndOfScene (characterTable) }
+    }
+
+    Styles = table
+    {
+        description = "How the character acts, 4 to 8. A test adds a skill and a style for its target number."
+        tableLayout = layout { columns = 1 }
+        Boldly = integer { description = "Openly, bravely, with flair." default = 4  minvalue = 1  maxvalue = 8 }
+        Carefully = integer { description = "Slowly, precisely, taking no chances." default = 4  minvalue = 1  maxvalue = 8 }
+        Cleverly = integer { description = "With a trick, a plan or an unexpected angle." default = 4  minvalue = 1  maxvalue = 8 }
+        Forcefully = integer { description = "With strength, violence or sheer will." default = 4  minvalue = 1  maxvalue = 8 }
+        Quietly = integer { description = "Unseen, unheard, subtly." default = 4  minvalue = 1  maxvalue = 8 }
+        Swiftly = integer { description = "Quickly, before anyone can react." default = 4  minvalue = 1  maxvalue = 8 }
+    }
+
+    Test = table
+    {
+        description = "Pick a skill and a style, and the rating of a focus that fits. Roll 2d20 at or under the target: each die is a success, and each die at or under the focus two. A 20 is a complication."
+        tableLayout = layout { columns = 5  size = wide }
+        Skill = string { default = "Fight"  keys = ["Fight", "Move", "Study", "Survive", "Talk", "Tinker"]  editable = live }
+        Style = string { default = "Boldly"  keys = ["Boldly", "Carefully", "Cleverly", "Forcefully", "Quietly", "Swiftly"]  editable = live }
+        Focus = integer { description = "The rating of a focus that fits the test, 2 to 5, or 0. Attacks use it too." default = 0  minvalue = 0  maxvalue = 5  editable = live }
+        'Void critical' = bool { description = "Spend a Void point (take it off yourself) for two extra successes on the next roll." default = false  editable = live  save = nosave }
+        Roll = integer { description = "Skill plus style. The roll asks for extra d20s and the Difficulty, 0 to 5." value = dshSkill (characterTable, Skill) + dshStyle (characterTable, Style)  valuedice = dshTest (dshSkill (characterTable, Skill) + dshStyle (characterTable, Style), Focus, 'Void critical', characterTable.'Stress and Void'.'Void Points')  editable = none  defend = true }
+    }
+
+    Combat = table
+    {
+        description = "Attacks are Fight tests in the style the character fights in."
+        tableLayout = layout { columns = 3  size = wide }
+        'Melee style' = string { description = "Blades, fists and clubs." default = "Forcefully"  keys = ["Boldly", "Carefully", "Cleverly", "Forcefully", "Quietly", "Swiftly"] }
+        'Ranged style' = string { description = "Pistols, crossbows and grenades." default = "Carefully"  keys = ["Boldly", "Carefully", "Cleverly", "Forcefully", "Quietly", "Swiftly"] }
+        'Damage bonus' = integer { description = "Extra stress on every attack, from talents." default = 0  minvalue = 0 }
+    }
+
+    Attacks = list
+    {
+        description = "Each attack is a Fight test, usually against Difficulty 1 or the defender's test. A hit deals the weapon's stress; Momentum adds more."
+        tableLayout = layout { size = wide }
+        source = concat ([dshHeroAttack (characterTable, "Unarmed", characterTable.Combat.'Melee style', 1, "Stun", "melee", 2)], map ((weapon)->dshWeaponAttack (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = dshAttack
+    }
+
+    Contacts = list
+    {
+        description = "People the character can call on, each with how they feel about the character."
+        singular = "Contact"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Bond = string { description = "Friend, debtor, rival, lover, informant..." default = "" }
+        }
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Focuses = list
+    {
+        description = "Narrow fields of expertise, rated 2 to 5. When one fits a test, each die at or under its rating counts twice."
+        singular = "Focus"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Rating = integer { default = 2  minvalue = 2  maxvalue = 5 }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1 }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+
+    Powers = list
+    {
+        description = "Void powers, for those who bear the Outsider's Mark. Each costs Void points."
+        source = secondary.Powers
+        singular = "Power"
+        editable = character
+    }
+
+    Belongings = table
+    {
+        tableLayout = layout { columns = 2 }
+        Coins = integer { description = "Ready money and what can be sold quickly." default = 0  minvalue = 0  editable = live }
+        Runes = integer { description = "Runes found, to learn Void powers." default = 0  minvalue = 0  editable = live }
+        Other = string { multiline = true }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Bonecharms = list
+    {
+        description = "Carved whale bone charms with a gift and often a price. Carrying too many cancels them out."
+        source = secondary.Bonecharms
+        singular = "Bonecharm"
+        editable = character
+    }
+
+    Truths = list
+    {
+        description = "Truths gained in play: injuries, reputations, scars. Each makes some tests easier or harder."
+        singular = "Truth"
+        editable = live
+        valueType = string
+    }
+
+    'Progress Tracks' = list
+    {
+        description = "Personal goals, projects and plots, marked as they move on."
+        tableLayout = layout { size = wide }
+        singular = "Track"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Marked = integer { default = 0  minvalue = 0  editable = live }
+            Length = integer { default = 4  minvalue = 1 }
+        }
+    }
+}
+
+dshNpcMax (tier, fightRating, surviveRating, armour) =
+    switch tier
+        case "Minor" then 0
+        case "Major" then max (fightRating, surviveRating) + armour
+        else fightRating + armour
+
+dshNpcDamage (char, amount) = changes { (root.Condition.Stress) = char.Condition.Stress + max (0, amount) }
+
+dshNpcState (char) = if char.Condition.Stress > char.Condition.'Max Stress' then "Taken out" else ""
+
+dshNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/dishonored/npc.svg"
+        important = [Condition, Test, Attacks]
+        defence = 1
+        takeDamage = dshNpcDamage (dshNpc, amount)
+        kind = Profile.Group
+        filters = [filter { name = "Tier" prefix = "" filter = Profile.Tier }, filter { name = "Group" prefix = "" filter = Profile.Group }]
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Tier = string { description = "Minor NPCs have no stress track: one hit takes them out. Notable NPCs have a track of Fight, major ones of the higher of Fight and Survive, plus armour." default = "Notable"  keys = ["Minor", "Notable", "Major"] }
+        Group = string { default = "Common Folk"  keys = ["Common Folk", "Gentry", "Savage", "Notorious", "Creature", "Other"] }
+        Initiative = integer { description = "The player characters act first (2). Set 3 when the GM spends Chaos for this one to act before them." default = 1  minvalue = 0  maxvalue = 3  valuedice = dshStaticInitiative  editable = live }
+    }
+    Skills = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Fight = integer { default = 5  minvalue = 1 }
+        Move = integer { default = 5  minvalue = 1 }
+        Study = integer { default = 4  minvalue = 1 }
+        Survive = integer { default = 5  minvalue = 1 }
+        Talk = integer { default = 4  minvalue = 1 }
+        Tinker = integer { default = 4  minvalue = 1 }
+    }
+    Styles = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Boldly = integer { default = 5  minvalue = 1 }
+        Carefully = integer { default = 5  minvalue = 1 }
+        Cleverly = integer { default = 4  minvalue = 1 }
+        Forcefully = integer { default = 5  minvalue = 1 }
+        Quietly = integer { default = 4  minvalue = 1 }
+        Swiftly = integer { default = 4  minvalue = 1 }
+    }
+    Test = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Skill = string { default = "Fight"  keys = ["Fight", "Move", "Study", "Survive", "Talk", "Tinker"]  editable = live }
+        Style = string { default = "Boldly"  keys = ["Boldly", "Carefully", "Cleverly", "Forcefully", "Quietly", "Swiftly"]  editable = live }
+        Focus = integer { description = "A focus that fits, 2 to 5, or 0." default = 0  minvalue = 0  maxvalue = 5  editable = live }
+        Roll = integer { value = dshSkill (dshNpc, Skill) + dshStyle (dshNpc, Style)  valuedice = dshTest (dshSkill (dshNpc, Skill) + dshStyle (dshNpc, Style), Focus, false, 0)  editable = none  defend = true }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Stress = integer { description = "Stress taken. Past the maximum the NPC is out." default = 0  minvalue = 0  editable = live }
+        'Max Stress' = integer { value = dshNpcMax (Profile.Tier, Skills.Fight, Skills.Survive, Armour)  editable = none }
+        Armour = integer { description = "Lengthens the stress track." default = 0  minvalue = 0 }
+        State = string { value = dshNpcState (dshNpc)  visible = none  indicator = "#555555" }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
+            Style = string { default = "Forcefully"  keys = ["Boldly", "Carefully", "Cleverly", "Forcefully", "Quietly", "Swiftly"] }
+            Range = string { description = "For ranged attacks." default = "Close"  keys = ["Reach", "Close", "Medium", "Long"] }
+            TN = integer { value = dshNpc.Skills.Fight + dshStyle (dshNpc, Style)  valuedice = dshTest (dshNpc.Skills.Fight + dshStyle (dshNpc, Style), dshNpc.Test.Focus, false, 0)  action = if Kind == "Ranged" then "ranged" else "melee"  reach = 2  range = dshRangeMetres (Range)  editable = none }
+            Harm = integer { label = "Stress"  default = 2  minvalue = 0 }
+            Damage = integer { value = Harm  render = "{Harm} stress"  valuedice = dshDamage (Harm)  editable = none }
+            Qualities = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Truths = string { multiline = true }
+        'Special Abilities' = string { multiline = true }
+        'Chaos Spends' = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+'NPC stress tracks follow the tier' = test
+{
+    sheet = "creatures"
+    given = { Skills = { Fight = 6  Survive = 8 }  Condition = { Armour = 1  Stress = 3 } }
+    holds = dshNpc.Condition.'Max Stress' == 7 and dshNpcMax ("Major", 6, 8, 1) == 9 and dshNpcMax ("Minor", 6, 8, 1) == 0 and dshNpc.Condition.State == "" and (after (dshNpcDamage (dshNpc, 5))).Condition.Stress == 8 and (after (dshNpcDamage (dshNpc, 5))).Condition.State == "Taken out" and dshNpc.Test.Roll == 11
+}
+
+'A minor NPC falls to any stress' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Tier = "Minor" } }
+    holds = dshNpc.Condition.State == "" and (after (dshNpcDamage (dshNpc, 1))).Condition.State == "Taken out"
+}
+
+dshWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
+        Damage = integer { description = "Stress a hit deals." default = 2  minvalue = 0 }
+        Range = string { description = "For ranged weapons." default = "Close"  keys = ["Reach", "Close", "Medium", "Long"] }
+        Qualities = string { description = "Such as Loud, Piercing, Stun or Concealed." default = "" }
+        Cost = integer { description = "In Coins." default = 0  minvalue = 0 }
+    }
+}
+
+dshArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Armour " sort = Stats.Protection }
+        filters = [filter { name = "Armour" prefix = "Armour " filter = Stats.Protection }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Protection = integer { label = "Armour"  description = "Added to the stress track." default = 1  minvalue = 0 }
+        Qualities = string { default = "" }
+        Cost = integer { description = "In Coins." default = 0  minvalue = 0 }
+    }
+}
+
+dshGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Rarity }
+        filters = [filter { name = "Rarity" prefix = "" filter = Stats.Rarity }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Rarity = string { description = "Rare items have to be searched for." default = "Common"  keys = ["Common", "Uncommon", "Rare"] }
+        Cost = integer { description = "In Coins." default = 0  minvalue = 0 }
+    }
+}
+
+dshTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Archetype }
+        filters = [filter { name = "Archetype" prefix = "" filter = Stats.Archetype }]
+    }
+    Stats = table
+    {
+        Archetype = string { description = "The archetype the talent belongs to, or General." default = "General" }
+        Requirement = string { default = "" }
+    }
+}
+
+dshPower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "Void " sort = Stats.'Void Cost' }
+        filters = [filter { name = "Void cost" prefix = "Void " filter = Stats.'Void Cost' }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Void Cost' = integer { description = "Void points spent to use it." default = 1  minvalue = 0 }
+        Runes = integer { description = "Runes needed to learn it." default = 0  minvalue = 0 }
+        Upgrades = string { multiline = true }
+    }
+}
+
+dshBonecharm = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/dishonored/bonecharm.svg"
+    }
+    Stats = table
+    {
+        Benefit = string { multiline = true }
+        Drawback = string { multiline = true }
+    }
+}
+
+dshNameSetting = nameSetting
+{
+    name = "The Isles"
+    characters = [generator { library = "Isles" variant = "Gristolian" }, generator { library = "Isles" variant = "Serkonan" }, generator { library = "Isles" variant = "Morleyan" }, generator { library = "Isles" variant = "Tyvian" }]
+    creatures = [generator { library = "Isles" variant = "Gristolian" }, generator { library = "Isles" variant = "Serkonan" }, generator { library = "Isles" variant = "Morleyan" }, generator { library = "Isles" variant = "Tyvian" }]
+    Location = [generator { library = "Isles" variant = "District" }, generator { library = "Isles" variant = "Tavern" }]
+    Gear = generator { library = "Gaslight" variant = "Invention" }
+}
+
+Dishonored = system
+{
+    lowRollsAreLucky = [20]
+    hints = [
+        hint
+        {
+            title = "A character of the Isles"
+            topic = "Getting started"
+            text = ["Pick an archetype and write two Truths about who the character is. Six skills (Fight, Move, Study, Survive, Talk, Tinker) and six styles (Boldly, Carefully, Cleverly, Forcefully, Quietly, Swiftly), rated 4 to 8, and focuses rated 2 to 5. Talents, contacts and belongings come with the archetype."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Pick a skill and a style in the Test block and set the rating of a focus that fits. Roll 2d20 at or under skill plus style: each die is a success, each die at or under the focus two. The roll asks for extra d20s bought with Momentum or Chaos (up to five dice) and the Difficulty, 0 to 5. Extra successes go to the group's Momentum. A 20 is a complication, or Chaos for the GM.", "Void points: tick Void critical for two extra successes, or reroll the misses after the roll; the reroll takes the Void point off for you."]
+        },
+        hint
+        {
+            title = "Stress and Chaos"
+            topic = "Combat"
+            text = ["An attack is a Fight test; a hit deals the weapon's stress, plus Momentum spent. Stress fills a track as long as Survive plus armour; past it the character is out. End of scene clears the track. Minor NPCs fall to one hit. Killing, theft and recklessness give the GM Chaos, which buys trouble, extra dice and NPCs that act first."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["The player characters act first, in any order, then the NPCs. The GM spends Chaos to let an NPC act before them: set its Initiative to 3."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = dshNpc
+    Weapons = dshWeapon
+    Armour = dshArmour
+    Gear = dshGear
+    Talents = dshTalent
+    Powers = dshPower
+    Bonecharms = dshBonecharm
+    secondaryTypes = ["Weapons", "Armour", "Gear", "Talents", "Powers", "Bonecharms"]
+    itemTypes = ["Weapons", "Armour", "Gear", "Bonecharms"]
+    description = "Dishonored: intrigue and assassination in the plague-ridden Empire of the Isles, with 2d20 tests of a skill plus a style, focuses, Momentum, Void points and Chaos"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [2d20, 1d20]
+    cssFiles = ["/systems/dishonored/dishonored.css"]
+    libraries = ["/systems/names/isles.json", "/systems/names/victorian.json"]
+    nameSettings = [dshNameSetting, gaslightNameSetting]
+}
