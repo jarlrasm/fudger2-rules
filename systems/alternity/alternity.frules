@@ -1,0 +1,989 @@
+#include "/systems/common.frules"
+
+altAbilityKeys = ["STR", "DEX", "CON", "INT", "WIL", "PER"]
+
+altProfessions = ["Combat Spec", "Diplomat", "Free Agent", "Tech Op", "Mindwalker"]
+
+altSpecies = ["Human", "Fraal", "Mechalus", "Sesheyan", "T'sa", "Weren", "Other"]
+
+altStepNames = ["-5 No sweat", "-4 Cakewalk", "-3 Extremely easy", "-2 Very easy", "-1 Easy", "+0 Average", "+1 Tough", "+2 Hard", "+3 Challenging", "+4 Formidable", "+5 Grueling", "+6 Gargantuan", "+7 Nearly impossible"]
+
+altBroadSkills = ["Melee Weapons", "Unarmed Attack", "Modern Ranged Weapons", "Primitive Ranged Weapons", "Heavy Weapons", "Vehicle Weapons"]
+
+altResMod (score) =
+    if score <= 4 then -2
+    else if score <= 6 then -1
+    else if score <= 10 then 0
+    else min (5, (score - 9) / 2)
+
+altProfessionBonus (profession) =
+    switch profession
+        case "Combat Spec" then 3
+        case "Free Agent" then 2
+        case "Diplomat", "Tech Op", "Mindwalker" then 1
+        else 0
+
+altActionsPerRound (con, wil) = max (1, min (4, (con + wil) / 8))
+
+altScoreText (score) = toString (score) + "/" + toString (score / 2) + "/" + toString (score / 4)
+
+altSides (n) =
+    switch n
+        case 1 then 4
+        case 2 then 6
+        case 3 then 8
+        case 4 then 12
+        else 20
+
+altDieText (step) =
+    if step == 0 then "+d0"
+    else if step < 0 then "-d" + toString (altSides (0 - max (-5, step)))
+    else if step <= 5 then "+d" + toString (altSides (step))
+    else "+" + toString (step - 4) + "d20"
+
+altSituationDice (step) =
+    if step < 0 then dice { number = 1  sides = altSides (0 - max (-5, step))  label = "Bonus die"  color = "green" }
+    else if step == 0 then dice { number = 0  sides = 4 }
+    else if step <= 5 then dice { number = 1  sides = altSides (step)  label = "Penalty die"  color = "red" }
+    else dice { number = step - 4  sides = 20  label = "Penalty dice"  color = "red" }
+
+altRank (control, total, score, mode) =
+    if mode == "action" then (if total <= score / 4 then 4 else if total <= score / 2 then 3 else if total <= score then 2 else 1)
+    else if control == 20 then 0
+    else if total <= score / 4 then 4
+    else if total <= score / 2 then 3
+    else if total <= score then 2
+    else 1
+
+altWord (rank, mode) =
+    if mode == "action" then (switch rank case 4 then "Amazing" case 3 then "Good" case 2 then "Ordinary" else "Marginal")
+    else if mode == "attack" then (switch rank case 4 then "Amazing hit" case 3 then "Good hit" case 2 then "Ordinary hit" case 1 then "Miss" else "Critical failure")
+    else (switch rank case 4 then "Amazing success" case 3 then "Good success" case 2 then "Ordinary success" case 1 then "Failure" else "Critical failure")
+
+altSpentNote (spent) = if spent > 0 then ", " + pluralOf (spent, "last resort", "last resorts") + " spent" else ""
+
+altCritNote (rank, mode) = if rank == 0 and mode != "action" then ", a 20 on the control die always fails" else ""
+
+altSpend (lrNow) =
+    if lrNow < 1 then refused ("No last resort points left")
+    else changes { (root.'Last Resorts'.Current) = lrNow - 1 }
+
+altResult (score, step, rank, total, mode, lrNow, lrPer, spent) =
+{
+    Text = "{total} vs {altScoreText (score)} ({altDieText (step)}): {altWord (rank, mode)}{altCritNote (rank, mode)}{altSpentNote (spent)}"
+    Value = total
+    Outcome = altWord (rank, mode)
+    Push = if mode != "action" and lrNow > 0 and spent < lrPer and rank >= 1 and rank < 4 then altLastResort (score, step, rank + 1, total, mode, lrNow - 1, lrPer, spent + 1) else 0
+    PushLabel = "Spend a last resort: one grade better"
+    PushSets = altSpend (lrNow)
+}
+
+altLastResort (score, step, rank, total, mode, lrNow, lrPer, spent) = ([dice { number = 0  sides = 20 }], ((baseline, throws)->altResult (score, step, rank, total, mode, lrNow, lrPer, spent)))
+
+altJudge (score, step, control, sit, mode, lrNow, lrPer) =
+    altResult (score, step, altRank (control, control + (if step < 0 then 0 - sit else sit), score, mode), control + (if step < 0 then 0 - sit else sit), mode, lrNow, lrPer, 0)
+
+altRollDice (step, mode, lrNow, lrPer) = ([1d20, altSituationDice (step)], ((baseline, throws)->altJudge (baseline, step, firstOr (first (throws).rolls, 0), sum (item (1, throws).rolls), mode, lrNow, lrPer)))
+
+altCheck (base, penalty, lrNow, lrPer) = ask ("Situation", altStepNames, -5, (s)->altRollDice (base + s + penalty, "check", lrNow, lrPer))
+
+altAttack (base, penalty, lrNow, lrPer) = ask ("Situation", altStepNames, -5, (s)->ask ("Target's resistance modifier", 0, (r)->altRollDice (base + s + r + penalty, "attack", lrNow, lrPer)))
+
+altShipAttack (base) = ask ("Situation", altStepNames, -5, (s)->altRollDice (base + s, "attack", 0, 0))
+
+altPhaseRank (rolled, score) = if rolled <= score / 4 then 4 else if rolled <= score / 2 then 3 else if rolled <= score then 2 else 1
+
+altInitDice = ([1d20], ((baseline, throws)->{
+    Text = altWord (altPhaseRank (firstOr (first (throws).rolls, 0), baseline), "action") + " phase, action check " + toString (baseline)
+    Value = altPhaseRank (firstOr (first (throws).rolls, 0), baseline) * 100 + baseline
+    Outcome = altWord (altPhaseRank (firstOr (first (throws).rolls, 0), baseline), "action")
+}))
+
+altPhaseOf (t) = if contains (t, "Amazing") then 4 else if contains (t, "Good") then 3 else if contains (t, "Ordinary") then 2 else 1
+
+altInitKey (x) = altPhaseOf (toString (x)) * 100 + numberIn (toString (x))
+
+altClean (t) = replace ("–", "-", replace (" ", "", toLower (t)))
+
+altHasDie (t) = contains (altClean (t), "d")
+
+altDieRest (t) = if altHasDie (t) then orElse (item (1, split ("d", altClean (t))), "") else altClean (t)
+
+altDieCount (t) =
+    if not (altHasDie (t)) then 0
+    else if orElse (first (split ("d", altClean (t))), "") == "" then 1
+    else numberIn (first (split ("d", altClean (t))))
+
+altDieSides (t) = if altHasDie (t) then numberIn (altDieRest (t)) else 0
+
+altDieBonus (t) =
+    if not (altHasDie (t)) then numberIn (altClean (t))
+    else if contains (altDieRest (t), "+") then numberIn (orElse (item (1, split ("+", altDieRest (t))), "0"))
+    else if contains (altDieRest (t), "-") then 0 - numberIn (orElse (item (1, split ("-", altDieRest (t))), "0"))
+    else 0
+
+altDamageKind (t) =
+    if contains (altDieRest (t), "m") then "mortal"
+    else if contains (altDieRest (t), "c") then "critical"
+    else if contains (altDieRest (t), "s") then "stun"
+    else "wound"
+
+altBonusText (n) = if n > 0 then "+" + toString (n) else if n < 0 then toString (n) else ""
+
+altGradeDamage (g, ord, good, amaz) =
+    if g >= 3 and amaz != "" then amaz
+    else if g >= 2 and good != "" then good
+    else ord
+
+altDamageResult (total, kindName, dtype, note) =
+{
+    Text = "{max (0, total)} {kindName} ({dtype}){note}"
+    Value = max (0, total)
+}
+
+altDamageDice (t, dtype, note) = ([dice { number = altDieCount (t)  sides = max (1, altDieSides (t)) }], ((baseline, throws)->altDamageResult (sum (first (throws).rolls) + altDieBonus (t), altDamageKind (t), dtype, note)))
+
+altDamage (ord, good, amaz, dtype) = ask ("Success", ["Ordinary", "Good", "Amazing"], 1, (g)->altDamageDice (altGradeDamage (g, ord, good, amaz), dtype, ""))
+
+altShipDamage (ord, good, amaz, dtype, firepower) = ask ("Success", ["Ordinary", "Good", "Amazing"], 1, (g)->altDamageDice (altGradeDamage (g, ord, good, amaz), dtype, ", " + firepower + " firepower"))
+
+altDamageText (ord, good, amaz) = ord + " / " + good + " / " + amaz
+
+altArmourAverage (t) = if altClean (t) == "" then 0 else max (0, altDieCount (t) * (altDieSides (t) + 1) / 2 + altDieBonus (t))
+
+altDamageKindOf (damageText) =
+    if contains (toLower (damageText), "mortal") then "mortal"
+    else if contains (toLower (damageText), "critical") then "critical"
+    else if contains (toLower (damageText), "stun") then "stun"
+    else "wound"
+
+altDamageTypeOf (damageText) =
+    if contains (damageText, "(LI)") then "LI"
+    else if contains (damageText, "(HI)") then "HI"
+    else if contains (damageText, "(En)") then "En"
+    else ""
+
+altArmourVs (li, hi, en, dtype) =
+    switch dtype
+        case "LI" then altArmourAverage (li)
+        case "HI" then altArmourAverage (hi)
+        case "En" then altArmourAverage (en)
+        else 0
+
+altGradeIndex (grade) =
+    switch grade
+        case "Amazing" then 3
+        case "Good" then 2
+        else 1
+
+altFirepowerOf (damageText) =
+    if contains (damageText, "Amazing firepower") then 3
+    else if contains (damageText, "Good firepower") then 2
+    else 1
+
+altKindIndex (kindName) =
+    switch kindName
+        case "critical", "mortal" then 3
+        case "wound" then 2
+        else 1
+
+altKindName (index) =
+    switch index
+        case 3 then "mortal"
+        case 2 then "wound"
+        case 1 then "stun"
+        else "none"
+
+altAdd (now, n, cap) = max (0, min (cap, now + n))
+
+altApplyDamage (c, amount, kindName, armour, stunMax, woundMax, mortalMax) =
+    if amount <= 0 or kindName == "none" then changes {}
+    else if kindName == "stun" then changes
+    {
+        (root.Durability.Stun.realvalue) = altAdd (c.Durability.Stun.realvalue, max (0, amount - armour), stunMax)
+    }
+    else if kindName == "wound" then changes
+    {
+        (root.Durability.Wound.realvalue) = altAdd (c.Durability.Wound.realvalue, max (0, amount - armour), woundMax)
+        (root.Durability.Stun.realvalue) = altAdd (c.Durability.Stun.realvalue, amount / 2, stunMax)
+    }
+    else changes
+    {
+        (root.Durability.Mortal.realvalue) = altAdd (c.Durability.Mortal.realvalue, max (0, amount - armour), mortalMax)
+        (root.Durability.Wound.realvalue) = altAdd (c.Durability.Wound.realvalue, amount / 2, woundMax)
+        (root.Durability.Stun.realvalue) = altAdd (c.Durability.Stun.realvalue, amount / 2, stunMax)
+    }
+
+altTakeDamage (c, amount, damageText, con) =
+    altApplyDamage (c, amount, altDamageKindOf (damageText), altArmourVs (c.Defenses.'Armor LI', c.Defenses.'Armor HI', c.Defenses.'Armor En', altDamageTypeOf (damageText)), con, con, (con + 1) / 2)
+
+altShipKind (damageText, toughness) = altKindName (altKindIndex (altDamageKindOf (damageText)) - max (0, altGradeIndex (toughness) - altFirepowerOf (damageText)))
+
+altShipTakeDamage (s, amount, damageText) =
+    altApplyDamage (s, amount, altShipKind (damageText, s.'Ship Data'.Toughness), altArmourVs (s.Defenses.'Armor LI', s.Defenses.'Armor HI', s.Defenses.'Armor En', altDamageTypeOf (damageText)), s.Durability.'Hull Points', s.Durability.'Hull Points', max (1, s.Durability.'Hull Points' / 2))
+
+altState (stun, wound, mortal, stunMax, woundMax, mortalMax) =
+    if mortal >= mortalMax then "Dead"
+    else if wound >= woundMax or stun >= stunMax then "Knocked out"
+    else if mortal > 0 then "Dazed"
+    else ""
+
+altShipState (stun, wound, mortal, hull) =
+    if mortal >= max (1, hull / 2) then "Destroyed"
+    else if wound >= hull or stun >= hull then "Disabled"
+    else ""
+
+altEndOfScene (c) = changes { (root.Durability.Stun.realvalue) = 0 }
+
+altRest (c) = changes { (root.Durability.Fatigue.realvalue) = max (0, c.Durability.Fatigue.realvalue - 1) }
+
+altWeekOfRest (c) = changes { (root.Durability.Wound.realvalue) = max (0, c.Durability.Wound.realvalue - 2) }
+
+altShipRepair (s) = changes
+{
+    (root.Durability.Stun.realvalue) = 0
+    (root.Durability.Wound.realvalue) = 0
+    (root.Durability.Mortal.realvalue) = 0
+}
+
+altAbilityScore (c, key) =
+    switch key
+        case "STR" then c.Abilities.Strength.Score
+        case "DEX" then c.Abilities.Dexterity.Score
+        case "CON" then c.Abilities.Constitution.Score
+        case "INT" then c.Abilities.Intelligence.Score
+        case "WIL" then c.Abilities.Will.Score
+        case "PER" then c.Abilities.Personality.Score
+        else 0
+
+altSkillScore (c, abilityKey, specialty, rank) = altAbilityScore (c, abilityKey) + (if specialty then rank else 0)
+
+altSkillBase (specialty, steps) = (if specialty then 0 else 1) + steps
+
+altFindSkill (c, skillName) = find ((r)->toLower (r.Skill) == toLower (skillName) and skillName != "", c.Skills)
+
+altRowScore (c, r) = altSkillScore (c, r.Ability, r.Specialty, r.Rank)
+
+altRowBase (r) = altSkillBase (r.Specialty, r.Steps)
+
+altW (w, field, fallback) = valueAt (w.data, "altWeaponStats.Stats." + field, fallback)
+
+altWeaponAbility (broad) = if broad == "Melee Weapons" or broad == "Unarmed Attack" then "STR" else "DEX"
+
+altWeaponKind (broad) = if broad == "Melee Weapons" or broad == "Unarmed Attack" then "melee" else "ranged"
+
+altLongRange (t) = numberIn (orElse (first (reverse (split ("/", t))), "0"))
+
+altUsedScore (c, spec, broad, abilityKey) =
+    if has (altFindSkill (c, spec)) then altRowScore (c, altFindSkill (c, spec))
+    else if has (altFindSkill (c, broad)) then altRowScore (c, altFindSkill (c, broad))
+    else altAbilityScore (c, abilityKey) / 2
+
+altUsedBase (c, spec, broad) =
+    if has (altFindSkill (c, spec)) then altRowBase (altFindSkill (c, spec))
+    else if has (altFindSkill (c, broad)) then altRowBase (altFindSkill (c, broad))
+    else 1
+
+altUsedName (c, spec, broad) =
+    if has (altFindSkill (c, spec)) then spec
+    else if has (altFindSkill (c, broad)) then broad
+    else "Untrained"
+
+altAttackRow (rowName, skillText, score, base, kindName, rangeM, ord, good, amaz, dtype, rangeText, penalty, lrNow, lrPer) = custom
+{
+    Name = rowName
+    Skill = skillText
+    Score = integer { value = score  render = altScoreText (score)  valuedice = altAttack (base, penalty, lrNow, lrPer)  action = kindName  reach = 2  range = rangeM  editable = none }
+    Damage = integer { value = 0  render = altDamageText (ord, good, amaz)  valuedice = altDamage (ord, good, amaz, dtype)  editable = none }
+    Type = dtype
+    Range = rangeText
+}
+
+altWeaponRow (c, w) =
+    altAttackRow (
+        w.Name,
+        altUsedName (c, altW (w, "Skill", ""), altW (w, "Broad Skill", "Modern Ranged Weapons")),
+        altUsedScore (c, altW (w, "Skill", ""), altW (w, "Broad Skill", "Modern Ranged Weapons"), altWeaponAbility (altW (w, "Broad Skill", "Modern Ranged Weapons"))),
+        altUsedBase (c, altW (w, "Skill", ""), altW (w, "Broad Skill", "Modern Ranged Weapons")) + altW (w, "Accuracy", 0),
+        altWeaponKind (altW (w, "Broad Skill", "Modern Ranged Weapons")),
+        if altWeaponKind (altW (w, "Broad Skill", "Modern Ranged Weapons")) == "melee" then 2 else altLongRange (altW (w, "Range", "10/20/80")),
+        altW (w, "Ordinary", "d4+1w"),
+        altW (w, "Good", "d6+1w"),
+        altW (w, "Amazing", "d4m"),
+        altW (w, "Type", "HI"),
+        if altWeaponKind (altW (w, "Broad Skill", "Modern Ranged Weapons")) == "melee" then "Personal" else altW (w, "Range", "10/20/80") + " m",
+        c.Durability.Penalty,
+        c.'Last Resorts'.Current,
+        altLastResortsPer (c.Hero.Profession))
+
+altUnarmedBonus (c) = max (0, altResMod (c.Abilities.Strength.Score))
+
+altUnarmed (c) =
+    altAttackRow (
+        "Unarmed",
+        altUsedName (c, "Brawl", "Unarmed Attack"),
+        altUsedScore (c, "Brawl", "Unarmed Attack", "STR"),
+        altUsedBase (c, "Brawl", "Unarmed Attack"),
+        "melee",
+        2,
+        "d4" + altBonusText (altUnarmedBonus (c)) + "s",
+        "d4" + altBonusText (altUnarmedBonus (c) + 1) + "s",
+        "d4" + altBonusText (altUnarmedBonus (c) + 2) + "s",
+        "LI",
+        "Personal",
+        c.Durability.Penalty,
+        c.'Last Resorts'.Current,
+        altLastResortsPer (c.Hero.Profession))
+
+altAttackList (c, weapons) = concat ([altUnarmed (c)], map ((w)->altWeaponRow (c, w), weapons))
+
+altLastResortsPer (profession) = if profession == "Free Agent" then 2 else 1
+
+altArmorStat (items, field) = if count (items) == 0 then "" else valueAt (first (items).data, "altArmorStats.Stats." + field, "")
+
+altArmorName (items) = if count (items) == 0 then "None" else first (items).Name
+
+altAbility (wording, penalty, lrNow, lrPer) = custom
+{
+    description = wording
+    Score = integer { description = "The feat check score. A feat check rolls the control die with a +d4 situation die."  default = 10  minvalue = 1  maxvalue = 20  valuedice = altCheck (1, penalty, lrNow, lrPer) }
+    Untrained = integer { description = "Half the score, for a skill you don't have. Rolled with a +d4 situation die."  value = Score / 2  valuedice = altCheck (1, penalty, lrNow, lrPer)  editable = none }
+    'Res Mod' = modifier { description = "Resistance modifier: steps of penalty added to the situation die of anyone acting against you with this ability."  value = altResMod (Score)  editable = none }
+}
+
+altPlainAbility (wording, penalty, lrNow, lrPer) = custom
+{
+    description = wording
+    Score = integer { description = "The feat check score. A feat check rolls the control die with a +d4 situation die."  default = 10  minvalue = 1  maxvalue = 20  valuedice = altCheck (1, penalty, lrNow, lrPer) }
+    Untrained = integer { description = "Half the score, for a skill you don't have. Rolled with a +d4 situation die."  value = Score / 2  valuedice = altCheck (1, penalty, lrNow, lrPer)  editable = none }
+}
+
+altHero = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Abilities, 'Action Check', Durability, Defenses, 'Last Resorts', Attacks]
+        kind = Hero.Species
+        defence = if kind == "ranged" then Defenses.'vs Ranged' else Defenses.'vs Melee'
+        takeDamage = altTakeDamage (altHero, amount, damage, altHero.Abilities.Constitution.Score)
+    }
+
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string { default = "" }
+        Species = string { description = "Human, or one of the alien species of the Player's Handbook. Species change the ability score ranges."  default = "Human"  keys = altSpecies }
+        Profession = string { description = "The overarching occupation: it sets the action check bonus (Combat Spec +3, Free Agent +2, others +1), which skills are cheaper, and a profession perk."  default = "Combat Spec"  keys = altProfessions }
+        Career = string { description = "Your specialised job within the profession: soldier, pilot, doctor, trader..."  default = "" }
+        Gender = string { default = "" }
+        Age = integer { default = 25  minvalue = 0 }
+        'Achievement Level' = integer { description = "Your level, from 1. Achievement points earned in play raise it."  default = 1  minvalue = 1  maxvalue = 30 }
+        'Achievement Points' = integer { description = "Earned at the end of adventures; enough of them reach the next level, and they buy skills, perks and ability increases."  default = 0  minvalue = 0  editable = live }
+        'Skill Points' = integer { description = "Unspent skill points."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Abilities = table
+    {
+        description = "Six abilities, 4 to 14 for humans (60 points at creation). A feat check rolls against the score with a +d4 situation die; the untrained score is half of it."
+        tableLayout = layout { columns = 3  size = wide }
+        Strength = altAbility ("Strength (STR): physical power. Its resistance modifier makes melee attacks against you harder.", Durability.Penalty, 'Last Resorts'.Current, altLastResortsPer (Hero.Profession))
+        Dexterity = altAbility ("Dexterity (DEX): agility, coordination and reflexes. Its resistance modifier makes ranged attacks against you harder.", Durability.Penalty, 'Last Resorts'.Current, altLastResortsPer (Hero.Profession))
+        Constitution = altPlainAbility ("Constitution (CON): fitness and toughness. It sets your stun, wound, mortal and fatigue boxes.", Durability.Penalty, 'Last Resorts'.Current, altLastResortsPer (Hero.Profession))
+        Intelligence = altAbility ("Intelligence (INT): mental quickness and learning. Its resistance modifier works against encounter skills that try to fool you.", Durability.Penalty, 'Last Resorts'.Current, altLastResortsPer (Hero.Profession))
+        Will = altAbility ("Will (WIL): mental fortitude and intuition. Its resistance modifier works against intimidation and mental attacks.", Durability.Penalty, 'Last Resorts'.Current, altLastResortsPer (Hero.Profession))
+        Personality = altPlainAbility ("Personality (PER): social ability and charisma. It sets your last resort points.", Durability.Penalty, 'Last Resorts'.Current, altLastResortsPer (Hero.Profession))
+    }
+
+    'Action Check' = table
+    {
+        description = "Dexterity plus Intelligence halved, plus the profession bonus. At the start of a round roll it: Amazing, Good or Ordinary lets you act from that phase; above the score you act only in the Marginal phase."
+        tableLayout = layout { columns = 4  size = wide }
+        Score = integer { description = "Ordinary / Good / Amazing."  value = (Abilities.Dexterity.Score + Abilities.Intelligence.Score) / 2 + altProfessionBonus (Hero.Profession) + Misc  render = altScoreText ((Abilities.Dexterity.Score + Abilities.Intelligence.Score) / 2 + altProfessionBonus (Hero.Profession) + Misc)  editable = none }
+        Marginal = string { description = "A roll above the score acts only in the last phase."  value = toString ((Abilities.Dexterity.Score + Abilities.Intelligence.Score) / 2 + altProfessionBonus (Hero.Profession) + Misc + 1) + "+"  editable = none }
+        Misc = modifier { description = "Perks, cybertech and other bonuses to the action check score."  default = 0 }
+        'Actions per Round' = integer { description = "Constitution plus Will divided by 8: 1 to 4 actions, one per phase."  value = altActionsPerRound (Abilities.Constitution.Score, Abilities.Will.Score)  editable = none }
+        Initiative = integer { label = "Action check roll"  description = "Roll at the start of each round: the result is the earliest phase you can act in."  value = (Abilities.Dexterity.Score + Abilities.Intelligence.Score) / 2 + altProfessionBonus (Hero.Profession) + Misc  valuedice = altInitDice  editable = none }
+    }
+
+    'Last Resorts' = table
+    {
+        description = "Spend a last resort point after a roll to make it one grade better (Failure to Ordinary, Ordinary to Good, Good to Amazing): the button under the roll. Free Agents may spend two on one roll."
+        tableLayout = layout { columns = 3 }
+        Maximum = integer { description = "The Personality resistance modifier (at least 0), plus one for a Free Agent, plus points bought with skill points."  value = max (0, altResMod (Abilities.Personality.Score)) + (if Hero.Profession == "Free Agent" then 1 else 0) + Bought  editable = none }
+        Bought = integer { description = "Extra last resort points bought with skill points."  default = 0  minvalue = 0 }
+        Current = integer { default = Maximum  minvalue = 0  editable = live }
+    }
+
+    Durability = table
+    {
+        description = "Stun and wound boxes equal Constitution, mortal and fatigue half of it (rounded up). Every 2 wounds also give 1 stun; every 2 mortal give 1 wound and 1 stun. Full stun or wound boxes knock you out; full mortal boxes kill. Each mortal box is a +1 step penalty on everything."
+        tableLayout = layout { columns = 2  size = wide }
+        Stun = slots { description = "Bruises and shocks; gone at the end of the scene."  number = Abilities.Constitution.Score  editable = live }
+        Wound = slots { description = "Lasting injuries; heal with rest (2 a week) or medical care."  number = Abilities.Constitution.Score  editable = live }
+        Mortal = slots { description = "Life-threatening injuries; only surgery heals them. Each box is a +1 step penalty."  number = (Abilities.Constitution.Score + 1) / 2  editable = live }
+        Fatigue = slots { description = "Exhaustion from exertion, hostile environments and psionics."  number = (Abilities.Constitution.Score + 1) / 2  editable = live }
+        Penalty = modifier { description = "Steps of penalty from mortal damage, already in every roll on this sheet."  value = Mortal.realvalue  editable = none }
+        State = string { value = altState (Stun.realvalue, Wound.realvalue, Mortal.realvalue, Abilities.Constitution.Score, Abilities.Constitution.Score, (Abilities.Constitution.Score + 1) / 2)  visible = none  indicator = "#d64545" }
+        'End of Scene' = button { description = "Stun damage disappears at the end of a scene."  editable = live  onClick = altEndOfScene (altHero) }
+        Rest = button { description = "A rest takes off a point of fatigue."  editable = live  onClick = altRest (altHero) }
+        'Week of Rest' = button { description = "A week of rest and recuperation heals 2 wound points. Mortal damage needs surgery."  editable = live  onClick = altWeekOfRest (altHero) }
+    }
+
+    Defenses = table
+    {
+        description = "Attacks against you add your resistance modifier to the attacker's situation die: Strength against melee, Dexterity against ranged attacks. A successful dodge adds 1, 2 or 3 more against the next attack. Armour rolls its die against the primary damage of its type."
+        tableLayout = layout { columns = 4  size = wide }
+        'vs Melee' = modifier { description = "Steps added to a melee attacker's situation die."  value = Abilities.Strength.'Res Mod' + Dodging  editable = none }
+        'vs Ranged' = modifier { description = "Steps added to a ranged attacker's situation die."  value = Abilities.Dexterity.'Res Mod' + Dodging  editable = none }
+        Dodging = integer { description = "After a successful Acrobatics or dodge check: 1, 2 or 3 for Ordinary, Good or Amazing, against the next attack."  default = 0  minvalue = 0  maxvalue = 3  editable = live  indicator = "#3a7bd5" }
+        'Armor Worn' = string { description = "The first armour in your Armor list."  value = altArmorName (altHero.Armor)  editable = none }
+        'Armor LI' = string { description = "Die rolled against low impact damage."  value = altArmorStat (altHero.Armor, "LI")  editable = none }
+        'Armor HI' = string { description = "Die rolled against high impact damage."  value = altArmorStat (altHero.Armor, "HI")  editable = none }
+        'Armor En' = string { description = "Die rolled against energy damage."  value = altArmorStat (altHero.Armor, "En")  editable = none }
+    }
+
+    Skills = list
+    {
+        description = "A broad skill's score is its ability score, rolled with a +d4 situation die. A specialty adds its rank and rolls with +d0. Steps changes the base die for a profession bonus or perk (-1 is a step better)."
+        singular = "Skill"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Skill = string { default = "Athletics" }
+            Ability = string { default = "STR"  keys = altAbilityKeys }
+            Specialty = bool { default = false }
+            Rank = integer { default = 0  minvalue = 0  maxvalue = 12 }
+            Steps = modifier { default = 0  minvalue = -3  maxvalue = 3 }
+            Score = integer { value = altSkillScore (altHero, Ability, Specialty, Rank)  render = altScoreText (altSkillScore (altHero, Ability, Specialty, Rank))  valuedice = altCheck (altSkillBase (Specialty, Steps), altHero.Durability.Penalty, altHero.'Last Resorts'.Current, altLastResortsPer (altHero.Hero.Profession))  editable = none }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Unarmed and every weapon in your Weapons list, with the specialty or broad skill it uses (half the ability untrained). The roll asks for the situation (range: pistol short -1, medium +1, long +3; rifle -1, 0, +1; cover +1 to +3) and the target's resistance modifier. Damage is Ordinary / Good / Amazing: s stun, w wound, m mortal."
+        tableLayout = layout { size = wide }
+        source = altAttackList (altHero, altHero.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = altAttackRow
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Perks = list
+    {
+        description = "Advantages bought with skill points."
+        tableLayout = layout { size = wide }
+        source = secondary.Perks
+        singular = "Perk"
+        editable = character
+    }
+
+    Flaws = list
+    {
+        description = "Disadvantages that give back skill points."
+        tableLayout = layout { size = wide }
+        source = secondary.Flaws
+        singular = "Flaw"
+        editable = character
+    }
+
+    'Hero Attributes' = table
+    {
+        description = "Tags for roleplaying: what drives the hero, the moral attitude and character traits."
+        tableLayout = layout { columns = 3  size = wide }
+        Motivation = string { default = "" }
+        'Moral Attitude' = string { default = "" }
+        Traits = string { default = "" }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true  default = "" }
+        Cash = string { default = "" }
+    }
+}
+
+altNpcAbility (wording) = custom
+{
+    description = wording
+    Score = integer { default = 9  minvalue = 1  maxvalue = 30  valuedice = altCheck (1, altNpc.Durability.Penalty, 0, 0) }
+    'Res Mod' = modifier { value = altResMod (Score)  editable = none }
+}
+
+altNpcPlain (wording) = custom
+{
+    description = wording
+    Score = integer { default = 9  minvalue = 1  maxvalue = 30  valuedice = altCheck (1, altNpc.Durability.Penalty, 0, 0) }
+}
+
+altNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = ['Ability Scores', 'Action Check', Durability, Defenses, 'NPC Attacks']
+        kind = Profile.Type
+        defence = if kind == "ranged" then Defenses.'vs Ranged' else Defenses.'vs Melee'
+        takeDamage = altTakeDamage (altNpc, amount, damage, altNpc.'Ability Scores'.Constitution.Score)
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { description = "Profession or kind of creature: Combat Spec, laborer, alien predator..."  default = "" }
+        Species = string { default = "Human" }
+        Role = string { description = "Villain, sidekick, ally, employee, expert or extra."  default = "Extra"  keys = ["Villain", "Sidekick", "Ally", "Employee", "Expert", "Extra", "Creature"] }
+    }
+
+    'Ability Scores' = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Strength = altNpcAbility ("STR")
+        Dexterity = altNpcAbility ("DEX")
+        Constitution = altNpcPlain ("CON")
+        Intelligence = altNpcAbility ("INT")
+        Will = altNpcAbility ("WIL")
+        Personality = altNpcPlain ("PER")
+    }
+
+    'Action Check' = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Score = integer { description = "Ordinary score; Good is half, Amazing a quarter."  default = ('Ability Scores'.Dexterity.Score + 'Ability Scores'.Intelligence.Score) / 2  minvalue = 1 }
+        'Actions per Round' = integer { default = altActionsPerRound ('Ability Scores'.Constitution.Score, 'Ability Scores'.Will.Score)  minvalue = 1  maxvalue = 4 }
+        Initiative = integer { label = "Action check roll"  value = Score  valuedice = altInitDice  editable = none }
+    }
+
+    Durability = table
+    {
+        description = "Stun and wound equal Constitution, mortal half of it."
+        tableLayout = layout { columns = 2  size = wide }
+        Stun = slots { number = 'Ability Scores'.Constitution.Score  editable = live }
+        Wound = slots { number = 'Ability Scores'.Constitution.Score  editable = live }
+        Mortal = slots { number = ('Ability Scores'.Constitution.Score + 1) / 2  editable = live }
+        Penalty = modifier { value = Mortal.realvalue  editable = none }
+        State = string { value = altState (Stun.realvalue, Wound.realvalue, Mortal.realvalue, 'Ability Scores'.Constitution.Score, 'Ability Scores'.Constitution.Score, ('Ability Scores'.Constitution.Score + 1) / 2)  visible = none  indicator = "#d64545" }
+        'End of Scene' = button { editable = live  onClick = altEndOfScene (altNpc) }
+    }
+
+    Defenses = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'vs Melee' = modifier { value = 'Ability Scores'.Strength.'Res Mod' + Dodging  editable = none }
+        'vs Ranged' = modifier { value = 'Ability Scores'.Dexterity.'Res Mod' + Dodging  editable = none }
+        Dodging = integer { description = "1, 2 or 3 after a successful dodge, against the next attack."  default = 0  minvalue = 0  maxvalue = 3  editable = live  indicator = "#3a7bd5" }
+        'Armor Worn' = string { default = "" }
+        'Armor LI' = string { description = "Armour die against low impact damage, such as d6-1."  default = "" }
+        'Armor HI' = string { default = "" }
+        'Armor En' = string { default = "" }
+    }
+
+    'NPC Attacks' = list
+    {
+        description = "Score is the attack skill score; damage is Ordinary / Good / Amazing. The roll asks for the situation and the target's resistance modifier."
+        singular = "Attack"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Name = string { default = "Pistol" }
+            Attack = integer { default = 11  valuedice = altAttack (0, altNpc.Durability.Penalty, 0, 0)  action = if Melee then "melee" else "ranged"  reach = 2  range = if Melee then 2 else altLongRange (Range) }
+            Ordinary = string { default = "d4+2w" }
+            Good = string { default = "d6+2w" }
+            Amazing = string { default = "d4+1m" }
+            Type = string { default = "HI"  keys = ["LI", "HI", "En"] }
+            Melee = bool { default = false }
+            Range = string { description = "Short/medium/long in metres."  default = "10/20/80" }
+            Damage = integer { value = 0  render = altDamageText (Ordinary, Good, Amazing)  valuedice = altDamage (Ordinary, Good, Amazing, Type)  editable = none }
+        }
+    }
+
+    'NPC Skills' = list
+    {
+        description = "Skill scores; a broad skill rolls with +d4, a specialty with +d0."
+        singular = "Skill"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Skill = string { default = "Awareness" }
+            Specialty = bool { default = false }
+            Score = integer { default = 9  valuedice = altCheck (if Specialty then 0 else 1, altNpc.Durability.Penalty, 0, 0) }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Description = string { multiline = true  default = "" }
+        Gear = string { multiline = true  default = "" }
+    }
+}
+
+altStation (wording, dflt) = custom
+{
+    description = wording
+    Crewman = string { default = "" }
+    Score = integer { description = "The crewman's skill score for this station."  default = dflt  valuedice = altCheck (0, 0, 0, 0) }
+}
+
+altShip = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/alternity/starship-entity.svg"
+        important = ['Ship Data', Durability, Defenses, Crew, 'Ship Weapons']
+        kind = 'Ship Data'.Class
+        takeDamage = altShipTakeDamage (altShip, amount, damage)
+    }
+
+    'Ship Data' = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Class = string { default = "" }
+        Hull = string { default = "Light"  keys = ["Small craft", "Light", "Medium", "Heavy", "Superheavy"] }
+        Toughness = string { description = "Damage from weapons of a lower firepower grade drops a step per grade: mortal to wound, wound to stun, stun to nothing."  default = "Good"  keys = ["Ordinary", "Good", "Amazing"] }
+        'Progress Level' = integer { default = 7  minvalue = 5  maxvalue = 10 }
+        Compartments = integer { default = 4  minvalue = 1 }
+        Crew = integer { default = 4  minvalue = 0 }
+        Acceleration = string { description = "Megametres per phase."  default = "" }
+        Drive = string { description = "Stardrive or FTL system."  default = "" }
+    }
+
+    Durability = table
+    {
+        description = "Stun and wound boxes equal the hull points, mortal half of them. Full stun or wound boxes disable the ship; full mortal boxes destroy it."
+        tableLayout = layout { columns = 2  size = wide }
+        'Hull Points' = integer { default = 20  minvalue = 1 }
+        Stun = slots { number = 'Hull Points'  editable = live }
+        Wound = slots { number = 'Hull Points'  editable = live }
+        Mortal = slots { number = max (1, 'Hull Points' / 2)  editable = live }
+        State = string { value = altShipState (Stun.realvalue, Wound.realvalue, Mortal.realvalue, 'Hull Points')  visible = none  indicator = "#d64545" }
+        'Full Repair' = button { description = "A shipyard overhaul clears all damage."  editable = live  onClick = altShipRepair (altShip) }
+    }
+
+    Defenses = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Armor LI' = string { description = "Armour die against low impact damage."  default = "d6"  }
+        'Armor HI' = string { default = "d6" }
+        'Armor En' = string { default = "d6" }
+    }
+
+    Crew = table
+    {
+        description = "The skill score of the crewman at each station. Each acts on their own action check."
+        tableLayout = layout { columns = 3  size = wide }
+        Pilot = altStation ("Space vehicle piloting.", 12)
+        Gunner = altStation ("Vehicle weapons: the score ship weapons attack with.", 12)
+        Sensors = altStation ("Sensors and communications.", 11)
+        Engineer = altStation ("Engineering and damage control.", 11)
+        'Action Check' = integer { description = "The captain's action check score."  default = 12  minvalue = 1 }
+        Initiative = integer { label = "Action check roll"  value = 'Action Check'  valuedice = altInitDice  editable = none }
+    }
+
+    'Ship Weapons' = list
+    {
+        description = "Attack with the gunner's score plus the weapon's accuracy steps. Damage is Ordinary / Good / Amazing, at the weapon's firepower grade."
+        singular = "Weapon"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Name = string { default = "Laser" }
+            Accuracy = modifier { description = "Steps on the situation die."  default = 0 }
+            Firepower = string { default = "Good"  keys = ["Ordinary", "Good", "Amazing"] }
+            Attack = integer { value = altShip.Crew.Gunner.Score  render = altScoreText (altShip.Crew.Gunner.Score)  valuedice = altShipAttack (Accuracy)  action = "ranged"  range = altLongRange (Range)  editable = none }
+            Ordinary = string { default = "d4+1w" }
+            Good = string { default = "d4+2w" }
+            Amazing = string { default = "d4m" }
+            Type = string { default = "En"  keys = ["LI", "HI", "En"] }
+            Range = string { description = "Short/medium/long."  default = "4/8/16" }
+            Damage = integer { value = 0  render = altDamageText (Ordinary, Good, Amazing)  valuedice = altShipDamage (Ordinary, Good, Amazing, Type, Firepower)  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Systems = string { multiline = true  default = "" }
+        'Ship Log' = string { multiline = true  default = "" }
+    }
+}
+
+altWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.'Broad Skill' }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.'Broad Skill' }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        'Broad Skill' = string { description = "The broad skill it uses; melee and unarmed attacks use Strength, the others Dexterity."  default = "Modern Ranged Weapons"  keys = altBroadSkills }
+        Skill = string { description = "The specialty it uses, such as Pistol, Rifle or Blade."  default = "" }
+        Accuracy = modifier { description = "Steps added to the situation die."  default = 0 }
+        Type = string { description = "Low impact, high impact or energy."  default = "HI"  keys = ["LI", "HI", "En"] }
+        Ordinary = string { description = "Damage on an Ordinary hit: s stun, w wound, m mortal."  default = "d4+1w" }
+        Good = string { default = "d6+1w" }
+        Amazing = string { default = "d4m" }
+        Range = string { description = "Short/medium/long in metres; empty for personal."  default = "10/20/80" }
+        Firepower = string { default = "Ordinary"  keys = ["Ordinary", "Good", "Amazing"] }
+        'Progress Level' = integer { default = 7  minvalue = 0  maxvalue = 10 }
+        Clip = string { default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+altArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Light"  keys = ["Light", "Moderate", "Heavy", "Powered"] }
+        LI = string { description = "Die rolled against low impact damage."  default = "d4" }
+        HI = string { description = "Die rolled against high impact damage."  default = "d4" }
+        En = string { description = "Die rolled against energy damage."  default = "d4-1" }
+        'Action Penalty' = modifier { description = "Penalty to the action check while worn."  default = 0 }
+        'Progress Level' = integer { default = 7  minvalue = 0  maxvalue = 10 }
+        Cost = string { default = "" }
+    }
+}
+
+altGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Category = string { default = "Other"  keys = ["Communications", "Computers", "Medical", "Tools", "Survival", "Cybertech", "Other"] }
+        'Progress Level' = integer { default = 7  minvalue = 0  maxvalue = 10 }
+        Cost = string { default = "" }
+    }
+}
+
+altPerkStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Ability = string { default = "PER"  keys = altAbilityKeys }
+        'Skill Points' = integer { description = "What it costs, or gives back for a flaw."  default = 3  minvalue = 0 }
+    }
+}
+
+altFlawStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/flaw.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Ability = string { default = "PER"  keys = altAbilityKeys }
+        'Skill Points' = integer { description = "Skill points it gives back."  default = 3  minvalue = 0 }
+    }
+}
+
+altNameSetting = nameSetting
+{
+    name = "Stellar frontier"
+    characters = [generator { library = "Galaxy people" variant = if Hero.Species == "Human" then "Human" else "Alien" }, generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Callsign" }]
+    creatures = [generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Gang" }]
+    Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "City" }, generator { library = "Galaxy places" variant = "Cantina" }]
+    Spaceships = [generator { library = "Galaxy ships" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Freighter" }, generator { library = "Galaxy ships" variant = "Warship" }]
+    Weapons = generator { library = "Galaxy ships" variant = "Weapon" }
+}
+
+Alternity = system
+{
+    hints = [
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["Roll the d20 control die with a situation die and get the score or lower: a skill score reads 12/6/3 for Ordinary, Good and Amazing success. A 20 on the control die is always a Critical Failure.", "The situation die starts at +d4 for a broad skill or feat check and +d0 for a specialty or action check, and each roll asks for the situation steps: -1 Easy moves toward -d4, -d6, -d8, -d12, -d20 (subtracted), +1 Tough toward +d4, +d6, +d8, +d12, +d20, +2d20. Mortal damage adds a step for each box. Spend a last resort with the button under the roll to make the result one grade better."]
+        },
+        hint
+        {
+            title = "Action rounds"
+            topic = "Combat"
+            text = ["Call for initiative: everyone rolls an action check. Amazing, Good and Ordinary results act from that phase on, others only in the Marginal phase; within a phase higher scores go first and results land at the end of the phase. Actions per round (1 to 4) is how many phases you can act in.", "Attacks ask for the situation (range, cover, difficulty) and the target's resistance modifier, which the battlemap fills in: Strength against melee, Dexterity against ranged. The grade of the hit picks the damage, s stun, w wound or m mortal; armour rolls its die against the primary damage only."]
+        },
+        hint
+        {
+            title = "Damage and recovery"
+            topic = "Combat"
+            text = ["Every 2 wound points also give 1 stun, every 2 mortal points 1 wound and 1 stun. Full stun or wound boxes knock a hero out; full mortal boxes kill.", "Stun goes at the end of the scene (End of Scene), wounds heal 2 a week (Week of Rest), and mortal damage needs Medical Science-surgery. First aid and treatment heal stun and wounds by the grade of the check."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = altHero
+    creatures = altNpc
+    Spaceships = altShip
+    Weapons = altWeaponStats
+    Armor = altArmorStats
+    Gear = altGearStats
+    Perks = altPerkStats
+    Flaws = altFlawStats
+    secondaryTypes = ["Weapons", "Armor", "Gear", "Perks", "Flaws"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "starship", true, "/systems/alternity/starship-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Supporting cast", "Supporting cast")]
+    description = "Alternity (TSR, 1998): d20 control die plus a situation die rolled under skill scores for Ordinary, Good and Amazing success, action check phases, stun, wound, mortal and fatigue, last resorts and starships"
+    initiativeCompare (item1, item2) = compare (altInitKey (item1), altInitKey (item2))
+    lowRollsAreLucky = [20]
+    quickdice = [1d20, 1d4, 1d6, 1d8, 1d12]
+    cssFiles = ["/systems/alternity/alternity.css"]
+    libraries = ["/systems/names/scifi.json", "/systems/tables/scifi.json"]
+    nameSettings = [altNameSetting]
+}
+
+'Resistance modifiers follow the score' = test
+{
+    holds = altResMod (4) == -2 and altResMod (5) == -1 and altResMod (6) == -1 and altResMod (7) == 0 and altResMod (10) == 0 and altResMod (11) == 1 and altResMod (12) == 1 and altResMod (13) == 2 and altResMod (14) == 2 and altResMod (15) == 3 and altResMod (19) == 5 and altResMod (25) == 5
+}
+
+'Scores split into Ordinary Good and Amazing' = test
+{
+    holds = altScoreText (12) == "12/6/3" and altScoreText (13) == "13/6/3" and altScoreText (9) == "9/4/2" and altScoreText (17) == "17/8/4" and altScoreText (7) == "7/3/1"
+}
+
+'The situation die ladder' = test
+{
+    holds = altDieText (0) == "+d0" and altDieText (1) == "+d4" and altDieText (4) == "+d12" and altDieText (5) == "+d20" and altDieText (6) == "+2d20" and altDieText (7) == "+3d20" and altDieText (-1) == "-d4" and altDieText (-3) == "-d8" and altDieText (-5) == "-d20" and altDieText (-8) == "-d20"
+}
+
+'Grades from the roll' = test
+{
+    holds = altRank (12, 12, 12, "check") == 2 and altRank (13, 13, 12, "check") == 1 and altRank (6, 6, 12, "check") == 3 and altRank (3, 3, 12, "check") == 4 and altRank (20, 2, 12, "check") == 0 and altRank (20, 2, 12, "action") == 4 and altRank (15, 15, 12, "action") == 1 and altWord (1, "attack") == "Miss" and altWord (3, "attack") == "Good hit" and altWord (1, "action") == "Marginal"
+}
+
+'A fresh hero' = test
+{
+    holds = altHero.Abilities.Strength.Score == 10 and altHero.Abilities.Strength.Untrained == 5 and altHero.Abilities.Strength.'Res Mod' == 0 and altHero.'Action Check'.Score == 13 and altHero.'Action Check'.Marginal == "14+" and altHero.'Action Check'.'Actions per Round' == 2 and altHero.'Last Resorts'.Maximum == 0 and altHero.Durability.Penalty == 0 and altHero.Durability.State == "" and altHero.Defenses.'Armor Worn' == "None" and altHero.Defenses.'Armor LI' == ""
+}
+
+'Action check and last resorts follow abilities and profession' = test
+{
+    given = { Hero = { Profession = "Free Agent" }  Abilities = { Dexterity = { Score = 11 }  Intelligence = { Score = 10 }  Personality = { Score = 13 }  Constitution = { Score = 12 }  Will = { Score = 12 } }  'Last Resorts' = { Bought = 1 } }
+    holds = altHero.'Action Check'.Score == 12 and altHero.'Action Check'.'Actions per Round' == 3 and altHero.'Last Resorts'.Maximum == 4 and altHero.'Last Resorts'.Current == 4 and altLastResortsPer (altHero.Hero.Profession) == 2 and altHero.Defenses.'vs Ranged' == 1
+}
+
+'Skill scores add the rank to the ability' = test
+{
+    given = { Abilities = { Dexterity = { Score = 11 } } }
+    holds = altSkillScore (altHero, "DEX", true, 2) == 13 and altSkillScore (altHero, "DEX", false, 2) == 11 and altSkillBase (false, 0) == 1 and altSkillBase (true, 0) == 0 and altSkillBase (true, -1) == -1
+}
+
+'Unarmed attack falls back to half Strength' = test
+{
+    given = { Abilities = { Strength = { Score = 14 } } }
+    holds = first (altHero.Attacks).Score == 7 and first (altHero.Attacks).Skill == "Untrained" and altUnarmedBonus (altHero) == 2 and first (altHero.Attacks).Type == "LI"
+}
+
+'Damage text is read into dice' = test
+{
+    holds = altDieCount ("d6+1w") == 1 and altDieSides ("d6+1w") == 6 and altDieBonus ("d6+1w") == 1 and altDamageKind ("d6+1w") == "wound" and altDieBonus ("d4m") == 0 and altDamageKind ("d4m") == "mortal" and altDamageKind ("d8+2s") == "stun" and altDieCount ("2d6+3w") == 2 and altDieBonus ("d6–3") == -3 and altDieCount ("") == 0 and altArmourAverage ("d6-1") == 2 and altArmourAverage ("d4+1") == 3 and altArmourAverage ("d6-3") == 0 and altArmourAverage ("") == 0
+}
+
+'Damage grades pick the damage' = test
+{
+    holds = altGradeDamage (1, "a", "b", "c") == "a" and altGradeDamage (0, "a", "b", "c") == "a" and altGradeDamage (2, "a", "b", "c") == "b" and altGradeDamage (3, "a", "b", "c") == "c" and altGradeDamage (3, "a", "b", "") == "b"
+}
+
+'Wounds give secondary stun and armour stops only primary' = test
+{
+    given = { Abilities = { Constitution = { Score = 8 } } }
+    holds = (after (altApplyDamage (altHero, 8, "wound", 4, 8, 8, 4))).Durability.Wound.realvalue == 4 and (after (altApplyDamage (altHero, 8, "wound", 4, 8, 8, 4))).Durability.Stun.realvalue == 4 and (after (altApplyDamage (altHero, 5, "mortal", 0, 8, 8, 4))).Durability.Mortal.realvalue == 4 and (after (altApplyDamage (altHero, 5, "mortal", 0, 8, 8, 4))).Durability.Wound.realvalue == 2 and (after (altApplyDamage (altHero, 5, "mortal", 0, 8, 8, 4))).Durability.Stun.realvalue == 2 and count (altApplyDamage (altHero, 0, "wound", 0, 8, 8, 4)) == 0
+}
+
+'Battlemap damage reads the type and kind' = test
+{
+    holds = altDamageKindOf ("6 mortal (HI)") == "mortal" and altDamageKindOf ("6 stun (LI)") == "stun" and altDamageKindOf ("") == "wound" and altDamageTypeOf ("6 wound (En)") == "En" and altArmourVs ("d4", "d6-1", "d4-1", "HI") == 2 and altArmourVs ("d4", "d6-1", "d4-1", "") == 0 and (after (altTakeDamage (altHero, 6, "6 wound (HI)", 10))).Durability.Wound.realvalue == 6 and (after (altTakeDamage (altHero, 6, "6 wound (HI)", 10))).Durability.Stun.realvalue == 3
+}
+
+'Mortal damage dazes and full boxes knock out or kill' = test
+{
+    given = { Durability = { Mortal = { realvalue = 2 } } }
+    holds = altHero.Durability.Penalty == 2 and altHero.Durability.State == "Dazed" and altState (10, 0, 0, 10, 10, 5) == "Knocked out" and altState (0, 10, 0, 10, 10, 5) == "Knocked out" and altState (0, 0, 5, 10, 10, 5) == "Dead"
+}
+
+'Rest buttons recover' = test
+{
+    given = { Durability = { Stun = { realvalue = 5 }  Wound = { realvalue = 3 }  Fatigue = { realvalue = 2 } } }
+    holds = (after (altEndOfScene (altHero))).Durability.Stun.realvalue == 0 and (after (altWeekOfRest (altHero))).Durability.Wound.realvalue == 1 and (after (altRest (altHero))).Durability.Fatigue.realvalue == 1 and (after (altWeekOfRest (altHero))).Durability.Stun.realvalue == 5
+}
+
+'Last resorts are spent from the sheet' = test
+{
+    given = { 'Last Resorts' = { Current = 2 } }
+    holds = (after (altSpend (2))).'Last Resorts'.Current == 1 and has (altResult (12, 0, 1, 14, "check", 1, 1, 0).Push) and altResult (12, 0, 1, 14, "check", 0, 1, 0).Push == 0 and altResult (12, 0, 0, 14, "check", 1, 1, 0).Push == 0 and altResult (12, 0, 4, 2, "check", 1, 1, 0).Push == 0 and altResult (12, 0, 2, 9, "check", 2, 1, 1).Push == 0
+}
+
+'Initiative orders by phase then score' = test
+{
+    holds = altInitKey ("Good phase, action check 13") == 313 and altInitKey ("Marginal phase, action check 15") == 115 and compare (altInitKey ("Amazing phase, action check 9"), altInitKey ("Good phase, action check 15")) == -1 and compare (altInitKey ("Ordinary phase, action check 12"), altInitKey ("Ordinary phase, action check 14")) == 1
+}
+
+'Supporting cast take damage on their own sheet' = test
+{
+    sheet = "creatures"
+    given = { 'Ability Scores' = { Constitution = { Score = 10 }  Strength = { Score = 13 } }  Defenses = { 'Armor HI' = "d6-2" } }
+    holds = altNpc.Defenses.'vs Melee' == 2 and (after (altTakeDamage (altNpc, 8, "8 wound (HI)", 10))).Durability.Wound.realvalue == 7 and (after (altTakeDamage (altNpc, 8, "8 wound (HI)", 10))).Durability.Stun.realvalue == 4 and altNpc.'Action Check'.Score == 9
+}
+
+'Ship toughness downgrades weaker firepower' = test
+{
+    sheet = "Spaceships"
+    holds = altShipKind ("6 mortal (En)", "Good") == "wound" and altShipKind ("6 mortal (En), Good firepower", "Good") == "mortal" and altShipKind ("6 stun (En)", "Good") == "none" and altShipKind ("6 wound (En)", "Amazing") == "none" and (after (altShipTakeDamage (altShip, 8, "8 mortal (En), Good firepower"))).Durability.Mortal.realvalue == 5 and (after (altShipRepair (altShip))).Durability.Stun.realvalue == 0
+}

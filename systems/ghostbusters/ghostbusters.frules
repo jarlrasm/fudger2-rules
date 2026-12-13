@@ -1,0 +1,437 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+gbDifficulties = [5, 10, 15, 20, 30]
+
+gbGroups (n) = [
+    dice { number = max (0, n - 1)  sides = 6 },
+    dice { number = if n >= 1 then 1 else 0  sides = 6  color = "green"  label = "Ghost Die" }]
+
+gbGhostValue (ghostFirst) = if ghostFirst == 6 then 0 else ghostFirst
+
+gbGhostNote (ghostFirst, hasDiff, total, difficulty) =
+    if ghostFirst != 6 then ""
+    else if not (hasDiff) then ", the Ghost Die shows a ghost: something goes wrong"
+    else if total >= difficulty then ", but the Ghost Die shows a ghost: a complication"
+    else ", and the Ghost Die shows a ghost: something really bad happens"
+
+gbPointsWord (spent) = if spent == 1 then "1 Brownie Point" else toString (spent) + " Brownie Points"
+
+gbSpentNote (spent, paid) =
+    if spent <= 0 then ""
+    else if paid then ", " + gbPointsWord (spent) + " paid"
+    else ", " + gbPointsWord (spent) + " spent"
+
+gbPay (bpNow, jobNow, spent) =
+    if spent <= 0 then refused ("No Brownie Points spent")
+    else if bpNow < spent then refused ("Not enough Brownie Points")
+    else changes {
+        (root.Points.'Brownie Points') = bpNow - spent
+        (root.Points.'Spent This Job') = jobNow + spent
+    }
+
+gbOutcome (total, difficulty, hasDiff, hit) =
+    if not (hasDiff) then ""
+    else if total >= difficulty then (if hit then "Hit" else "Success")
+    else (if hit then "Miss" else "Failure")
+
+gbResult (total, ghostFirst, difficulty, hasDiff, spent, bpNow, jobNow, paid, hit) =
+{
+    Text = toString (total) + (if hasDiff then " vs " + toString (difficulty) + ": " + gbOutcome (total, difficulty, hasDiff, hit) else "") + gbGhostNote (ghostFirst, hasDiff, total, difficulty) + gbSpentNote (spent, paid)
+    Value = total
+    Outcome = gbOutcome (total, difficulty, hasDiff, hit)
+    Push = if spent > 0 and not (paid) and bpNow >= spent then gbPaid (total, ghostFirst, difficulty, hasDiff, spent, bpNow, jobNow, hit) else 0
+    PushLabel = "Pay the Brownie Points"
+    PushSets = gbPay (bpNow, jobNow, spent)
+}
+
+gbPaid (total, ghostFirst, difficulty, hasDiff, spent, bpNow, jobNow, hit) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->
+    gbResult (total, ghostFirst, difficulty, hasDiff, spent, bpNow - spent, jobNow + spent, true, hit)))
+
+gbZero = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "No dice left: this can't be done"  Outcome = "Failure"  Value = 0 }))
+
+gbDice (n, spent, bpNow, jobNow, hit) =
+    if n + max (0, spent) <= 0 then gbZero
+    else (gbGroups (n + max (0, spent)), ((baseline, throws)->gbResult (
+        sum (first (throws).rolls) + gbGhostValue (firstOr (item (1, throws).rolls, 0)),
+        firstOr (item (1, throws).rolls, 0),
+        asked, answered, max (0, spent), bpNow, jobNow, false, hit)))
+
+gbAsked (n, bpNow, jobNow) = ask ("Brownie Points spent", 0, (spent)->ask ("Difficulty", gbDifficulties, gbDice (n, spent, bpNow, jobNow, false)))
+
+gbAttack (n, bpNow, jobNow) = ask ("Brownie Points spent", 0, (spent)->ask ("Difficulty", [3, 10, 15, 20, 30], gbDice (n, spent, bpNow, jobNow, true)))
+
+gbFree (n) = ([dice { number = max (0, n - 1)  sides = 6 }, dice { number = if n >= 1 then 1 else 0  sides = 6  color = "green"  label = "Ghost Die" }], ((baseline, throws)->{
+    Text = toString (sum (first (throws).rolls) + gbGhostValue (firstOr (item (1, throws).rolls, 0))) + gbGhostNote (firstOr (item (1, throws).rolls, 0), false, 0, 0)
+    Value = sum (first (throws).rolls) + gbGhostValue (firstOr (item (1, throws).rolls, 0))
+}))
+
+gbNpcCheck (n) = if n <= 0 then gbZero else ask ("Difficulty", gbDifficulties, gbDice (n, 0, 0, 0, false))
+
+gbNpcAttack (n) = if n <= 0 then gbZero else ask ("Difficulty", [3, 10, 15, 20, 30], gbDice (n, 0, 0, 0, true))
+
+gbDamageDice (n) = if n <= 0 then gbZero else ([dice { number = n  sides = 6  color = "red"  label = "Damage" }], ((baseline, throws)->{
+    Text = toString (sum (first (throws).rolls)) + " damage: " + gbHarmWord (gbHarmSteps (sum (first (throws).rolls)))
+    Value = sum (first (throws).rolls)
+}))
+
+gbInitiative (n) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = toString (n) + " Moves dice"  Value = n }))
+
+gbLevels = ["Fine", "Hurt", "Badly Hurt", "Out of Action"]
+
+gbGhostLevels = ["Free", "Weakened", "Held", "Trapped"]
+
+gbLevelIndex (level) =
+    switch level
+        case "Hurt", "Weakened" then 1
+        case "Badly Hurt", "Held" then 2
+        case "Out of Action", "Trapped" then 3
+        else 0
+
+gbHarmSteps (amount) = if amount <= 0 then 0 else if amount >= 10 then 2 else 1
+
+gbHarmWord (steps) = if steps >= 2 then "two steps worse" else if steps == 1 then "one step worse" else "no harm"
+
+gbPenalty (level) = min (2, gbLevelIndex (level))
+
+gbStateOf (level) = if gbLevelIndex (level) == 0 then "" else level
+
+gbTakeDamage (now, levels, amount) =
+    if gbHarmSteps (amount) == 0 then changes {}
+    else changes { (root.Condition.Level) = item (min (3, gbLevelIndex (now) + gbHarmSteps (amount)), levels) }
+
+gbTalentDice (traitDice, talent) = if talent == "" then traitDice else traitDice + 3
+
+gbEffective (dice, level) = if gbLevelIndex (level) >= 3 then 0 else max (0, dice - gbPenalty (level))
+
+gbW (w, field, fallback) = valueAt (w.data, "gbWeaponStats.Stats." + field, fallback)
+
+gbTraitDice (char, trait) =
+    switch trait
+        case "Brains" then char.Traits.Brains
+        case "Muscles" then char.Traits.Muscles
+        case "Cool" then char.Traits.Cool
+        else char.Traits.Moves
+
+gbTalentOf (char, trait) =
+    switch trait
+        case "Brains" then char.Talents.'Brains Talent'
+        case "Muscles" then char.Talents.'Muscles Talent'
+        case "Cool" then char.Talents.'Cool Talent'
+        else char.Talents.'Moves Talent'
+
+gbWeaponDice (char, w) =
+    gbTraitDice (char, gbW (w, "Trait", "Moves")) + (if gbW (w, "Talent", "") != "" and gbTalentOf (char, gbW (w, "Trait", "Moves")) == gbW (w, "Talent", "") then 3 else 0)
+
+gbAttackRow (rowName, attackDice, bpNow, jobNow, kindName, rangeM, damageDice, note) = custom
+{
+    Name = rowName
+    Attack = modifier { value = attackDice  render = toString (attackDice) + "D"  valuedice = gbAttack (attackDice, bpNow, jobNow)  action = kindName  reach = 2  range = rangeM  editable = none }
+    Damage = modifier { value = damageDice  render = toString (damageDice) + "D"  valuedice = gbDamageDice (damageDice)  editable = none }
+    Notes = note
+}
+
+gbWeaponRow (char, w) =
+    gbAttackRow (
+        w.Name,
+        gbEffective (gbWeaponDice (char, w), char.Condition.Level),
+        char.Points.'Brownie Points',
+        char.Points.'Spent This Job',
+        if gbW (w, "Range", 0) > 0 then "ranged" else "melee",
+        gbW (w, "Range", 0),
+        gbW (w, "Damage", 3),
+        gbW (w, "Notes", ""))
+
+gbUnarmed (char) =
+    gbAttackRow ("Punch or grapple", gbEffective (gbTalentDice (char.Traits.Muscles, char.Talents.'Muscles Talent'), char.Condition.Level), char.Points.'Brownie Points', char.Points.'Spent This Job', "melee", 0, max (1, char.Traits.Muscles - 1), "Muscles, opposed")
+
+gbAttackList (char, weapons) = concat ([gbUnarmed (char)], map ((w)->gbWeaponRow (char, w), weapons))
+
+gbJobDone (char) = changes {
+    (root.Points.'Brownie Points') = char.Points.'Brownie Points' + char.Points.'Spent This Job' + 2
+    (root.Points.'Spent This Job') = 0
+    (root.Condition.Level) = "Fine"
+}
+
+gbJobFailed (char) = changes {
+    (root.Points.'Brownie Points') = char.Points.'Brownie Points' + char.Points.'Spent This Job' / 2
+    (root.Points.'Spent This Job') = 0
+    (root.Condition.Level) = "Fine"
+}
+
+combatOutcome (attack, defence) =
+    if defence == "" then { Outcome = attack.Outcome  Text = attack.Text  Degree = 0 }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = toString (attack.Value) + " against the dodge " + toString (defence.Value) + ": hit"  Degree = 0 }
+    else { Outcome = "Miss"  Text = toString (attack.Value) + " against the dodge " + toString (defence.Value) + ": dodged"  Degree = 0 }
+
+
+gbChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Traits, Talents, Points, Condition, Attacks]
+        kind = Ghostbuster.Goal
+        defence = Combat.Difficulty
+        takeDamage = gbTakeDamage (gbChar.Condition.Level, gbLevels, amount)
+        movement = Traits.Moves * 2
+    }
+    Ghostbuster = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Goal = string { default = "Serving Humanity"  keys = ["Fame", "Wealth", "Serving Humanity", "Soulless Science", "Sex"]  description = "What the Ghostbuster is really in it for; playing to it earns Brownie Points." }
+        'Previous Job' = string { default = ""  description = "What the character did before answering the ad." }
+        Franchise = string { default = ""  description = "The Ghostbusters franchise the character works for." }
+        Address = string { default = "" }
+        Phone = string { default = "" }
+        Description = string { default = ""  multiline = true }
+    }
+    Traits = table
+    {
+        description = "Four Traits rated in dice; a new Ghostbuster spreads 12 dice over them, 1 to 5 each. One die of every roll is the Ghost Die."
+        tableLayout = layout { columns = 4  size = wide }
+        Brains = integer { default = 3  minvalue = 1  maxvalue = 10  render = toString (Brains) + "D"  valuedice = gbAsked (gbEffective (Brains, Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  description = "Smarts, knowledge, science and noticing things." }
+        Muscles = integer { default = 3  minvalue = 1  maxvalue = 10  render = toString (Muscles) + "D"  valuedice = gbAsked (gbEffective (Muscles, Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  description = "Strength, toughness and fighting hand to hand." }
+        Moves = integer { default = 3  minvalue = 1  maxvalue = 10  render = toString (Moves) + "D"  valuedice = gbAsked (gbEffective (Moves, Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  description = "Speed, agility, driving and aiming a proton gun; the most Moves dice act first." }
+        Cool = integer { default = 3  minvalue = 1  maxvalue = 10  render = toString (Cool) + "D"  valuedice = gbAsked (gbEffective (Cool, Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  description = "Nerve, charm and keeping it together when the slime hits." }
+        'Trait Dice' = string { value = toString (Brains + Muscles + Moves + Cool) + " of 12 dice"  description = "The dice spent on the four Traits; a new Ghostbuster has 12." }
+    }
+    Talents = table
+    {
+        description = "One Talent under each Trait, rolled with the Trait's dice plus 3."
+        tableLayout = layout { columns = 4  size = wide }
+        'Brains Talent' = string { default = ""  description = "Such as Science, Occult, Bureaucracy or Doubletalk." }
+        'Muscles Talent' = string { default = ""  description = "Such as Brawl, Lift, Grapple or Climb." }
+        'Moves Talent' = string { default = ""  description = "Such as Fire Weapon, Drive, Run or Dodge." }
+        'Cool Talent' = string { default = ""  description = "Such as Convince, Seduce, Bluff or Brave." }
+        'Brains Dice' = modifier { value = gbTalentDice (Traits.Brains, 'Brains Talent')  render = toString (gbTalentDice (Traits.Brains, 'Brains Talent')) + "D"  valuedice = gbAsked (gbEffective (gbTalentDice (Traits.Brains, 'Brains Talent'), Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  editable = none }
+        'Muscles Dice' = modifier { value = gbTalentDice (Traits.Muscles, 'Muscles Talent')  render = toString (gbTalentDice (Traits.Muscles, 'Muscles Talent')) + "D"  valuedice = gbAsked (gbEffective (gbTalentDice (Traits.Muscles, 'Muscles Talent'), Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  editable = none }
+        'Moves Dice' = modifier { value = gbTalentDice (Traits.Moves, 'Moves Talent')  render = toString (gbTalentDice (Traits.Moves, 'Moves Talent')) + "D"  valuedice = gbAsked (gbEffective (gbTalentDice (Traits.Moves, 'Moves Talent'), Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  editable = none }
+        'Cool Dice' = modifier { value = gbTalentDice (Traits.Cool, 'Cool Talent')  render = toString (gbTalentDice (Traits.Cool, 'Cool Talent')) + "D"  valuedice = gbAsked (gbEffective (gbTalentDice (Traits.Cool, 'Cool Talent'), Condition.Level), Points.'Brownie Points', Points.'Spent This Job')  editable = none }
+    }
+    Points = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Brownie Points' = integer { default = 20  minvalue = 0  editable = live  description = "Spend before a roll for one extra die each, or to soften a disaster; the roll's button pays them." }
+        'Spent This Job' = integer { default = 0  minvalue = 0  editable = live  description = "Brownie Points spent on this job: all come back, plus 2, when the job is done, half when it is botched." }
+        'Job Done' = button { onClick = gbJobDone (gbChar)  editable = live  label = "Job done"  description = "The job is done: get back every Brownie Point spent on it plus 2, and patch up." }
+        'Job Botched' = button { onClick = gbJobFailed (gbChar)  editable = live  label = "Job botched"  description = "The job failed: get back half the Brownie Points spent on it, and patch up." }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = modifier { value = Traits.Moves  render = toString (Traits.Moves) + "D"  valuedice = gbInitiative (Traits.Moves)  editable = none  description = "The most Moves dice act first; ties act at the same time." }
+        Difficulty = integer { default = 10  minvalue = 1  editable = live  description = "What a ranged attacker needs at normal range; the attacker asks for range when rolling." }
+        Dodge = modifier { value = gbEffective (if 'Talents'.'Moves Talent' == "Dodge" then Traits.Moves + 3 else Traits.Moves, Condition.Level)  render = toString (gbEffective (if 'Talents'.'Moves Talent' == "Dodge" then Traits.Moves + 3 else Traits.Moves, Condition.Level)) + "D"  valuedice = gbFree (gbEffective (if 'Talents'.'Moves Talent' == "Dodge" then Traits.Moves + 3 else Traits.Moves, Condition.Level))  defend = true  editable = none  description = "Once a turn, roll Moves (or the Dodge Talent) against one attack." }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Level = string { default = "Fine"  keys = ["Fine", "Hurt", "Badly Hurt", "Out of Action"]  editable = live  description = "Ghostbusters seldom die: they get hurt, slimed and knocked out. Hurt is -1 die, Badly Hurt -2 dice, Out of Action can't act until patched up." }
+        Penalty = integer { value = gbPenalty (Level)  render = if gbLevelIndex (Level) >= 3 then "Can't act" else "-" + toString (gbPenalty (Level)) + "D"  editable = none }
+        State = string { value = gbStateOf (Level)  visible = none  indicator = "#d64545" }
+        Slimed = bool { default = false  editable = live  description = "Covered in slime: messy, embarrassing, harmless." }
+        'Patch Up' = button { onClick = changes { (root.Condition.Level) = "Fine" }  editable = live  label = "Patch up"  description = "Back at the firehouse: all hurts are gone." }
+    }
+    Attacks = list
+    {
+        description = "Ranged attacks roll Moves against the range difficulty (point blank 3, normal 10, long 15 or more); hand to hand is Muscles, opposed. Damage makes the target one step worse, two on 10 or more."
+        tableLayout = layout { size = wide }
+        source = gbAttackList (gbChar, gbChar.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = gbAttackRow
+    }
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character }
+    Equipment = list { source = secondary.Equipment  singular = "Item"  editable = character }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+gbGhost = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Traits, Ghost, Condition, Attacks]
+        kind = Ghost.Class
+        defence = Ghost.Difficulty
+        takeDamage = gbTakeDamage (gbGhost.Condition.Level, gbGhostLevels, amount)
+        movement = Traits.Moves * 2
+    }
+    Ghost = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Class = string { default = "Ghost"  keys = ["Ghost", "Slimer", "Spirit", "Demon", "Minion", "Person"]  description = "What it is; people use the same sheet." }
+        Power = integer { default = 4  minvalue = 0  maxvalue = 30  render = toString (Power) + "D"  valuedice = gbNpcCheck (gbEffective (Power, Condition.Level))  description = "Supernatural might: rolled for its powers, to break free of proton beams and, without Moves, for initiative." }
+        Goal = string { default = ""  description = "What the ghost wants: to scare, to eat, to finish its business." }
+        Difficulty = integer { default = 10  minvalue = 1  description = "What a proton gun needs at normal range." }
+        Initiative = modifier { value = if Traits.Moves > 0 then Traits.Moves else Power  render = toString (if Traits.Moves > 0 then Traits.Moves else Power) + "D"  valuedice = gbInitiative (if Traits.Moves > 0 then Traits.Moves else Power)  editable = none }
+        Dodge = modifier { value = gbEffective (Traits.Moves, Condition.Level)  render = toString (gbEffective (Traits.Moves, Condition.Level)) + "D"  valuedice = gbFree (gbEffective (Traits.Moves, Condition.Level))  defend = true  editable = none }
+    }
+    Traits = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Brains = integer { default = 2  minvalue = 0  maxvalue = 30  render = toString (Brains) + "D"  valuedice = gbNpcCheck (gbEffective (Brains, Condition.Level)) }
+        Muscles = integer { default = 3  minvalue = 0  maxvalue = 30  render = toString (Muscles) + "D"  valuedice = gbNpcCheck (gbEffective (Muscles, Condition.Level)) }
+        Moves = integer { default = 3  minvalue = 0  maxvalue = 30  render = toString (Moves) + "D"  valuedice = gbNpcCheck (gbEffective (Moves, Condition.Level)) }
+        Cool = integer { default = 3  minvalue = 0  maxvalue = 30  render = toString (Cool) + "D"  valuedice = gbNpcCheck (gbEffective (Cool, Condition.Level)) }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Level = string { default = "Free"  keys = ["Free", "Weakened", "Held", "Trapped"]  editable = live  description = "Proton hits wear a ghost down: Weakened -1 die, Held in the beams -2 dice, Trapped once the trap closes. People use the same steps as Hurt, Badly Hurt and Out of Action." }
+        State = string { value = gbStateOf (Level)  visible = none  indicator = "#d64545" }
+    }
+    Attacks = list
+    {
+        description = "Attack dice include any Talent; a Range above 0 makes a ranged attack, in metres."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = integer { default = 3  minvalue = 0  maxvalue = 30  render = toString (Attack) + "D"  valuedice = gbNpcAttack (gbEffective (Attack, gbGhost.Condition.Level))  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range }
+            Damage = integer { default = 3  minvalue = 0  maxvalue = 30  render = toString (Damage) + "D"  valuedice = gbDamageDice (Damage) }
+            Range = integer { default = 0  minvalue = 0 }
+        }
+    }
+    Powers = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { default = ""  multiline = true  description = "Slime, possession, telekinesis, passing through walls: what the Power is rolled for." }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+gbWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "Trait"  sort = Stats.Trait }
+        filters = [filter { name = "Trait"  prefix = ""  filter = Stats.Trait }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Trait = string { default = "Moves"  keys = ["Moves", "Muscles", "Brains", "Cool"] }
+        Talent = string { default = ""  description = "The Talent that adds 3 dice, such as Fire Weapon." }
+        Damage = integer { default = 3  minvalue = 0  maxvalue = 30  render = toString (Damage) + "D" }
+        Range = integer { default = 0  minvalue = 0  render = toString (Range) + " m"  description = "Normal range in metres; 0 for hand to hand." }
+        Notes = string { default = "" }
+    }
+}
+
+gbGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "Kind"  sort = Stats.Kind }
+        filters = [filter { name = "Kind"  prefix = ""  filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { default = "Gear"  keys = ["Gear", "Detector", "Trap", "Vehicle", "Containment"] }
+        Use = string { default = ""  description = "The Trait and Talent it helps, and how many dice it adds." }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+gbNameSetting = nameSetting
+{
+    name = "Ghostbusters"
+    characters = [generator { library = "Small town" variant = "Grown-up" }, generator { library = "Liminal places" variant = "Investigator" }]
+    creatures = [generator { library = "Liminal places" variant = "Horror" }, generator { library = "Gaslight" variant = "Gentleman" }, generator { library = "Small town" variant = "Grown-up" }]
+    Location = [generator { library = "Small town" variant = "Street" }, generator { library = "Small town" variant = "Business" }, generator { library = "Liminal places" variant = "Place" }]
+}
+
+'Ghostbusters 1986' = system
+{
+    hints = [
+        hint
+        {
+            title = "Rolling dice"
+            topic = "Play"
+            text = ["Roll as many dice as the Trait, or the Trait plus 3 for its Talent, and add them up. One die is the green Ghost Die: a ghost on it (the 6) counts 0 and brings a complication, a bad one on a failure.", "Rolls ask how many Brownie Points you spend (one extra die each) and the difficulty: Easy 5, Normal 10, Hard 15, Very Hard 20, Impossible 30. Pay the points with the button under the result."]
+        },
+        hint
+        {
+            title = "Combat and Brownie Points"
+            topic = "Combat"
+            text = ["The most Moves dice act first. Proton guns and other ranged weapons roll Moves (Fire Weapon) against the range difficulty: point blank 3, normal 10, long 15 or more; a target may dodge once a turn. Hand to hand is Muscles, opposed.", "Damage makes the target one step worse (two on 10 or more): Hurt, Badly Hurt, Out of Action for people, Weakened, Held, Trapped for ghosts. When the job is done, Brownie Points spent come back plus 2; half come back on a botched job."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = gbChar
+    creatures = gbGhost
+    Weapons = gbWeaponStats
+    Equipment = gbGearStats
+    secondaryTypes = ["Weapons", "Equipment"]
+    itemTypes = ["Weapons", "Equipment"]
+    entityTypeNames = [entityTypeName ("Creature", "Ghost", "Ghosts")]
+    description = "Ghostbusters (West End Games, 1986): four Traits and their Talents in dice, the Ghost Die, Brownie Points, proton guns and ghost traps"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    quickdice = [1d6, 2d6, 3d6, 4d6, 5d6]
+    cssFiles = ["/systems/ghostbusters/ghostbusters.css"]
+    libraries = ["/systems/names/smalltown.json", "/systems/names/liminal.json", "/systems/names/victorian.json"]
+    nameSettings = [gbNameSetting]
+}
+
+'Ghost Die counts nothing on a ghost' = test
+{
+    holds = gbGhostValue (6) == 0 and gbGhostValue (4) == 4 and gbOutcome (12, 10, true, false) == "Success" and gbOutcome (9, 10, true, true) == "Miss" and gbOutcome (9, 10, false, false) == ""
+}
+
+'A fresh Ghostbuster has 12 trait dice and 20 Brownie Points' = test
+{
+    holds = gbChar.Traits.'Trait Dice' == "12 of 12 dice" and gbChar.Points.'Brownie Points' == 20 and gbChar.Talents.'Brains Dice' == 3 and gbChar.Condition.Penalty == 0 and gbChar.Combat.Dodge == 3 and gbChar.Combat.Difficulty == 10
+}
+
+'Talents add three dice' = test
+{
+    given = { Traits = { Moves = 4 }  Talents = { 'Moves Talent' = "Dodge" } }
+    holds = gbChar.Talents.'Moves Dice' == 7 and gbChar.Combat.Dodge == 7 and gbChar.Talents.'Cool Dice' == 3
+}
+
+'Hurts take dice away' = test
+{
+    given = { Condition = { Level = "Badly Hurt" } }
+    holds = gbChar.Condition.Penalty == 2 and gbChar.Condition.State == "Badly Hurt" and gbEffective (3, "Badly Hurt") == 1 and gbEffective (5, "Out of Action") == 0 and first (gbChar.Attacks).Attack == 1
+}
+
+'Damage makes the condition worse' = test
+{
+    holds = (after (gbTakeDamage ("Fine", gbLevels, 4))).Condition.Level == "Hurt" and (after (gbTakeDamage ("Fine", gbLevels, 12))).Condition.Level == "Badly Hurt" and (after (gbTakeDamage ("Badly Hurt", gbLevels, 12))).Condition.Level == "Out of Action" and count (gbTakeDamage ("Fine", gbLevels, 0)) == 0
+}
+
+'Ghosts are worn down to the trap' = test
+{
+    sheet = "creatures"
+    given = { Condition = { Level = "Weakened" } }
+    holds = (after (gbTakeDamage (gbGhost.Condition.Level, gbGhostLevels, 5))).Condition.Level == "Held" and gbGhost.Ghost.Initiative == 3 and gbGhost.Ghost.Dodge == 2
+}
+
+'Paying Brownie Points records them for the job' = test
+{
+    holds = (after (gbPay (20, 0, 3))).Points.'Brownie Points' == 17 and (after (gbPay (20, 0, 3))).Points.'Spent This Job' == 3 and has (gbResult (12, 3, 10, true, 2, 20, 0, false, false).Push) and gbResult (12, 3, 10, true, 2, 20, 0, true, false).Push == 0 and gbResult (12, 3, 10, true, 0, 20, 0, false, false).Push == 0
+}
+
+'A done job gives back the points plus two' = test
+{
+    given = { Points = { 'Brownie Points' = 12  'Spent This Job' = 8 }  Condition = { Level = "Hurt" } }
+    holds = (after (gbJobDone (gbChar))).Points.'Brownie Points' == 22 and (after (gbJobDone (gbChar))).Points.'Spent This Job' == 0 and (after (gbJobDone (gbChar))).Condition.Level == "Fine" and (after (gbJobFailed (gbChar))).Points.'Brownie Points' == 16
+}
+
+'Unarmed uses Muscles and its Talent' = test
+{
+    given = { Traits = { Muscles = 4 }  Talents = { 'Muscles Talent' = "Brawl" } }
+    holds = first (gbChar.Attacks).Name == "Punch or grapple" and first (gbChar.Attacks).Attack == 7 and first (gbChar.Attacks).Damage == 3
+}
