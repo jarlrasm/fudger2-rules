@@ -3,6 +3,9 @@
 ## The game
 A small town in an ordinary decade, a group of kids (and maybe a teen or a grown-up), and something strange: a monster in the woods, a secret lab, a classmate with powers. The town is built together at the table. Play is about friendship, fear and riding bikes into trouble the adults won't believe.
 
+## Making a character
+Trope (a stat line of dice), age (kid: Quick Healing, +1 on Charm and Flight; teen: Rebellious, +1 on Brawn and Fight; adult: Skilled at, +1 on Brains and Grit; a kid can't be Rebellious), the six dice on the stats, two more strengths, a flaw, then motivation, fear, relationships and a backpack. The creation wizard follows these steps with the tropes and strengths in the library (the built-in ones are names, dice and our own summaries; add your own as Tropes and Strengths). The age's +1 is added as a bonus when rolling. There are no levels, so there is no advancement wizard.
+
 ## Stats and dice
 Six stats: **Brains**, **Brawn**, **Fight**, **Flight**, **Charm**, **Grit**. Each gets one die: d20, d12, d10, d8, d6 and d4, best to worst.
 - **Snap decisions**: roll the stat's die against the GM's **difficulty**. The highest face **explodes**: roll again and add.

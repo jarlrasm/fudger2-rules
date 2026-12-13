@@ -26,9 +26,13 @@ The Wildsea is played on a sea of treetops, by a crew of wildsailors who share a
 - Resources: salvage, specimens, whispers and charts. Adding one to a roll as advantage risks losing it on a bad result.
 - Journeys: the Firefly keeps secret Progress, Risk, Pathfinding and Riot tracks. Crew take turns At the Helm (cut a path, forge ahead, drop anchor) and On Watch (make a discovery or roll the watch). Ratings rolls use dice equal to a rating's unmarked boxes; conflict and disaster mark a rating box. The Ship sheet has the watch, threat and weather rolls.
 
+## Making a wildsailor
+
+One bloodline, one origin and one post; 3 edges; skill and language ranks (a young gun spends 8, at most 2 in any; an old dog 15, at most 3); Low Sour at 3 for free; aspects (4 or 6), resources (4 or 6), 3 drives and 3 mires. The backgrounds only suggest: players may take things from anywhere. The creation wizard walks through these steps and checks the counts; the campaign settings choose young gun or old dog. Bloodlines, origins and posts added to the library as Backgrounds become choices in the wizard.
+
 ## Advancement
 
-Milestones (minor and major, named after what happened) are earned from drives and big moments, and spent to lengthen tracks, buy skill and language ranks, and gain or change aspects. Working towards a drive can also clear a mire mark or give a whisper.
+Milestones (minor and major, named after what happened) are earned from drives and big moments, and spent to lengthen tracks, buy skill and language ranks, and gain or change aspects. Working towards a drive can also clear a mire mark or give a whisper. A major milestone is worth 3, a minor one 1: a skill or language rank, one more box on an aspect track or developing an aspect costs 3; a new aspect (up to 7) or combining two costs 6. The Spend milestones wizard shows above the sheet while the unspent milestones are worth 3 or more, checks the change and marks the milestones spent, major ones first.
 
 ## Sheet fields that matter
 
