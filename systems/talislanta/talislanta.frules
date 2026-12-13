@@ -1,0 +1,767 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+talDifficulties = [-10, -5, -2, 0, 2, 5]
+
+talBand (total) =
+    if total <= 0 then "Mishap"
+    else if total <= 5 then "Failure"
+    else if total <= 10 then "Partial Success"
+    else if total <= 19 then "Full Success"
+    else "Critical Success"
+
+talExtra (n) = if n == 0 then "" else " " + withSign (n)
+
+talResult (natural, mod, dod) =
+{
+    Text = toString (natural) + " " + withSign (mod) + talExtra (dod) + " = " + toString (natural + mod + dod) + ": " + talBand (natural + mod + dod)
+    Value = natural + mod + dod
+    Outcome = talBand (natural + mod + dod)
+}
+
+talRoll (mod) = ([1d20], ((baseline, throws)->talResult (first (first (throws).rolls), mod, asked)))
+
+talActions (n) = 5 * max (0, n)
+
+talCheck (mod) = ask ("Actions already this round", 0, (n)->ask ("Degree of Difficulty", talDifficulties, 0, talRoll (mod - talActions (n))))
+
+talAttackWord (total) =
+    switch talBand (total)
+        case "Mishap" then "Mishap"
+        case "Failure" then "Failure, a miss"
+        case "Partial Success" then "Partial Success, half damage"
+        case "Full Success" then "Full Success, full damage"
+        else "Critical Success, full damage and a Critical Wound"
+
+talAgainstText (against, hasAgainst) = if hasAgainst then " against rating " + toString (against) else ""
+
+talAttackResult (natural, mod, against, hasAgainst) =
+{
+    Text = toString (natural) + " " + withSign (mod) + talAgainstText (against, hasAgainst) + " = " + toString (natural + mod - (if hasAgainst then against else 0)) + ": " + talAttackWord (natural + mod - (if hasAgainst then against else 0))
+    Value = natural + mod - (if hasAgainst then against else 0)
+    Outcome = talBand (natural + mod - (if hasAgainst then against else 0))
+}
+
+talAttackRoll (mod) = ([1d20], ((baseline, throws)->talAttackResult (first (first (throws).rolls), mod, asked, answered)))
+
+talAttack (mod) = ask ("Other modifiers", 0, (m)->ask ("Defender's rating", talAttackRoll (mod + m)))
+
+talDefenceWord (total) =
+    switch talBand (total)
+        case "Mishap" then "Mishap, the attack gets through"
+        case "Failure" then "Failure, the attack gets through"
+        case "Partial Success" then "Partial Success, half damage if the attack hits"
+        else talBand (total) + ", no damage"
+
+talDefenceResult (natural, mod, against, hasAgainst) =
+{
+    Text = toString (natural) + " " + withSign (mod) + talAgainstText (against, hasAgainst) + " = " + toString (natural + mod - (if hasAgainst then against else 0)) + ": " + talDefenceWord (natural + mod - (if hasAgainst then against else 0))
+    Value = natural + mod - (if hasAgainst then against else 0)
+    Outcome = talBand (natural + mod - (if hasAgainst then against else 0))
+}
+
+talDefenceRoll (mod) = ([1d20], ((baseline, throws)->talDefenceResult (first (first (throws).rolls), mod, asked, answered)))
+
+talDefend (mod) = ask ("Actions already this round", 0, (n)->ask ("Attacker's rating", talDefenceRoll (mod - talActions (n))))
+
+talDamage (dr) = ([dice { number = 0  sides = 20 }], ((baseline, throws)->{
+    Text = "DR " + toString (dr) + ": " + toString (dr) + " damage, " + toString ((dr + 1) / 2) + " on a Partial Success"
+    Value = dr
+}))
+
+talInitiative (mod) = ([1d20], ((baseline, throws)->{
+    Text = toString (first (first (throws).rolls) + mod) + " (" + toString (first (first (throws).rolls)) + " " + withSign (mod) + ")"
+    Value = first (first (throws).rolls) + mod
+}))
+
+talCast (rating) = ask ("Spell level", 1, (lvl)->ask ("Base difficulty", 0, talRoll (rating - max (0, lvl))))
+
+talSpellCast (rating, baseDifficulty, level) = ask ("Spell level", level, (lvl)->ask ("Degree of Difficulty", talDifficulties, 0, talRoll (rating + baseDifficulty - max (0, lvl))))
+
+talHalved (amount, attackText) = if contains (attackText, "Partial Success") then (amount + 1) / 2 else amount
+
+talDealt (pr, amount, attackText) = max (0, talHalved (amount, attackText) - pr)
+
+talIsCritical (outcomeText) = contains (toLower (outcomeText), "crit")
+
+talTakeDamage (sheet, amount, attackText, outcomeText) =
+    if talDealt (sheet.Combat.PR, amount, attackText) == 0 and not (talIsCritical (outcomeText)) then changes {}
+    else if talIsCritical (outcomeText) and sheet.Health.'Critical Wound' == "None" then changes {
+        (root.Health.Lethal) = sheet.Health.Lethal + talDealt (sheet.Combat.PR, amount, attackText)
+        (root.Health.'Critical Wound') = "Roll CON"
+    }
+    else changes { (root.Health.Lethal) = sheet.Health.Lethal + talDealt (sheet.Combat.PR, amount, attackText) }
+
+combatOutcome (attack, defence) =
+    if defence == "" then { Outcome = attack.Outcome  Text = attack.Text  Degree = 0 }
+    else if defence.Outcome == "Full Success" or defence.Outcome == "Critical Success" then { Outcome = "Failure"  Text = "Defended (" + defence.Text + "): no damage"  Degree = 0 }
+    else if defence.Outcome == "Partial Success" and (attack.Outcome == "Full Success" or attack.Outcome == "Critical Success") then { Outcome = "Partial Success"  Text = attack.Text + "; the defence only partly works: apply half damage"  Degree = 0 }
+    else { Outcome = attack.Outcome  Text = attack.Text  Degree = 0 }
+
+talPenaltyOf (wound) = if wound == "Wounded" then 5 else 0
+
+talHpLeft (maxHp, lethal, subdual) = maxHp - lethal - subdual
+
+talStateOf (hpLeft, wound) =
+    if hpLeft <= 0 then "Down"
+    else if wound == "Incapacitated" then "Incapacitated"
+    else if wound == "Wounded" then "Critical Wound -5"
+    else if wound == "Roll CON" then "Critical Wound"
+    else ""
+
+talHealRate (con) = max (1, 5 + con)
+
+talDayOfHealing (sheet) = changes {
+    (root.Health.Lethal) = max (0, sheet.Health.Lethal - talHealRate (sheet.Attributes.CON))
+    (root.Health.Subdual) = 0
+}
+
+talRest (sheet) = changes {
+    (root.Health.Subdual) = 0
+    (root.Magic.'Spells Cast Today') = 0
+}
+
+talMovement (spd) = if spd >= 0 then 50 + 50 * spd else max (10, 50 + 10 * spd)
+
+talSkillAttr (skill) =
+    switch skill
+        case "Acrobatics", "Climbing", "Conveyance", "Dance", "Disable Device", "Forgery", "Handicraft", "Legerdemain", "Ride", "Stealth", "Torture", "Traps" then "DEX"
+        case "Acting", "Administrator", "Bribe", "Caravan Master", "Command", "Deception", "Fashion", "Haggle", "Merchant", "Oratory", "Seduce", "Song" then "CHA"
+        case "Animal Handler", "Meditation" then "WIL"
+        case "Appraiser", "Art", "Cook", "Espionage", "Lip Reading", "Mimicry", "Pilot", "Salvager", "Scout", "Tracking" then "PER"
+        case "Coerce", "Laborer", "Swim" then "STR"
+        case "Survival" then "CON"
+        case "Talismancy" then "MR"
+        else "INT"
+
+talAttrOf (sheet, attr) =
+    switch attr
+        case "INT" then sheet.Attributes.INT
+        case "PER" then sheet.Attributes.PER
+        case "WIL" then sheet.Attributes.WIL
+        case "CHA" then sheet.Attributes.CHA
+        case "STR" then sheet.Attributes.STR
+        case "DEX" then sheet.Attributes.DEX
+        case "CON" then sheet.Attributes.CON
+        case "SPD" then sheet.Attributes.SPD
+        case "CR" then sheet.Attributes.CR
+        case "RC" then sheet.Attributes.RC
+        else sheet.Attributes.MR
+
+talRangedSkill (skill) = skill == "Thrown" or skill == "Bows" or skill == "Crossbows" or skill == "Blowgun" or skill == "Artillerist"
+
+talCombatAttr (sheet, skill) =
+    if talRangedSkill (skill) then sheet.Attributes.RC
+    else if skill == "Evade" then sheet.Attributes.DEX
+    else if skill == "Guard" then sheet.Attributes.PER
+    else sheet.Attributes.CR
+
+talCombatLevel (sheet, skill) = valueAt (sheet, "Combat Skills." + skill + ".Level", 0)
+
+talCombatRating (sheet, skill) = talCombatLevel (sheet, skill) + talCombatAttr (sheet, skill)
+
+talSkillLevel (sheet, skill) = valueAt (sheet, "Skills." + skill + ".Level", 0)
+
+talW (w, field, fallback) = valueAt (w.data, "talWeaponStats.Stats." + field, fallback)
+
+talA (a, field, fallback) = valueAt (a.data, "talArmorStats.Stats." + field, fallback)
+
+talS (s, field, fallback) = valueAt (s.data, "talSpellStats.Stats." + field, fallback)
+
+talWeaponSkill (w) = talW (w, "Skill", "Small Blades")
+
+talMeleeRatings (sheet) = map ((w)->talCombatRating (sheet, talWeaponSkill (w)), filter ((w)->not (talRangedSkill (talWeaponSkill (w))), sheet.Weapons))
+
+talShield (sheet) = sheet.Armor.'Shield Type' != "" or any ((a)->talA (a, "Kind", "Armor") == "Shield", sheet.'Armor Items')
+
+talDefenseRating (sheet) = max (concat ([sheet.Attributes.CR, talCombatRating (sheet, "Brawling")], talMeleeRatings (sheet))) + (if talShield (sheet) then 2 else 0)
+
+talDodgeRating (sheet) = max (concat ([talCombatRating (sheet, "Evade"), talSkillLevel (sheet, "Acrobatics") + sheet.Attributes.DEX - 5], [sheet.Attributes.DEX, sheet.Attributes.CR]))
+
+talParryRating (sheet) = max (concat ([talCombatRating (sheet, "Guard"), sheet.Attributes.CR], talMeleeRatings (sheet))) + (if talShield (sheet) then 3 else 0)
+
+talPR (sheet) = max (concat ([sheet.Armor.'Armor PR'], map ((a)->talA (a, "PR", 2), filter ((a)->talA (a, "Kind", "Armor") == "Armor", sheet.'Armor Items'))))
+
+talAttackRow (rowName, rating, kindName, reachFt, rangeFt, dr, note) = custom
+{
+    Name = rowName
+    Attack = modifier { value = rating  valuedice = talAttack (rating)  action = kindName  reach = reachFt  range = rangeFt  editable = none }
+    Damage = integer { value = dr  render = "DR " + toString (dr)  valuedice = talDamage (dr)  editable = none }
+    Notes = note
+}
+
+talWeaponRange (sheet, w) =
+    if talW (w, "Range", 0) > 0 then talW (w, "Range", 0)
+    else if talWeaponSkill (w) == "Thrown" then 50 + 10 * sheet.Attributes.STR
+    else 0
+
+talWeaponReach (w) = if talWeaponSkill (w) == "Polearms" or talWeaponSkill (w) == "Spears" then 10 else 5
+
+talWeaponDr (sheet, w) = talW (w, "DR", 4) + (if talW (w, "Adds STR", true) then sheet.Attributes.STR else 0)
+
+talWeaponRow (sheet, w) =
+    talAttackRow (
+        w.Name,
+        talCombatRating (sheet, talWeaponSkill (w)) + talW (w, "Bonus", 0) - sheet.Health.Penalty,
+        if talRangedSkill (talWeaponSkill (w)) then "ranged" else "melee",
+        talWeaponReach (w),
+        talWeaponRange (sheet, w),
+        talWeaponDr (sheet, w),
+        talWeaponSkill (w) + (if talW (w, "Notes", "") != "" then ", " + talW (w, "Notes", "") else ""))
+
+talUnarmed (sheet) = talAttackRow ("Unarmed", talCombatRating (sheet, "Brawling") - sheet.Health.Penalty, "melee", 5, 0, 2 + sheet.Attributes.STR, "Brawling, punch or kick")
+
+talAttackList (sheet) = concat ([talUnarmed (sheet)], map ((w)->talWeaponRow (sheet, w), sheet.Weapons))
+
+talModeRating (sheet, mode) = valueAt (sheet, "Modes." + mode + ".Level", 0) + sheet.Attributes.MR
+
+talSpellRow (spellName, mode, rating, baseDifficulty, level, dr, rangeFt) = custom
+{
+    Name = spellName
+    Mode = mode
+    Cast = modifier { value = rating + baseDifficulty - level  valuedice = talSpellCast (rating, baseDifficulty, level)  action = if dr > 0 then "ranged" else ""  range = rangeFt  editable = none }
+    Damage = integer { value = dr  render = if dr > 0 then "DR " + toString (dr) else "-"  valuedice = talDamage (dr)  editable = none }
+}
+
+talSpellRowOf (sheet, s) =
+    talSpellRow (
+        s.Name,
+        talS (s, "Mode", "Attack"),
+        talModeRating (sheet, talS (s, "Mode", "Attack")) - sheet.Magic.'Spell Penalty' - sheet.Health.Penalty,
+        talS (s, "Base Difficulty", 0),
+        talS (s, "Level", 1),
+        talS (s, "DR", 0),
+        talS (s, "Range", 0))
+
+talSpellList (sheet) = map ((s)->talSpellRowOf (sheet, s), sheet.Spells)
+
+
+talChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Attributes, Health, Combat, Attacks]
+        kind = Character.Race
+        defence = Combat.'Defense Rating'
+        takeDamage = talTakeDamage (talChar, amount, attack, outcome)
+        movement = talMovement (Attributes.SPD)
+        dash = talMovement (Attributes.SPD) * 2
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { default = ""  description = "Your people, such as Zandir, Cymrilian, Thrall or Jaka; it sets your starting Hit Points and skills." }
+        'Paths Followed' = string { default = ""  description = "The Paths (careers) you have followed; their skills are your preferred skills." }
+        Gender = string { default = "" }
+        Age = string { default = "" }
+        Height = string { default = "" }
+        Weight = string { default = "" }
+        Hair = string { default = "" }
+        Eyes = string { default = "" }
+        Skin = string { default = "" }
+        Birthplace = string { default = "" }
+        'First Allegiance' = string { default = ""  description = "Up to three allegiances, most important first: a person, group, nation or belief. +2 to CHA rolls with others who share one." }
+        'Second Allegiance' = string { default = "" }
+        'Third Allegiance' = string { default = "" }
+    }
+    Attributes = table
+    {
+        description = "0 is average, -5 to +5 the human range. Rolled alone a primary attribute is doubled; CR, RC and MR are added to skills and never doubled."
+        tableLayout = layout { columns = 4  size = wide }
+        INT = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (INT * 2 - Health.Penalty)  description = "Intelligence: reason, puzzles, maps and strange writing. Rolled alone it counts double." }
+        PER = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (PER * 2 - Health.Penalty)  description = "Perception: the senses, instinct and noticing ambushes or illusions. Rolled alone it counts double." }
+        WIL = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (WIL * 2 - Health.Penalty)  description = "Will: resisting temptation, torture and Influence; spells a day without penalty. Rolled alone it counts double." }
+        CHA = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (CHA * 2 - Health.Penalty)  description = "Charisma: persuading, leading, haggling and first impressions. Rolled alone it counts double." }
+        STR = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (STR * 2 - Health.Penalty)  description = "Strength: lifting, forcing doors; added to the Damage Rating of hand weapons. Rolled alone it counts double." }
+        DEX = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (DEX * 2 - Health.Penalty)  description = "Dexterity: agility, balance, dodging and fine handwork. Rolled alone it counts double." }
+        CON = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (CON * 2 - Health.Penalty)  description = "Constitution: resisting wounds, poison and disease; healing per day. Rolled alone it counts double." }
+        SPD = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (SPD * 2 - Health.Penalty)  description = "Speed: initiative, movement, pursuit and escape. Rolled alone it counts double." }
+        CR = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (CR - Health.Penalty)  description = "Combat Rating: added to melee weapon skills and Brawling. A secondary attribute: never doubled." }
+        RC = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (RC - Health.Penalty)  description = "Ranged Combat Rating: added to bows, crossbows and thrown weapons. A secondary attribute: never doubled." }
+        MR = modifier { default = 0  minvalue = -10  maxvalue = 20  valuedice = talCheck (MR - Health.Penalty)  description = "Magic Rating: added to the magical Modes. A secondary attribute: never doubled." }
+    }
+    Health = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max HP' = integer { default = 20  minvalue = 1  maxvalue = 200  description = "Hit Points from your race, plus or minus your CON once at creation." }
+        Lethal = integer { default = 0  minvalue = 0  editable = live  description = "Damage from lethal attacks, after armour." }
+        Subdual = integer { default = 0  minvalue = 0  editable = live  description = "Damage from blunt attacks meant to knock out; it comes back soon after waking." }
+        'HP Left' = integer { value = talHpLeft ('Max HP', Lethal, Subdual)  editable = none  description = "At 0 or less you fall unconscious and the GM rolls CON plus your Hit Points to see whether you live." }
+        'Critical Wound' = string { default = "None"  keys = ["None", "Roll CON", "Wounded", "Incapacitated"]  editable = live  description = "A Critical Success against you: roll CON minus the attack's DR. Success shrugs it off, Partial Success is -5 to everything until healed, Failure or Mishap leaves you incapacitated." }
+        Penalty = integer { value = talPenaltyOf ('Critical Wound')  render = if Penalty > 0 then "-" + toString (Penalty) else "0"  editable = none }
+        'Healing per Day' = integer { value = talHealRate (Attributes.CON)  editable = none  description = "5 Hit Points a day plus your CON, at least 1." }
+        State = string { value = talStateOf (talHpLeft ('Max HP', Lethal, Subdual), 'Critical Wound')  visible = none  indicator = "#d64545" }
+        Rest = button { onClick = talRest (talChar)  editable = live  description = "Seven hours of sleep or meditation: subdual damage is gone and the day's spell count starts again." }
+        'Day of Healing' = button { onClick = talDayOfHealing (talChar)  editable = live  description = "A day of healing: lose your healing per day from lethal damage, and all subdual damage." }
+    }
+    Experience = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Experience Point Total' = integer { default = 0  minvalue = 0  editable = live  description = "1 to 20 XP an adventure, plus up to 10 for good role playing." }
+        'XP Spent' = integer { default = 0  minvalue = 0  editable = live  description = "Raising a skill costs twice its new level; a new skill 1 XP a week of study (2 off your Paths); a Mode 20 XP." }
+        'XP Unspent' = integer { value = 'Experience Point Total' - 'XP Spent'  editable = none }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Initiative = modifier { value = Attributes.SPD * 2  valuedice = talInitiative (Attributes.SPD * 2)  editable = none  description = "d20 plus double SPD; the highest acts first." }
+        'Defense Rating' = modifier { value = talDefenseRating (talChar)  editable = none  description = "Taken off an attacker's roll: your best melee weapon skill, Brawling or CR, +2 with a shield." }
+        PR = integer { value = talPR (talChar)  editable = none  description = "Protection Rating: armour soaks this many Hit Points of each hit." }
+        Dodge = modifier { value = talDodgeRating (talChar) - Health.Penalty  valuedice = talDefend (talDodgeRating (talChar) - Health.Penalty)  defend = true  editable = none  description = "Active defence with Evade, Acrobatics -5, DEX or CR, against the attacker's rating; Full Success avoids all damage, Partial halves it." }
+        Parry = modifier { value = talParryRating (talChar) - Health.Penalty  valuedice = talDefend (talParryRating (talChar) - Health.Penalty)  defend = kind != "ranged"  editable = none  description = "Active defence with a weapon, Guard or CR, +3 with a shield; a Mishap damages what you parried with." }
+    }
+    Armor = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Armor Type' = string { default = "" }
+        'Armor Weight' = string { default = "" }
+        'Armor PR' = integer { default = 0  minvalue = 0  maxvalue = 20  description = "The armour's Protection Rating, if it is not in the armour list below." }
+        'Shield Type' = string { default = ""  description = "A shield takes 2 off attackers' rolls and gives -2 to your DEX rolls." }
+    }
+    Attacks = list
+    {
+        description = "Roll d20 plus the rating, minus the defender's rating. Partial Success does half the DR, Full Success the DR, Critical Success the DR and a Critical Wound. Hand weapons add STR to DR."
+        tableLayout = layout { size = wide }
+        source = talAttackList (talChar)
+        singular = "Attack"
+        editable = none
+        valueType = talAttackRow
+    }
+    'Combat Skills' = keyvalues
+    {
+        description = "Melee weapons and Brawling add CR, ranged weapons RC, Evade DEX and Guard PER."
+        singular = "Combat skill"
+        editablekeys = character
+        keys = ["Brawling", "Evade", "Guard", "Small Blades", "Large Blades", "Two Handed Blades", "Hafted", "Polearms", "Spears", "Thrown", "Bows", "Crossbows", "Blowgun", "Artillerist"]
+        tableLayout = layout { columns = 2  size = wide }
+        valueType = custom
+        {
+            Preferred = bool { default = false  description = "On your race's or Paths' skill list." }
+            Level = integer { default = 0  minvalue = -5  maxvalue = 30 }
+            Rating = modifier { value = Level + talCombatAttr (talChar, Key)  valuedice = talCheck (Level + talCombatAttr (talChar, Key) - talChar.Health.Penalty)  editable = none }
+        }
+    }
+    Skills = keyvalues
+    {
+        description = "Rating is level plus the attribute. A skill you lack can be tried at level 0 at the GM's extra penalty; magic and alchemy need training."
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Acrobatics", "Acting", "Administrator", "Agriculture", "Alchemy", "Analysis", "Anatomy", "Animal Handler", "Antiquarian", "Appraiser", "Arcane Lore", "Art", "Assassinate", "Botanomancy", "Bribe", "Caravan Master", "Climbing", "Coerce", "Command", "Conveyance", "Cook", "Cryptography", "Culture", "Dance", "Deception", "Disable Device", "Doctrines", "Engineer", "Espionage", "Fashion", "Fishing", "Forgery", "Gambling", "Gamecraft", "Geography", "Guide", "Haggle", "Handicraft", "Healer", "Herb Lore", "History", "Interrogate", "Laborer", "Language", "Legerdemain", "Linguistics", "Lip Reading", "Litigator", "Livestock", "Meditation", "Merchant", "Mimicry", "Mining", "Naturalism", "Oratory", "Pilot", "Ride", "Sabotage", "Salvager", "Scout", "Seduce", "Signal", "Song", "Stealth", "Streetwise", "Survival", "Swim", "Tactics", "Talismancy", "Thaumaturgy", "Torture", "Tracking", "Traps", "Underworld"]
+        tableLayout = layout { columns = 2  size = wide }
+        valueType = custom
+        {
+            Preferred = bool { default = false }
+            Level = integer { default = 0  minvalue = -5  maxvalue = 30 }
+            Attribute = string { default = talSkillAttr (Key)  keys = ["INT", "PER", "WIL", "CHA", "STR", "DEX", "CON", "SPD", "CR", "RC", "MR"] }
+            Rating = modifier { value = Level + talAttrOf (talChar, Attribute)  valuedice = talCheck (Level + talAttrOf (talChar, Attribute) - talChar.Health.Penalty)  editable = none }
+        }
+    }
+    Magic = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Order = string { default = ""  description = "Your magical Order, such as Cymrilian Magician or Gnomekin Crystalomancer." }
+        'Spells Cast Today' = integer { default = 0  minvalue = 0  editable = live  description = "Spells cast from memory since your last rest." }
+        'Spell Penalty' = integer { value = max (0, 'Spells Cast Today' - max (1, Attributes.WIL))  render = if 'Spell Penalty' > 0 then "-" + toString ('Spell Penalty') else "0"  editable = none  description = "You may cast WIL spells a day (at least 1) freely; each one after that is -1 to casting until you rest." }
+        'Physical Components' = string { default = "" }
+        Advantages = string { default = "" }
+        Limitations = string { default = "" }
+    }
+    Modes = keyvalues
+    {
+        description = "The nine Modes of modern magic. Rating is level plus MR; casting takes off the spell level and the spell's base difficulty. Level 0 means the Mode is not known."
+        singular = "Mode"
+        keys = ["Attack", "Conjuration", "Divination", "Enchantment", "Influence", "Illusion", "Move", "Transmutation", "Ward"]
+        tableLayout = layout { columns = 3  size = wide }
+        valueType = custom
+        {
+            Level = integer { default = 0  minvalue = 0  maxvalue = 30 }
+            Rating = modifier { value = Level + Attributes.MR  valuedice = talCast (Level + Attributes.MR - Magic.'Spell Penalty' - Health.Penalty)  editable = none }
+        }
+    }
+    'Spell Casting' = list
+    {
+        description = "Each spell you carry, rolled with its Mode rating and base difficulty; the roll asks the level you cast it at."
+        tableLayout = layout { size = wide }
+        source = talSpellList (talChar)
+        singular = "Spell"
+        editable = none
+        valueType = talSpellRow
+    }
+    Spells = list { source = secondary.Spells  singular = "Spell"  editable = character }
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character }
+    'Armor Items' = list { source = secondary.Armor  singular = "Armor"  editable = character }
+    Equipment = list { source = secondary.Equipment  singular = "Item"  editable = character }
+    Wealth = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Currency on Hand' = string { default = "" }
+        'Credit in Bank' = string { default = "" }
+        Investments = string { default = "" }
+        Property = string { default = "" }
+    }
+    Quirks = list
+    {
+        singular = "Quirk"
+        editable = character
+        valueType = custom
+        {
+            Quirk = string { default = "" }
+            Effect = string { default = "" }
+        }
+    }
+    Background = table
+    {
+        tableLayout = layout { size = wide }
+        Story = string { default = ""  multiline = true  description = "Where you come from, what you want and who you owe." }
+    }
+}
+
+talCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Attributes, Health, Combat, 'Creature Attacks']
+        kind = Creature.Type
+        defence = Combat.'Defense Rating'
+        takeDamage = talTakeDamage (talCreature, amount, attack, outcome)
+        movement = talMovement (Attributes.SPD)
+        dash = talMovement (Attributes.SPD) * 2
+    }
+    Creature = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = ""  description = "Such as Beastman, Ogriphant, Imrian slaver or Ice Giant." }
+        Size = string { default = "" }
+        'Ability Level' = integer { default = 1  minvalue = 0  maxvalue = 30 }
+        Habitat = string { default = "" }
+    }
+    Attributes = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        INT = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (INT * 2 - Health.Penalty) }
+        PER = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (PER * 2 - Health.Penalty) }
+        WIL = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (WIL * 2 - Health.Penalty) }
+        CHA = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (CHA * 2 - Health.Penalty) }
+        STR = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (STR * 2 - Health.Penalty) }
+        DEX = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (DEX * 2 - Health.Penalty) }
+        CON = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (CON * 2 - Health.Penalty) }
+        SPD = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (SPD * 2 - Health.Penalty) }
+        CR = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (CR - Health.Penalty) }
+        RC = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (RC - Health.Penalty) }
+        MR = modifier { default = 0  minvalue = -10  maxvalue = 30  valuedice = talCheck (MR - Health.Penalty) }
+    }
+    Health = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max HP' = integer { default = 20  minvalue = 1  maxvalue = 500 }
+        Lethal = integer { default = 0  minvalue = 0  editable = live }
+        Subdual = integer { default = 0  minvalue = 0  editable = live }
+        'HP Left' = integer { value = talHpLeft ('Max HP', Lethal, Subdual)  editable = none  description = "Most creatures die at 0; only important ones roll CON." }
+        'Critical Wound' = string { default = "None"  keys = ["None", "Roll CON", "Wounded", "Incapacitated"]  editable = live }
+        Penalty = integer { value = talPenaltyOf ('Critical Wound')  render = if Penalty > 0 then "-" + toString (Penalty) else "0"  editable = none }
+        State = string { value = talStateOf (talHpLeft ('Max HP', Lethal, Subdual), 'Critical Wound')  visible = none  indicator = "#d64545" }
+    }
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Initiative = modifier { value = Attributes.SPD * 2  valuedice = talInitiative (Attributes.SPD * 2)  editable = none }
+        'Defense Rating' = modifier { default = 0  minvalue = -10  maxvalue = 40  description = "Its Brawling, weapon skill or CR: taken off attackers' rolls." }
+        PR = integer { default = 0  minvalue = 0  maxvalue = 40  description = "Hide or armour: Hit Points soaked from each hit." }
+        Dodge = modifier { value = 'Defense Rating' - Health.Penalty  valuedice = talDefend ('Defense Rating' - Health.Penalty)  defend = true  editable = none }
+    }
+    'Creature Attacks' = list
+    {
+        description = "Rating is the attack's skill rating; DR already includes STR. A Range above 0 makes a ranged attack, in feet."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = modifier { default = 5  minvalue = -10  maxvalue = 40  valuedice = talAttack (Attack - talCreature.Health.Penalty)  action = if Range > 0 then "ranged" else "melee"  reach = 5  range = Range }
+            Damage = integer { default = 4  minvalue = 0  maxvalue = 60  render = "DR " + toString (Damage)  valuedice = talDamage (Damage) }
+            Range = integer { default = 0  minvalue = 0 }
+        }
+    }
+    'Creature Skills' = list
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Rating = modifier { default = 0  minvalue = -10  maxvalue = 40  valuedice = talCheck (Rating - talCreature.Health.Penalty) }
+        }
+    }
+    Abilities = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { default = ""  multiline = true }
+        Equipment = string { default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+talWindship = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/talislanta/windship-entity.svg"
+        important = [Windship, Hull, Armament]
+    }
+    Windship = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Windship"  description = "Windship, skiff, dragon barque or other sky or sea vessel." }
+        Origin = string { default = "" }
+        Speed = integer { default = 2  minvalue = -5  maxvalue = 20  description = "Speed Rating, as for a creature." }
+        Crew = string { default = "" }
+        Cargo = string { default = "" }
+        Pilot = modifier { default = 0  minvalue = -10  maxvalue = 40  valuedice = talCheck (Pilot)  description = "The pilot's Pilot skill rating, rolled to manoeuvre, chase and escape." }
+    }
+    Hull = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Hull Points' = integer { default = 100  minvalue = 1  maxvalue = 2000 }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        'Hull Left' = integer { value = 'Hull Points' - Damage  editable = none }
+        PR = integer { default = 5  minvalue = 0  maxvalue = 40 }
+        State = string { value = if Damage >= 'Hull Points' then "Wrecked" else if Damage * 2 >= 'Hull Points' then "Crippled" else ""  visible = none  indicator = "#d64545" }
+    }
+    Armament = list
+    {
+        description = "Ship weapons such as heavy crossbows and catapults, rolled with the gunner's Artillerist rating."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = modifier { default = 5  minvalue = -10  maxvalue = 40  valuedice = talAttack (Attack)  action = "ranged"  range = Range }
+            Damage = integer { default = 10  minvalue = 0  maxvalue = 100  render = "DR " + toString (Damage)  valuedice = talDamage (Damage) }
+            Range = integer { default = 500  minvalue = 0 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+talWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "Skill"  sort = Stats.Skill }
+        filters = [filter { name = "Skill"  prefix = ""  filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Skill = string { default = "Small Blades"  keys = ["Brawling", "Small Blades", "Large Blades", "Two Handed Blades", "Hafted", "Polearms", "Spears", "Thrown", "Bows", "Crossbows", "Blowgun", "Artillerist"] }
+        DR = integer { default = 4  minvalue = 0  maxvalue = 60  description = "Damage Rating: the most damage it does with STR 0." }
+        Range = integer { default = 0  minvalue = 0  render = if Range > 0 then toString (Range) + " ft" else "-"  description = "Effective range in feet; 0 for hand weapons. Thrown weapons with 0 use 50 ft plus 10 per STR." }
+        'Adds STR' = bool { default = true  description = "Hand and hand-thrown weapons add STR to DR; bows and crossbows don't." }
+        Bonus = integer { default = 0  minvalue = -10  maxvalue = 10  description = "Bonus or penalty to attack rolls with it." }
+        Weight = string { default = "" }
+        Notes = string { default = "" }
+    }
+}
+
+talArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "PR"  sort = Stats.PR }
+        filters = [filter { name = "Kind"  prefix = ""  filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Armor"  keys = ["Armor", "Shield", "Buckler"] }
+        PR = integer { default = 2  minvalue = 0  maxvalue = 20  description = "Protection Rating: Hit Points soaked from each hit." }
+        Weight = string { default = "" }
+        Notes = string { default = "" }
+    }
+}
+
+talGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "Kind"  sort = Stats.Kind }
+        filters = [filter { name = "Kind"  prefix = ""  filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Gear"  keys = ["Gear", "Clothing", "Alchemical", "Magical", "Transport", "Provisions"] }
+        Location = string { default = "" }
+        Weight = string { default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+talSpellStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Mode"  sort = Stats.Mode }
+        filters = [filter { name = "Mode"  prefix = ""  filter = Stats.Mode }, filter { name = "Order"  prefix = ""  filter = Stats.Order }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Mode = string { default = "Attack"  keys = ["Attack", "Conjuration", "Divination", "Enchantment", "Influence", "Illusion", "Move", "Transmutation", "Ward"] }
+        Order = string { default = "" }
+        Level = integer { default = 1  minvalue = 0  maxvalue = 50  description = "The level you usually cast it at; each level is -1 to cast." }
+        'Base Difficulty' = integer { default = 0  minvalue = -60  maxvalue = 0  description = "Every modifier of the spell but its level, such as -12." }
+        Range = integer { default = 0  minvalue = 0  render = if Range > 0 then toString (Range) + " ft" else "-" }
+        Duration = string { default = "" }
+        'Area of Effect' = string { default = "" }
+        DR = integer { default = 0  minvalue = 0  maxvalue = 60  description = "Damage Rating of an Attack spell, usually its level; 0 for spells that do no damage." }
+        Description = string { default = ""  multiline = true }
+    }
+}
+
+talNameSetting = nameSetting
+{
+    name = "Talislanta"
+    characters = [generator { library = "Sword and sorcery" variant = "Barbarian" }, generator { library = "Sword and sorcery" variant = "Sorcerer" }, generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }]
+    creatures = [generator { library = "Sword and sorcery" variant = "Demon" }, generator { library = "Sword and sorcery" variant = "Barbarian" }]
+    Location = [generator { library = "Sword and sorcery" variant = "Kingdom" }, generator { library = "Sword and sorcery" variant = "Ruin" }, generator { library = "Desert realms" variant = "City-state" }, generator { library = "Desert realms" variant = "Caravan" }]
+    Windships = generator { library = "Fantasy things" variant = "Ship" }
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armor = generator { library = "Fantasy things" variant = "Armour" }
+}
+
+Talislanta = system
+{
+    hints = [
+        hint
+        {
+            title = "The Action Table"
+            topic = "Play"
+            text = ["Every roll is a d20 plus a modifier: a skill rating (level plus attribute), or a primary attribute doubled, plus the GM's Degree of Difficulty (about -10 to +10), minus 5 for each action already taken this round.", "0 or less is a Mishap, 1 to 5 a Failure, 6 to 10 a Partial Success, 11 to 19 a Full Success and 20 or more a Critical Success. Opposed rolls take the opponent's rating off instead of a difficulty."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Initiative is d20 plus double SPD. An attack adds the weapon skill rating and takes off the defender's rating: Partial Success does half the weapon's Damage Rating, Full Success all of it, Critical Success all of it and a Critical Wound. Armour's PR is taken off every hit.", "A defender can Dodge or Parry instead: Full Success stops the attack, Partial Success halves it. At 0 Hit Points a character falls and rolls CON to live."]
+        },
+        hint
+        {
+            title = "Magic"
+            topic = "Magic"
+            text = ["Magicians roll a Mode (level plus MR) minus the spell's level and base difficulty. WIL spells a day are free; each one after that is -1 until seven hours of rest."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = talChar
+    creatures = talCreature
+    Windships = talWindship
+    Weapons = talWeaponStats
+    Armor = talArmorStats
+    Equipment = talGearStats
+    Spells = talSpellStats
+    secondaryTypes = ["Weapons", "Armor", "Equipment", "Spells"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Windships", "windship", true, "/systems/talislanta/windship-entity.svg", [])]
+    description = "Talislanta 5th edition (Omni system): d20 plus skill rating against the Action Table, Damage Ratings and Protection, the nine Modes of magic, windships"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    quickdice = [1d20, 1d10, 1d6]
+    cssFiles = ["/systems/talislanta/talislanta.css"]
+    libraries = ["/systems/names/barbarian.json", "/systems/names/desert.json", "/systems/names/fantasy.json"]
+    nameSettings = [talNameSetting]
+}
+
+'The Action Table bands' = test
+{
+    holds = talBand (0) == "Mishap" and talBand (1) == "Failure" and talBand (5) == "Failure" and talBand (6) == "Partial Success" and talBand (10) == "Partial Success" and talBand (11) == "Full Success" and talBand (19) == "Full Success" and talBand (20) == "Critical Success" and talBand (-4) == "Mishap"
+}
+
+'Each earlier action is minus five' = test
+{
+    holds = talActions (0) == 0 and talActions (2) == 10 and talActions (-1) == 0 and talResult (12, 3, -2).Value == 13 and talResult (12, 3, -2).Outcome == "Full Success"
+}
+
+'A fresh character' = test
+{
+    holds = talChar.Health.'HP Left' == 20 and talChar.Health.'Healing per Day' == 5 and talChar.Combat.'Defense Rating' == 0 and talChar.Combat.PR == 0 and talChar.Health.Penalty == 0 and talChar.Health.State == "" and talChar.Magic.'Spell Penalty' == 0 and first (talChar.Attacks).Name == "Unarmed" and first (talChar.Attacks).Damage == 2 and talMovement (0) == 50
+}
+
+'Skill ratings add the attribute' = test
+{
+    given = { Attributes = { DEX = 2  CR = 3  PER = 1 }  Skills = { Acrobatics = { Level = 3 } }  'Combat Skills' = { Brawling = { Level = 4 }  Evade = { Level = 6 } } }
+    holds = talChar.Skills.Acrobatics.Rating == 5 and talChar.Skills.Stealth.Rating == 2 and talChar.Skills.Scout.Rating == 1 and talChar.'Combat Skills'.Brawling.Rating == 7 and talCombatRating (talChar, "Brawling") == 7 and talChar.Combat.'Defense Rating' == 7 and talChar.Combat.Dodge == 8 and first (talChar.Attacks).Attack == 7
+}
+
+'Attributes and movement' = test
+{
+    given = { Attributes = { SPD = 2  CON = 3  STR = 2  WIL = 2 }  Health = { Lethal = 7  Subdual = 3 }  Magic = { 'Spells Cast Today' = 4 } }
+    holds = talChar.Combat.Initiative == 4 and talChar.Health.'HP Left' == 10 and talChar.Health.'Healing per Day' == 8 and talChar.Magic.'Spell Penalty' == 2 and talMovement (2) == 150 and talMovement (-2) == 30 and first (talChar.Attacks).Damage == 4
+}
+
+'A critical wound is minus five' = test
+{
+    given = { Health = { 'Critical Wound' = "Wounded" }  Attributes = { CR = 2 } }
+    holds = talChar.Health.Penalty == 5 and talChar.Health.State == "Critical Wound -5" and first (talChar.Attacks).Attack == -3
+}
+
+'Down at zero hit points' = test
+{
+    given = { Health = { Lethal = 20 } }
+    holds = talChar.Health.State == "Down"
+}
+
+'Armour soaks and partial hits halve' = test
+{
+    given = { Armor = { 'Armor PR' = 3 }  Health = { Lethal = 2 } }
+    holds = talChar.Combat.PR == 3 and (after (talTakeDamage (talChar, 10, "12 +2 = 14: Full Success, full damage", "Hit"))).Health.Lethal == 9 and (after (talTakeDamage (talChar, 9, "8 +0 = 8: Partial Success, half damage", "Hit"))).Health.Lethal == 4 and count (talTakeDamage (talChar, 3, "x", "Hit")) == 0 and (after (talTakeDamage (talChar, 10, "x", "Critical hit"))).Health.'Critical Wound' == "Roll CON"
+}
+
+'Creatures take damage too' = test
+{
+    sheet = "creatures"
+    given = { Combat = { PR = 2 }  Health = { 'Max HP' = 30 } }
+    holds = (after (talTakeDamage (talCreature, 8, "Full Success", "Hit"))).Health.Lethal == 6 and talCreature.Health.'HP Left' == 30 and talCreature.Combat.Dodge == 0
+}
+
+'Rest and healing' = test
+{
+    given = { Attributes = { CON = 1 }  Health = { Lethal = 10  Subdual = 4 }  Magic = { 'Spells Cast Today' = 3 } }
+    holds = (after (talDayOfHealing (talChar))).Health.Lethal == 4 and (after (talDayOfHealing (talChar))).Health.Subdual == 0 and (after (talRest (talChar))).Magic.'Spells Cast Today' == 0 and (after (talRest (talChar))).Health.Subdual == 0 and (after (talRest (talChar))).Health.Lethal == 10
+}
+
+'Shields and parry' = test
+{
+    given = { Armor = { 'Shield Type' = "Kite shield" }  Attributes = { CR = 2 }  'Combat Skills' = { Guard = { Level = 4 } } }
+    holds = talChar.Combat.'Defense Rating' == 4 and talChar.Combat.Parry == 7
+}
+
+'Defences stop or halve attacks' = test
+{
+    holds = combatOutcome ({ Text = "a"  Value = 14  Outcome = "Full Success" }, { Text = "d"  Value = 12  Outcome = "Full Success" }).Outcome == "Failure" and combatOutcome ({ Text = "a"  Value = 14  Outcome = "Full Success" }, { Text = "d"  Value = 8  Outcome = "Partial Success" }).Outcome == "Partial Success" and combatOutcome ({ Text = "a"  Value = 14  Outcome = "Full Success" }, "").Outcome == "Full Success" and combatOutcome ({ Text = "a"  Value = 14  Outcome = "Full Success" }, { Text = "d"  Value = 3  Outcome = "Failure" }).Outcome == "Full Success"
+}
+
+'Modes add MR' = test
+{
+    given = { Attributes = { MR = 2 }  Modes = { Attack = { Level = 5 } } }
+    holds = talChar.Modes.Attack.Rating == 7 and talModeRating (talChar, "Attack") == 7 and talModeRating (talChar, "Ward") == 2
+}
+
+'A fresh creature and windship' = test
+{
+    sheet = "creatures"
+    holds = talCreature.Combat.Initiative == 0 and talCreature.Health.State == ""
+}
