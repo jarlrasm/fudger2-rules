@@ -23,3 +23,8 @@ The City Beneath is made of **landmarks** (havens, ruins, horrors) linked by **d
 
 ## Callings and beats
 Each character follows a **calling** (Adventure, Enlightenment, Forced, Heartsblood, Penitent) with beats: hit them to earn minor, major and eventually zenith abilities from the class.
+
+## Making and advancing a delver
+**Create delver** (Character (wizard) in the add menu) follows the book: ancestry (story only), calling (its core ability: Enlightenment gives Discern, Heartsong +1 Echo protection), class (its skill, domain, resource, equipment and every core ability), one major ability and three minor abilities from the class (minor upgrades of the chosen major count), equipment, and two beats. It ticks the skills and domains, adds protection, writes the abilities under Advances and the kit under Other equipment.
+
+Beats are the advancement: when one is hit, add one to Minor, Major or Zenith advances under Advancement. **Take an advance** above the sheet then offers the class's minor abilities (and upgrades of majors the delver has), major or zenith abilities, applies the skill, domain or protection they give, and spends the advance. A zenith ability ends the delver's story within a session or two.
