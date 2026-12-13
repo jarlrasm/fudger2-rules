@@ -32,3 +32,8 @@ Bonds are people and groups at **Individual**, **Street** or **City** level who 
 
 ## Advancement
 Change the city in a small way for a **Low** advance, a moderate way for **Medium**, a huge one for **High**. Advances come from the character's class, or another class at one grade lower.
+
+## Making and advancing a character
+**Create character** (Character (wizard) in the add menu) follows the book: durance (or what the character did instead), class (skills, domains, extra resistance slots, refresh, core abilities; an Azurite picks High or Low Society), two Low abilities, equipment and bonds. It ticks skills and domains, adds the slots and armour, writes the abilities under Advancement and the kit under Other equipment.
+
+When the cell changes the city, the GM awards a Low, Medium or High advance; add it under Advancement. **Take an advance** above the sheet then offers the class's abilities of that grade, another class's ability at one grade lower (with that class's refresh), or, for a Low advance, a new skill, domain or +1 resistance slot.
