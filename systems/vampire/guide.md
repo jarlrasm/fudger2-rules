@@ -22,3 +22,6 @@ Feeding lowers Hunger; the Beast grows as it rises. Breaking the Chronicle Tenet
 
 ## Style
 Personal horror. Each night pits the vampire's desires and Hunger against the people they love and the Masquerade that keeps them hidden.
+
+## Wizards
+**Create character** follows the book: clan, age (childe, neonate or ancilla: generation, Blood Potency and starting experience), attributes (4, 3, 3, 3, 2, 2, 2, 2, 1), a skill spread and the skills, two Disciplines (2 and 1 dots), the predator type with its Advantages, Flaws, Humanity change and a Discipline dot, powers, specialties, 7 Advantage and 2 Flaw dots, Convictions with Touchstones, and Ambition and Desire. **Spend experience** shows above the sheet while 3 or more experience is unspent (Total Experience minus Spent Experience) and buys one thing at a time: attribute 5 × new level, skill 3 × new level, specialty 3, Discipline 5 × new level in clan (7 out of clan, 6 for Caitiff), Advantage 3 a dot, Blood Potency 10 × new level.
