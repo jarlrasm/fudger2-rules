@@ -6,7 +6,8 @@ under CC BY-SA 4.0 (with the additional terms on
 https://poweredbylesbians.com/license/). This reads the saved HTML of the basic
 moves page and the nine playbook pages and writes the basic moves, every
 playbook move, playbook feature move and Truth of Heart and Blade, and the
-nine playbooks with their stat columns, aesthetics and features. Only the
+nine playbooks with their stat columns (also as numbers, with the number of
+moves to choose, for the creation wizard), aesthetics and features. Only the
 format changes; the moves keep the SRD's own words, and the commentary and
 examples of play are left out.
 
@@ -162,14 +163,25 @@ def stats_of(text):
     return ", ".join(found)
 
 
-def entity(kind, name, description, ruleset, stats):
+def entity(kind, name, description, ruleset, stats, tables=None):
     return {
         "type": kind,
         "name": name,
         "description": description,
         "images": {},
-        "rulesets": [{"system": SYSTEM, "implementation": {ruleset: {"Stats": stats}}}],
+        "rulesets": [{"system": SYSTEM, "implementation": {ruleset: dict({"Stats": stats}, **(tables or {}))}}],
     }
+
+
+COUNTS = {"one": 1, "two": 2, "three": 3}
+
+
+def moves_to_choose(blocks):
+    for _, _, text, _ in blocks:
+        m = re.search(r"choose (one|two|three) more", text)
+        if m:
+            return COUNTS[m.group(1)]
+    return 2
 
 
 def move(name, description, playbook, kind, starting):
@@ -295,6 +307,15 @@ def playbook(slug):
         "Aesthetics": "\n".join("- " + a for a in aesthetics),
         "Starting move": starting_moves,
         "Feature": ", ".join(f.split("**")[1] for f in features),
+    }, {
+        "Set 1": {s: int(sets[s][0]) for s in STATS if s in sets},
+        "Set 2": {s: int(sets[s][1]) for s in STATS if s in sets},
+        "Creation": {
+            "Moves to choose": moves_to_choose(blocks),
+            "Demeanors": aesthetics[0] if len(aesthetics) > 0 else "",
+            "Clothes": aesthetics[1] if len(aesthetics) > 1 else "",
+            "Swords": aesthetics[2] if len(aesthetics) > 2 else "",
+        },
     })
     return item, moves
 
