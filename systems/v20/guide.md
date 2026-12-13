@@ -30,3 +30,7 @@ Generation sets the **Blood Pool** (10 at 13th, 15 at 8th, up to 100), how much 
 
 ## Recovery
 Willpower returns at the end of a story (End of story button) and when the character acts on the Nature. Blood heals wounds as above. Experience buys traits after each story.
+
+## Wizards
+- **Create vampire** (Character (wizard) in the add menu) follows the book: clan (its Disciplines are set up, a Nosferatu's Appearance goes to 0), concept with Nature and Demeanor, attributes 7/5/3 over one free dot each, abilities 13/9/5 with none above 3, 3 dots of clan Disciplines (Caitiff any), 5 Background dots (each Generation dot lowers the Generation from the 13th), Virtues 7 over one dot each (Humanity becomes Conscience + Self-Control, Willpower becomes Courage), a die for the Blood Pool, then 15 freebie points (attribute 5, ability 2, clan Discipline 7, Background 1, Virtue 2, Humanity 2, Willpower 1; Merits cost their points, Flaws give up to 7 more). It stops on overspending and shows what is left.
+- **Spend experience** shows above the sheet while Total minus Spent Experience (Notes) buys at least one dot. Each run raises one trait and adds its cost to Spent: attribute current x4, ability x2 (new 3), clan Discipline x5, other x7, Caitiff x6, new Discipline 10, Virtue x2, Humanity or Path x2, Willpower current. Attributes and Disciplines stop at the Generation's maximum. Backgrounds, Thaumaturgy and Necromancy paths and rituals are raised by hand.
