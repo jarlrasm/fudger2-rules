@@ -21,6 +21,8 @@ The MC does not roll. Dangers (creature sheets) have **spectrums**: a kind of st
 ## Growth
 Invoking a weakness tag marks Attention; three marks give an improvement (a new tag or a move). Acting against a theme marks Fade or Crack; three marks lose the theme, and it is replaced by one of the other kind. Every improvement or replacement marks **Build Up**; five marks give a Moment of Evolution. The balance of Mythos and Logos themes says how far the legend has taken over: four Mythos and the rift is an Avatar, four Logos and the Mythos sleeps.
 
+The sheet's wizards do this bookkeeping: creation (a themebook, title, three power tags, one weakness tag and a Mystery or Identity for each theme), Improve a theme (available while a theme's Attention is full) and Replace a theme (while its Fade or Crack is full).
+
 ## The crew
 The crew has its own theme (the Crews sheet), with tags anyone in the crew can use, shared Juice and Clues, and Help and Hurt points between crewmates on each rift's sheet.
 
