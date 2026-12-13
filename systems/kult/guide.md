@@ -26,4 +26,7 @@ Shocks, horror and violence call for **Keep It Together**. Failures drop **stabi
 ## Dark secrets
 Every character has dark secrets that the GM will bring into the story. They are the reason the Illusion is cracking around them.
 
+## Making and advancing characters
+The creation wizard follows the book: archetype, occupation and looks, a dark secret, disadvantages (two, or one beside the archetype's own), three advantages, the attributes (passive +2, +1, 0; active +3, +2, +1, +1, 0, -1, -2) and relations (one each at bond 0, +1 and +2). Experience comes from the end-of-session questions; at **5 experience** the Take an advancement wizard raises an attribute (active or passive to +3, or any to +4 once), adds an advantage from the archetype, and after five advancements an advantage from any archetype or a new archetype. The sheet counts the advancements.
+
 There is no initiative: the conversation decides who acts.
