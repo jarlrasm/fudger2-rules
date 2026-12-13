@@ -159,6 +159,8 @@ def assets():
                     "Meter": meter,
                     "Max": size,
                     "Shared": "Yes" if asset.get("shared") else "No",
+                    "Abilities": len(asset.get("abilities", [])),
+                    "Marked": sum(1 for ability in asset.get("abilities", []) if ability.get("enabled")),
                 }}
             }))
     return result
