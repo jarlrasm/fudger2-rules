@@ -83,6 +83,8 @@ def assets():
                 "assetStats": {"Stats": {
                     "Category": asset.get("category", category["name"]),
                     "Health": asset_health(asset),
+                    "Abilities": len(asset.get("abilities", [])),
+                    "Marked": sum(1 for ability in asset.get("abilities", []) if ability.get("enabled")),
                 }}
             }))
     return result

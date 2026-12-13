@@ -16,6 +16,9 @@ Momentum runs from −6 to the maximum (10 minus each marked debility). After a 
 ## Vows and progress
 **Swear an Iron Vow** to take on a quest, and give it a rank. Mark progress by rank: Troublesome 12 ticks, Dangerous 8, Formidable 4, Extreme 2, Epic 1 (4 ticks fill a box; 10 boxes). The Mark column shows the ticks per mark. **Fulfill your vow** with a progress roll: the number of filled boxes against the challenge dice, with no action die and no momentum. Journeys, bonds and fights use progress tracks too.
 
+## Making and advancing a character
+**Character (wizard)** in the add menu walks through creation: background, stats (3, 2, 2, 1, 1), up to three bonds (one tick each), three assets (choosing the starting ability of an asset that has none marked), gear, a background vow (Extreme or Epic) and the inciting incident vow. Fulfilled vows give experience; write it under Experience. While the unspent experience pays for something, an **Advance** button above the sheet spends 3 on a new asset or 2 to mark another ability, adds it to Spent, and lists marked abilities under Asset Abilities.
+
 ## Combat
 Whoever has **initiative** acts. Strike (Iron for close, Edge at range) on a hit inflicts harm, which marks progress on the foe; a strong hit keeps initiative. Clash when the foe has initiative. **End the Fight** with a progress roll. Foes inflict harm by rank (1 to 5): suffer it with **Endure Harm**, lowering Health.
 
