@@ -10,6 +10,11 @@ Hunters describe what they do. When that matches a **move**, they roll **2d6 + t
 
 Forward on the sheet adds to the next roll; clear it after use. The basic moves are on the sheet: Act Under Pressure and Help Out (Cool), Investigate a Mystery and Read a Bad Situation (Sharp), Kick Some Ass and Protect Someone (Tough), Manipulate Someone (Charm) and Use Magic (Weird).
 
+## Making and improving hunters
+**Hunter (wizard)** in the add menu walks a player through creation: playbook, one of its five lines of ratings, its moves (fixed ones plus the picks), the Crooked's background, the Expert's haven, the Monstrous curse or the Spell-Slinger's combat magic, then gear, look and history. The moves are written into Moves with the playbook's name; the move text is on the playbook.
+
+When five experience are marked, **Level up** shows above the sheet. It offers the playbook's improvements still open (a rating only below its cap, each improvement once), asks for the rating or move it needs, adds the move, raises the rating or gives back a Luck point, records it under Improvements, counts it and clears experience. After five improvements the advanced improvements are offered too. Improvements that change the story (an ally, a haven, retiring) are only recorded; play them out with the Keeper.
+
 ## The mystery
 Each session the Keeper prepares a monster, its minions, bystanders and locations, and a **countdown** of what happens if the hunters do nothing. Every monster has a **weakness**; the hunters must investigate to find it, and usually need it to kill the monster.
 

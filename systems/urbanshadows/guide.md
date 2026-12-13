@@ -25,6 +25,11 @@ Urban Shadows is a Powered by the Apocalypse game of urban fantasy politics. The
 - Each playbook has a corruption trigger; some moves (let it out, escapes, refusing Debts) also mark corruption. Five marks give a **corruption advance**: a dark new power. After the fifth corruption advance the character is lost to the MC.
 - Mark a Circle whenever a Circle or city move, a Debt or lending a hand involves it. With all four marked, clear them and take an advance. After five advances, expert advances open.
 
+## Wizards
+- **Character (wizard)** in the add menu walks through creation: playbook (or Other, set by hand), name, look and demeanor, the playbook's stats and Circle ratings with 1 added to one of each, Status 1 in the playbook's Circle, its moves (fixed ones plus the picks; the Fae's three faerie powers and the Wizard's three spells), playbook features, gear and starting Debts. Moves in the MC's library are attached; the rest are written under Other Moves.
+- With all four Circles marked, **Take an advance** shows above the sheet. It offers the playbook's advances not yet taken (expert advances after five): Status 1 in a Circle, +1 to a Circle rating (max +3), Status 2 in the playbook's Circle, a move from your playbook or another, erasing a scar, changing your Circle, or a note for the rest. It writes the advance under Advancement, counts it and erases the marks.
+- With five corruption marked, **Take a corruption advance** offers +1 to a stat (max +3, twice), a corruption move of your own (twice) or from any playbook, or retiring the character as a Threat, and clears the track.
+
 ## No initiative
 - There is no initiative. The MC moves the spotlight and makes a move when the players look to them or miss.
 

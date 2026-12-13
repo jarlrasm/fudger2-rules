@@ -19,6 +19,12 @@ Monsterhearts 2 by Avery Alder (Buried Without Ceremony) is a Powered by the Apo
 - **Moves**: attach skin moves from the library; a move whose Roll names a stat gets a roll in Move Rolls. Write others under Other Moves.
 - **Gang**: gangs (the Queen's Clique, a Wolf Pack) add 1 to rolls and harm where they help.
 
+## Wizards
+
+**Character (wizard)** in the add menu walks through creation: skin (the core ten, the free Chosen, Cerberus and Disciple, or a skin from the library), name and look, one of the skin's two stat lines, its starting moves (with the Infernal's two bargains and the Witch's two hexes), Darkest Self and sex move, and the backstory Strings. Moves in the library are attached; the rest are written under Other Moves with their skin's name.
+
+With five experience, **Take an advance** shows above the sheet. It offers the advances not yet ticked, raises a stat (up to 3), adds a move from your skin or another skin, gives the Infernal the remaining bargains, ticks the advance and clears experience. The skin's sixth advance (a gang or group) is ticked and played out with the MC.
+
 ## Side characters
 
 Side characters have a role, a simple and divisive motivation, four harm boxes, Strings on the main characters and Conditions. Tick Gang for a group. Villains get a custom principle and reaction. The MC spends a side character's Strings to offer a main character experience for doing what they want, give them a Condition, add 1 harm, or ambush them with a reaction.

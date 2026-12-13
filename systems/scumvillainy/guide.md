@@ -35,3 +35,6 @@ Threats have a tier, a scale and a **quality**: roll quality as a fortune roll w
 
 ## Downtime
 After a job: payoff in cred and rep, heat, entanglements from the wanted level, then downtime: indulge vice, recover, repair the ship, train, and long-term projects.
+
+## Making and advancing a character
+The **Create character** wizard follows the book: playbook (three action dots and its first special ability), one more special ability, heritage, background, four more action dots (none above 2), vice, a friend and a rival, then name, alias, look and vice purveyor. When the playbook XP track (8) or an attribute's XP track (6) fills, the **Advance** wizard shows above the sheet: the playbook track buys a special ability (Veteran takes one from another playbook), an attribute track a dot in one of its actions, up to 3, or 4 once the crew has Mastery (tick Crew Mastery on the sheet).

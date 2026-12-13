@@ -21,5 +21,8 @@ Track obstacles, threats and long projects as **clocks** of 4, 6 or 8 segments. 
 ## Downtime
 After a score: payoff (coin and rep), heat, entanglements, then downtime activities such as indulging a vice to clear stress, recovering, training, and long-term projects.
 
+## Making and advancing a scoundrel
+The **Create scoundrel** wizard follows the book: playbook (which places three action dots), heritage, background, four more action dots (none above 2), one special ability, a close friend and a rival, vice, then name, alias, look and vice purveyor. When the playbook XP track (8) or an attribute's XP track (6) fills, the **Advance** wizard shows above the sheet: the playbook track buys a special ability (Veteran takes one from another playbook), an attribute track a dot in one of its actions, up to 3, or 4 once the crew has Mastery (tick Crew Mastery on the sheet).
+
 ## Style
 Players are bold scoundrels; the GM is a fan of the characters and of the city of Duskwall. Play to find out what happens, and let failure lead to trouble rather than dead ends.
