@@ -1,0 +1,653 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+tntTarget (level) = 15 + 5 * level
+
+tntSixes (rolls) = count (filter ((r)->r == 6, rolls))
+
+tntSpiteText (spite) = if spite > 0 then ", spite {spite}" else ""
+
+tntPaid (text) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = text }))
+
+tntSrOutcome (total, a, b, level, firstThrow) =
+    if firstThrow and a + b == 3 then "Failure"
+    else if level <= 0 then ""
+    else if total >= tntTarget (level) then "Success"
+    else if a == b then "Roll over"
+    else "Failure"
+
+tntSrText (total, a, b, level, firstThrow) =
+    if firstThrow and a + b == 3 then "{total}: a 1 and a 2 always fail"
+    else if level <= 0 then (if a == b then "{total}, doubles: roll over and add" else "{total}")
+    else switch tntSrOutcome (total, a, b, level, firstThrow)
+        case "Success" then "{total} vs L{level} ({tntTarget (level)}): Success"
+        case "Roll over" then "{total} vs L{level} ({tntTarget (level)}): doubles, roll over and add"
+        else "{total} vs L{level} ({tntTarget (level)}): Failure"
+
+tntSrResult (total, a, b, level, firstThrow) =
+{
+    Text = tntSrText (total, a, b, level, firstThrow)
+    Value = total
+    Outcome = tntSrOutcome (total, a, b, level, firstThrow)
+    Push = if a == b then tntSrOver (total, level) else 0
+    PushLabel = "Roll over (doubles)"
+}
+
+tntSrRead (sofar, rolls, level, firstThrow) = tntSrResult (sofar + sum (rolls), firstOr (rolls, 0), item (1, rolls), level, firstThrow)
+
+tntSrOver (total, level) = ([2d6], ((baseline, throws)->tntSrRead (total, first (throws).rolls, level, false)))
+
+tntSrFirst (n) = ([2d6], ((baseline, throws)->tntSrRead (baseline + n, first (throws).rolls, asked, true)))
+
+tntSaving = ask ("Bonus or penalty", 0, (n)->ask ("Saving roll level", [1, 2, 3, 4, 5, 6, 7, 8], tntSrFirst (n)))
+
+tntMissileLevel (level) = max (1, level)
+
+tntShotOutcome (total, a, b, level, firstThrow) =
+    if firstThrow and a + b == 3 then "Miss"
+    else if total >= tntTarget (level) then "Hit"
+    else if a == b then "Roll over"
+    else "Miss"
+
+tntShotTail (outcome, dmg, spite, a, b, firstThrow) =
+    switch outcome
+    case "Hit" then "Hit, {dmg} damage{tntSpiteText (spite)}"
+    case "Roll over" then "doubles, roll over and add"
+    else if firstThrow and a + b == 3 then "Miss (a 1 and a 2)" else "Miss"
+
+tntShotResult (total, a, b, level, dmg, spite, firstThrow) =
+{
+    Text = "DEX SR {total} vs L{level} ({tntTarget (level)}): {tntShotTail (tntShotOutcome (total, a, b, level, firstThrow), dmg, spite, a, b, firstThrow)}"
+    Value = total
+    Outcome = tntShotOutcome (total, a, b, level, firstThrow)
+    Push = if a == b then tntShotOver (total, level, dmg, spite) else 0
+    PushLabel = "Roll over (doubles)"
+}
+
+tntShotRead (sofar, rolls, level, dmg, spite, firstThrow) = tntShotResult (sofar + sum (rolls), firstOr (rolls, 0), item (1, rolls), level, dmg, spite, firstThrow)
+
+tntShotOver (total, level, dmg, spite) = ([2d6], ((baseline, throws)->tntShotRead (total, first (throws).rolls, level, dmg, spite, false)))
+
+tntShotDice (dmgDice, dmgAdds) = ([dice { number = 2  sides = 6  label = "DEX SR" }, dice { number = max (0, dmgDice)  sides = 6  label = "Damage"  color = "red" }],
+    ((baseline, throws)->tntShotRead (baseline, first (throws).rolls, tntMissileLevel (asked), sum (item (1, throws).rolls) + dmgAdds, tntSixes (item (1, throws).rolls), true)))
+
+tntShot (dmgDice, dmgAdds) = ask ("Saving roll level", [1, 2, 3, 4, 5, 6], 1, tntShotDice (dmgDice, dmgAdds))
+
+tntHptResult (adds, rolls) =
+{
+    Text = "{sum (rolls) + adds} HPT{tntSpiteText (tntSixes (rolls))}"
+    Value = sum (rolls) + adds
+}
+
+tntHptDice (n, warrior, bonus) = ([dice { number = max (0, n)  sides = 6  label = "Weapon" }, dice { number = max (0, warrior)  sides = 6  label = "Warrior"  color = "red" }],
+    ((baseline, throws)->tntHptResult (baseline + bonus, concat (first (throws).rolls, item (1, throws).rolls))))
+
+tntCombat (n, warrior) = ask ("Bonus or penalty", 0, (b)->tntHptDice (n, warrior, b))
+
+tntInitiative = ([2d6], ((baseline, throws)->{ Text = toString (baseline + sum (first (throws).rolls))  Value = baseline + sum (first (throws).rolls) }))
+
+tntSpiteIn (text) = if count (split ("spite ", text)) < 2 then 0 else numberIn (item (1, split ("spite ", text)))
+
+tntIsShot (text) = contains (text, "DEX SR")
+
+tntShotDamageIn (text) = if count (split ("Hit, ", text)) < 2 then 0 else numberIn (item (1, split ("Hit, ", text)))
+
+tntAfterArmour (amount, armour, attackText) = max (tntSpiteIn (attackText), amount - max (0, armour))
+
+tntVersus (attack, defence) = "{attack.Value} against {defence.Value} HPT"
+
+tntDefenderSpite (defence) = if tntSpiteIn (defence.Text) > 0 then "; the defender's spite {tntSpiteIn (defence.Text)} hits the attacker" else ""
+
+combatOutcome (attack, defence) =
+    if tntIsShot (attack.Text) then
+        (if attack.Outcome == "Hit" then { Outcome = "Hit"  Text = attack.Text  Degree = tntShotDamageIn (attack.Text) }
+         else if attack.Outcome == "Roll over" then { Outcome = "Miss"  Text = attack.Text + ": roll over before the shot is judged"  Degree = 0 }
+         else { Outcome = "Miss"  Text = attack.Text  Degree = 0 })
+    else if defence == "" then { Outcome = "Hit"  Text = "Not fought back: all {attack.Value} hits go to the target, less armour"  Degree = attack.Value }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = tntVersus (attack, defence) + ": the attacker's side wins by {attack.Value - defence.Value}" + tntDefenderSpite (defence)  Degree = attack.Value - defence.Value }
+    else if tntSpiteIn (attack.Text) > 0 then { Outcome = "Hit"  Text = tntVersus (attack, defence) + ": the defender's side wins by {defence.Value - attack.Value}, but the attacker's spite {tntSpiteIn (attack.Text)} gets through" + tntDefenderSpite (defence)  Degree = tntSpiteIn (attack.Text) }
+    else if attack.Value == defence.Value then { Outcome = "Miss"  Text = tntVersus (attack, defence) + ": a tie, nobody is hurt" + tntDefenderSpite (defence)  Degree = 0 }
+    else { Outcome = "Miss"  Text = tntVersus (attack, defence) + ": the defender's side wins by {defence.Value - attack.Value}; the attacker takes it, less armour" + tntDefenderSpite (defence)  Degree = 0 }
+
+tntAddOf (v) = if v > 12 then v - 12 else if v < 9 then v - 9 else 0
+
+tntAdds (char) = tntAddOf (char.Attributes.STR.Current) + tntAddOf (char.Attributes.DEX.Current) + tntAddOf (char.Attributes.SPD.Current) + tntAddOf (char.Attributes.LK.Current)
+
+tntScores (char) = [char.Attributes.STR.Score, char.Attributes.CON.Score, char.Attributes.DEX.Score, char.Attributes.SPD.Score, char.Attributes.IQ.Score, char.Attributes.LK.Score, char.Attributes.WIZ.Score, char.Attributes.CHR.Score]
+
+tntLevelOf (char) = max (tntScores (char)) / 10
+
+tntFighter (charType) = charType == "Warrior" or charType == "Paragon"
+
+tntCaster (charType) = charType == "Wizard" or charType == "Paragon"
+
+tntAttrNow (char, name) =
+    switch name
+    case "STR" then char.Attributes.STR.Current
+    case "CON" then char.Attributes.CON.Current
+    case "DEX" then char.Attributes.DEX.Current
+    case "SPD" then char.Attributes.SPD.Current
+    case "IQ" then char.Attributes.IQ.Current
+    case "WIZ" then char.Attributes.WIZ.Current
+    case "CHR" then char.Attributes.CHR.Current
+    else char.Attributes.LK.Current
+
+tntWeaponStat (item, field, fallback) = valueAt (item.data, "tntWeapon.Stats." + field, fallback)
+
+tntArmourStat (item, field, fallback) = valueAt (item.data, "tntArmour.Stats." + field, fallback)
+
+tntSpellStat (item, field, fallback) = valueAt (item.data, "tntSpell.Stats." + field, fallback)
+
+tntArmourHits (char) = sum (map ((item)->tntArmourStat (item, "Hits", 3), char.Armour)) * (if tntFighter (char.Adventurer.Type) then 2 else 1)
+
+tntWarriorDice (char) = if tntFighter (char.Adventurer.Type) then tntLevelOf (char) else 0
+
+tntDiceText (n, adds) = "{n}D6{if adds == 0 then "" else withSign (adds)}"
+
+tntNeeds (char, item) =
+    if tntWeaponStat (item, "STR needed", 0) > char.Attributes.STR.Current then "STR {tntWeaponStat (item, "STR needed", 0)} needed"
+    else if tntWeaponStat (item, "DEX needed", 0) > char.Attributes.DEX.Current then "DEX {tntWeaponStat (item, "DEX needed", 0)} needed"
+    else ""
+
+tntKindOf (ranged) = if ranged then "ranged" else "melee"
+
+tntAttackRow (name, diceN, weaponAdds, ranged, distance, adds, warrior, dex, needs) = custom
+{
+    Name = name
+    Weapon = tntDiceText (diceN, weaponAdds)
+    Attack = modifier { value = if ranged then dex else weaponAdds + adds  valuedice = if ranged then tntShot (diceN, weaponAdds + adds) else tntCombat (diceN, warrior)  action = tntKindOf (ranged)  reach = 2  range = distance  defend = not (ranged)  editable = none }
+    Needs = needs
+}
+
+tntBareRow (char) = tntAttackRow ("Bare hands", 1, 0, false, 0, tntAdds (char), tntWarriorDice (char), char.Attributes.DEX.Current, "")
+
+tntMeleeRow (char, item) = tntAttackRow (item.Name, tntWeaponStat (item, "Dice", 2), tntWeaponStat (item, "Adds", 0), false, 0, tntAdds (char), tntWarriorDice (char), char.Attributes.DEX.Current, tntNeeds (char, item))
+
+tntMissileRow (char, item, label) = tntAttackRow (label, tntWeaponStat (item, "Dice", 2), tntWeaponStat (item, "Adds", 0), true, tntWeaponStat (item, "Range", 0), tntAdds (char), 0, char.Attributes.DEX.Current, tntNeeds (char, item))
+
+tntWeaponRows (char, item) =
+    switch tntWeaponStat (item, "Kind", "Melee")
+    case "Missile" then [tntMissileRow (char, item, item.Name)]
+    case "Thrown" then [tntMeleeRow (char, item), tntMissileRow (char, item, item.Name + " thrown")]
+    else [tntMeleeRow (char, item)]
+
+tntAttackRows (char) = concat ([tntBareRow (char)], fold ([], (rows, item)->concat (rows, tntWeaponRows (char, item)), char.Weapons))
+
+tntSpellCost (char, spellLevel, cost) =
+    if tntCaster (char.Adventurer.Type) then max (1, cost - max (0, tntLevelOf (char) - spellLevel) - char.Magic.'Focus reduction')
+    else cost
+
+tntPay (wiz, con, cost) = changes
+{
+    (root.Attributes.WIZ.Current) = max (0, wiz - cost)
+    (root.Attributes.CON.Current) = max (0, con - max (0, cost - wiz))
+}
+
+tntCastNote (wiz, cost) = if cost > wiz then ", {cost - wiz} of it from CON" else ""
+
+tntCastRoll (name, cost, wiz, con) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->
+{
+    Text = "{name}: costs {cost} WIZ{tntCastNote (wiz, cost)}"
+    Push = tntPaid ("Paid {cost} WIZ for {name}")
+    PushLabel = "Pay {cost} WIZ"
+    PushSets = tntPay (wiz, con, cost)
+}))
+
+tntSpellRow (char, item) = custom
+{
+    Name = item.Name
+    Level = integer { value = tntSpellStat (item, "Level", 1)  editable = none }
+    Cost = integer { value = tntSpellCost (char, tntSpellStat (item, "Level", 1), tntSpellStat (item, "Cost", 1))  editable = none }
+    Cast = integer { value = tntSpellCost (char, tntSpellStat (item, "Level", 1), tntSpellStat (item, "Cost", 1))  valuedice = tntCastRoll (item.Name, tntSpellCost (char, tntSpellStat (item, "Level", 1), tntSpellStat (item, "Cost", 1)), char.Attributes.WIZ.Current, char.Attributes.CON.Current)  editable = none }
+}
+
+tntCarried (char) = sum (map ((row)->valueOr (row, "Weight", 0), char.Equipment)) + sum (map ((item)->tntWeaponStat (item, "Weight", 0), char.Weapons)) + sum (map ((item)->tntArmourStat (item, "Weight", 0), char.Armour))
+
+tntRestTurn (c) =
+    if c.Attributes.WIZ.Current >= c.Attributes.WIZ.Score then changes {}
+    else changes { (root.Attributes.WIZ.Current) = c.Attributes.WIZ.Current + 1 }
+
+tntDayOfRest (c) =
+    if c.Attributes.WIZ.Current >= c.Attributes.WIZ.Score and c.Attributes.CON.Current >= c.Attributes.CON.Score then changes {}
+    else changes
+    {
+        (root.Attributes.WIZ.Current) = max (c.Attributes.WIZ.Current, c.Attributes.WIZ.Score)
+        (root.Attributes.CON.Current) = max (c.Attributes.CON.Current, min (c.Attributes.CON.Score, c.Attributes.CON.Current + 1))
+    }
+
+tntHurt (c) = c.Attributes.STR.Current != c.Attributes.STR.Score or c.Attributes.CON.Current != c.Attributes.CON.Score or c.Attributes.DEX.Current != c.Attributes.DEX.Score or c.Attributes.SPD.Current != c.Attributes.SPD.Score or c.Attributes.IQ.Current != c.Attributes.IQ.Score or c.Attributes.LK.Current != c.Attributes.LK.Score or c.Attributes.WIZ.Current != c.Attributes.WIZ.Score or c.Attributes.CHR.Current != c.Attributes.CHR.Score
+
+tntFullRecovery (c) =
+    if not (tntHurt (c)) then changes {}
+    else changes
+    {
+        (root.Attributes.STR.Current) = c.Attributes.STR.Score
+        (root.Attributes.CON.Current) = c.Attributes.CON.Score
+        (root.Attributes.DEX.Current) = c.Attributes.DEX.Score
+        (root.Attributes.SPD.Current) = c.Attributes.SPD.Score
+        (root.Attributes.IQ.Current) = c.Attributes.IQ.Score
+        (root.Attributes.LK.Current) = c.Attributes.LK.Score
+        (root.Attributes.WIZ.Current) = c.Attributes.WIZ.Score
+        (root.Attributes.CHR.Current) = c.Attributes.CHR.Score
+    }
+
+tntDownState (current) = if current <= 0 then "Down" else ""
+
+tntAttr (what) = custom
+{
+    Score = integer { description = what  default = 10  minvalue = 0 }
+    Current = integer { description = "The attribute now: CON after damage, WIZ after spells, anything a curse or poison has lowered."  default = Score  minvalue = 0  editable = live }
+    'Saving roll' = integer { description = "2d6 plus the attribute: doubles add and roll over, a 1 and a 2 always fail. Level 1 needs 20, each level 5 more."  value = Current  valuedice = tntSaving  editable = none }
+}
+
+tntNameVariant (kindred) =
+    switch kindred
+    case "Elf", "Fairy" then "Elf"
+    case "Dwarf" then "Dwarf"
+    case "Hobb", "Leprechaun" then "Halfling"
+    else "Human"
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Attributes, Combat, Attacks]
+        kind = Adventurer.Kindred
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes { (root.Attributes.CON.Current) = max (0, Attributes.CON.Current - tntAfterArmour (amount, tntArmourHits (characterTable), attack)) }
+    }
+
+    Adventurer = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kindred = string { description = "Multiply the rolled attributes by the kindred's numbers: a Dwarf doubles STR and CON and takes three quarters of LK; see the book for Elves, Hobbs, Fairies, Leprechauns and the rest."  keys = ["Human", "Dwarf", "Elf", "Hobb", "Fairy", "Leprechaun", "Other"]  default = "Human" }
+        Type = string { description = "Warriors roll a d6 more per level in melee and double their armour; Wizards pay less WIZ for lower level spells and fight with weapons of 2 dice at most; Rogues may learn spells and gain more talents; Paragons are both warrior and wizard."  keys = ["Warrior", "Wizard", "Rogue", "Paragon", "Specialist", "Citizen"]  default = "Warrior" }
+        Level = integer { description = "The highest attribute divided by 10, fractions dropped. It rises when adventure points raise an attribute."  value = tntLevelOf (characterTable)  editable = none }
+        'Adventure Points' = integer { description = "Awarded for saving rolls, fights, spells and good play, and spent to raise attributes."  default = 0  minvalue = 0  editable = live }
+        Gender = string { default = "" }
+        Age = integer { default = 18  minvalue = 0 }
+        Height = string { default = "" }
+        Weight = string { default = "" }
+    }
+
+    Attributes = table
+    {
+        description = "Rolled on 3d6, triples add and roll over, then multiplied by the kindred's numbers. Score is the attribute as made or raised; Current is what it is now."
+        STR = tntAttr ("Strength: muscle, how much can be carried, which weapons can be wielded; every point over 12 is a combat add.")
+        CON = tntAttr ("Constitution: health. Hits come off it, and at 0 the character is dead.")
+        DEX = tntAttr ("Dexterity: agility and aim. Missile shots are DEX saving rolls; every point over 12 is a combat add.")
+        SPD = tntAttr ("Speed: quickness and reflexes; every point over 12 is a combat add.")
+        IQ = tntAttr ("Intelligence: knowledge, wits, and how high a level of spell can be learned.")
+        LK = tntAttr ("Luck: fortune, the usual saving roll against traps and harm; every point over 12 is a combat add.")
+        WIZ = tntAttr ("Wizardry: magical power, spent to cast spells and regained with rest.")
+        CHR = tntAttr ("Charisma: presence, leadership and how others react.")
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Combat adds' = modifier { description = "Plus 1 for every point of STR, DEX, SPD and LK over 12, minus 1 for every point under 9."  value = tntAdds (characterTable)  editable = none }
+        'Warrior dice' = integer { description = "Warriors and Paragons roll an extra d6 per level in melee."  value = tntWarriorDice (characterTable)  editable = none }
+        'Armour hits' = integer { description = "Hits the worn armour and shield take off each round; warriors double it. Spite damage goes through."  value = tntArmourHits (characterTable)  editable = none }
+        Initiative = modifier { description = "T&T rounds are simultaneous; the tracker orders by 2d6 plus SPD as a convenience."  value = Attributes.SPD.Current  valuedice = tntInitiative  editable = none }
+        State = string { value = tntDownState (Attributes.CON.Current)  visible = none  indicator = "#d64545" }
+    }
+
+    Magic = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Focus reduction' = integer { description = "WIZ taken off every spell while using a wizard's staff or other focus, as the book gives it."  default = 0  minvalue = 0  editable = live }
+        'Rest a turn' = button { description = "A turn without casting: 1 WIZ back, up to the score."  editable = live  onClick = tntRestTurn (characterTable) }
+        'Day of rest' = button { description = "A day of rest: all WIZ back and 1 CON healed."  editable = live  onClick = tntDayOfRest (characterTable) }
+        'Full recovery' = button { description = "Between adventures: every attribute back to its score."  editable = live  onClick = tntFullRecovery (characterTable) }
+    }
+
+    Attacks = list
+    {
+        description = "Melee: both sides roll their weapon dice plus adds (the hit point total, HPT); the higher side wins and the loser takes the difference, less armour. Every 6 rolled is spite: 1 hit that goes through whoever wins. Missiles: a DEX saving roll at the level set by range and size, and the weapon's dice plus adds on a hit."
+        tableLayout = layout { size = wide }
+        source = tntAttackRows (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = tntAttackRow
+    }
+
+    Weapons = list
+    {
+        description = "Dice and adds, the STR and DEX each needs, and whether it is a melee, missile or thrown weapon."
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        description = "Armour, helm and shield: their hits add up."
+        tableLayout = layout { size = wide }
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Talents = list
+    {
+        description = "Each character starts with one talent and gains one at each new level. A talent adds its bonus to saving rolls where it applies."
+        tableLayout = layout { size = wide }
+        singular = "Talent"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attribute = string { keys = ["LK", "STR", "CON", "DEX", "SPD", "IQ", "WIZ", "CHR"]  default = "LK" }
+            Bonus = integer { default = 3  minvalue = 0 }
+            'Saving roll' = integer { value = tntAttrNow (characterTable, Attribute) + Bonus  valuedice = tntSaving  editable = none }
+        }
+    }
+
+    Spells = list
+    {
+        description = "Spells known. A wizard pays 1 WIZ less for each level above the spell's level, never under 1; when WIZ runs out, CON pays."
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    'Spell Casting' = list
+    {
+        description = "The WIZ each spell costs this character. Cast shows the cost, and its button pays it."
+        tableLayout = layout { size = wide }
+        source = map ((item)->tntSpellRow (characterTable, item), characterTable.Spells)
+        singular = "Spell"
+        editable = none
+        valueType = tntSpellRow
+    }
+
+    Possessions = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Gold = integer { description = "Gold pieces. A new character starts with 3d6 times 10."  default = 0  minvalue = 0  editable = live }
+        Silver = integer { description = "Silver pieces, ten to the gold piece."  default = 0  minvalue = 0  editable = live }
+        'Weight possible' = integer { description = "STR times 100, in weight units."  value = Attributes.STR.Score * 100  editable = none }
+        'Weight carried' = integer { description = "Equipment, weapons and armour, in weight units."  value = tntCarried (characterTable)  editable = none }
+    }
+
+    Equipment = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Item"
+        editable = character
+        valueType = custom
+        {
+            Item = string { default = "" }
+            Weight = integer { description = "In weight units."  default = 0  minvalue = 0 }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1  size = wide }
+        Languages = string { default = "Common" }
+        Background = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Monster]
+        kind = Monster.Kind
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes { (root.Monster.'Current MR') = max (0, Monster.'Current MR' - tntAfterArmour (amount, Monster.'Armour hits', attack)) }
+    }
+
+    Monster = table
+    {
+        description = "A monster is its Monster Rating: it rolls MR/10 + 1 dice, fixed from the full rating, plus half its current MR in adds. Damage comes off the MR."
+        tableLayout = layout { columns = 4  size = wide }
+        'Monster Rating' = integer { description = "The full MR: about 20 for an average person, 25 for an orc, hundreds for a dragon."  default = 20  minvalue = 1 }
+        'Current MR' = integer { description = "MR now. At 0 the monster is beaten."  default = 'Monster Rating'  minvalue = 0  editable = live }
+        Dice = integer { description = "MR divided by 10, plus 1; it does not drop with damage."  value = 'Monster Rating' / 10 + 1  editable = none }
+        Adds = modifier { description = "Half the current MR, rounded up."  value = ('Current MR' + 1) / 2  editable = none }
+        'Armour hits' = integer { description = "Hits a hide or armour takes off each round."  default = 0  minvalue = 0 }
+        SPD = integer { description = "For the initiative tracker only."  default = 10  minvalue = 0 }
+        'Saving roll attribute' = integer { description = "The number the monster adds to saving rolls, as the GM sets it."  default = 10  minvalue = 0 }
+        Kind = string { description = "Such as Orc, Troll, Undead or Beast."  default = "Monster" }
+        HPT = modifier { description = "The monster's dice plus adds; every 6 is spite."  value = Adds  valuedice = tntCombat (Dice, 0)  action = "melee"  reach = 2  defend = true  editable = none }
+        'Saving roll' = integer { value = 'Saving roll attribute'  valuedice = tntSaving  editable = none }
+        Initiative = modifier { value = SPD  valuedice = tntInitiative  editable = none }
+        State = string { value = if 'Current MR' <= 0 then "Beaten" else ""  visible = none  indicator = "#d64545" }
+    }
+
+    Details = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Number appearing' = string { default = "1" }
+        Treasure = string { default = "" }
+        'Special abilities' = string { description = "What its spite sixes do instead of plain damage, poison, magic and the like."  multiline = true }
+    }
+}
+
+tntWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Dice" prefix = "" filter = "{Stats.Dice}D6" }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Kind = string { description = "Melee, missile (bows, slings, crossbows) or thrown (a melee weapon that can also be thrown)."  keys = ["Melee", "Missile", "Thrown"]  default = "Melee" }
+        Dice = integer { description = "Six-sided dice it rolls."  default = 2  minvalue = 0 }
+        Adds = integer { description = "Added to the dice."  default = 0 }
+        Range = integer { description = "Longest range in yards for missile and thrown weapons."  default = 0  minvalue = 0 }
+        'STR needed' = integer { default = 0  minvalue = 0 }
+        'DEX needed' = integer { default = 0  minvalue = 0 }
+        Hands = integer { default = 1  minvalue = 0  maxvalue = 2 }
+        Weight = integer { description = "In weight units."  default = 0  minvalue = 0 }
+        Cost = integer { description = "In gold pieces."  default = 0  minvalue = 0 }
+    }
+}
+
+tntArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "Hits " sort = Stats.Hits }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Armour", "Shield", "Helm", "Other"]  default = "Armour" }
+        Hits = integer { description = "Hits it takes off each round."  default = 3  minvalue = 0 }
+        'STR needed' = integer { default = 0  minvalue = 0 }
+        Weight = integer { description = "In weight units."  default = 0  minvalue = 0 }
+        Cost = integer { description = "In gold pieces."  default = 0  minvalue = 0 }
+    }
+}
+
+tntSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        filters = [filter { name = "Level" prefix = "Level " filter = Stats.Level }]
+        sortedBy = sort { prefix = "Level " sort = Stats.Level }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Level = integer { description = "The spell's level; a caster needs at least that level to learn it."  default = 1  minvalue = 1 }
+        Cost = integer { description = "WIZ it costs at its own level."  default = 1  minvalue = 0 }
+        Range = string { default = "" }
+        Duration = string { default = "" }
+    }
+}
+
+tntNameSetting = nameSetting
+{
+    name = "Trollworld"
+    characters = [generator { library = "Fantasy folk" variant = tntNameVariant (Adventurer.Kindred) }, generator { library = "Sword and sorcery" variant = "Barbarian" }, generator { library = "Sword and sorcery" variant = "Sorcerer" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }, generator { library = "Sword and sorcery" variant = "Demon" }]
+    Location = [generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Tavern" }, generator { library = "Sword and sorcery" variant = "Ruin" }]
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armour = generator { library = "Fantasy things" variant = "Armour" }
+    Spells = generator { library = "Fantasy things" variant = "Artifact" }
+}
+
+'Tunnels and Trolls' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Roll 3d6 for each of STR, CON, DEX, SPD, IQ, LK, WIZ and CHR; triples add and roll over. Multiply by the kindred's numbers, pick a type (Warrior, Wizard, Rogue, Paragon), one talent, and 3d6 times 10 gold for gear.", "Level is the highest attribute divided by 10. Weapons, armour and spells are library items: enter their dice, adds and hits from the book."]
+        },
+        hint
+        {
+            title = "Saving rolls"
+            topic = "Play"
+            text = ["Roll 2d6 plus the attribute (Saving roll). Level 1 needs 20, level 2 needs 25, and so on. Doubles add and roll over (the Roll over button), and a 1 and a 2 always fail. Talents add their bonus."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Each side rolls its weapon dice plus adds; monsters roll MR/10 + 1 dice plus half their MR. The higher side wins and the loser takes the difference, less armour. Every 6 rolled is spite: 1 hit that goes through armour whoever wins.", "On the battlemap the target fights back with its own HPT, and the damage is worked out for you. Missiles are a DEX saving roll, with the weapon's damage on a hit."]
+        },
+        hint
+        {
+            title = "Magic and rest"
+            topic = "Play"
+            text = ["Spells cost WIZ; wizards pay 1 less for each level above the spell's level, never under 1, and CON pays when WIZ runs out. Rest a turn gives back 1 WIZ, a day of rest all WIZ and 1 CON."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 2
+    characters = characterTable
+    creatures = creatureTable
+    Weapons = tntWeapon
+    Armour = tntArmour
+    Spells = tntSpell
+    secondaryTypes = ["Weapons", "Armour", "Spells"]
+    itemTypes = ["Weapons", "Armour"]
+    description = "Tunnels and Trolls (Deluxe / 7th edition): eight attributes, 2d6 saving rolls where doubles add and roll over, combat by hit point totals of whole sides with spite damage, Monster Ratings and WIZ-powered spells"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [2d6, 1d6, 3d6]
+    cssFiles = ["/systems/tnt/tnt.css"]
+    libraries = ["/systems/names/fantasy.json", "/systems/names/barbarian.json"]
+    nameSettings = [tntNameSetting, fantasyNameSetting]
+}
+
+'Saving roll targets rise by 5 a level' = test
+{
+    holds = tntTarget (1) == 20 and tntTarget (2) == 25 and tntTarget (5) == 40
+}
+
+'Saving roll outcomes' = test
+{
+    holds = tntSrOutcome (20, 3, 4, 1, true) == "Success" and tntSrOutcome (19, 3, 4, 1, true) == "Failure" and tntSrOutcome (19, 4, 4, 1, true) == "Roll over" and tntSrOutcome (30, 1, 2, 1, true) == "Failure" and tntSrOutcome (30, 1, 2, 1, false) == "Success" and tntSrOutcome (14, 3, 4, 0, true) == ""
+}
+
+'Combat adds count points over 12 and under 9' = test
+{
+    given = { Attributes = { STR = { Score = 15 }  SPD = { Score = 14 }  LK = { Score = 7 } } }
+    holds = characterTable.Combat.'Combat adds' == 3
+}
+
+'A fresh character' = test
+{
+    holds = characterTable.Adventurer.Level == 1 and characterTable.Combat.'Combat adds' == 0 and characterTable.Combat.'Warrior dice' == 1 and characterTable.Combat.'Armour hits' == 0 and characterTable.Possessions.'Weight possible' == 1000 and characterTable.Attributes.CON.Current == 10
+}
+
+'Level is the highest score divided by 10' = test
+{
+    given = { Attributes = { STR = { Score = 24 } }  Adventurer = { Type = "Wizard" } }
+    holds = characterTable.Adventurer.Level == 2 and characterTable.Combat.'Warrior dice' == 0
+}
+
+'Warriors double armour' = test
+{
+    holds = tntArmourHits ({ Adventurer = { Type = "Warrior" }  Armour = [{ data = { tntArmour = { Stats = { Hits = 5 } } } }, { data = {} }] }) == 16 and tntArmourHits ({ Adventurer = { Type = "Rogue" }  Armour = [{ data = {} }] }) == 3
+}
+
+'Items fall back to their defaults' = test
+{
+    holds = tntWeaponStat ({ data = {} }, "Dice", 2) == 2 and tntWeaponStat ({ data = {} }, "Kind", "Melee") == "Melee" and tntSpellStat ({ data = {} }, "Level", 1) == 1 and tntArmourStat ({ data = {} }, "Hits", 3) == 3
+}
+
+'Wizards pay less for lower level spells' = test
+{
+    given = { Attributes = { IQ = { Score = 32 } }  Adventurer = { Type = "Wizard" } }
+    holds = tntSpellCost (characterTable, 1, 6) == 4 and tntSpellCost (characterTable, 3, 6) == 6 and tntSpellCost (characterTable, 1, 2) == 1
+}
+
+'Rogues pay full price' = test
+{
+    given = { Attributes = { IQ = { Score = 32 } }  Adventurer = { Type = "Rogue" } }
+    holds = tntSpellCost (characterTable, 1, 6) == 6
+}
+
+'Spite and shot damage are read from the roll text' = test
+{
+    holds = tntSpiteIn ("17 HPT, spite 2") == 2 and tntSpiteIn ("17 HPT") == 0 and tntShotDamageIn ("DEX SR 22 vs L1 (20): Hit, 9 damage, spite 1") == 9 and tntIsShot ("DEX SR 12 vs L1 (20): Miss") and tntAfterArmour (10, 6, "x, spite 1") == 4 and tntAfterArmour (3, 6, "x, spite 2") == 2 and tntAfterArmour (3, 6, "x") == 0
+}
+
+'Combat outcomes' = test
+{
+    holds = combatOutcome ({ Text = "20 HPT"  Value = 20  Outcome = "" }, { Text = "14 HPT"  Value = 14  Outcome = "" }).Degree == 6 and combatOutcome ({ Text = "10 HPT, spite 2"  Value = 10  Outcome = "" }, { Text = "14 HPT"  Value = 14  Outcome = "" }).Degree == 2 and combatOutcome ({ Text = "10 HPT"  Value = 10  Outcome = "" }, { Text = "14 HPT"  Value = 14  Outcome = "" }).Outcome == "Miss" and combatOutcome ({ Text = "12 HPT"  Value = 12  Outcome = "" }, "").Degree == 12 and combatOutcome ({ Text = "DEX SR 22 vs L1 (20): Hit, 9 damage"  Value = 22  Outcome = "Hit" }, "").Degree == 9 and combatOutcome ({ Text = "DEX SR 12 vs L1 (20): Miss"  Value = 12  Outcome = "Miss" }, "").Outcome == "Miss"
+}
+
+'Hits less armour come off CON' = test
+{
+    given = { Attributes = { CON = { Score = 14  Current = 12 } } }
+    holds = (after (changes { (root.Attributes.CON.Current) = max (0, characterTable.Attributes.CON.Current - tntAfterArmour (5, 2, "8 HPT, spite 1")) })).Attributes.CON.Current == 9
+}
+
+'A monster rolls MR over 10 plus 1 dice and half its MR in adds' = test
+{
+    sheet = "creatures"
+    given = { Monster = { 'Monster Rating' = 40  'Current MR' = 25 } }
+    holds = creatureTable.Monster.Dice == 5 and creatureTable.Monster.Adds == 13
+}
+
+'A fresh monster' = test
+{
+    sheet = "creatures"
+    holds = creatureTable.Monster.'Current MR' == 20 and creatureTable.Monster.Dice == 3 and creatureTable.Monster.Adds == 10
+}
+
+'Resting a turn gives back 1 WIZ' = test
+{
+    given = { Attributes = { WIZ = { Score = 15  Current = 9 } } }
+    holds = (after (tntRestTurn (characterTable))).Attributes.WIZ.Current == 10 and count (tntRestTurn ({ Attributes = { WIZ = { Score = 10  Current = 10 } } })) == 0
+}
+
+'A day of rest gives back all WIZ and 1 CON' = test
+{
+    given = { Attributes = { WIZ = { Score = 15  Current = 2 }  CON = { Score = 12  Current = 7 } } }
+    holds = (after (tntDayOfRest (characterTable))).Attributes.WIZ.Current == 15 and (after (tntDayOfRest (characterTable))).Attributes.CON.Current == 8
+}
+
+'Full recovery sets every attribute back' = test
+{
+    given = { Attributes = { LK = { Score = 14  Current = 8 }  CON = { Score = 12  Current = 3 } } }
+    holds = (after (tntFullRecovery (characterTable))).Attributes.LK.Current == 14 and (after (tntFullRecovery (characterTable))).Attributes.CON.Current == 12
+}
+
+'Casting pays WIZ and then CON' = test
+{
+    given = { Attributes = { WIZ = { Score = 12  Current = 4 }  CON = { Score = 12  Current = 12 } } }
+    holds = (after (tntPay (4, 12, 6))).Attributes.WIZ.Current == 0 and (after (tntPay (4, 12, 6))).Attributes.CON.Current == 10 and (after (tntPay (4, 12, 3))).Attributes.WIZ.Current == 1
+}
