@@ -18,6 +18,9 @@ Three tracks, usually four boxes each: **Injury**, **Exhaustion** and **Depletio
 
 In a session, a vagabond's battlemap attack is resolved without a defence roll: a hit (7+) inflicts 1 injury, which the GM can change for the weapon and the skills used, less an NPC's armor. The target marks injury boxes. NPC attacks roll nothing, so the GM marks the vagabond's harm by hand.
 
+## Advancement and wizards
+A vagabond advances when they fulfil one of their two **drives**, at most once per drive each session. Add one to **Unspent advances**, and the **Advance** button above the sheet offers: +1 to a stat (up to +2), a new move from your playbook (up to five) or from another playbook (up to two), a roguish feat (up to six), a weapon skill (up to seven), a box on a harm track (up to six) or a new connection. **Character (wizard)** in the add menu makes a vagabond in the book's order: playbook, species and details, +1 to a stat, factions, nature, drives, moves, roguish feats, a weapon skill, equipment Value and connections. The playbooks' names, stats and choices are in the built-in Playbooks library; move texts are in the book.
+
 ## Reputation
 Each faction tracks the vagabond's **prestige** (help) and **notoriety** (harm). Enough of either moves their **reputation** from -3 to +3, which adds to dealings with that faction, or brings hunters.
 
