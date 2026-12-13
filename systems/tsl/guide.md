@@ -25,6 +25,9 @@ A String is emotional influence over someone. Spend one to offer them XP for doi
 ## Experience
 Mark XP on every down beat. Five XP buys an Advance (three in a one-shot). At the end of a session tick what happened (love confessed, a blow against oppression, leaping into danger with panache, a safety tool used) and press **End session**.
 
+## Wizards
+**Character (wizard)** in the add menu makes a character in the book's order: playbook, look and aesthetics, one of the playbook's two stat columns with 1 added to two different stats, its starting moves plus two more, its feature, then relationships and Strings. When the XP track is full, **Take an advance** above the sheet ticks an open advance and clears XP: a move from your own or another playbook, 1 added to a stat (up to 3), and after five advances switching playbook or living happily ever after.
+
 ## Playbooks
 Each playbook has a feature: the Beast's **Feral** (Transform at 4), the Chosen's **Destiny** and Aspects, the Devoted's **Devotion** and **Last Stand** (+Conditions), the Infamous's wicked past and vows, the Nature Witch's **Trials**, the Scoundrel's fickleness and Heat of the Moment, the Seeker's **Tradition**, Commandments and Convictions, the Spooky Witch's **Unseen**, and the Trickster's **Feelings** (the mask comes off at 4). Each also has a Smitten question and an extra question for Figure Out a Person in a fight.
 
