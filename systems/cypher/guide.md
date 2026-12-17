@@ -9,6 +9,7 @@ The GM gives every task a **level** from 0 to 10. The target number is **level Ã
 - **Rerolls:** after any roll, a player can spend 1 XP to roll again and keep the better result. The roll offers Spend 1 XP to reroll and takes the point off XP.
 - **Attacks:** each row in Attacks is melee (the next square) or ranged, with its Range in feet (10 immediate, 50 short, 100 long).
 - The GM never rolls: players roll to attack and to defend.
+- **Initiative** is a Speed task: the roll shows the d20 plus 3 for each ease (Initiative steps and Effort). Creatures join the list at their target number (level Ã— 3); a character who reaches it acts first.
 
 ## GM intrusions
 The GM can complicate any situation by offering the player 2 XP (one to keep, one to give away). The player can refuse by paying 1 XP.
@@ -18,7 +19,7 @@ Damage comes off **Might** first, then Speed, then Intellect.
 
 - When a pool hits 0 the character moves down the **damage track**: Hale, Impaired (Effort costs more, no minor or major effects), Debilitated (can only move), then Dead.
 - **Recovery rolls** (1d6 + tier) restore points to the pools. They come in order: one action, ten minutes, one hour, ten hours.
-- In a session, an attack on a creature is a task at the creature's **level**, answered without asking. A character targeted can roll **Speed Defense**. An attack's damage is the row's Damage (add the special roll's bonus by hand); applied, it loses Armor and comes off Might, then Speed, then Intellect, and each pool that reaches 0 moves the character a step down the damage track. A creature loses it, less Armor, from its health.
+- In a session, an attack on a creature is a task at the creature's **level**, answered without asking. A character targeted can roll **Speed Defense**. An attack's damage is the row's Damage (add the special roll's bonus by hand); applied, it loses Armor and comes off Might, then Speed, then Intellect, and each pool that reaches 0 moves the character a step down the damage track. A creature loses it, less Armor, from its health. A creature attacks by using its **Damage** on a character: it always hits for its Damage. Have the character roll Speed Defense first, and cancel the hit on a success.
 
 ## Cyphers and XP
 Cyphers are one-use powers; a character can only carry as many as their limit. XP comes from discoveries and intrusions, and pays for advancement (4 XP for each step).
