@@ -28,10 +28,10 @@ Insight is Rings x 10 plus every skill rank. Insight Rank is 1 below 150, 2 at 1
 ## Iaijutsu duel
 1. **Assessment**: both roll Iaijutsu + Awareness; the GM tells the better what he learns of the other.
 2. **Focus**: in turn, each duelist either focuses (raising by 5 the TN both must hit, tracked in Focuses) or strikes.
-3. **Strike**: Iaijutsu + Reflexes against the opponent's Strike TN (Reflexes x 5 plus 5 per focus). The one who strikes first may win outright; the other then strikes at the same TN if still standing. Roll the sword's damage.
+3. **Strike**: Iaijutsu + Reflexes against the opponent's Strike TN (Reflexes x 5 plus 5 per focus). The one who strikes first may win outright; the other then strikes at the same TN if still standing. Roll the sword's damage. On the battlemap, the Iaijutsu strike row under Attacks (with the first Kenjutsu weapon) rolls the strike and offers the damage after a hit.
 
 ## Magic
-Shugenja cast with **ring + School Rank, keep the ring** against TN 5 + 5 x the spell's Mastery Level, with raises for range, area or effect. They cast as many spells of each element per day as that ring (Spell slots); Void slots cast any element.
+Shugenja cast with **ring + School Rank, keep the ring** against TN 5 + 5 x the spell's Mastery Level, with raises for range, area or effect (a cast on a token is also given the target's TN, but only the spell's own TN counts). They cast as many spells of each element per day as that ring (Spell slots); Void slots cast any element.
 
 ## NPCs, clans and armies
 NPC sheets take attacks as XkY texts. Leave Wounds per rank at 0 for a human; set it for a creature with its own wound ranks. Clans hold families, schools, standing and relations. Armies roll their general's Battle + Perception each turn of a mass battle; track troops, losses, position and morale.

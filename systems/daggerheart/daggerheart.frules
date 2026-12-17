@@ -75,11 +75,45 @@ traitValue (char, name) =
         case "Presence" then char.Traits.Presence
         else char.Traits.Knowledge
 
+hasDamageDice (text) = contains (toLower (text), "d")
+
+damageDieCount (text) = if hasDamageDice (text) then numberIn (first (split ("d", toLower (text)))) else 0
+
+damageDieSides (text) = if hasDamageDice (text) then numberIn (item (1, split ("d", toLower (text)))) else 6
+
+damageAdds (text) =
+    if not (hasDamageDice (text)) then numberIn (text)
+    else if contains (item (1, split ("d", toLower (text))), "+") then numberIn (item (1, split ("+", text)))
+    else 0
+
+damageResult (total, critical) = { Text = toString (total) + (if critical then " damage, critical" else " damage")  Value = total }
+
+damageRoll (text) = ask ("Hit", ["Hit", "Critical"], 0, ([dice { number = damageDieCount (text)  sides = damageDieSides (text) }], ((baseline, throws)->damageResult (sum (first (throws).rolls) + damageAdds (text) + (if asked == 1 then damageDieCount (text) * damageDieSides (text) else 0), asked == 1))))
+
+'Damage text is read as dice and adds' = test
+{
+    holds = damageDieCount ("2d8+3 phy") == 2 and damageDieSides ("2d8+3 phy") == 8 and damageAdds ("2d8+3 phy") == 3 and damageAdds ("1d20 phy") == 0 and damageDieCount ("10 phy") == 0 and damageAdds ("10 phy") == 10 and damageDieCount ("1d8+4 phy/mag") == 1
+}
+
 weaponAttack (name, bonus, damage, kind, distance) = custom
 {
     Name = name
     Attack = modifier { description = "Trait bonus plus extras, added to the Hope and Fear dice for the attack." value = bonus  valuedice = dualityDice (characterTable)  action = kind  reach = distance  range = distance }
-    Damage = string { value = damage }
+    Damage = integer { value = damageAdds (damage)  render = damage  valuedice = damageRoll (damage)  editable = none }
+}
+
+adversaryAttackRow (name, bonus, rangeText, damage) = custom
+{
+    Name = name
+    ATK = modifier { value = bonus  valuedice = adversaryAttack  action = if rangeText == "Melee" or rangeText == "Very Close" or rangeText == "" then "melee" else "ranged"  reach = rangeFeet (rangeText)  range = rangeFeet (rangeText) }
+    Damage = integer { value = damageAdds (damage)  render = damage  valuedice = damageRoll (damage)  editable = none }
+}
+
+'An adversary attacks from its Attacks row' = test
+{
+    sheet = "creatures"
+    given = { Stats = { ATK = 3  Attack = "Claws"  Range = "Very Close"  Damage = "1d12+2 phy" } }
+    holds = (first (creatureTable.Attacks)).Name == "Claws" and (first (creatureTable.Attacks)).ATK == 3 and (first (creatureTable.Attacks)).Damage == 2
 }
 
 damageText (char, weapon) = toString (char.Character.Proficiency) + weaponStat (weapon, "Damage") + " " + weaponStat (weapon, "Damage Type")
@@ -96,11 +130,74 @@ hpMarked (amount, major, severe) =
     else if amount > 0 then 1
     else 0
 
+tierOf (level) = if level >= 8 then 4 else if level >= 5 then 3 else if level >= 2 then 2 else 1
+
+needsRest (char) = char.'Hope and Health'.'Hit Points'.realvalue > 0 or char.'Hope and Health'.Stress.realvalue > 0 or char.Defense.'Armor Slots'.realvalue > 0
+
+shortRestClear (char) =
+    if char.Rest.Move == "Clear Stress" then changes
+    {
+        (root.'Hope and Health'.Stress.realvalue) = max (0, char.'Hope and Health'.Stress.realvalue - char.Rest.Cleared)
+        (root.Rest.Cleared) = 0
+    }
+    else if char.Rest.Move == "Repair Armor" then changes
+    {
+        (root.Defense.'Armor Slots'.realvalue) = max (0, char.Defense.'Armor Slots'.realvalue - char.Rest.Cleared)
+        (root.Rest.Cleared) = 0
+    }
+    else changes
+    {
+        (root.'Hope and Health'.'Hit Points'.realvalue) = max (0, char.'Hope and Health'.'Hit Points'.realvalue - char.Rest.Cleared)
+        (root.Rest.Cleared) = 0
+    }
+
+'A short rest move clears what was rolled' = test
+{
+    given = { Rest = { Move = "Clear Stress"  Cleared = 3 }  'Hope and Health' = { Stress = { realvalue = 4 }  'Hit Points' = { realvalue = 2 } } }
+    holds = (after (shortRestClear (characterTable))).'Hope and Health'.Stress.realvalue == 1 and (after (shortRestClear (characterTable))).'Hope and Health'.'Hit Points'.realvalue == 2 and (after (shortRestClear (characterTable))).Rest.Cleared == 0 and tierOf (1) == 1 and tierOf (4) == 2 and tierOf (7) == 3 and tierOf (10) == 4
+}
+
+shortRest = wizard
+{
+    name = "Short rest move"
+    fromButton = true
+    available = needsRest (characterTable)
+    steps = [
+        step
+        {
+            title = "Short rest move"
+            text = "Each player picks two downtime moves on a short rest. Pick one here, and open this again for the second."
+            choose = choice
+            {
+                field = Rest.Move
+                options = [
+                    { name = "Tend to Wounds"  text = "Clear 1d4 + tier Hit Points (for yourself; an ally clears them on their sheet)." },
+                    { name = "Clear Stress"  text = "Clear 1d4 + tier Stress." },
+                    { name = "Repair Armor"  text = "Clear 1d4 + tier Armor Slots." }
+                ]
+            }
+        },
+        step
+        {
+            title = "Roll"
+            text = "Roll 1d4 and add your tier (" + toString (tierOf (Character.Level)) + ")."
+            rolls = [ roll { field = Rest.Cleared  label = "Cleared"  dice = "1d4"  plus = tierOf (Character.Level)  min = 0 } ]
+        },
+        step
+        {
+            title = "Clear"
+            text = Rest.Move + ": clear " + toString (Rest.Cleared) + "."
+            result = shortRestClear (characterTable)
+        }
+    ]
+}
+
 characterTable = ruleset
 {
     rulesetConfiguration =
     {
         important = [Traits, Defense, 'Hope and Health', Attacks]
+        wizards = [shortRest]
         defence = Defense.Evasion
         takeDamage = changes { (root.'Hope and Health'.'Hit Points'.realvalue) = min ('Hope and Health'.'HP Slots', 'Hope and Health'.'Hit Points'.realvalue + hpMarked (amount, Defense.'Major Threshold', Defense.'Severe Threshold')) }
     }
@@ -162,7 +259,15 @@ characterTable = ruleset
         Hidden = bool { description = "Hidden: out of sight, so rolls against you have disadvantage." reference = ["srd", 41] default = false  editable = live  indicator = "#3a7bd5" }
         'Tend to All Wounds' = button { description = "Long rest move: clear every hit point. Pick two moves per long rest."  reference = ["srd", 41]  editable = live  onClick = changes { (root.'Hope and Health'.'Hit Points'.realvalue) = 0 } }
         'Clear All Stress' = button { description = "Long rest move: clear every stress."  reference = ["srd", 41]  editable = live  onClick = changes { (root.'Hope and Health'.Stress.realvalue) = 0 } }
+        'Short rest move' = button { description = "Short rest move: Tend to Wounds, Clear Stress or Repair Armor, each clearing 1d4 + tier. Pick two per short rest."  reference = ["srd", 41]  editable = live  wizard = shortRest }
         Prepare = button { description = "Rest move: prepare for what comes next and gain a Hope."  reference = ["srd", 41]  editable = live  onClick = changes { (root.'Hope and Health'.Hope.realvalue) = min (6, Hope.realvalue + 1) } }
+    }
+
+    Rest = table
+    {
+        visible = none
+        Move = string { keys = ["Tend to Wounds", "Clear Stress", "Repair Armor"]  default = "Tend to Wounds" }
+        Cleared = integer { default = 0 }
     }
 
     Experiences = list
@@ -174,7 +279,7 @@ characterTable = ruleset
         valueType = custom
         {
             Experience = string {}
-            Bonus = modifier { description = "Bonus added when you spend a Hope to use this experience." reference = ["srd", 5] default = 2  valuedice = dualityDice (characterTable) }
+            Bonus = modifier { description = "Bonus added when you spend a Hope to use this experience." reference = ["srd", 5] default = 2 }
         }
     }
 
@@ -260,7 +365,7 @@ creatureTable = ruleset
 {
     rulesetConfiguration =
     {
-        important = [Stats]
+        important = [Stats, Attacks]
         defaultImage = "/images/armour.svg"
         sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
         filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
@@ -279,11 +384,19 @@ creatureTable = ruleset
         HP = slots { description = "Marked hit points. Fully marked means defeated." reference = ["srd", 70] number = 'HP Slots'  editable = live  indicator = "#d64545"  indicatorLabel = "HP marked" }
         'Stress Slots' = integer { default = 3  minvalue = 0 }
         Stress = slots { description = "Marked stress, spent on the adversary's features." reference = ["srd", 70] number = 'Stress Slots'  editable = live  indicator = "#8e5cc4" }
-        ATK = modifier { description = "Bonus to the adversary's d20 attack roll." reference = ["srd", 70] default = 1  valuedice = adversaryAttack  action = if Range == "Melee" or Range == "Very Close" or Range == "" then "melee" else "ranged"  reach = rangeFeet (Range)  range = rangeFeet (Range) }
-        Attack = string {}
+        ATK = modifier { description = "Bonus to the adversary's d20 attack roll." reference = ["srd", 70] default = 1  valuedice = adversaryAttack }
+        Attack = string { default = "Attack" }
         Range = string { keys = ["Melee", "Very Close", "Close", "Far", "Very Far"] }
-        Damage = string {}
+        Damage = string { default = "" }
         Motives = string { description = "What the adversary wants and how it acts." reference = ["srd", 70] }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = [adversaryAttackRow (Stats.Attack, Stats.ATK, Stats.Range, Stats.Damage)]
+        singular = "Attack"
+        editable = none
+        valueType = adversaryAttackRow
     }
     Features = table
     {

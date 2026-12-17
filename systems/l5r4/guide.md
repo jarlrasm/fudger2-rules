@@ -31,10 +31,10 @@ NPCs either use wound ranks from Earth like PCs, or a stat block's simpler ladde
 ## The iaijutsu duel
 1. **Assessment**: Iaijutsu/Awareness against TN 10 + 5 x the opponent's Insight Rank. Learn facts about the opponent; beating their total by 10 gives +1k1 on Focus. Either may concede.
 2. **Focus**: contested Iaijutsu/Void. Win by 5 or more to strike first, with a free raise for each further 5; otherwise both strike at once.
-3. **Strike**: Iaijutsu/Reflexes against Armor TN, then the sword's damage. Duels are often to first blood.
+3. **Strike**: Iaijutsu/Reflexes against Armor TN, then the sword's damage. On the battlemap, the Iaijutsu strike row under Attacks (with the first Kenjutsu weapon) rolls the strike and offers the damage after a hit. Duels are often to first blood.
 
 ## Honor, Glory, Status and Taint
 Each runs 0 to 10 in ranks and points. Honor Rank is added to rolls against fear and temptation; Fear rank X means a Willpower roll (plus Honor Rank) against TN 5 + 5 x X. Shadowlands Taint grows from contact with the Shadowlands.
 
 ## Magic and techniques
-Shugenja (tick Spellcaster) cast with **Ring + School Rank, keep the Ring** against TN 5 + 5 x the spell's Mastery Level, and have spell slots per element equal to the ring, plus Void slots for any element. Kata are martial stances, kiho are monks' ki techniques; school techniques come one per school rank.
+Shugenja (tick Spellcaster) cast with **Ring + School Rank, keep the Ring** against TN 5 + 5 x the spell's Mastery Level (a cast on a token is also given the target's TN, but only the spell's own TN counts), and have spell slots per element equal to the ring, plus Void slots for any element. Kata are martial stances, kiho are monks' ki techniques; school techniques come one per school rank.
