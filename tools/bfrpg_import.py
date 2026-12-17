@@ -5,7 +5,8 @@ contributors, is licensed under the Creative Commons Attribution-ShareAlike
 4.0 International licence. Its text is read from the Quarto edition at
 https://github.com/jmhimara/bfrpg (4th edition, release 128), which has the
 same licence. Basic Fantasy uses ascending Armor Class; the library gives
-OSE's descending Armour Class (19 minus the ascending value), and THAC0 from
+OSE's descending Armour Class (20 minus the ascending value, since Basic Fantasy's
+unarmoured AC is 11 where B/X has 9 [10]), and THAC0 from
 the monster attack table by Hit Dice.
 
     python3 tools/bfrpg_import.py <bfrpg checkout> systems/ose/bfrpg.json [headings.json]
@@ -133,7 +134,7 @@ def monsters():
             head = f"*Armor Class {get('Armor Class')} (ascending), Hit Dice {get('Hit Dice')}.*"
             result.append(entity("Creature", name, head + "\n\n" + prose, "creatureTable", {
                 "Stats": {
-                    "Armour Class": 19 - ascending,
+                    "Armour Class": 20 - ascending,
                     "Hit Dice": get("Hit Dice"),
                     "Attacks": get("No. of Attacks"),
                     "Max HP": hp,
@@ -239,7 +240,7 @@ def equipment():
             }))
         elif section == "Armor and Shields" and len(row) >= 4:
             seen.add(name.lower())
-            ac = row[3] if row[3].startswith("+") else f"{19 - first_int(row[3], 11)} [{row[3]}]"
+            ac = row[3] if row[3].startswith("+") else f"{20 - first_int(row[3], 11)} [{first_int(row[3], 11) - 1}]"
             result.append(entity("Armour", name, description, "armourStats", {"AC": ac, "Weight": row[2], "Cost": row[1]}))
     return result
 

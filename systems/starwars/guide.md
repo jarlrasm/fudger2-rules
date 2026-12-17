@@ -10,10 +10,14 @@ Roll against a difficulty number: Very Easy 1-5, Easy 6-10, Moderate 11-15, Diff
 1. Call initiative. It rolls Initiative (under General), which is the character's Perception code. Highest goes first. The Actions penalty doesn't apply to it.
 2. Attacks roll the weapon skill (Blaster, Melee and so on) against the range difficulty, or against the target's Dodge or parry roll if they use one.
 3. Damage rolls the weapon's damage against the target's Strength (plus armour). The amount by which damage beats Strength gives the injury level on the sheet: 0-3 Stunned, 4-8 Wounded, 9-12 Incapacitated, 13-15 Mortally wounded, 16+ Killed.
+   The Attacks rows roll the weapon's damage code (STR+2D adds the wielder's Strength code). A damage margin of 16 or more ticks Killed, and so does a further wound on someone mortally wounded.
 4. Mark the injury in Injuries. Stunned and Wounded take 1D off every roll, Wounded twice 2D, and the sheet's rolls (initiative too) do this.
 
 Doing several things in a round costs 1D per extra action on every roll. Set Actions (under General) to how many actions the character takes this round, and every attribute and skill roll on the sheet drops by 1D per extra action, down to at least 1D. It isn't saved, so it resets when the sheet is reloaded.
-In a session, an attack on a token rolls against its range difficulty, or the gamemaster lets the target roll a Dexterity skill (Dodge, a parry; tick Defence in the meta view to narrow them) and the attack must equal or beat that roll; after the damage roll the gamemaster rolls the target's Strength (plus armour) and applies only what the damage beat it by, which marks the injury level (a second wound worsens it a step).
+In a session, an attack on a token rolls against its range difficulty, or the gamemaster lets the target roll a reaction from Defences (Dodge against ranged attacks; Melee, Lightsaber or Brawling parry against close ones; tick Defence in the meta view to narrow them) and the attack must equal or beat that roll; after the damage roll the gamemaster rolls the target's Strength (plus armour) and applies only what the damage beat it by, which marks the injury level (a second wound worsens it a step).
+
+## Spaceships
+A spaceship's Attacks roll the gunner's code (Crew gunnery) plus each weapon's fire control, and its damage code. After a hit the gamemaster rolls the Hull roll and applies what the damage beat it by: 0-3 shields blown, 4-8 lightly, 9-12 heavily, 13-15 severely damaged, 16+ destroyed. A hit no worse than the damage the ship already has makes it one step worse. Repaired clears it.
 
 ## Movement
 Humans move about 10 metres a round at a walk and still act (the Move value on the sheet). Hurrying doubles that and counts as an extra action (−1D on everything that round). Running all out, about four times that, uses the whole round. Rough ground halves movement. On a 2-metre grid that is about 5 squares at a walk.

@@ -6,7 +6,7 @@ A grim and perilous low-fantasy world of plague, witch hunts and petty lords, wi
 ## Characters
 - **Primary Attributes** (percentages, 25 + 3d10 at creation): Combat, Brawn, Agility, Perception, Intelligence, Willpower, Fellowship. Each has a **Bonus**: the tens digit, plus or minus the Ancestry's modifiers, plus Bonus Advances.
 - **Ancestry**: Human, Dwarf, Elf, Gnome, Halfling or Ogre. It raises three Bonuses by 1 and lowers three by 1 (an Ogre raises Brawn Bonus by 2).
-- **Professions** come in three Tiers: Basic, Intermediate, Advanced. Each has ten advances bought with Reward Points (100 each in Basic, 200 in Intermediate, 300 in Advanced): Bonus Advances (+1 to a Bonus), skill ranks and talents. Characters start with 1000 Reward Points.
+- **Professions** come in three Tiers: Basic, Intermediate, Advanced. Each has 21 advances bought with Reward Points (100 each in Basic, 200 in Intermediate, 300 in Advanced): the Professional Trait, 10 skill ranks, 7 Bonus Advances (+1 to a Bonus) and 3 talents. Characters start with 1000 Reward Points.
 - **Secondary Attributes**: Damage Threshold (Brawn Bonus + the best armour's Damage Threshold Modifier), Peril Threshold (Willpower Bonus + 3), Initiative (Perception Bonus + 3), Movement (Agility Bonus + 3 yards), Encumbrance Limit (Brawn Bonus + 3). Each point of Encumbrance over the limit takes 1 off Initiative and Movement.
 - **Order and Chaos**: an Order Alignment and a Chaos Alignment, ranks in each, and Corruption.
 - **Fate Points** cheat death; **Fortune Points** (the party's pool) reroll failed tests.

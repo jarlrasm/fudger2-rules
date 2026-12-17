@@ -25,7 +25,7 @@ Status effects have a **strength**. While Condition is no higher than the streng
 The target number is the **terrain** (level 1 grassland 6, level 2 woods/hills 8, level 3 deep forest/swamp/mountain 10, level 4 desert/jungle 12, level 5 alpine 14) plus **weather** (+1 rain, wind, fog, heat or cold; +3 hard rain, snow, night; +5 storm or blizzard). The sheet asks for both.
 
 ## Battle
-Everyone rolls **initiative** [DEX + INT]; act from highest down. Your initiative result is also the number attacks need to hit you (a shield's dodge value replaces it when higher), so record it in Current initiative. Monsters have fixed initiative and Condition.
+Everyone rolls **initiative** [DEX + INT]; act from highest down. Your initiative result is also the number attacks need to hit you (a shield's dodge value replaces it when higher), so keep it with the roll's Set as current initiative button (it fills Current initiative). Monsters have fixed initiative and Condition.
 
 An attack rolls the weapon's two stats against the target's initiative: light blade [DEX+INT]+1 (damage INT-1), blade [DEX+STR] (STR), polearm [DEX+STR] (STR+1), axe [STR+STR]-1 (STR), bow [INT+DEX]-2 (DEX). A hit rolls the damage stat's die; a critical rolls two. Armour's defense points come off the damage. The Attack type adds +1 damage. Describing one of the battle's objects in an attack gives +1. Spells against an unwilling target roll [INT+SPI] against its Condition.
 
