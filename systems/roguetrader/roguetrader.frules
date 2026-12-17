@@ -60,7 +60,16 @@ modeBonus (kind, mode) =
 
 isBurst (kind, mode) = kind == "ranged" and (mode == 1 or mode == 2)
 
-jams (roll, kind, mode) = kind == "ranged" and roll >= (if isBurst (kind, mode) then 94 else 96)
+hasQuality (special, quality) = contains (toLower (special), quality)
+
+jamFrom (kind, mode, special) =
+    if hasQuality (special, "never jams") then 101
+    else if hasQuality (special, "unreliable") then 91
+    else if hasQuality (special, "reliable") then 100
+    else if isBurst (kind, mode) then 94
+    else 96
+
+jams (roll, kind, mode, special) = kind == "ranged" and roll >= jamFrom (kind, mode, special)
 
 rofCap (rof, mode) = if count (split ("/", rof)) > mode then toInt (item (mode, split ("/", rof))) else 0
 
@@ -72,29 +81,29 @@ hitsFor (kind, mode, rof, degrees) =
     if isBurst (kind, mode) then capHits (1 + (if mode == 1 then degrees / 2 else degrees), rofCap (rof, mode))
     else 1
 
-rtHit (target, roll, kind, mode) = rtSuccess (target, roll) and not (jams (roll, kind, mode))
+rtHit (target, roll, kind, mode, special) = rtSuccess (target, roll) and not (jams (roll, kind, mode, special))
 
 hitText (hits, roll) =
     if hits == 1 then "1 hit on the " + hitLocation (roll)
     else toString (hits) + " hits, the first on the " + hitLocation (roll)
 
-rtAttackResult (target, roll, kind, mode, rof, reroll, spend) =
+rtAttackResult (target, roll, kind, mode, rof, special, reroll, spend) =
 {
     Text = if lacksMode (kind, mode, rof) then "The weapon can't fire " + (if mode == 1 then "semi-auto bursts" else "full auto bursts") + " (RoF " + rof + ")"
-           else if jams (roll, kind, mode) then "Rolled " + toString (roll) + " vs " + toString (target) + ": the weapon jams and the attack misses"
-           else rtText (target, roll) + (if rtHit (target, roll, kind, mode) then ": " + hitText (hitsFor (kind, mode, rof, rtDegrees (target, roll)), roll) else "")
+           else if jams (roll, kind, mode, special) then "Rolled " + toString (roll) + " vs " + toString (target) + ": the weapon jams and the attack misses"
+           else rtText (target, roll) + (if rtHit (target, roll, kind, mode, special) then ": " + hitText (hitsFor (kind, mode, rof, rtDegrees (target, roll)), roll) else "")
     Value = roll
-    Outcome = if lacksMode (kind, mode, rof) then "Miss" else if jams (roll, kind, mode) then "Jam" else if rtHit (target, roll, kind, mode) then "Hit" else "Miss"
-    Push = if count (spend) > 0 and not (lacksMode (kind, mode, rof)) and not (rtHit (target, roll, kind, mode)) then reroll else 0
+    Outcome = if lacksMode (kind, mode, rof) then "Miss" else if jams (roll, kind, mode, special) then "Jam" else if rtHit (target, roll, kind, mode, special) then "Hit" else "Miss"
+    Push = if count (spend) > 0 and not (lacksMode (kind, mode, rof)) and not (rtHit (target, roll, kind, mode, special)) then reroll else 0
     PushLabel = "Spend Fate: reroll"
     PushSets = spend
 }
 
-rtAttackDice (kind, mode, rof, spend) = ([1d100], ((baseline, throws)->rtAttackResult (baseline + modeBonus (kind, mode) + asked * 10, first (first (throws).rolls), kind, mode, rof, rtAttackDice (kind, mode, rof, []), spend)))
+rtAttackDice (kind, mode, rof, special, spend) = ([1d100], ((baseline, throws)->rtAttackResult (baseline + modeBonus (kind, mode) + asked * 10, first (first (throws).rolls), kind, mode, rof, special, rtAttackDice (kind, mode, rof, special, []), spend)))
 
-rtAttack (kind, rof, spend) = ask ("Attack", attackModes (kind), 0, (mode)->ask ("Difficulty", difficulties, -6, rtAttackDice (kind, mode, rof, spend)))
+rtAttack (kind, rof, special, spend) = ask ("Attack", attackModes (kind), 0, (mode)->ask ("Difficulty", difficulties, -6, rtAttackDice (kind, mode, rof, special, spend)))
 
-rtFateAttack (char, kind, rof) = rtAttack (kind, rof, fateSpend (char))
+rtFateAttack (char, kind, rof, special) = rtAttack (kind, rof, special, fateSpend (char))
 
 hasFury (rolls) = count (filter ((x)->x == 10, rolls)) > 0
 
@@ -228,10 +237,21 @@ blastOf (special) = bonusWithValue ([[special]], "[Bb]last *\(([0-9]+)\)")
 
 isTearing (special) = contains (toLower (special), "tearing")
 
+meleeCraft (craft) = switch craft case "Poor" then -10 case "Good" then 5 case "Best" then 10 else 0
+
+craftDamage (craft) = if craft == "Best" then 1 else 0
+
+rangedCraft (craft, special) =
+    switch craft
+        case "Poor" then special + ", Unreliable"
+        case "Good" then special + ", Reliable"
+        case "Best" then special + ", Never jams"
+        else special
+
 weaponAttack (name, target, kind, rangeMetres, damage, damageBase, pen, rof, special) = custom
 {
     Name = name
-    Test = integer { value = target  valuedice = rtFateAttack (characterTable, kind, rof)  action = kind  reach = 2  range = rangeMetres  area = if blastOf (special) > 0 then "circle" else ""  areaSize = blastOf (special)  areaFrom = "point"  editable = none }
+    Test = integer { value = target  valuedice = rtFateAttack (characterTable, kind, rof, special)  action = kind  reach = 2  range = rangeMetres  area = if blastOf (special) > 0 then "circle" else ""  areaSize = blastOf (special)  areaFrom = "point"  editable = none }
     Damage = integer { value = damageBase  valuedice = rtDamage (dieCount (damage), dieSides (damage), pen, isTearing (special))  editable = none }
     Pen = pen
     RoF = rof
@@ -240,9 +260,9 @@ weaponAttack (name, target, kind, rangeMetres, damage, damageBase, pen, rof, spe
 
 attackFor (char, weapon) =
     if isMelee (weapon) then
-        weaponAttack (weapon.Name, char.Characteristics.'Weapon Skill'.Total, "melee", 0, weaponStat (weapon, "Damage"), damageBonus (weaponStat (weapon, "Damage")) + char.Characteristics.Strength.Bonus, toInt (weaponStat (weapon, "Pen")), "", weaponStat (weapon, "Special"))
+        weaponAttack (weapon.Name, char.Characteristics.'Weapon Skill'.Total + meleeCraft (weaponStat (weapon, "Craftsmanship")), "melee", 0, weaponStat (weapon, "Damage"), damageBonus (weaponStat (weapon, "Damage")) + craftDamage (weaponStat (weapon, "Craftsmanship")) + char.Characteristics.Strength.Bonus, toInt (weaponStat (weapon, "Pen")), "", weaponStat (weapon, "Special"))
     else
-        weaponAttack (weapon.Name, char.Characteristics.'Ballistic Skill'.Total, "ranged", firstNumber (weaponStat (weapon, "Range")) * 3, weaponStat (weapon, "Damage"), damageBonus (weaponStat (weapon, "Damage")) + (if weaponStat (weapon, "Class") == "Thrown" then char.Characteristics.Strength.Bonus else 0), toInt (weaponStat (weapon, "Pen")), weaponStat (weapon, "RoF"), weaponStat (weapon, "Special"))
+        weaponAttack (weapon.Name, char.Characteristics.'Ballistic Skill'.Total, "ranged", firstNumber (weaponStat (weapon, "Range")) * 3, weaponStat (weapon, "Damage"), damageBonus (weaponStat (weapon, "Damage")) + (if weaponStat (weapon, "Class") == "Thrown" then char.Characteristics.Strength.Bonus else 0), toInt (weaponStat (weapon, "Pen")), weaponStat (weapon, "RoF"), rangedCraft (weaponStat (weapon, "Craftsmanship"), weaponStat (weapon, "Special")))
 
 woundState (wounds, critical, fatigue, toughness) =
     if wounds <= 0 and critical > 0 then "Critical damage " + toString (critical)
@@ -357,6 +377,7 @@ characterTable = ruleset
         Ciphers = skill (Characteristics.Intelligence.Total, false)
         Climb = skill (Characteristics.Strength.Total, true)
         Command = skill (Characteristics.Fellowship.Total, true)
+        Commerce = skill (Characteristics.Fellowship.Total, false)
         'Common Lore' = skill (Characteristics.Intelligence.Total, false)
         Concealment = skill (Characteristics.Agility.Total, true)
         Contortionist = skill (Characteristics.Agility.Total, true)
@@ -626,7 +647,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Test = integer { default = 30  valuedice = rtAttack ("melee", "", [])  action = melee  reach = 2 }
+            Test = integer { default = 30  valuedice = rtAttack ("melee", "", Special, [])  action = melee  reach = 2 }
             Damage = string { default = "1d10" }
             Pen = integer { default = 0 }
             Roll = integer { value = damageBonus (Damage)  valuedice = rtDamage (dieCount (Damage), dieSides (Damage), Pen, false)  editable = none }
@@ -641,7 +662,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Test = integer { default = 30  valuedice = rtAttack ("ranged", RoF, [])  action = ranged  range = 'Range in m' * 3 }
+            Test = integer { default = 30  valuedice = rtAttack ("ranged", RoF, Special, [])  action = ranged  range = 'Range in m' * 3 }
             'Range in m' = integer { default = 30 }
             RoF = string { default = "S/-/-" }
             Damage = string { default = "1d10" }
@@ -983,4 +1004,20 @@ RogueTrader = system
     cssFiles = ["/systems/roguetrader/roguetrader.css"]
     libraries = ["/systems/names/grimdark.json", "/systems/names/scifi.json", "/systems/tables/scifi.json"]
     nameSettings = [grimdarkNameSetting, spaceNameSetting]
+}
+
+'Craftsmanship changes jams' = test
+{
+    holds = jamFrom ("ranged", 0, rangedCraft ("Best", "")) == 101 and jamFrom ("ranged", 1, rangedCraft ("Good", "")) == 100 and jamFrom ("ranged", 0, rangedCraft ("Poor", "")) == 91 and jamFrom ("ranged", 1, rangedCraft ("Common", "")) == 94
+}
+
+'Best melee weapons hit at +10 and add 1 damage' = test
+{
+    holds = meleeCraft ("Best") == 10 and craftDamage ("Best") == 1 and meleeCraft ("Poor") == -10
+}
+
+'Commerce is an advanced Fellowship skill' = test
+{
+    given = { Characteristics = { Fellowship = { Value = 40 } } }
+    holds = characterTable.Skills.Commerce.Target == 0
 }
