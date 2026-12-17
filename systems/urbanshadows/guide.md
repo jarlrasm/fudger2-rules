@@ -22,7 +22,7 @@ Urban Shadows is a Powered by the Apocalypse game of urban fantasy politics. The
 - In a session, a battlemap attack (turn to violence) is resolved without a defence roll: on a hit (7+) the attacker deals the harm of their best weapon or attack, which the MC can change (an ap weapon ignores armor, so add it back). The target's armor comes off, a character marks the rest on the harm track and an NPC adds it to its harm. On a miss the MC makes a move instead.
 
 ## Corruption and advancement
-- Each playbook has a corruption trigger; some moves (let it out, escapes, refusing Debts) also mark corruption. Five marks give a **corruption advance**: a dark new power. After the fifth corruption advance the character is lost to the MC.
+- Each playbook has a corruption trigger; some moves (let it out, escapes, refusing Debts) also mark corruption. Five marks give a **corruption advance**: a dark new power. After the fifth corruption advance, the next one retires the character: it is lost to the MC.
 - Mark a Circle whenever a Circle or city move, a Debt or lending a hand involves it. With all four marked, clear them and take an advance. After five advances, expert advances open.
 
 ## Wizards
