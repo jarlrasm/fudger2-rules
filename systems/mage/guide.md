@@ -20,7 +20,7 @@ Roll **Arete**. The effect needs dots in the right **Spheres** (Correspondence, 
 - The successes decide how strong, how long and how far the effect goes. A botch on vulgar magick brings a Paradox backlash.
 
 ## Combat
-- **Initiative**: Dexterity + Wits + 1d10, highest first.
+- **Initiative**: Dexterity + Wits, less wound penalties, + 1d10, highest first.
 - **Attacks**: Dexterity + Brawl, Melee or Firearms (difficulty 6, or the weapon's; the prompt starts at the weapon's).
 - **Damage**: roll the weapon's damage dice (Strength + bonus in melee), difficulty 6; each success is a health level. The target soaks with Stamina (bashing, and lethal with the right magick).
 - **Health**: seven levels from Bruised to Incapacitated. Damage is bashing, lethal or aggravated.
