@@ -21,7 +21,7 @@ Players and NPCs alternate: a player acts first, then the initiative passes. Spe
 In a session, the gamemaster can let the target oppose a melee attack with its **Target** task roll (set it to Daring + Security first), which the attack must beat. Damage is the fixed amount, and applying it adds it, less Protection, to Stress; five or more, or more than the Stress left, ticks **Injured**.
 
 ## Starships
-Make a Spaceships entity for the crew's ship. Ship tasks use a **system** (Comms, Computers, Engines, Sensors, Structure, Weapons) plus a department; a ship weapon's attack is Weapons plus Security, and its damage is fixed. Shield damage drops Shields; damage past them, or a single hit of 5 or more, causes a **breach**. More breaches than Scale destroy the ship.
+Make a Spaceships entity for the crew's ship. Ship tasks use a **system** (Comms, Computers, Engines, Sensors, Structure, Weapons) plus a department; a ship weapon's attack is Weapons plus Security, and its damage is fixed. Shield damage drops Shields; damage past them, or a single hit of 5 or more, causes a **breach**. More breaches than Scale destroy the ship. Damage applied to a ship takes its Resistance off first, then comes off Shields and adds a breach when it should.
 
 ## Style
 Starfleet explores and solves problems. Make the hard choices moral ones, and reward clever science as much as phaser fire.
