@@ -102,11 +102,27 @@ def art_for(name, library):
     return next((art for art, rule in ROLES if rule.search(lowered)), None)
 
 
+DRAGON_COLOURS = words(r'red|blue|green|black|white|brass|bronze|copper|gold|silver')
+
+
+def token_key(entry):
+    art = os.path.basename(entry['token']['default']['url'])[:-len('.svg')]
+    if not entry['token'].get('colors'):
+        return art
+    return art + ':' + entry.get('name', '').split(' ')[0].lower()
+
+
 def tokens_by_art(assets_path):
     assets = json.load(open(assets_path, encoding='utf-8'))
     entries = assets['assets'] if isinstance(assets, dict) else assets
-    return {os.path.basename(entry['token']['default']['url'])[:-len('.svg')]: entry['token']
-            for entry in entries if entry.get('kind') == 'token' and default_token(entry.get('token'))}
+    return {token_key(entry): entry['token'] for entry in entries if entry.get('kind') == 'token' and default_token(entry.get('token'))}
+
+
+def token_for(art, name, tokens):
+    if art is None:
+        return None
+    colour = DRAGON_COLOURS.search(name.lower()) if art == 'dragon' else None
+    return tokens.get(art + ':' + colour.group(0)) or tokens.get(art) if colour else tokens.get(art)
 
 
 def default_token(token):
@@ -120,7 +136,7 @@ def with_token(entity, library, tokens):
     if current is not None and not default_token(current):
         return entity
     art = art_for(entity.get('name', ''), library)
-    token = tokens.get(art) if art else None
+    token = token_for(art, entity.get('name', ''), tokens)
     if token is None:
         return {key: value for key, value in entity.items() if key != 'token'}
     return {**entity, 'token': token}

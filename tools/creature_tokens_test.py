@@ -8,6 +8,9 @@ def token(art):
 
 
 TOKENS = {art: token(art) for art in ['goblin', 'wolf', 'skeleton', 'dragon', 'giant', 'giant-spider', 'orc', 'guard', 'slime']}
+BLUE = {**token('dragon'), 'colors': {'scales': '#2c4a7a'}}
+GOLD = {**token('dragon'), 'colors': {'scales': '#c9a23a'}}
+COLOURED = {**TOKENS, 'dragon:blue': BLUE, 'dragon:gold': GOLD}
 
 
 class Art(unittest.TestCase):
@@ -32,6 +35,19 @@ class Art(unittest.TestCase):
 class Tokens(unittest.TestCase):
     def test_a_creature_gets_the_token(self):
         self.assertEqual(with_token({'type': 'Creature', 'name': 'Goblin'}, 'x.json', TOKENS)['token'], TOKENS['goblin'])
+
+    def test_a_dragon_gets_the_colours_of_its_kind(self):
+        given = {name: with_token({'type': 'Creature', 'name': name}, 'x.json', COLOURED)['token']
+                 for name in ['Adult Blue Dragon', 'Gold Dragon Wyrmling', 'Ancient Purple Dragon', 'Dragon, Gold (Young)']}
+        self.assertEqual(given, {'Adult Blue Dragon': BLUE, 'Gold Dragon Wyrmling': GOLD, 'Ancient Purple Dragon': TOKENS['dragon'], 'Dragon, Gold (Young)': GOLD})
+
+    def test_a_coloured_dragon_token_is_replaced_by_the_right_colour(self):
+        creature = {'type': 'Creature', 'name': 'Young Blue Dragon', 'token': GOLD}
+        self.assertEqual(with_token(creature, 'x.json', COLOURED)['token'], BLUE)
+
+    def test_the_red_dragon_has_no_colours_and_is_the_plain_dragon(self):
+        from creature_tokens import token_key
+        self.assertEqual([token_key({'name': 'Red dragon', 'token': token('dragon')}), token_key({'name': 'Blue dragon', 'token': BLUE})], ['dragon', 'dragon:blue'])
 
     def test_other_items_are_left_alone(self):
         item = {'type': 'Weapons', 'name': 'Goblin Spear'}
