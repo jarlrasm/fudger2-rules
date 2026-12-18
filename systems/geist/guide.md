@@ -42,4 +42,8 @@ The players are Sin-Eaters, the Bound: people who died, met a geist (a ghost gro
 ## Willpower and Beats
 
 - Willpower max is Resolve + Composure. A small act of Root or Bloom restores 1 once a scene; a grand, risky one all of it once a story.
-- Beats come from Conditions resolved (including those your Haunts put on others), Aspirations and dramatic failures; five make an Experience.
+- Beats come from Conditions resolved (including those your Haunts put on others), Aspirations and dramatic failures; five make an Experience. Experiences under Advantages are the unspent pool.
+
+## Wizards
+- **Create character** follows the book: concept, Root and Bloom; attributes 5/4/3; skills 11/7/4; three Specialties; Burden; krewe and archetype; 3 Haunt dots; the geist; two innate Keys; 10 Merit dots, where Ceremonies count but Medium, Tolerance for Biology, the four Ceremonies every Sin-Eater knows and a krewe's first Mystery Cult Initiation dot are free; the Burden Touchstone; Synergy 1.
+- **Spend experience** shows while there is an Experience to spend and buys one thing a run: attribute 4, skill 2, Specialty 1, Merit or Ceremony 1 a dot, or a Haunt dot (3 for an affinity Haunt, 4 for another). Synergy above 5 raises the attribute and skill cap.
