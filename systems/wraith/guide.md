@@ -3,6 +3,11 @@
 ## The game
 The players are wraiths: the restless dead, held in the Shadowlands by their Passions and Fetters, the feelings and things that tie them to the living world (the Skinlands). The Shroud separates the two worlds. Below lies the Tempest and, beyond it, Oblivion, the hungry nothing that wants every soul. The dead live under the Hierarchy of Stygia, the Heretics who seek Transcendence, or the Renegades. Every wraith carries a Shadow, the voice of its own worst self, played by another player (its Shadowguide). Themes: loss, memory, unfinished business and the fight against despair.
 
+## Making a wraith
+The **Create wraith** wizard follows the book: concept (Life, Death, Regret, Nature, Demeanor, faction, guild), attributes 7/5/3 over one dot each, abilities 13/9/5 (none above 3), 7 Background dots, 5 Arcanoi dots, 10 dots of Passions and 10 of Fetters (none above 5). Willpower starts at 5, Pathos at 5 plus Memoriam, Corpus at 10. Then 15 freebie points: attribute 5, ability 2, Arcanos 5, Background 1, Passion 2, Fetter 1, Willpower 1, 2 Pathos for 1. Last comes the Shadow: permanent Angst is rolled with the Willpower dice at difficulty 6, then the Shadowguide sets its Archetype, Dark Passions (none above the highest Passion) and Thorns.
+
+**Spend experience** shows above the sheet while unspent experience (Total minus Spent) buys something: attribute current x4, ability x2 (new 3), Arcanos x3 (new 7), Passion x3 (new 3), Fetter x3 (new: rating x3), Willpower current. Backgrounds grow through the story.
+
 ## Rolls
 Roll **attribute + ability** d10s against a **difficulty** (usually 6; 3 is easy, 9 very hard, never above 10). Each die at or above the difficulty is a success; each **1** cancels one. No successes with a 1 showing is a **botch**. One success is marginal, three complete, five or more phenomenal. The prompt asks for dice added or taken off and the difficulty.
 - **Willpower**: spend a point before the roll for one automatic success that 1s can't cancel (hold Shift, then lower the pool).
