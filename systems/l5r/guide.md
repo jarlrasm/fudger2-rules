@@ -7,7 +7,7 @@ Faces: **S** success, **E** explosive success (counts as a success and rolls ano
 
 - Meet the **TN** in successes to succeed (1 easy, 2 average, 3 hard, 4 very hard, 5+ extreme). Extra successes are **bonus successes**.
 - **Opportunities** buy extra effects, even on a failure.
-- Each kept **strife** adds 1 strife. When strife exceeds **composure**, the character is **compromised** (they can't keep dice with strife). They may **unmask**: show their true feelings and reset their strife to 0 (the Unmasked button).
+- Each kept **strife** adds 1 strife. When strife exceeds **composure**, the character is **compromised** (they can't keep dice with strife, and the sheet's rolls leave those dice out). They may **unmask**: show their true feelings and reset their strife to 0 (the Unmasked button).
 
 ## Conflict
 Initiative is a check (usually Tactics or Meditation, keeping successes) added to **Focus**, or to **Vigilance** when caught unprepared. Each round a character takes a stance (the ring) and one action.
@@ -15,7 +15,7 @@ Initiative is a check (usually Tactics or Meditation, keeping successes) added t
 - **Strikes** use the weapon's Martial Arts skill against TN 2 (or more). Damage is the weapon's damage plus bonus successes minus the target's physical resistance, taken as **fatigue**. Spending opportunities or a critical strike uses the weapon's **deadliness** for a critical strike severity roll.
 - When fatigue exceeds **endurance** the character is **incapacitated**.
 - Conditions (Afflicted, Bleeding, Dazed, Disoriented, Exhausted, Immobilized, Prone, Unconscious) are tracked on the sheet.
-- In a session, a strike that reaches its TN carries the weapon's damage in the roll, so the damage to apply is ready: the weapon's damage plus bonus successes; the gamemaster takes the target's physical resistance off before it is added to Fatigue. Critical strikes and conditions stay by hand.
+- In a session, a strike that reaches its TN carries the weapon's damage in the roll, so the damage to apply is ready: the weapon's damage plus bonus successes; Fudger takes the target's Resistance (under Status: its armor's physical resistance) off before adding it to Fatigue. Critical strikes and conditions stay by hand.
 
 ## Honor, Glory and Status
 Honor (personal integrity by bushidō), Glory (reputation) and Status (social standing) run 0–100. They go up and down with deeds and are tested in social checks.

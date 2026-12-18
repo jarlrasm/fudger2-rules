@@ -18,7 +18,7 @@ Investigators in 1920s Arkham, Massachusetts, dig into cults, monsters and the A
 - **Edge** on the sheet: Advantage adds a die and drops the lowest after rolling; Disadvantage adds a die and drops the highest; Both does both. Spending 1 insight gives advantage; aiding gives advantage too.
 - **Die modifier** is added to every die, for injuries such as Concussed (-1) or Severely injured (-2).
 - **Reroll a die** on a result rerolls the lowest failing die, for knacks and gear that allow a reroll. A horror die showing 1 can't be rerolled.
-- Reactions (**Dodge** against ranged attacks with Agility, **Block** against melee with Melee Combat, **Resist** against magic with Resolve) roll a single die. A successful reaction stops all damage and effects of the attack.
+- Reactions (**Dodge** against ranged attacks with Agility, **Block** against melee with Melee Combat, **Resist** against magic with Resolve) roll a single die; Resist is rolled from the sheet when a spell targets the character, since automatic combat offers only Dodge and Block. A successful reaction stops all damage and effects of the attack.
 
 ## Horror and trauma
 

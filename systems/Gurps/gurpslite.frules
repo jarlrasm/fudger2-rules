@@ -124,7 +124,19 @@ shieldBonus(char) =
 
 defenseBonus(char) = combatReflexes (char) + shieldBonus (char)
 
-dodge(char) = speedQuarters (char) / 4 + 3 - encumbranceOf (char) + defenseBonus (char)
+lowOnPoints(char) =
+    char.'Secondary characteristics'.HP.Current * 3 < char.'Secondary characteristics'.HP.Max
+    or char.'Secondary characteristics'.'Fatigue Points'.Current * 3 < char.'Secondary characteristics'.'Fatigue Points'.Max
+
+halvedWhen(value, low) = if low then (value + 1) / 2 else value
+
+dodge(char) = halvedWhen (speedQuarters (char) / 4 + 3 - encumbranceOf (char) + defenseBonus (char), lowOnPoints (char))
+
+'Below a third of HP or FP halves Dodge and Move' = test
+{
+    given = { 'Secondary characteristics' = { HP = { Current = 3 } } }
+    holds = lowOnPoints (characterTable) and characterTable.'Active defenses'.Dodge == 4 and characterTable.Encumbrance.Move == 3 and halvedWhen (7, true) == 4 and halvedWhen (8, false) == 8
+}
 
 block(char) = 3 + weaponLevel ("Shield") / 2 + defenseBonus (char)
 
@@ -216,7 +228,14 @@ modeAdds(mode) =
 modeText(mode) = diceText (modeDiceCount (mode), modeAdds (mode)) + modeRest (mode)
 
 typedDamage(count, kind) =
-    ([dice { number = count  sides = 6 }], ((baseline, throws)->{ Text = toString (baseline + sum (first (throws).rolls)) + kind  Value = baseline + sum (first (throws).rolls) }))
+    ([dice { number = count  sides = 6 }], ((baseline, throws)->{ Text = toString (leastDamage (baseline + sum (first (throws).rolls), kind)) + kind  Value = leastDamage (baseline + sum (first (throws).rolls), kind) }))
+
+leastDamage(total, kind) = max (if contains (kind, "cr") then 0 else 1, total)
+
+'Damage after adds is at least 1 or 0 for crushing' = test
+{
+    holds = leastDamage (0 - 2, " imp") == 1 and leastDamage (0 - 2, " cr") == 0 and leastDamage (5, " cut") == 5
+}
 
 woundingHalves(text) =
     if contains (text, "pi++") then 4
@@ -247,9 +266,15 @@ librarySkillsFor(text) = filter ((x)->isCandidate (x.name, text), library.Skills
 
 defaultFromSkill(stats) = fromAttribute (stats.Attribute) - defaultPenalty (stats.Difficulty)
 
+unarmedSkill(text) = contains (text, "Brawling") or contains (text, "Boxing") or contains (text, "Karate")
+
+defaultingSkillsFor(text) = filter ((x)->valueOr (x.data.skillStats.Stats, "Defaults", "") != "None", librarySkillsFor (text))
+
 defaultWeaponLevel(text) =
-    if count (librarySkillsFor (text)) > 0 then
-        defaultFromSkill (first (librarySkillsFor (text)).data.skillStats.Stats)
+    if unarmedSkill (text) then
+        fromAttribute ("DX")
+    else if count (defaultingSkillsFor (text)) > 0 then
+        defaultFromSkill (first (defaultingSkillsFor (text)).data.skillStats.Stats)
     else
         fromAttribute ("DX") - 5
 
@@ -304,10 +329,29 @@ attack(name, level, mode, parry, reach, kind, distance) = custom
 
 flatten(lists) = fold ([], (acc, x)->concat (acc, x), lists)
 
+modeName(name, modes, mode) = if count (modes) > 1 then name + " (" + mode + ")" else name
+
+'Creatures parry with their Parry score' = test
+{
+    sheet = "creatures"
+    given = { 'Secondary characteristics' = { Parry = "9" } }
+    holds = creatureTable.'Secondary characteristics'.'Parry roll' == 9
+}
+
+'An unarmed attack defaults to DX' = test
+{
+    holds = weaponLevel ("Boxing, Brawling or Karate") == fromAttribute ("DX") and not (unarmedSkill ("Broadsword"))
+}
+
+'Each damage mode of a weapon is its own attack' = test
+{
+    holds = modeName ("Broadsword", ["sw+1 cut", "thr+1 cr"], "thr+1 cr") == "Broadsword (thr+1 cr)" and modeName ("Punch", ["thr-1 cr"], "thr-1 cr") == "Punch"
+}
+
 meleeAttacks(weapon) =
     map (
         (mode)->attack (
-            weapon.Name,
+            modeName (weapon.Name, split (" / ", weapon.data.meleeWeaponStats.Stats.Damage), mode),
             weaponLevel (weapon.data.meleeWeaponStats.Stats.Skill),
             mode,
             "Parry: " + parryFor (weaponLevel (weapon.data.meleeWeaponStats.Stats.Skill), weapon.data.meleeWeaponStats.Stats.Parry, defenseBonus (characterTable)),
@@ -319,7 +363,7 @@ meleeAttacks(weapon) =
 rangedAttacks(weapon) =
     map (
         (mode)->attack (
-            weapon.Name,
+            modeName (weapon.Name, split (" / ", weapon.data.rangedWeaponStats.Stats.Damage), mode),
             weaponLevel (weapon.data.rangedWeaponStats.Stats.Skill),
             mode,
             "",
@@ -475,7 +519,7 @@ characterTable = ruleset
         description = "How much weight you carry and how it slows you."
         'Carried weight' = poundsText (carriedWeight (characterTable))
         Level = item (encumbranceOf (characterTable), encumbranceNames)
-        Move = encumberedMove (basicMove (characterTable), encumbranceOf (characterTable))
+        Move = halvedWhen (encumberedMove (basicMove (characterTable), encumbranceOf (characterTable)), lowOnPoints (characterTable))
     }
     'Active defenses' = table
     {
@@ -670,7 +714,8 @@ creatureTable = ruleset
         'Basic speed' = integer { description = "Basic speed, which sets turn order." default = 500  step = 25  render = hundredthsText ('Basic speed') }
         'Basic move' = integer { description = "Yards moved per second." default = 5 }
         Dodge = integer { description = "Roll 3d6 at or under this to dodge." default = 8  valuedice = gurpsAsked  defend = true }
-        Parry = string {}
+        Parry = string { default = "" }
+        'Parry roll' = integer { value = numberIn (Parry)  valuedice = gurpsAsked  visible = none  editable = none  defend = kind != "ranged" and numberIn (Parry) > 0 }
         DR = integer { description = "Damage resistance from armour or tough hide." default = 0 }
         SM = integer { description = "Size modifier. Bigger creatures are easier to hit." default = 0  render = signedText (SM) }
         Weight = string {}
