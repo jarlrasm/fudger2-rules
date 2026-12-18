@@ -20,7 +20,7 @@ The players are the Begotten: people whose souls were devoured by a Horror, a li
 ## Lair and Satiety
 
 - Lair (1 to 10, start 1) is the Beast's power: trait maximum, Supernatural Tolerance (added when resisting other monsters' powers), the number of Lair Traits, and how fast Satiety is digested. Lair Traits are Conditions or Tilts the Lair imposes on visitors; the Beast can push them into the real world, more easily where the place already resembles the Lair. Chambers are dream reflections of places of great fear; the Heart is the centre, and if it collapses the Beast dies.
-- Satiety (0 to 10, start 7) is how well fed the Horror is. Feeding by the Hunger raises it (the Feed button, more for a feast); time drains it (Digest). Satiety 3 or less gives Atavisms their Low Satiety effect; 7 or more gives Nightmares their High Satiety effect. Any power's expenditure effect costs 1 Satiety (Spend Satiety). At 0 the Beast takes starvation damage, can't use Nightmares, and the Horror roams the Dream giving people nightmares, which draws Heroes. At 10 the Horror slumbers and its powers go dull until roused.
+- Satiety (0 to 10, start 5) is how well fed the Horror is. Feeding by the Hunger raises it (the Feed button, more for a feast); time drains it (Digest). Satiety 3 or less gives Atavisms their Low Satiety effect; 7 or more gives Nightmares their High Satiety effect. Any power's expenditure effect costs 1 Satiety (Spend Satiety). At 0 the Beast takes starvation damage, can't use Nightmares, and the Horror roams the Dream giving people nightmares, which draws Heroes. At 10 the Horror slumbers and its powers go dull until roused.
 - In the Lair, 1 Satiety heals two bashing or one lethal damage (heal buttons). Aggravated damage heals normally.
 
 ## Atavisms and Nightmares
@@ -38,3 +38,8 @@ The players are the Begotten: people whose souls were devoured by a Horror, a li
 
 - Willpower max is Resolve + Composure. Spend 1 for +3 dice or +2 Defense.
 - Beats come from Conditions resolved, Aspirations and dramatic failures; five make an Experience.
+
+## Wizards
+
+- **Create character** follows the book: concept and Aspirations, attributes 5/4/3, skills 11/7/4, three Specialties, Family, Hunger, Legend and Life, two Atavisms (at least one of the Family), two Nightmares, Lair 1 and 10 Merit dots (an extra Lair dot costs 5 of them), the Horror and Lair, then Satiety 5 and no Experiences.
+- **Spend experience** shows above the sheet while Experiences (the unspent pool) is 1 or more. It buys one thing a run: attribute dot 4 (up to Lair, at least 5), skill dot 2, Specialty 1, Merit 1 a dot, Atavism 3 from the Family or 4 from outside, Nightmare 3, Lair dot 5.
