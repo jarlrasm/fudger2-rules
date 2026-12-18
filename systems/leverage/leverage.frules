@@ -1,0 +1,595 @@
+#include "/systems/common.frules"
+#include "/systems/cortex/core.frules"
+
+levIndexes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+levDieKeys = ["d4", "d6", "d8", "d10", "d12"]
+
+levComplicationKeys = ["None", "d4", "d6", "d8", "d10", "d12", "Out"]
+
+levKept (codes, extra) = filter ((n)->n < count (codes) and n < 2 + extra, levIndexes)
+
+levTotal (codes, extra) = sum (map ((n)->valueOfCode (item (n, codes)), levKept (codes, extra)))
+
+levBotchDie (ones) = "d" + toString (min (12, 4 + 2 * max (1, ones)))
+
+levVerdict (codes, extra, stakes, given) =
+    if count (codes) == 0 then "Botch"
+    else if not (given) then ""
+    else if levTotal (codes, extra) >= stakes + 5 then "Extraordinary success"
+    else if levTotal (codes, extra) > stakes then "Success"
+    else "Failure"
+
+levOnes (ones, side) =
+    if ones <= 0 then ""
+    else if side == "fixer" then ", " + pluralOf (ones, "opportunity", "opportunities") + " for the crew"
+    else ", " + pluralOf (ones, "complication", "complications") + " (the Fixer pays a plot point for each)"
+
+levText (codes, ones, extra, stakes, given, side) =
+    if count (codes) == 0 then "Botch, every die came up 1" + (if side == "fixer" then ": a big opportunity for the crew" else ": a " + levBotchDie (ones) + " complication")
+    else "Total {levTotal (codes, extra)}"
+        + (if extra > 0 then " with " + pluralOf (extra, "plot point", "plot points") else "")
+        + (if given then " vs {stakes}: " + toLower (levVerdict (codes, extra, stakes, given)) + (if levVerdict (codes, extra, stakes, given) == "Extraordinary success" then ", the other side is taken out" else "") else "")
+        + levOnes (ones, side)
+
+levCanSpend (codes, extra, points) = points > extra and count (codes) > 2 + extra
+
+levSpendPoints (points, extra) = changes { (root.Crewmember.'Plot points') = max (0, points - extra - 1) }
+
+levResult (codes, ones, extra, stakes, given, points, side) =
+{
+    Text = levText (codes, ones, extra, stakes, given, side)
+    Value = levTotal (codes, extra)
+    Outcome = levVerdict (codes, extra, stakes, given)
+    Push = if levCanSpend (codes, extra, points) then levSpend (codes, ones, extra, points, side) else 0
+    PushLabel = "Spend a plot point: add another die to the total"
+    PushSets = if levCanSpend (codes, extra, points) then levSpendPoints (points, extra) else []
+}
+
+levSpend (codes, ones, extra, points, side) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->levResult (codes, ones, extra + 1, asked, answered, points, side)))
+
+levGroup (n, dieSides, what, colour) = dice { number = max (0, n)  sides = max (4, dieSides)  label = what  color = colour }
+
+levOne (dieSides) = if dieSides > 0 then 1 else 0
+
+levDice (attr, role, dist, spec, asset, comp) = [
+    levGroup (levOne (attr), attr, "Attribute", "orange"),
+    levGroup (levOne (role), role, "Role", "blue"),
+    levGroup (levOne (dist), dist, "Distinction", "purple"),
+    levGroup (levOne (spec), spec, "Specialty", "yellow"),
+    levGroup (levOne (asset), asset, "Asset", "green"),
+    levGroup (levOne (comp), comp, "Their complication", "red")
+]
+
+levPool (pool, points, side) = (pool, ((baseline, throws)->levResult (codesOf (throws), hitches (throws), 0, asked, answered, points, side)))
+
+levAsk (pool, points, side) = ask ("Stakes", levPool (pool, points, side))
+
+levAttrSides (char) =
+    switch char.'Dice pool'.Attribute
+        case "Alertness" then sidesOf (char.Attributes.Alertness.Die)
+        case "Intelligence" then sidesOf (char.Attributes.Intelligence.Die)
+        case "Strength" then sidesOf (char.Attributes.Strength.Die)
+        case "Vitality" then sidesOf (char.Attributes.Vitality.Die)
+        case "Willpower" then sidesOf (char.Attributes.Willpower.Die)
+        else sidesOf (char.Attributes.Agility.Die)
+
+levRoleSides (char) =
+    switch char.'Dice pool'.Role
+        case "Hacker" then sidesOf (char.Roles.Hacker.Die)
+        case "Hitter" then sidesOf (char.Roles.Hitter.Die)
+        case "Mastermind" then sidesOf (char.Roles.Mastermind.Die)
+        case "Thief" then sidesOf (char.Roles.Thief.Die)
+        else sidesOf (char.Roles.Grifter.Die)
+
+levCrewDice (char, attrSides, roleSides, specSides) =
+    levDice (attrSides, roleSides, optionalSides (char.'Dice pool'.Distinction), specSides, optionalSides (char.'Dice pool'.Asset), optionalSides (char.'Dice pool'.'Their complication'))
+
+levRoll (char, attrSides, roleSides, specSides) = levAsk (levCrewDice (char, attrSides, roleSides, specSides), char.Crewmember.'Plot points', "crew")
+
+levOut (hurt, rattled, exposed, trouble) =
+    if hurt == "Out" or rattled == "Out" or exposed == "Out" or trouble == "Out" then "Taken out" else ""
+
+levWorst (hurt, rattled, exposed, trouble) =
+    if hurt == "None" and rattled == "None" and exposed == "None" and trouble == "None" then ""
+    else if levOut (hurt, rattled, exposed, trouble) != "" then ""
+    else "Complicated"
+
+levHit (current, amount) = changes { (root.Complications.Hurt.Die) = stressAfter (current, amount) }
+
+levClear = changes
+{
+    (root.Complications.Hurt.Die) = "None"
+    (root.Complications.Rattled.Die) = "None"
+    (root.Complications.Exposed.Die) = "None"
+    (root.Complications.Trouble.Die) = "None"
+}
+
+levNewJob = combine (changes { (root.Crewmember.'Plot points') = 1 }, levClear)
+
+levVersus (attack, defence) = "{attack.Value} against {defence.Value}"
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Botch" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text + ", unopposed: a d6 Hurt complication"  Degree = 6 }
+    else if attack.Value >= defence.Value + 5 then { Outcome = "Critical hit"  Text = levVersus (attack, defence) + ": extraordinary success, the target is taken out"  Degree = 13 }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = levVersus (attack, defence) + ": the stakes are raised, a d6 Hurt complication"  Degree = 6 }
+    else { Outcome = "Defended"  Text = levVersus (attack, defence) + ": the defence holds, ties go to the defender"  Degree = 0 }
+
+levUse = string { description = "Whether this is an attack on the battlemap: melee, ranged or neither."  default = "Other"  keys = ["Other", "Melee", "Ranged"] }
+
+levAction (use) = switch use case "Melee" then "melee" case "Ranged" then "ranged" else ""
+
+levCrew = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Crewmember, 'Dice pool', Attributes, Roles, Complications]
+        kind = Crewmember.Concept
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = levHit (Complications.Hurt.Die, amount)
+    }
+
+    Crewmember = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Concept = string { description = "Primary and secondary role in a few words, such as Grifter Thief or Hitter Mastermind." }
+        Alias = string { description = "The name the crewmember works under." }
+        'Plot points' = integer { description = "One at the start of each job. Spend one to add another die to the total, use a talent, make a scene asset or start a flashback. Every 1 you roll can earn one."  default = 1  minvalue = 0  editable = live }
+        'Earn a plot point' = button { description = "The Fixer pays a plot point, for a complication or a d4 distinction."  editable = live  onClick = changes { (root.Crewmember.'Plot points') = Crewmember.'Plot points' + 1 } }
+        'Clear complications' = button { description = "When the crewmember deals with their complications or the scene leaves them behind."  editable = live  onClick = levClear }
+        'New job' = button { description = "A new job: plot points back to one and complications cleared."  editable = live  onClick = levNewJob }
+        Out = string { value = levOut (Complications.Hurt.Die, Complications.Rattled.Die, Complications.Exposed.Die, Complications.Trouble.Die)  visible = none  indicator = "#d64545" }
+        Complicated = string { value = levWorst (Complications.Hurt.Die, Complications.Rattled.Die, Complications.Exposed.Die, Complications.Trouble.Die)  visible = none  indicator = "#e8913a" }
+    }
+
+    'Dice pool' = table
+    {
+        description = "The dice that join the next roll. Roll an attribute to add the role picked here, or a role to add the attribute."
+        tableLayout = layout { columns = 3  size = wide }
+        Attribute = selector { description = "The attribute for a role or specialty roll." options = ["Agility", "Alertness", "Intelligence", "Strength", "Vitality", "Willpower"]  labels = ["Agi", "Ale", "Int", "Str", "Vit", "Wil"]  colors = ["", "", "", "", "", ""]  default = "Agility"  editable = live  save = nosave }
+        Role = selector { description = "The role for an attribute or specialty roll." options = ["Grifter", "Hacker", "Hitter", "Mastermind", "Thief"]  labels = ["Gri", "Hac", "Hit", "Mas", "Thi"]  colors = ["", "", "", "", ""]  default = "Grifter"  editable = live  save = nosave }
+        Distinction = selector { description = "A distinction that fits: d8 when it helps, d4 when it gets in the way and earns a plot point." options = ["None", "d8", "d4"]  labels = ["None", "d8", "d4"]  colors = ["", "purple", "red"]  default = "None"  editable = live  save = nosave }
+        Specialty = selector { description = "A specialty die for an attribute or role roll." options = ["None", "d6", "d8", "d10"]  labels = ["None", "d6", "d8", "d10"]  colors = ["", "yellow", "yellow", "yellow"]  default = "None"  editable = live  save = nosave }
+        Asset = selector { description = "An asset that helps: a signature asset, or one bought with plot points." options = ["None", "d6", "d8", "d10", "d12"]  labels = ["None", "d6", "d8", "d10", "d12"]  colors = ["", "green", "green", "green", "green"]  default = "None"  editable = live  save = nosave }
+        'Their complication' = selector { description = "A complication on the other side that the crewmember can use against them." options = ["None", "d6", "d8", "d10", "d12"]  labels = ["None", "d6", "d8", "d10", "d12"]  colors = ["", "red", "red", "red", "red"]  default = "None"  editable = live  save = nosave }
+    }
+
+    Attributes = keyvalues
+    {
+        description = "Six raw abilities, each a die. All start at d8; stepping one up steps another down."
+        defend = true
+        singular = "Attribute"
+        keys = ["Agility", "Alertness", "Intelligence", "Strength", "Vitality", "Willpower"]
+        descriptions = { Agility = "Speed, balance and fine control."  Alertness = "Noticing things and reacting fast."  Intelligence = "Knowledge, reasoning and memory."  Strength = "Muscle, lifting and hitting hard."  Vitality = "Stamina, health and taking punishment."  Willpower = "Nerve, focus and resisting pressure." }
+        tableLayout = layout { columns = 1 }
+        valueType = custom
+        {
+            Die = string { description = "The attribute die."  default = "d8"  keys = levDieKeys }
+            Roll = integer { value = sidesOf (Die)  valuedice = levRoll (levCrew, sidesOf (Die), levRoleSides (levCrew), optionalSides (levCrew.'Dice pool'.Specialty))  editable = none  render = "Roll" }
+        }
+    }
+
+    Roles = keyvalues
+    {
+        description = "The five jobs of a crew. At the start: primary d10, secondary d8, one d6 and two d4."
+        singular = "Role"
+        keys = ["Grifter", "Hacker", "Hitter", "Mastermind", "Thief"]
+        descriptions = { Grifter = "Lies, disguises and working the mark."  Hacker = "Computers, phones, cameras and electronics."  Hitter = "Fighting, guarding and getting the crew out."  Mastermind = "Plans, reading people and seeing the whole board."  Thief = "Locks, safes, alarms and lifting things." }
+        tableLayout = layout { columns = 1 }
+        valueType = custom
+        {
+            Die = string { description = "The role die."  default = "d4"  keys = levDieKeys }
+            Roll = integer { value = sidesOf (Die)  valuedice = levRoll (levCrew, levAttrSides (levCrew), sidesOf (Die), optionalSides (levCrew.'Dice pool'.Specialty))  editable = none  render = "Roll"  action = if Key == "Hitter" then "melee" else ""  reach = 2 }
+        }
+    }
+
+    Distinctions = list
+    {
+        description = "Three short phrases that sum the crewmember up: d8 when they help, d4 and a plot point when they hinder."
+        singular = "Distinction"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Notes = string {}
+        }
+    }
+
+    Specialties = list
+    {
+        description = "Fields of expertise tied to a role, each a d6 that can be stepped up. Rolled with the attribute and role picked above."
+        singular = "Specialty"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Role = string { description = "The role the specialty belongs to."  default = "Grifter"  keys = ["Grifter", "Hacker", "Hitter", "Mastermind", "Thief"] }
+            Die = string { description = "d6 at first; advancement can step it up."  default = "d6"  keys = ["d6", "d8", "d10"] }
+            Use = levUse {}
+            Roll = integer { value = sidesOf (Die)  valuedice = levRoll (levCrew, levAttrSides (levCrew), levRoleSides (levCrew), sidesOf (Die))  editable = none  render = "Roll"  action = levAction (Use)  reach = 2 }
+        }
+    }
+
+    Talents = list
+    {
+        description = "Tricks that bend the rules, mostly for a plot point."
+        singular = "Talent"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Role = string { default = "Grifter"  keys = ["Grifter", "Hacker", "Hitter", "Mastermind", "Thief", "Any"] }
+            Effect = string { multiline = true }
+        }
+    }
+
+    'Library talents' = list
+    {
+        description = "Talents from the campaign's libraries."
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Complications = keyvalues
+    {
+        description = "Trouble that adds its die to rolls against the crewmember. Past d12 the crewmember is taken out of the scene."
+        singular = "Complication"
+        keys = ["Hurt", "Rattled", "Exposed", "Trouble"]
+        descriptions = { Hurt = "Injury and pain."  Rattled = "Shaken nerves, fear or anger."  Exposed = "A blown cover, a face on camera, heat from the law."  Trouble = "Any other problem: a lost tool, a suspicious guard." }
+        tableLayout = layout { columns = 1 }
+        valueType = custom
+        {
+            What = string { description = "What the complication is, such as Bruised Ribs or Cover Blown." }
+            Die = string { description = "Starts at d6; each new 1 or hit steps it up."  default = "None"  keys = levComplicationKeys  editable = live }
+        }
+    }
+
+    Assets = list
+    {
+        description = "Signature assets stay with the crewmember; others last a scene (one plot point) or a job (two)."
+        singular = "Asset"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = string { default = "d6"  keys = levDieKeys }
+            Lasts = string { default = "Scene"  keys = ["Scene", "Job", "Signature"] }
+        }
+    }
+
+    Jobs = list
+    {
+        description = "Every job the crewmember has finished. Cross one off to step up a die, buy a specialty or talent; call back to one for a d8 asset."
+        singular = "Job"
+        editable = character
+        valueType = custom
+        {
+            Title = string { description = "The job, named like a TV episode: The Bank Shot Job." }
+            Spent = bool { description = "Crossed off for an advance."  default = false }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Background = string { multiline = true  description = "Who they were before the crew, and what they owe." }
+    }
+}
+
+'A fresh crewmember has one plot point and no complications' = test { holds = levCrew.Crewmember.'Plot points' == 1 and levCrew.Crewmember.Out == "" and levCrew.Crewmember.Complicated == "" }
+'A complication past d12 takes the crewmember out' = test
+{
+    given = { Complications = { Rattled = { Die = "Out" } } }
+    holds = levCrew.Crewmember.Out == "Taken out" and levCrew.Crewmember.Complicated == ""
+}
+'A complication shows on the token' = test
+{
+    given = { Complications = { Exposed = { Die = "d6" } } }
+    holds = levCrew.Crewmember.Complicated == "Complicated"
+}
+'A hit gives a d6 Hurt complication' = test { holds = (after (levHit (levCrew.Complications.Hurt.Die, 6))).Complications.Hurt.Die == "d6" }
+'Another hit steps Hurt up' = test
+{
+    given = { Complications = { Hurt = { Die = "d8" } } }
+    holds = (after (levHit (levCrew.Complications.Hurt.Die, 6))).Complications.Hurt.Die == "d10"
+}
+'An extraordinary hit takes the crewmember out' = test { holds = (after (levHit (levCrew.Complications.Hurt.Die, 13))).Complications.Hurt.Die == "Out" }
+'Hurt past d12 is out' = test
+{
+    given = { Complications = { Hurt = { Die = "d12" } } }
+    holds = (after (levHit (levCrew.Complications.Hurt.Die, 6))).Complications.Hurt.Die == "Out"
+}
+'A new job sets plot points to one and clears complications' = test
+{
+    given = { Crewmember = { 'Plot points' = 4 }  Complications = { Hurt = { Die = "d10" }  Trouble = { Die = "Out" } } }
+    holds = (after (levNewJob)).Crewmember.'Plot points' == 1 and (after (levNewJob)).Complications.Hurt.Die == "None" and (after (levNewJob)).Complications.Trouble.Die == "None"
+}
+'Clearing complications keeps plot points' = test
+{
+    given = { Crewmember = { 'Plot points' = 3 }  Complications = { Exposed = { Die = "d8" } } }
+    holds = (after (levClear)).Crewmember.'Plot points' == 3 and (after (levClear)).Complications.Exposed.Die == "None"
+}
+'Earning a plot point adds one' = test
+{
+    given = { Crewmember = { 'Plot points' = 2 } }
+    holds = (after (changes { (root.Crewmember.'Plot points') = levCrew.Crewmember.'Plot points' + 1 })).Crewmember.'Plot points' == 3
+}
+'Spending plot points pays for each extra die' = test
+{
+    given = { Crewmember = { 'Plot points' = 3 } }
+    holds = (after (levSpendPoints (3, 1))).Crewmember.'Plot points' == 1
+}
+'Unset traits read as d8 attributes and d4 roles' = test { holds = levAttrSides (levCrew) == 8 and levRoleSides (levCrew) == 4 }
+'The picked attribute and role join the pool' = test
+{
+    given = { Attributes = { Willpower = { Die = "d10" } }  Roles = { Mastermind = { Die = "d12" } } }
+    holds = sidesOf (levCrew.Attributes.Willpower.Die) == 10 and sidesOf (levCrew.Roles.Mastermind.Die) == 12
+}
+'A botch with three ones is a d10 complication' = test { holds = levBotchDie (3) == "d10" and levBotchDie (1) == "d6" and levBotchDie (6) == "d12" }
+
+levNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Npc, Traits, Complications]
+        kind = Npc.Kind
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = levHit (Complications.Hurt.Die, amount)
+    }
+    Npc = table
+    {
+        label = "Fixer character"
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Extras have a trait or two; marks, foils and agents can be as detailed as a crewmember."  default = "Extra"  keys = ["Extra", "Client", "Mark", "Foil", "Agent"] }
+        Distinctions = string { description = "The character's distinctions, such as Greedy or Old Money." }
+        Distinction = selector { description = "A distinction die for the next roll." options = ["None", "d8", "d4"]  labels = ["None", "d8", "d4"]  colors = ["", "purple", "red"]  default = "None"  editable = live  save = nosave }
+        'Crew complication' = selector { description = "A complication on a crewmember that the Fixer adds to this roll." options = ["None", "d6", "d8", "d10", "d12"]  labels = ["None", "d6", "d8", "d10", "d12"]  colors = ["", "red", "red", "red", "red"]  default = "None"  editable = live  save = nosave }
+        Out = string { value = levOut (Complications.Hurt.Die, Complications.Rattled.Die, Complications.Exposed.Die, Complications.Trouble.Die)  visible = none  indicator = "#d64545" }
+    }
+    Traits = keyvalues
+    {
+        description = "The dice the character rolls for each kind of action: a main trait and a second one, plus any distinction and crew complication."
+        defend = true
+        singular = "Trait"
+        editablekeys = character
+        keys = ["Fight", "Notice", "Deceive"]
+        tableLayout = layout { columns = 1  size = wide }
+        valueType = custom
+        {
+            First = string { description = "The main die, such as an attribute or a skill like Wannabe Hacker."  default = "d8"  keys = levDieKeys }
+            Second = string { description = "A second die, such as a role or a henchman."  default = "d6"  keys = ["None", "d4", "d6", "d8", "d10", "d12"] }
+            Use = levUse {}
+            Roll = integer { value = sidesOf (First)  valuedice = levAsk (levDice (sidesOf (First), optionalSides (Second), optionalSides (levNpc.Npc.Distinction), 0, 0, optionalSides (levNpc.Npc.'Crew complication')), 0, "fixer")  editable = none  render = First + (if Second == "None" then "" else " + " + Second)  action = if Key == "Fight" and Use == "Other" then "melee" else levAction (Use)  reach = 2 }
+        }
+    }
+    Complications = keyvalues
+    {
+        description = "Trouble the crew made for this character. Past d12 the character is taken out."
+        singular = "Complication"
+        keys = ["Hurt", "Rattled", "Exposed", "Trouble"]
+        tableLayout = layout { columns = 1 }
+        valueType = custom
+        {
+            What = string {}
+            Die = string { default = "None"  keys = levComplicationKeys  editable = live }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true  description = "What they want, what they hide and how to get to them." }
+    }
+}
+
+'A hit on a Fixer character adds a d6 Hurt complication' = test
+{
+    sheet = "creatures"
+    holds = (after (levHit (levNpc.Complications.Hurt.Die, 6))).Complications.Hurt.Die == "d6" and levNpc.Npc.Out == ""
+}
+'A Fixer character past d12 is taken out' = test
+{
+    sheet = "creatures"
+    given = { Complications = { Hurt = { Die = "d12" } } }
+    holds = (after (levHit (levNpc.Complications.Hurt.Die, 6))).Complications.Hurt.Die == "Out"
+}
+'A Fixer character with an Out complication shows it' = test
+{
+    sheet = "creatures"
+    given = { Complications = { Exposed = { Die = "Out" } } }
+    holds = levNpc.Npc.Out == "Taken out"
+}
+
+levStakesDice (first, second, third) = [
+    levGroup (levOne (first), first, "Stakes", "black"),
+    levGroup (levOne (second), second, "Stakes", "black"),
+    levGroup (levOne (third), third, "Stakes", "black")
+]
+
+levSpendAction (job) =
+    if job.Clock.'Actions left' <= 0 then refused ("No actions left: time is up")
+    else changes { (root.Clock.'Actions left') = job.Clock.'Actions left' - 1 }
+
+levNextAct (job) =
+    switch job.Job.Act
+        case "Briefing" then changes { (root.Job.Act) = "Planning" }
+        case "Planning" then changes { (root.Job.Act) = "Challenge" }
+        case "Challenge" then changes { (root.Job.Act) = "Twist" }
+        case "Twist" then changes { (root.Job.Act) = "Wrap-up" }
+        else refused ("The job is in its last act")
+
+levJob = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/leverage/job-entity.svg"
+        important = [Job, Clock, 'Fixer dice']
+    }
+    Job = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Client = string { description = "Who comes to the crew for help." }
+        Mark = string { description = "Who the crew takes down." }
+        Act = string { description = "Where the job is: the briefing and planning, the challenge, the twist and the wrap-up."  default = "Briefing"  keys = ["Briefing", "Planning", "Challenge", "Twist", "Wrap-up"]  editable = live }
+        Problem = string { description = "What the mark did to the client, and what the client needs."  multiline = true }
+        Twist = string { description = "What the Fixer keeps back for the middle of the job."  multiline = true }
+        'Next act' = button { description = "Move the job to its next act."  editable = live  onClick = levNextAct (levJob) }
+    }
+    Clock = table
+    {
+        description = "For a timed sequence: how many actions the crew has before they are caught."
+        tableLayout = layout { columns = 3 }
+        'Actions left' = integer { default = 3  minvalue = 0  editable = live }
+        'Spend an action' = button { description = "A step that beats its stakes by less than 5, or fails, uses an action."  editable = live  onClick = levSpendAction (levJob) }
+        Opportunities = integer { description = "Ones the Fixer rolled, for the crew to use."  default = 0  minvalue = 0  editable = live }
+    }
+    'Fixer dice' = table
+    {
+        description = "Dice for stakes no character opposes: a basic action, a lock, a firewall, a crowd. 2d6 is typical."
+        tableLayout = layout { columns = 4 }
+        First = string { default = "d6"  keys = levDieKeys }
+        Second = string { default = "d6"  keys = levDieKeys }
+        Third = string { default = "None"  keys = ["None", "d4", "d6", "d8", "d10", "d12"] }
+        Roll = integer { description = "Roll the stakes."  value = sidesOf (First)  valuedice = levAsk (levStakesDice (sidesOf (First), sidesOf (Second), optionalSides (Third)), 0, "fixer")  render = "Roll"  editable = none }
+    }
+    'Major complications' = list
+    {
+        description = "The Fixer's planned trouble for this job."
+        singular = "Complication"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = string { default = "d8"  keys = levDieKeys }
+        }
+    }
+    'Scene distinctions' = list
+    {
+        description = "Traits of the places in the job, such as Ten Stories Up d6, that anyone can add when they fit."
+        singular = "Distinction"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = string { default = "d6"  keys = levDieKeys }
+        }
+    }
+    'Job assets' = list
+    {
+        description = "Assets that last the whole job."
+        singular = "Asset"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Die = string { default = "d6"  keys = levDieKeys }
+            Owner = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+'A fresh job is in its briefing with three actions' = test { sheet = "Jobs"  holds = levJob.Job.Act == "Briefing" and levJob.Clock.'Actions left' == 3 }
+'Spending an action counts down' = test
+{
+    sheet = "Jobs"
+    given = { Clock = { 'Actions left' = 2 } }
+    holds = (after (levSpendAction (levJob))).Clock.'Actions left' == 1
+}
+'No actions left is refused' = test
+{
+    sheet = "Jobs"
+    given = { Clock = { 'Actions left' = 0 } }
+    holds = count (levSpendAction (levJob)) == 1 and has (first (levSpendAction (levJob)).Refused)
+}
+'The twist comes after the challenge' = test
+{
+    sheet = "Jobs"
+    given = { Job = { Act = "Challenge" } }
+    holds = (after (levNextAct (levJob))).Job.Act == "Twist"
+}
+
+levTalentStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Role }
+        filters = [filter { name = "Role" prefix = "" filter = Stats.Role }, filter { name = "Cost" prefix = "" filter = Stats.Cost }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Role = string { description = "The role the talent belongs to."  default = "Any"  keys = ["Any", "Grifter", "Hacker", "Hitter", "Mastermind", "Thief"] }
+        Cost = string { description = "What using it costs."  default = "Plot point"  keys = ["Plot point", "Opportunity", "Free"] }
+        Effect = string { multiline = true }
+    }
+}
+
+levNameSetting = nameSetting
+{
+    name = "Crews and marks"
+    characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Spy thriller" variant = "Codename" }, generator { library = "Superheroes" variant = "Civilian" }]
+    creatures = [generator { library = "Superheroes" variant = "Civilian" }, generator { library = "Spy thriller" variant = "Agent" }]
+    Location = [generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Superheroes" variant = "Organisation" }, generator { library = "Spy thriller" variant = "Agency" }]
+    Jobs = [generator { library = "Spy thriller" variant = "Operation" }]
+}
+
+Leverage = system
+{
+    hints = [
+        hint
+        {
+            title = "The rap sheet"
+            topic = "Getting started"
+            text = ["A crewmember has six Attributes (all d8 at the start; step one up by stepping another down), five Roles (primary d10, secondary d8, then d6, d4 and d4), three Distinctions, two Specialties at d6, two Talents and maybe a signature asset."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Pick a role, an attribute and any distinction, specialty, asset or opposing complication in the Dice pool block, then roll an attribute, a role or a specialty. Fudger adds the two highest dice. Beat the stakes to succeed; beat them by 5 or more for an extraordinary success. A tie goes to the other side.", "Ones don't count. Each one the crew rolls can become a d6 complication, with a plot point for the player. All ones is a botch. Ones the Fixer rolls are opportunities for the crew.", "After the roll, spend a plot point to add another die to the total."]
+        },
+        hint
+        {
+            title = "Contests and jobs"
+            topic = "Play"
+            text = ["In a contest one side rolls to set the stakes, the other rolls to beat them or gives in, and so on until one side fails or is beaten by 5. Add a Job to track the client, the mark, the act, the clock of a timed sequence and the Fixer's dice for stakes."]
+        },
+        hint
+        {
+            title = "Taken out"
+            topic = "Combat"
+            text = ["A hit leaves a d6 Hurt complication or steps it up; an extraordinary success takes the target out. Any complication past d12 takes a character out of the scene."]
+        },
+        hint
+        {
+            title = "Action order"
+            topic = "Initiative"
+            text = ["There is no initiative roll: the side that starts sets the stakes, then the sides take turns."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = levCrew
+    creatures = levNpc
+    Jobs = levJob
+    Talents = levTalentStats
+    secondaryTypes = ["Talents"]
+    extraEntityTypes = [entityTypeDescription ("Jobs", "job", false, "/systems/leverage/job-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Fixer character", "Fixer characters")]
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    description = "Leverage: The Roleplaying Game: attribute and role dice, distinctions and specialties, two dice for the total, complications on every 1 and plot points for flashbacks and assets"
+    quickdice = [1d4, 1d6, 1d8, 1d10, 1d12, 2d6]
+    cssFiles = ["/systems/leverage/leverage.css"]
+    libraries = ["/systems/names/spies.json", "/systems/names/heroes.json", "/systems/tables/modern.json"]
+    nameSettings = [levNameSetting]
+}
