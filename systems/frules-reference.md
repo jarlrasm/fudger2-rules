@@ -540,7 +540,7 @@ Fudge = system
 }
 ```
 
-The gamemaster chooses the campaign's style in its settings, and each player can choose their own style for the system in Settings, which wins over the campaign's. A style file replaces the system's stylesheet, so start it with `@import url("/systems/Fudge/fudge.css");` and change only the colour tokens, fonts and borders on top of it (see `DND/dnd-dark.css`). Only files under `/systems/` are used. List the same names in the system's `rules.json` entry as `"styles"`, so the Settings page can offer them without loading the rules. Keep a name once it is out, since players' and campaigns' choices are saved by name.
+The gamemaster chooses the campaign's style in its settings, and each player can choose their own style for one campaign under that campaign's Your profile, which wins over the gamemaster's choice. A style file replaces the system's stylesheet, so start it with `@import url("/systems/Fudge/fudge.css");` and change only the colour tokens, fonts and borders on top of it (see `DND/dnd-dark.css`). Only files under `/systems/` are used. Keep a name once it is out, since players' and campaigns' choices are saved by name.
 
 ### The rules.json entry
 
@@ -553,7 +553,6 @@ The gamemaster chooses the campaign's style in its settings, and each player can
 | `guide` | Path to the play guide, `guide.md` |
 | `credits` | A list of attribution texts (markdown, links allowed) for open content the system ships |
 | `nameSettings` | The names of the system's name settings, in order |
-| `styles` | The names of the system's sheet styles, in order, so players can choose one in Settings |
 | `extensions` | Each with `name`, `location`, `description` and `guide` |
 | `sheetImage` | Path to `sheet.webp`, a filled-in character sheet shown in the create campaign dialog |
 
