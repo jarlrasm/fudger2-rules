@@ -307,15 +307,23 @@ hmDamageDice (text, hit, dmgType) =
     else if hit == 2 then hmShieldDice (text, dmgType)
     else hmDiceOf (text)
 
-hmKnockback (rolled) =
-    if rolled >= 60 then "knocks back size H and smaller, G prone"
-    else if rolled >= 30 then "knocks back size G and smaller"
-    else if rolled >= 25 then "knocks back size H and smaller"
-    else if rolled >= 20 then "knocks back size L and smaller"
-    else if rolled >= 15 then "knocks back size M and smaller"
-    else if rolled >= 10 then "knocks back size S and T"
-    else if rolled >= 5 then "knocks back size T"
+hmSizesUpTo (step) =
+    if step >= 6 then "G and smaller"
+    else if step == 5 then "H and smaller"
+    else if step == 4 then "L and smaller"
+    else if step == 3 then "M and smaller"
+    else if step == 2 then "S and T"
+    else if step == 1 then "T"
     else ""
+
+hmKnockback (rolled) =
+    (if hmSizesUpTo (rolled / 5) == "" then "" else "knocks back size " + hmSizesUpTo (rolled / 5))
+    + (if hmSizesUpTo (rolled / 10) == "" then "" else ", size " + hmSizesUpTo (rolled / 10) + " prone")
+
+'Damage knocks back at 5 per size step and knocks prone at twice that' = test
+{
+    holds = hmKnockback (4) == "" and hmKnockback (5) == "knocks back size T" and hmKnockback (10) == "knocks back size S and T, size T prone" and hmKnockback (30) == "knocks back size G and smaller, size M and smaller prone" and hmKnockback (60) == "knocks back size G and smaller, size G and smaller prone" and hmKnockback (24) == "knocks back size L and smaller, size S and T prone"
+}
 
 hmDamageTotal (throws, flat, bonus, hit, dmgType) =
     if hit == 2 and dmgType == "Piercing" then max (0, 1 + bonus)
@@ -330,7 +338,7 @@ hmPenetratedAny (throws) = count (filter ((t)->count (filter ((r)->r == t.sides,
 
 hmDamagePair (text, bonus, dmgType, hit) = (hmDamageDice (text, hit, dmgType), ((baseline, throws)->hmDamageResult (hmDamageTotal (throws, hmFlat (text), bonus, hit, dmgType), hit, hmPenetratedAny (throws))))
 
-hmDamage (text, bonus, dmgType) = ask ("Hit", ["Normal hit", "Critical hit", "Blow on a shield"], 0, (hit)->hmDamagePair (text, bonus, dmgType, hit))
+hmDamage (text, bonus, dmgType) = ask ("Hit", ["Normal hit", "Critical hit", "Blow on a shield (special hit)"], 0, (hit)->hmDamagePair (text, bonus, dmgType, hit))
 
 hmDamageRender (text, bonus) = text + (if bonus == 0 then "" else withSign (bonus))
 
@@ -470,12 +478,30 @@ hmUndefended (attack) =
     else if hmRollNatural (attack) == 20 then { Outcome = "Critical hit"  Text = attack.Text + ": not defended, a natural 20 is a critical"  Degree = 0 }
     else { Outcome = "Hit"  Text = attack.Text + ": not defended"  Degree = 0 }
 
+hmShieldBlow (attack, defence) = { Outcome = "Special hit"  Text = attack.Text + " against " + defence.Text + ": the blow lands on the shield, roll it as a blow on a shield"  Degree = 0 }
+
+hmOnShield (defence) = contains (defence.Text, "hits your shield")
+
+hmShieldAmount (amount, outcome, damage, shieldDR) = if contains (toLower (outcome), "special") or contains (damage, "to the shield") then max (0, amount - shieldDR) else amount
+
+'A blow on a shield loses the shield DR first' = test
+{
+    holds = hmShieldAmount (8, "Special hit", "", 3) == 5 and hmShieldAmount (8, "Hit", "8 damage to the shield", 3) == 5 and hmShieldAmount (8, "Hit", "8 damage", 3) == 8 and hmShieldAmount (2, "Special hit", "", 3) == 0
+}
+
+'A defence won with a shield still lets the blow land on the shield' = test
+{
+    holds = combatOutcome ({ Text = "Attack 14"  Value = 14  Outcome = ""  Rolls = [9] }, { Text = "Defense 16 vs 14: Defended: the blow hits your shield for half damage dice"  Value = 16  Outcome = "Success"  Rolls = [12] }).Outcome == "Special hit" and combatOutcome ({ Text = "Attack 14"  Value = 14  Outcome = ""  Rolls = [9] }, { Text = "Defense 16 vs 14: Defended"  Value = 16  Outcome = "Success"  Rolls = [12] }).Outcome == "Defended" and combatOutcome ({ Text = "Attack 18"  Value = 18  Outcome = ""  Rolls = [9] }, { Text = "Defense 16"  Value = 16  Outcome = ""  Rolls = [12] }).Outcome == "Hit"
+}
+
 combatOutcome (attack, defence) =
     if defence == "" then hmUndefended (attack)
+    else if hmRollNatural (defence) == 20 and hmOnShield (defence) then hmShieldBlow (attack, defence)
     else if hmRollNatural (defence) == 20 then { Outcome = "Defended"  Text = attack.Text + " against " + defence.Text + ": a natural 20 always defends"  Degree = 0 }
     else if hmRollNatural (attack) == 20 then (if attack.Value > defence.Value then { Outcome = "Critical hit"  Text = attack.Text + " against " + defence.Text + ": critical hit, one extra damage die"  Degree = 0 } else { Outcome = "Hit"  Text = attack.Text + " against " + defence.Text + ": a natural 20 always hits"  Degree = 0 })
     else if hmRollNatural (attack) == 1 then { Outcome = "Miss"  Text = attack.Text + " against " + defence.Text + (if attack.Value > defence.Value then ": a natural 1 misses" else ": fumble, the defender gets a free counter-attack")  Degree = 0 }
     else if attack.Value > defence.Value then { Outcome = "Hit"  Text = attack.Text + " against " + defence.Text + ": hit"  Degree = 0 }
+    else if hmOnShield (defence) then hmShieldBlow (attack, defence)
     else { Outcome = "Defended"  Text = attack.Text + " against " + defence.Text + ": ties go to the defender"  Degree = 0 }
 
 hmWound = custom
@@ -508,16 +534,16 @@ hmCharacter = ruleset
         opposedRolls = true
         takeDamage = changes
         {
-            (root.Wounds.'Wound 1'.Points) = Wounds.'Wound 1'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 1, amount)
-            (root.Wounds.'Wound 2'.Points) = Wounds.'Wound 2'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 2, amount)
-            (root.Wounds.'Wound 3'.Points) = Wounds.'Wound 3'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 3, amount)
-            (root.Wounds.'Wound 4'.Points) = Wounds.'Wound 4'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 4, amount)
-            (root.Wounds.'Wound 5'.Points) = Wounds.'Wound 5'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 5, amount)
-            (root.Wounds.'Wound 6'.Points) = Wounds.'Wound 6'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 6, amount)
-            (root.Wounds.'Wound 7'.Points) = Wounds.'Wound 7'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 7, amount)
-            (root.Wounds.'Wound 8'.Points) = Wounds.'Wound 8'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 8, amount)
-            (root.Wounds.'Wound 9'.Points) = Wounds.'Wound 9'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 9, amount)
-            (root.Wounds.'Wound 10'.Points) = Wounds.'Wound 10'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 10, amount)
+            (root.Wounds.'Wound 1'.Points) = Wounds.'Wound 1'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 1, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 2'.Points) = Wounds.'Wound 2'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 2, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 3'.Points) = Wounds.'Wound 3'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 3, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 4'.Points) = Wounds.'Wound 4'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 4, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 5'.Points) = Wounds.'Wound 5'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 5, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 6'.Points) = Wounds.'Wound 6'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 6, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 7'.Points) = Wounds.'Wound 7'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 7, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 8'.Points) = Wounds.'Wound 8'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 8, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 9'.Points) = Wounds.'Wound 9'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 9, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
+            (root.Wounds.'Wound 10'.Points) = Wounds.'Wound 10'.Points + hmWoundShare ([Wounds.'Wound 1'.Points, Wounds.'Wound 2'.Points, Wounds.'Wound 3'.Points, Wounds.'Wound 4'.Points, Wounds.'Wound 5'.Points, Wounds.'Wound 6'.Points, Wounds.'Wound 7'.Points, Wounds.'Wound 8'.Points, Wounds.'Wound 9'.Points, Wounds.'Wound 10'.Points], 'Armor Worn'.'Damage Reduction', 10, hmShieldAmount (amount, outcome, damage, 'Armor Worn'.'Shield DR'))
         }
     }
 
