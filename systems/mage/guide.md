@@ -3,6 +3,11 @@
 ## The game
 The Awakened know that reality is consensus: what people believe holds the world in shape. Mages bend it with will and practice, through rituals, prayer, science or code. The Traditions fight to keep wonder alive, the Technocracy to keep the world safe and predictable, and both fear the Nephandi and the mad Marauders. Every act of magick pushes against reality, and reality pushes back with **Paradox**.
 
+## Making a mage
+The **Create mage** wizard follows the book: affiliation, Tradition or Convention, concept (Nature, Demeanor, Essence, paradigm and practice), attributes 7/5/3 over one dot each, abilities 13/9/5 (none above 3), 7 Background dots (Avatar sets the starting Quintessence), an affinity Sphere and 6 Sphere dots with at least one in it, then 15 freebie points: attribute 5, ability 2, Background 1, Sphere 7, Arete 4 (Arete starts at 1, at most 3), Willpower 1 (starts at 5), 4 Quintessence for 1, Merits at their cost and Flaws giving up to 7 more. No Sphere may be above Arete.
+
+**Spend experience** shows above the sheet while unspent experience (Total minus Spent) buys something: attribute current x4, ability x2 (new 3), affinity Sphere x7, other Sphere x8 (new 10), Arete x8, Willpower current. Backgrounds grow through the story.
+
 ## Rolls
 Roll **attribute + ability** d10s against a **difficulty** (usually 6, from 3 easy to 9 very hard). Each die at or above the difficulty is a success; each **1** cancels one success. With no successes and any 1s, the roll is a **botch**. The prompt asks for dice added or taken off and the difficulty.
 - One success is enough; more give better results.
