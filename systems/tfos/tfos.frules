@@ -1,0 +1,578 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+tfosStatNames = ["Smarts", "Bod", "RWP", "Luck", "Driving", "Looks", "Cool", "Bonk"]
+
+tfosTargets = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+tfosLuckResult (total, target) =
+{
+    Text = if total > target then "Luck {total} vs {target}: success, saved by sheer luck" else "Luck {total} vs {target}: failure, it all goes wrong"
+    Value = total
+    Outcome = if total > target then "Success" else "Failure"
+}
+
+tfosLuckPush (luck, target) = ([1d6], ((baseline, throws)->tfosLuckResult (luck + first (first (throws).rolls), target)))
+
+tfosResult (label, total, target, isAnswered, luck) =
+{
+    Text =
+        if not (isAnswered) then "{label}Total {total}"
+        else if total > target then "{label}{total} vs {target}: success by {total - target}"
+        else "{label}{total} vs {target}: failure"
+    Value = total
+    Outcome = if not (isAnswered) then "" else if total > target then "Success" else "Failure"
+    Push = if isAnswered and total <= target and luck > 0 then tfosLuckPush (luck, target) else 0
+    PushLabel = "Try your Luck"
+}
+
+tfosDice (label, luck) = ([1d6], ((baseline, throws)->tfosResult (label, baseline + first (first (throws).rolls), asked, answered, luck)))
+
+tfosRoll (luck) = ask ("Target number", tfosTargets, tfosDice ("", luck))
+
+'A roll must beat the target number and ties go to the referee' = test
+{
+    holds = tfosResult ("", 7, 6, true, 3).Outcome == "Success" and tfosResult ("", 6, 6, true, 3).Outcome == "Failure" and tfosResult ("", 9, 4, true, 3).Text == "9 vs 4: success by 5" and tfosResult ("", 5, 0, false, 3).Text == "Total 5" and tfosResult ("", 5, 0, false, 3).Outcome == ""
+}
+
+'Luck beats the same target number' = test
+{
+    holds = tfosLuckResult (7, 6).Outcome == "Success" and tfosLuckResult (6, 6).Outcome == "Failure" and tfosLuckResult (7, 6).Text == "Luck 7 vs 6: success, saved by sheer luck"
+}
+
+tfosInitiative = ([1d6], ((baseline, throws)->{ Text = toString (baseline + first (first (throws).rolls))  Value = baseline + first (first (throws).rolls) }))
+
+tfosStat (about, luck) = integer { description = about  default = 3  minvalue = 1  maxvalue = 6  valuedice = tfosRoll (luck) }
+
+tfosStatOf (c, statName) =
+    switch statName
+    case "Smarts" then c.Stats.Smarts
+    case "Bod" then c.Stats.Bod
+    case "RWP" then c.Stats.RWP
+    case "Luck" then c.Stats.Luck
+    case "Driving" then c.Stats.Driving
+    case "Looks" then c.Stats.Looks
+    case "Bonk" then c.Stats.Bonk
+    else c.Stats.Cool
+
+tfosKnackBonus (c, knackName) = orElse (find ((k)->k.Name == knackName, c.Knacks).Points, 0)
+
+tfosKnackPoints (c) = sum (map ((k)->orElse (k.Points, 1), c.Knacks))
+
+'A knack adds to its stat and knack points add up' = test
+{
+    given = { Stats = { Bod = 4  Cool = 2 } }
+    holds = tfosStatOf (characterTable, "Bod") == 4 and tfosStatOf (characterTable, "Cool") == 2 and tfosStatOf (characterTable, "Looks") == 3 and tfosKnackBonus (characterTable with { Knacks = [{ Name = "Zap"  Stat = "Cool"  Points = 2 }] }, "Zap") == 2 and tfosKnackBonus (characterTable with { Knacks = [{ Name = "Zap"  Stat = "Cool"  Points = 2 }] }, "Fists") == 0 and tfosKnackPoints (characterTable with { Knacks = [{ Name = "Zap"  Points = 2 }, { Name = "Party Hard"  Points = 3 }] }) == 5
+}
+
+tfosOutText (left) = if left > 0 then "" else "Bonked, out for {max (1, 0 - left)} turn{if max (1, 0 - left) == 1 then "" else "s"}"
+
+'Below zero Bonk sits out a turn for each point' = test
+{
+    holds = tfosOutText (3) == "" and tfosOutText (0) == "Bonked, out for 1 turn" and tfosOutText (-1) == "Bonked, out for 1 turn" and tfosOutText (-3) == "Bonked, out for 3 turns"
+}
+
+tfosBackIn (c) =
+    if c.'Bonk Meter'.'Bonk Left' >= c.Stats.Bonk then changes {}
+    else changes { (root.'Bonk Meter'.'Bonk Left') = c.Stats.Bonk }
+
+'Back in action at full Bonk' = test
+{
+    given = { Stats = { Bonk = 5 }  'Bonk Meter' = { 'Bonk Left' = -2 } }
+    holds = characterTable.'Bonk Meter'.State == "Bonked, out for 2 turns" and (after (tfosBackIn (characterTable))).'Bonk Meter'.'Bonk Left' == 5 and (after (tfosBackIn (characterTable))).'Bonk Meter'.State == ""
+}
+
+'A fresh teen has full Bonk and nothing to recover' = test
+{
+    holds = characterTable.'Bonk Meter'.'Bonk Left' == 3 and count (tfosBackIn (characterTable)) == 0 and count (tfosGoodWeek (characterTable)) == 0
+}
+
+tfosGoodWeek (c) =
+    if c.'Home Life'.'RWP Now' >= c.Stats.RWP and c.'Home Life'.Punishment == "None" then changes {}
+    else changes
+    {
+        (root.'Home Life'.'RWP Now') = min (c.Stats.RWP, c.'Home Life'.'RWP Now' + 1)
+        (root.'Home Life'.Punishment) = "None"
+    }
+
+'A good week brings RWP back one point and never above the rolled value' = test
+{
+    given = { Stats = { RWP = 4 }  'Home Life' = { 'RWP Now' = 1  Punishment = "Grounded" } }
+    holds = characterTable.'Home Life'.Trouble == "Grounded" and (after (tfosGoodWeek (characterTable))).'Home Life'.'RWP Now' == 2 and (after (tfosGoodWeek (characterTable))).'Home Life'.Punishment == "None"
+}
+
+'RWP cannot go above the rolled value' = test
+{
+    given = { Stats = { RWP = 4 }  'Home Life' = { 'RWP Now' = 4  Punishment = "Lectured" } }
+    holds = (after (tfosGoodWeek (characterTable))).'Home Life'.'RWP Now' == 4
+}
+
+tfosPayday (c) =
+    if c.'Home Life'.Allowance <= 0 then changes {}
+    else changes { (root.'Home Life'.Savings) = c.'Home Life'.Savings + c.'Home Life'.Allowance }
+
+'Payday adds the weekly allowance to savings' = test
+{
+    given = { 'Home Life' = { Allowance = 12  Savings = 30 } }
+    holds = (after (tfosPayday (characterTable))).'Home Life'.Savings == 42
+}
+
+'A fresh teen gets the average allowance' = test
+{
+    holds = characterTable.'Home Life'.Allowance == 14 and characterTable.'Home Life'.Savings == 0 and characterTable.'Home Life'.'RWP Now' == 3
+}
+
+tfosTrouble (punishment) = if punishment == "None" then "" else punishment
+
+tfosBonkDamage (n) = ([dice { number = 0  sides = 6  label = "Bonk" }], ((baseline, throws)->{ Text = "{n} Bonk"  Value = n }))
+
+tfosVotedDamage = ask ("Bonk the table votes, 0 to 3", [0, 1, 2, 3], ([dice { number = 0  sides = 6  label = "Bonk" }], ((baseline, throws)->{ Text = "{asked} Bonk, by vote"  Value = asked })))
+
+tfosRealWeapon = ([dice { number = 0  sides = 6  label = "Bonk" }], ((baseline, throws)->{ Text = "No Bonk: the target rolls Cool or runs for it"  Value = 0 }))
+
+tfosDamage (mode, n) =
+    switch mode
+    case "vote" then tfosVotedDamage
+    case "real" then tfosRealWeapon
+    else tfosBonkDamage (n)
+
+tfosDamageText (mode, n) =
+    switch mode
+    case "vote" then "0 to 3 by vote"
+    case "real" then "Cool or run"
+    else "{n} Bonk"
+
+tfosAttackRow (name, statName, total, attackKind, mode, bonkN, luck) = custom
+{
+    Name = name
+    Stat = statName
+    Roll = integer { value = total  valuedice = tfosRoll (luck)  action = attackKind  reach = 5  editable = none }
+    Damage = integer { value = 0  valuedice = tfosDamage (mode, bonkN)  render = tfosDamageText (mode, bonkN)  editable = none }
+}
+
+tfosFistsRow (c) = tfosAttackRow ("Fists", "Bod", c.Stats.Bod + tfosKnackBonus (c, "Fists"), "melee", "fixed", 1, c.Stats.Luck)
+
+tfosPutDownRow (c) = tfosAttackRow ("Put down", "Cool", c.Stats.Cool + tfosKnackBonus (c, "Put down"), "ranged", "vote", 0, c.Stats.Luck)
+
+tfosPowerStat (item, field, fallback) = valueAt (item.data, "tfosPower.Stats." + field, fallback)
+
+tfosGearStat (item, field, fallback) = valueAt (item.data, "tfosGear.Stats." + field, fallback)
+
+tfosPowerRow (c, item) =
+    tfosAttackRow (item.Name, tfosPowerStat (item, "Stat", "Bod"), tfosStatOf (c, tfosPowerStat (item, "Stat", "Bod")) + tfosKnackBonus (c, item.Name), tfosAttackKind (tfosPowerStat (item, "Attack", "None")), "fixed", tfosPowerStat (item, "Bonk", 0), c.Stats.Luck)
+
+tfosGearRow (c, item) =
+    tfosAttackRow (item.Name, "Bod", c.Stats.Bod + tfosKnackBonus (c, item.Name), tfosAttackKind (tfosGearStat (item, "Attack", "None")), if tfosGearStat (item, "Attack", "None") == "Real weapon" then "real" else "fixed", tfosGearStat (item, "Bonk", 1), c.Stats.Luck)
+
+tfosAttackKind (attack) =
+    switch attack
+    case "Melee" then "melee"
+    case "Ranged", "Real weapon" then "ranged"
+    else ""
+
+tfosAttacks (c) = concat ([tfosFistsRow (c), tfosPutDownRow (c)], concat (map ((item)->tfosPowerRow (c, item), filter ((item)->tfosPowerStat (item, "Attack", "None") != "None", c.Powers)), map ((item)->tfosGearRow (c, item), filter ((item)->tfosGearStat (item, "Attack", "None") != "None", c.Gear))))
+
+'Attacks are melee or ranged by what the item says' = test
+{
+    holds = tfosAttackKind ("Melee") == "melee" and tfosAttackKind ("Ranged") == "ranged" and tfosAttackKind ("Real weapon") == "ranged" and tfosAttackKind ("None") == "" and tfosDamageText ("fixed", 2) == "2 Bonk" and tfosDamageText ("vote", 0) == "0 to 3 by vote"
+}
+
+'An item with nothing stored is no attack' = test
+{
+    holds = tfosPowerStat ({ Name = "Zap"  data = { tfosPower = { Stats = { Unset = 0 } } } }, "Attack", "None") == "None" and tfosGearStat ({ Name = "Bat"  data = { tfosGear = { Stats = { Unset = 0 } } } }, "Bonk", 1) == 1
+}
+
+'Fists and put downs use Bod and Cool plus a knack of the same name' = test
+{
+    given = { Stats = { Bod = 4  Cool = 5 } }
+    holds = tfosFistsRow (characterTable).Name == "Fists" and tfosFistsRow (characterTable with { Knacks = [{ Name = "Fists"  Stat = "Bod"  Points = 2 }] }).Stat == "Bod" and tfosKnackBonus (characterTable with { Knacks = [{ Name = "Fists"  Stat = "Bod"  Points = 2 }] }, "Fists") + characterTable.Stats.Bod == 6 and tfosPutDownRow (characterTable).Stat == "Cool"
+}
+
+tfosOpposedText (attack, defence) = "{attack.Value} against {defence.Value}"
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if contains (toLower (attack.Outcome), "fail") then { Outcome = "Miss"  Text = "The attack misses: everyone rolls Luck, and the lowest gets hit instead" }
+         else { Outcome = "Hit"  Text = "Not answered: the attack lands" })
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = "{tfosOpposedText (attack, defence)}: the attack lands" }
+    else { Outcome = "Defended"  Text = "{tfosOpposedText (attack, defence)}: avoided, ties go to the defender" }
+
+'The higher roll wins and ties go to the defender' = test
+{
+    holds = combatOutcome ({ Text = "Total 8"  Value = 8  Outcome = "" }, { Text = "Total 6"  Value = 6  Outcome = "" }).Outcome == "Hit" and combatOutcome ({ Text = "Total 6"  Value = 6  Outcome = "" }, { Text = "Total 6"  Value = 6  Outcome = "" }).Outcome == "Defended" and combatOutcome ({ Text = "Total 6"  Value = 6  Outcome = "" }, "").Outcome == "Hit" and combatOutcome ({ Text = "3 vs 5: failure"  Value = 3  Outcome = "Failure" }, "").Outcome == "Miss"
+}
+
+tfosTakeBonk (left, amount) = max (-20, left - amount)
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Bonk Meter', 'In a Fight', Stats, Attacks]
+        kind = Character.Type
+        opposedRolls = true
+        takeDamage = changes { (root.'Bonk Meter'.'Bonk Left') = tfosTakeBonk ('Bonk Meter'.'Bonk Left', amount) }
+    }
+
+    Character = table
+    {
+        description = "Who your teen is. Aliens come in three flavours, from nearly human to Real Weirdie."
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { description = "Human, or an alien: a Near Human looks almost normal, a Not Very Near Human is humanoid but plainly odd, and a Real Weirdie always stands out." keys = ["Human", "Near Human", "Not Very Near Human", "Real Weirdie"]  default = "Human" }
+        'Home Planet' = string { description = "Earth, or wherever the spaceship came from." default = "Earth" }
+        Age = integer { description = "A teenager, usually 14 to 18." default = 16  minvalue = 10  maxvalue = 25 }
+        Grade = string { description = "Freshman, sophomore, junior or senior." keys = ["Freshman", "Sophomore", "Junior", "Senior"]  default = "Sophomore" }
+        Clique = string { description = "Who you hang out with at lunch: jocks, nerds, band, nobody." default = "" }
+        Crush = string { description = "Who you can't stop thinking about in class." default = "" }
+        Description = string { description = "Looks, clothes, hair and anything alien about you." default = ""  multiline = true }
+    }
+
+    Stats = table
+    {
+        description = "Eight stats from 1 to 6: roll a die for each, then move points between them, never below 1 or above 6. Roll a die plus the stat and any knack, and beat the referee's target number from 1 (trivial) to 10 (nigh impossible)."
+        tableLayout = layout { columns = 4  size = wide }
+        Smarts = tfosStat ("Brains: schoolwork, science, figuring things out.", Luck)
+        Bod = tfosStat ("Body: strength, speed, agility, and fighting with your fists.", Luck)
+        RWP = tfosStat ("Relationship With Parents: how well you handle parents and other grown-ups in charge. The rolled value is the most it can be.", Luck)
+        Luck = tfosStat ("For when all else fails: after a failed roll you can try your Luck instead.", 0)
+        Driving = tfosStat ("Cars, hoverbikes, spaceships and anything else with a steering wheel.", Luck)
+        Looks = tfosStat ("How cute you are, and how well that works on people.", Luck)
+        Cool = tfosStat ("Keeping your nerve, snappy comebacks, and staying put when someone pulls a real weapon.", Luck)
+        Bonk = tfosStat ("How much Bonk you can take before you are out of the scene.", Luck)
+    }
+
+    'Bonk Meter' = table
+    {
+        description = "Bonk is lost to fists, zaps, falls and devastating put-downs. At 0 or below you sit out a turn for each point below zero, then come back with full Bonk. Nobody ever dies."
+        tableLayout = layout { columns = 2 }
+        'Bonk Left' = integer { description = "Bonk now. It can go below zero." default = Stats.Bonk  minvalue = -20  maxvalue = 6  editable = live }
+        State = string { value = tfosOutText ('Bonk Left')  visible = none  indicator = "#555555" }
+        'Back in action' = button { description = "Back in the scene with full Bonk after sitting out." editable = live  onClick = tfosBackIn (characterTable) }
+    }
+
+    'In a Fight' = table
+    {
+        description = "One action a turn. Attacks are answered with Dodge, put-downs with a Comeback; the higher total wins."
+        tableLayout = layout { columns = 3 }
+        Initiative = integer { description = "A die plus Bod, highest first. Turn order hardly matters in this game." value = Stats.Bod  valuedice = tfosInitiative  editable = none }
+        Dodge = integer { description = "A die plus Bod and a Dodge knack, against a punch, a zap or a thrown thing." value = Stats.Bod + tfosKnackBonus (characterTable, "Dodge")  valuedice = tfosRoll (Stats.Luck)  editable = none  defend = true }
+        Comeback = integer { description = "A die plus Cool and a Comeback knack, against a put-down." value = Stats.Cool + tfosKnackBonus (characterTable, "Comeback")  valuedice = tfosRoll (Stats.Luck)  editable = none  defend = true }
+    }
+
+    'Home Life' = table
+    {
+        description = "Parents, punishments and pocket money."
+        tableLayout = layout { columns = 2 }
+        'RWP Now' = integer { description = "Relationship With Parents after this week's trouble: -1 for getting home late up to -6 for the worst. It comes back a point a week, never above the rolled RWP." default = Stats.RWP  minvalue = -10  maxvalue = 6  editable = live }
+        Punishment = string { description = "What your parents did about it." keys = ["None", "Lectured", "Extra chores", "No TV", "No phone", "Grounded", "Grounded forever"]  default = "None"  editable = live }
+        Trouble = string { value = tfosTrouble (Punishment)  visible = none  indicator = "#8e5cc4" }
+        Allowance = integer { description = "Dollars a week: roll 2d6 and double it." default = 14  minvalue = 0 }
+        Savings = integer { description = "Dollars saved: a die times the weekly allowance before the first day of school." default = 0  minvalue = 0  editable = live }
+        'Good week' = button { description = "A week without trouble: RWP comes back a point and the punishment ends." editable = live  onClick = tfosGoodWeek (characterTable) }
+        Payday = button { description = "The weekly allowance goes into savings." editable = live  onClick = tfosPayday (characterTable) }
+    }
+
+    Knacks = list
+    {
+        description = "Skills you make up yourself, like Party Hard, Fire Raygun or Sweet Talk Your Mom. Each point adds 1 to rolls with its stat. A knack named like an attack, Dodge or Comeback adds to that roll."
+        tableLayout = layout { size = wide }
+        singular = "Knack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Stat = string { keys = tfosStatNames  default = "Smarts" }
+            Points = integer { description = "Points put into the knack." default = 1  minvalue = 1  maxvalue = 10 }
+            Roll = integer { description = "A die plus the stat plus the knack." value = tfosStatOf (characterTable, Stat) + Points  valuedice = tfosRoll (characterTable.Stats.Luck)  editable = none }
+        }
+    }
+
+    Traits = list
+    {
+        description = "Three personality traits that tell you how your teen acts and gets into trouble."
+        singular = "Trait"
+        editable = character
+        valueType = string
+    }
+
+    Powers = list
+    {
+        description = "Alien powers and human advantages, rolled on the power charts, from the library."
+        source = secondary.Powers
+        singular = "Power"
+        editable = character
+        tableLayout = layout { }
+    }
+
+    Gear = list
+    {
+        description = "Stuff in your locker and backpack, from the library."
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+        tableLayout = layout { }
+    }
+
+    Experience = table
+    {
+        description = "Each player secretly votes 0 to 3 for every other teen; you get the average. Spend it a point for a point on knacks. Stats never go up."
+        tableLayout = layout { columns = 3 }
+        'Life Experience' = integer { description = "Unspent experience." default = 0  minvalue = 0  editable = live }
+        'Knack Points' = integer { description = "The die you rolled for knacks at the start, plus experience spent on them." default = 4  minvalue = 0  valuedice = 1d6 }
+        'Points in Knacks' = integer { description = "Points put into knacks so far." value = tfosKnackPoints (characterTable)  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "Fists, put-downs, and every power or item that can hit someone. A die plus the stat and a knack of the same name; everything is in range."
+        tableLayout = layout { size = wide }
+        source = tfosAttacks (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = tfosAttackRow
+    }
+
+    Notebook = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { description = "Homework, secrets, phone numbers." default = ""  multiline = true }
+    }
+}
+
+tfosNpcBackIn (c) =
+    if c.'Bonk Meter'.'Bonk Left' >= c.Stats.Bonk then changes {}
+    else changes { (root.'Bonk Meter'.'Bonk Left') = c.Stats.Bonk }
+
+'An NPC comes back with full Bonk' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Bonk = 6 }  'Bonk Meter' = { 'Bonk Left' = 0 } }
+    holds = tfosNpc.'Bonk Meter'.State == "Bonked, out for 1 turn" and (after (tfosNpcBackIn (tfosNpc))).'Bonk Meter'.'Bonk Left' == 6
+}
+
+'A fresh NPC moves with its bonus and does a point of Bonk' = test
+{
+    sheet = "creatures"
+    holds = tfosNpc.'Bonk Meter'.'Bonk Left' == 3 and tfosNpc.'In a Fight'.Dodge == 3 and tfosNpcMoveKind ("Melee") == "melee" and tfosNpcMoveKind ("None") == ""
+}
+
+tfosNpcMoveKind (attack) = tfosAttackKind (attack)
+
+tfosNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = ['Bonk Meter', 'In a Fight', Moves]
+        kind = Character.Role
+        opposedRolls = true
+        takeDamage = changes { (root.'Bonk Meter'.'Bonk Left') = tfosTakeBonk ('Bonk Meter'.'Bonk Left', amount) }
+    }
+
+    Character = table
+    {
+        description = "Parents, teachers, the principal, bullies, rival aliens and the occasional giant robot."
+        tableLayout = layout { columns = 2  size = wide }
+        Role = string { description = "Parent, teacher, principal, bully, alien, monster." default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+
+    Stats = table
+    {
+        description = "1 to 6 for teens; grown-ups and monsters can go higher."
+        tableLayout = layout { columns = 4  size = wide }
+        Smarts = integer { default = 3  minvalue = 0  maxvalue = 20  valuedice = tfosRoll (Luck) }
+        Bod = integer { default = 3  minvalue = 0  maxvalue = 20  valuedice = tfosRoll (Luck) }
+        Luck = integer { default = 3  minvalue = 0  maxvalue = 20  valuedice = tfosRoll (0) }
+        Driving = integer { default = 3  minvalue = 0  maxvalue = 20  valuedice = tfosRoll (Luck) }
+        Looks = integer { default = 3  minvalue = 0  maxvalue = 20  valuedice = tfosRoll (Luck) }
+        Cool = integer { default = 3  minvalue = 0  maxvalue = 20  valuedice = tfosRoll (Luck) }
+        Bonk = integer { default = 3  minvalue = 1  maxvalue = 30 }
+    }
+
+    'Bonk Meter' = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Bonk Left' = integer { default = Stats.Bonk  minvalue = -20  maxvalue = 30  editable = live }
+        State = string { value = tfosOutText ('Bonk Left')  visible = none  indicator = "#555555" }
+        'Back in action' = button { editable = live  onClick = tfosNpcBackIn (tfosNpc) }
+    }
+
+    'In a Fight' = table
+    {
+        tableLayout = layout { columns = 3 }
+        Initiative = integer { value = Stats.Bod  valuedice = tfosInitiative  editable = none }
+        Dodge = integer { value = Stats.Bod  valuedice = tfosRoll (Stats.Luck)  editable = none  defend = true }
+        Comeback = integer { value = Stats.Cool  valuedice = tfosRoll (Stats.Luck)  editable = none  defend = true }
+    }
+
+    Moves = list
+    {
+        description = "What the NPC is good at, such as Guilt +10 for a mom, or a monster's tentacle slap. The bonus is the whole stat plus knack."
+        tableLayout = layout { size = wide }
+        singular = "Move"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Guilt" }
+            Attack = string { keys = ["None", "Melee", "Ranged"]  default = "None" }
+            Bonk = integer { default = 1  minvalue = 0  maxvalue = 10 }
+            Roll = integer { default = 4  minvalue = 0  maxvalue = 30  valuedice = tfosRoll (tfosNpc.Stats.Luck)  action = tfosNpcMoveKind (Attack)  reach = 5 }
+            Damage = integer { value = 0  valuedice = tfosBonkDamage (Bonk)  render = if Attack == "None" then "" else "{Bonk} Bonk"  editable = none }
+        }
+    }
+}
+
+tfosVehicleRepair (c) =
+    if c.'Bonk Meter'.'Bonk Left' >= c.'Bonk Meter'.Bonk then changes {}
+    else changes { (root.'Bonk Meter'.'Bonk Left') = c.'Bonk Meter'.Bonk }
+
+tfosWrecked (left) = if left > 0 then "" else "Wrecked"
+
+'A wrecked vehicle is repaired to full Bonk' = test
+{
+    sheet = "Vehicles"
+    given = { 'Bonk Meter' = { Bonk = 5  'Bonk Left' = -1 } }
+    holds = tfosVehicle.'Bonk Meter'.State == "Wrecked" and (after (tfosVehicleRepair (tfosVehicle))).'Bonk Meter'.'Bonk Left' == 5 and tfosVehicle.Driving.Drive == 3
+}
+
+tfosVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/tfos/vehicle-entity.svg"
+        important = ['Bonk Meter', Driving]
+        kind = Vehicle.Kind
+        opposedRolls = true
+        takeDamage = changes { (root.'Bonk Meter'.'Bonk Left') = tfosTakeBonk ('Bonk Meter'.'Bonk Left', amount) }
+    }
+
+    Vehicle = table
+    {
+        description = "Dad's station wagon, a hoverbike, or the spaceship you arrived in."
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { keys = ["Car", "Bike", "Hovercar", "Spaceship", "Other"]  default = "Car" }
+        Owner = string { default = "" }
+        Seats = integer { default = 4  minvalue = 1  maxvalue = 100 }
+        'Top Speed' = string { default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+
+    Driving = table
+    {
+        description = "The driver rolls a die plus Driving plus the vehicle's Handling. In a chase both sides roll, and the higher takes the lead."
+        tableLayout = layout { columns = 3 }
+        'Driver Driving' = integer { description = "The driver's Driving stat." default = 3  minvalue = 0  maxvalue = 10 }
+        Handling = modifier { description = "How much the vehicle helps or hurts its driver." default = 0  minvalue = -3  maxvalue = 5 }
+        Drive = integer { description = "A die plus the driver's Driving and Handling." value = 'Driver Driving' + Handling  valuedice = tfosRoll (0)  editable = none  defend = true }
+    }
+
+    'Bonk Meter' = table
+    {
+        description = "How many dents it takes before it stops."
+        tableLayout = layout { columns = 3 }
+        Bonk = integer { default = 4  minvalue = 1  maxvalue = 30 }
+        'Bonk Left' = integer { default = Bonk  minvalue = -20  maxvalue = 30  editable = live }
+        State = string { value = tfosWrecked ('Bonk Left')  visible = none  indicator = "#d64545" }
+        Repair = button { description = "Fixed up, or just hit in the right place." editable = live  onClick = tfosVehicleRepair (tfosVehicle) }
+    }
+
+    Gimmicks = list
+    {
+        description = "Fins, rocket boosters, a tractor beam, a really loud stereo."
+        singular = "Gimmick"
+        editable = character
+        valueType = string
+    }
+}
+
+tfosPower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Attack" prefix = "" filter = Stats.Attack }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Kind = string { description = "An alien power or a human advantage." keys = ["Alien power", "Human advantage"]  default = "Alien power" }
+        Attack = string { description = "Whether it can hit someone, and how." keys = ["None", "Melee", "Ranged"]  default = "None" }
+        Stat = string { description = "The stat rolled to use it." keys = tfosStatNames  default = "Bod" }
+        Bonk = integer { description = "Bonk it does when it hits: 2 for a zap." default = 0  minvalue = 0  maxvalue = 10 }
+    }
+}
+
+tfosGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Attack" prefix = "" filter = Stats.Attack }]
+        sortedBy = sort { prefix = "$" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Cost = integer { description = "Dollars." default = 0  minvalue = 0 }
+        Attack = string { description = "Swung, thrown, or a real weapon, which scares rather than bonks." keys = ["None", "Melee", "Ranged", "Real weapon"]  default = "None" }
+        Bonk = integer { description = "Bonk when it hits: 1 for most improvised things." default = 1  minvalue = 0  maxvalue = 10 }
+    }
+}
+
+tfosNameSetting = nameSetting
+{
+    name = "Outer Space High"
+    characters = [generator { library = "Small town" variant = "Kid" }, generator { library = "Galaxy people" variant = "Alien" }]
+    creatures = [generator { library = "Small town" variant = "Grown-up" }, generator { library = "Galaxy people" variant = "Alien" }]
+    Location = [generator { library = "Small town" variant = "Hangout" }, generator { library = "Small town" variant = "Street" }, generator { library = "Galaxy places" variant = "Planet" }]
+    Vehicles = [generator { library = "Galaxy ships" variant = "Ship" }]
+}
+
+'Teenagers from Outer Space' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a teen"
+            topic = "Getting started"
+            text = ["Pick human or alien (Near Human, Not Very Near Human or Real Weirdie). Roll a die for each of Smarts, Bod, RWP, Luck, Driving, Looks, Cool and Bonk, then move points between them, each 1 to 6. Roll a die for knack points and make up your own knacks. Roll on the power charts for powers or advantages, write three traits, and roll 2d6 times 2 for your weekly allowance."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Roll a die plus the stat plus any knack that fits. The referee names a target number from 1 (trivial) to 10 (nigh impossible); you have to beat it, ties go to the referee. When a roll fails, you can try your Luck: a die plus Luck against the same number.", "The referee secretly rolls a Too Much die each session: a success by more than it goes comically over the top."]
+        },
+        hint
+        {
+            title = "Bonk"
+            topic = "Combat"
+            text = ["Fists and improvised things do 1 Bonk, a zap 2, and a crushing put-down whatever the table votes, 0 to 3. Attacks are answered with Dodge, put-downs with a Comeback, and the higher total wins. At 0 Bonk or below you sit out a turn for each point below zero, then come back with full Bonk. Real weapons hurt nobody: the target rolls Cool or runs."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["Each teen gets one action a turn. The Initiative roll is a die plus Bod, highest first, but the order hardly matters."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = tfosNpc
+    Vehicles = tfosVehicle
+    Powers = tfosPower
+    Gear = tfosGear
+    secondaryTypes = ["Powers", "Gear"]
+    itemTypes = ["Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/tfos/vehicle-entity.svg", [])]
+    description = "Teenagers from Outer Space: alien and human teens at an ordinary high school; a die plus a stat and a knack against a target, Bonk instead of hit points, and nobody ever dies"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6]
+    cssFiles = ["/systems/tfos/tfos.css"]
+    libraries = ["/systems/names/smalltown.json", "/systems/names/scifi.json", "/systems/tables/modern.json"]
+    nameSettings = [tfosNameSetting]
+}
