@@ -40,6 +40,11 @@ The players are hunters: ordinary people who have seen a monster and decided to 
 
 - Beats (five make an Experience) come from Conditions resolved, Aspirations, dramatic failures and breaking points. Practical Experience is earned by facing the supernatural and is spent only on Skills, Specialties, Merits and Tactics, never on Attributes. Group Beats go on the Hunter groups sheet.
 
+## Wizards
+
+- **Create character**: concept, Aspirations, Virtue and Vice, attributes 5/4/3, skills 11/7/4, Profession with a free dot in one Asset Skill, four Specialties (one in an Asset Skill), Tier and compact or conspiracy, 7 Merit dots (Status among them), Integrity 7 with the Code and Touchstones.
+- **Spend experience** shows above the sheet while Experiences or Practical Experience is 1 or more. It asks which pool pays, then buys one thing: attribute dot 4, skill dot 2, Specialty 1, Merit 1 a dot, Integrity dot 2, Tactic 3. Practical Experience buys only Skills, Specialties, Merits and Tactics.
+
 ## Monsters
 
 - The creature sheet is a compact stat block: Potency (Rank, Blood Potency and the like), Health, Willpower, Defense, Initiative, Speed, Armor, a few dice pools (attack, shooting, Dread Power, resist) and its Dread Powers. Contested Tactics add Potency to the monster's resistance. Note what the cell learned of its weaknesses.

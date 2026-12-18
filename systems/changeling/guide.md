@@ -38,4 +38,8 @@ Pledges are promises sworn on the Wyrd: a **sealing** (a light promise), an **oa
 The creature sheet covers **hobgoblins** (creatures of the Hedge), the **True Fae** (with Wyrd and Titles), fetches, Loyalists and Privateers: Health, Defense, Initiative, Wyrd, Glamour and a list of dice pools. A **Hollow** is its own entity type: a safe pocket in the Hedge with Size, Amenities, Doors and Wards.
 
 ## Experience
-Resolving a Condition or fulfilling an Aspiration earns a **Beat**; five Beats make an Experience.
+Resolving a Condition or fulfilling an Aspiration earns a **Beat**; five Beats make an Experience. Experiences under Advantages are the unspent pool.
+
+## Wizards
+- **Create character** follows the book: concept, Needle and Thread; attributes 5/4/3; skills 11/7/4; three Specialties; Seeming and its extra attribute dot; Kith and Court (a seasonal Court gives the first Mantle dot free); a second favored Regalia; four Common Contracts (two or more from favored Regalia) and two Royal ones (from favored Regalia or the Court); 10 Merit dots, counting Mantle and Goodwill, with each Wyrd dot past 1 costing 5 of them; then Touchstones, Durance and gear.
+- **Spend experience** shows while there is an Experience to spend and buys one thing a run: attribute 4, skill 2, Specialty 1, Merit, Mantle or Goodwill 1 a dot, a Contract (Common 3, Royal 4, one less from a favored Regalia) or Wyrd 5.
