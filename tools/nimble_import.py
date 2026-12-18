@@ -122,6 +122,10 @@ def spells(packs):
         m = re.search(r"Damage\s*:\s*(\d*d\d+(?:\s*[+-]\s*(?:\d+|KEY))?)", desc)
         if m and any(e.get("type") == "damage" for e in s["activation"]["effects"]):
             damage = re.sub(r"\s+", "", m.group(1))
+        tens = re.match(r"d(44|66)$", damage)
+        if tens:
+            damage = ""
+            desc += "\nRoll the d" + tens.group(1) + " by hand: two d" + tens.group(1)[0] + " read as tens and units."
         props = s.get("properties", {})
         selected = props.get("selected", [])
         rng = re.search(r"Range\s*:\s*(\d+)", desc)
