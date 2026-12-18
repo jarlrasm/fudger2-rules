@@ -42,3 +42,6 @@ Creatures cover other demons, the Earthbound (ancient demons bound in relics), t
 
 ## Recovery
 Willpower returns at the end of a story (End of story button) and when the character acts on its Nature. Faith returns through thralls and worship. Experience buys traits after each story.
+
+## Wizards
+**Character (wizard)** makes a demon in the book's order: concept and host, House (sets Torment; Faith starts at 3), faction, attributes 7/5/3 over a base of 1, abilities 13/9/5 with none above 3, 5 Background dots, the visage whose lore is the primary lore, 3 dots in House lores with none above the primary lore, 3 dots of Virtues over 1 each (Willpower is the two highest), 15 freebie points (attribute 5, ability 2, Background 1, lore 7, Virtue 2, Willpower 1, Faith 6) and the apocalyptic form's powers. **Spend experience** shows above the sheet while unspent experience covers a purchase: attribute current x4, ability current x2 (new 3), lore current x5 (new House lore 7, another House's 10), Virtue current x2, Willpower current, Faith current x7, and 10 per point of Torment bought down. The total goes to Spent Experience.
