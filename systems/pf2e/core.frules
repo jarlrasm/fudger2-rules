@@ -33,11 +33,23 @@ pf2Result (bonus, natural, dc) =
 
 pf2Damage (amount, outcome) = if contains (toLower (outcome), "crit") then 2 * amount else amount
 
+pf2Natural (text) = if contains (text, "natural 20") then 20 else if contains (text, "natural 1)") then 1 else 10
+
+pf2Judged (attack) = degreeName (adjustedDegree (pf2Natural (attack.Text), attack.Value, attack.Against))
+
 combatOutcome (attack, defence) =
-    if attack.Outcome == "Hit" and contains (attack.Text, "natural 20") then { Outcome = "Critical hit"  Text = attack.Text + ": a natural 20 makes the hit critical" }
+    if attack.Judged and attack.Against != "" then { Outcome = pf2Judged (attack)  Text = attack.Text + " vs AC " + toString (attack.Against) + ": " + pf2Judged (attack) }
+    else if attack.Outcome == "Hit" and contains (attack.Text, "natural 20") then { Outcome = "Critical hit"  Text = attack.Text + ": a natural 20 makes the hit critical" }
     else if attack.Outcome == "Hit" and contains (attack.Text, "natural 1)") then { Outcome = "Miss"  Text = attack.Text + ": a natural 1 makes the hit a miss" }
     else if attack.Outcome == "Miss" and contains (attack.Text, "natural 20") then { Outcome = "Hit"  Text = attack.Text + ": a natural 20 makes the miss a hit, unless it was short by 10" }
     else { Outcome = attack.Outcome  Text = attack.Text }
+
+pf2HiddenAttack (text, total) = { Text = text  Value = total  Outcome = "Hit"  Rolls = [10]  Against = 20  Judged = true }
+
+'A strike judged against a hidden AC keeps the four degrees' = test
+{
+    holds = combatOutcome (pf2HiddenAttack ("32", 32), "").Outcome == "Critical success" and combatOutcome (pf2HiddenAttack ("31 (natural 1)", 31), "").Outcome == "Success" and combatOutcome (pf2HiddenAttack ("8 (natural 20)", 8), "").Outcome == "Failure" and combatOutcome (pf2HiddenAttack ("22", 22), "").Outcome == "Success" and combatOutcome (pf2HiddenAttack ("19 (natural 20)", 19), "").Outcome == "Success" and combatOutcome (pf2HiddenAttack ("30 (natural 20)", 30), "").Outcome == "Critical success"
+}
 
 pf2Roll (dc, fortune) = ([dice { number = if fortune == "Normal" then 1 else 2  sides = 20  color = if fortune == "Fortune" then "green" else if fortune == "Misfortune" then "red" else "" }],
     ((baseline, throws)->pf2Result (baseline, if fortune == "Fortune" then max (first (throws).rolls) else if fortune == "Misfortune" then min (first (throws).rolls) else first (first (throws).rolls), dc)))
@@ -83,9 +95,13 @@ creatureMap (attackNumber, agile) =
         case "Third" then if agile then -8 else -10
         else 0
 
-pf2CreatureStrike (attackNumber, agile) = ask ("Target AC", [14, 16, 18, 20, 22, 24, 26, 30], pf2CreatureRoll (creatureMap (attackNumber, agile)))
+pf2CreatureStrike (attackNumber, agile, status) = ask ("Target AC", [14, 16, 18, 20, 22, 24, 26, 30], pf2CreatureRoll (creatureMap (attackNumber, agile) - status))
 
-plainPf2 = pf2Roll (0, "Normal")
+pf2CreatureCheck (status) = ([1d20], ((baseline, throws)->pf2Result (baseline - status, first (first (throws).rolls), 0)))
+
+creatureStatus (creature) = max (creature.Conditions.Frightened, creature.Conditions.Sickened)
+
+creatureAC (creature) = creature.Stats.AC - (if creature.Conditions.'Off Guard' then 2 else 0) - creatureStatus (creature)
 
 mapPenalty (char, agile) =
     switch char.Character.Attack
@@ -132,8 +148,23 @@ strikeBonus (char, weapon) =
 
 strengthDamage (char) = signedText (char.Attributes.STR - char.Conditions.Enfeebled)
 
+propulsiveBonus (strength) = if strength > 0 then strength / 2 else strength
+
+weaponStrength (char, weapon) =
+    if not (isRanged (weapon)) or contains (toLower (weaponStat (weapon, "Traits")), "thrown") then strengthDamage (char)
+    else if contains (toLower (weaponStat (weapon, "Traits")), "propulsive") then signedText (propulsiveBonus (char.Attributes.STR - char.Conditions.Enfeebled))
+    else ""
+
+pf2TestWeapon (range, traits) = { data = { pf2Weapon = { Stats = { Range = range  Traits = traits } } } }
+
+'Propulsive weapons add half a positive Strength and all of a negative one' = test
+{
+    given = { Attributes = { STR = 4 } }
+    holds = weaponStrength (characterTable, pf2TestWeapon ("100", "deadly d10, propulsive")) == "+2" and weaponStrength (characterTable, pf2TestWeapon ("50", "")) == "" and weaponStrength (characterTable, pf2TestWeapon ("20", "agile, thrown")) == "+4" and weaponStrength (characterTable, pf2TestWeapon ("", "")) == "+4" and propulsiveBonus (5) == 2 and propulsiveBonus (-1) == -1
+}
+
 strikeDamage (char, weapon) =
-    weaponStat (weapon, "Damage") + (if isRanged (weapon) and not (contains (toLower (weaponStat (weapon, "Traits")), "thrown")) then "" else strengthDamage (char)) + " " + weaponStat (weapon, "Damage Type")
+    weaponStat (weapon, "Damage") + weaponStrength (char, weapon) + " " + weaponStat (weapon, "Damage Type")
 
 thrownStrikeFor (char, weapon) =
     strike (weapon.Name + " (thrown)", char.Attributes.DEX + proficiencyBonus (weaponRank (char, weapon), char.Character.Level) + toInt (weaponStat (weapon, "Item Bonus")) + mapPenalty (char, isAgile (weapon)) - penaltyFor (char, "DEX"), weaponStat (weapon, "Damage") + strengthDamage (char) + " " + weaponStat (weapon, "Damage Type"), "ranged", 5, thrownRange (weapon) * 6)
@@ -144,6 +175,11 @@ strike (name, bonus, damage, kind, reachFeet, distance) = custom
     Strike = modifier { value = bonus  valuedice = pf2StrikeDice (characterTable)  action = kind  reach = reachFeet  range = distance }
     Damage = string { value = damage }
 }
+
+unarmedAttribute (char) = if char.Attributes.DEX > char.Attributes.STR then "DEX" else "STR"
+
+unarmedStrike (char, name) =
+    strike (name, max (char.Attributes.STR, char.Attributes.DEX) + proficiencyBonus (char.Proficiencies.Unarmed, char.Character.Level) + mapPenalty (char, true) - penaltyFor (char, unarmedAttribute (char)), "1d4" + strengthDamage (char) + " B", "melee", 5, 0)
 
 strikeFor (char, weapon) =
     if isRanged (weapon) then
@@ -300,16 +336,31 @@ pf2Spellcasting = table
     'Spell DC' = integer { description = "DC for targets to resist your spells." value = 10 + (switch 'Spell Attribute' case "WIS" then Attributes.WIS case "CHA" then Attributes.CHA else Attributes.INT) + proficiencyBonus ('Spell Rank', Character.Level) - penaltyFor (characterTable, 'Spell Attribute')  editable = none }
     'Focus Points' = slots { description = "Focus points for focus spells. Refocus to regain them." number = 3  editable = live }
     Refocus = button { description = "Ten minutes of Refocus regains one focus point."  editable = live  onClick = changes { (root.Spellcasting.'Focus Points'.realvalue) = max (0, 'Focus Points'.realvalue - 1) } }
-    'Slots Rank 1' = slots { number = 0  editable = live }
-    'Slots Rank 2' = slots { number = 0  editable = live }
-    'Slots Rank 3' = slots { number = 0  editable = live }
-    'Slots Rank 4' = slots { number = 0  editable = live }
-    'Slots Rank 5' = slots { number = 0  editable = live }
-    'Slots Rank 6' = slots { number = 0  editable = live }
-    'Slots Rank 7' = slots { number = 0  editable = live }
-    'Slots Rank 8' = slots { number = 0  editable = live }
-    'Slots Rank 9' = slots { number = 0  editable = live }
-    'Slots Rank 10' = slots { number = 0  editable = live }
+    'Slots per Rank' = string { description = "Spell slots you have per rank, from rank 1 up, separated by commas, such as 3, 3, 2." default = "" }
+    'Slots Rank 1' = slots { number = rankSlots ('Slots per Rank', 1)  editable = live }
+    'Slots Rank 2' = slots { number = rankSlots ('Slots per Rank', 2)  editable = live }
+    'Slots Rank 3' = slots { number = rankSlots ('Slots per Rank', 3)  editable = live }
+    'Slots Rank 4' = slots { number = rankSlots ('Slots per Rank', 4)  editable = live }
+    'Slots Rank 5' = slots { number = rankSlots ('Slots per Rank', 5)  editable = live }
+    'Slots Rank 6' = slots { number = rankSlots ('Slots per Rank', 6)  editable = live }
+    'Slots Rank 7' = slots { number = rankSlots ('Slots per Rank', 7)  editable = live }
+    'Slots Rank 8' = slots { number = rankSlots ('Slots per Rank', 8)  editable = live }
+    'Slots Rank 9' = slots { number = rankSlots ('Slots per Rank', 9)  editable = live }
+    'Slots Rank 10' = slots { number = rankSlots ('Slots per Rank', 10)  editable = live }
+}
+
+rankSlots (text, rank) = bonusWithValue ([[text]], "^\s*" + fold ("", (pattern, n)->if n < rank then pattern + "[0-9]+\s*,\s*" else pattern, [1, 2, 3, 4, 5, 6, 7, 8, 9]) + "([0-9]+)")
+
+'Slots per rank are read from a comma list' = test
+{
+    holds = rankSlots ("3, 3, 2", 1) == 3 and rankSlots ("3, 3, 2", 3) == 2 and rankSlots ("3, 3, 2", 4) == 0 and rankSlots ("", 1) == 0 and rankSlots ("4,2", 2) == 2
+}
+
+'Off Guard and Frightened lower the AC and rolls of a creature' = test
+{
+    sheet = "creatures"
+    given = { Stats = { AC = 20  Perception = 8 }  Conditions = { 'Off Guard' = true  Frightened = 1  Sickened = 2 } }
+    holds = creatureAC (pf2Creature) == 16 and creatureStatus (pf2Creature) == 2 and pf2Creature.Stats.Initiative == 6
 }
 
 pf2Creature = ruleset
@@ -322,7 +373,7 @@ pf2Creature = ruleset
         defaultImage = "/images/armour.svg"
         sortedBy = sort { prefix = "Level" sort = Stats.Level }
         encounterStats = { Level = Stats.Level }
-        defence = Stats.AC
+        defence = creatureAC (pf2Creature)
         saves = [Stats.Fortitude, Stats.Reflex, Stats.Will]
         takeDamage = changes
         {
@@ -334,12 +385,12 @@ pf2Creature = ruleset
         tableLayout = layout { columns = 4  size = wide }
         Level = integer { default = 1  minvalue = -1  maxvalue = 25 }
         Traits = string {}
-        Perception = modifier { description = "Perception bonus, also used for initiative." default = 5  valuedice = plainPf2 }
-        Initiative = modifier { value = Perception  valuedice = 1d20  editable = none }
+        Perception = modifier { description = "Perception bonus, also used for initiative." default = 5  valuedice = pf2CreatureCheck (creatureStatus (pf2Creature)) }
+        Initiative = modifier { value = Perception - creatureStatus (pf2Creature)  valuedice = 1d20  editable = none }
         AC = integer { description = "Armor Class." default = 15 }
-        Fortitude = modifier { description = "Fortitude save bonus." default = 5  valuedice = plainPf2 }
-        Reflex = modifier { description = "Reflex save bonus." default = 5  valuedice = plainPf2 }
-        Will = modifier { description = "Will save bonus." default = 5  valuedice = plainPf2 }
+        Fortitude = modifier { description = "Fortitude save bonus." default = 5  valuedice = pf2CreatureCheck (creatureStatus (pf2Creature)) }
+        Reflex = modifier { description = "Reflex save bonus." default = 5  valuedice = pf2CreatureCheck (creatureStatus (pf2Creature)) }
+        Will = modifier { description = "Will save bonus." default = 5  valuedice = pf2CreatureCheck (creatureStatus (pf2Creature)) }
         'Max HP' = integer { default = 20 }
         HP = integer { description = "Current hit points." default = 'Max HP'  editable = live }
         Speed = integer { default = 25 }
@@ -378,7 +429,7 @@ pf2Creature = ruleset
         valueType = custom
         {
             Name = string {}
-            Strike = modifier { default = 7  valuedice = pf2CreatureStrike (pf2Creature.Stats.Attack, Agile)  action = if Ranged then "ranged" else "melee"  reach = max (5, Reach)  range = Range * 6 }
+            Strike = modifier { default = 7  valuedice = pf2CreatureStrike (pf2Creature.Stats.Attack, Agile, creatureStatus (pf2Creature))  action = if Ranged then "ranged" else "melee"  reach = max (5, Reach)  range = Range * 6 }
             Damage = string {}
             Agile = bool { description = "Agile Strikes take -4 and -8 for the multiple attack penalty instead of -5 and -10." default = false }
             Ranged = bool { description = "A ranged or thrown Strike." default = false }

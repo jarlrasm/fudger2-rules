@@ -37,3 +37,7 @@ Ghouls, mortal servants and revenants are the Retainers entity type: domitor, bl
 
 ## Recovery
 Willpower returns at the end of a story (End of story button) and when the character acts on the Nature. Blood heals wounds as above. Experience buys traits after each story.
+
+## Wizards
+- **Create Cainite** (Character (wizard) in the add menu) follows the book: clan (its Disciplines are set up, a Nosferatu's Appearance goes to 0), concept with Nature and Demeanor, attributes 7/5/3 over one free dot each, abilities 13/9/5 with none above 3, 3 dots of clan Disciplines (Caitiff and bloodlines without a list on the sheet take any), 5 Background dots (each Generation dot lowers the Generation from the 12th), Virtues 7 over one dot each after choosing the Road (the Road rating becomes the sum of its two Virtues, Willpower becomes Courage), a die for the Blood Pool, then 15 freebie points (attribute 5, ability 2, clan Discipline 7, Background 1, Virtue 2, Road 2, Willpower 1; Merits cost their points, Flaws give up to 7 more). It stops on overspending and shows what is left.
+- **Spend experience** shows above the sheet while Total minus Spent Experience (Notes) buys at least one dot. Each run raises one trait and adds its cost to Spent: attribute current x4, ability x2 (new 3), clan Discipline x5, other x7, Caitiff x6, new Discipline 10, Virtue x2, Road x2, Willpower current. Attributes and Disciplines stop at the Generation's maximum. Backgrounds, sorcery paths and rituals are raised by hand.

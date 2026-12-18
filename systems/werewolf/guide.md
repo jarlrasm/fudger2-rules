@@ -25,3 +25,6 @@ Two trackers of spiritual decline: **Harano** is despair at the world's death, *
 
 ## Gifts and renown
 Gifts are spirit powers learned from the tribe, the auspice or as native gifts. **Renown** (Glory, Honor, Wisdom) earns rank and access to more gifts.
+
+## Wizards
+**Character (wizard)** makes a Garou step by step: concept, tribe (sets the patron), auspice, attributes (one at 4, three at 3, four at 2, one at 1), a skill distribution (Jack of all trades, Balanced or Specialist) and the skills, specialties (a free one in Academics, Craft, Performance and Science with dots, plus one), Renown (2 in the tribe's, 1 in another), 7 dots of Advantages and 2 of Flaws, three Gifts (Native, tribe, auspice) from the library, one rite and one to three touchstones. **Spend experience** shows above the sheet while 3 or more experience is unspent: attributes cost 5 times the new level, skills 3 times the new level, specialties and Advantage dots 3, Gifts 5 and rites 3; the total goes to Spent Experience.

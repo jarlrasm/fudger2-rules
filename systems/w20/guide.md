@@ -39,3 +39,6 @@ Gifts are library items with their level, the attribute and ability they roll, d
 
 ## Creatures, spirits and packs
 Creatures (fomori, Black Spiral Dancers, Kinfolk, wolves) have dice pools, Rage, Gnosis, Willpower, soak and seven health levels. **Spirits** use Rage (damage dice), Gnosis (Charms, the Gauntlet) and Willpower (actions, attacks, initiative); damage takes away **Essence**, and at 0 the spirit discorporates. A **Pack** sheet holds the totem, its traits and Ban, the members and pack tactics.
+
+## Wizards
+**Character (wizard)** makes a Garou in the book's order: concept, breed (sets Gnosis and the breed form), auspice (sets Rage, starting Renown and Rank 1; a Ragabash spreads 3 Renown), tribe (sets Willpower), attributes 7/5/3 over a base of 1, abilities 13/9/5 with none above 3, 5 Background dots, three level one Gifts (breed, auspice, tribe) from the library and 15 freebie points (attribute 5, ability 2, Background 1, Gift 7, Rage 1, Gnosis 2, Willpower 1; Merits cost their points and Flaws give up to 7). **Spend experience** shows above the sheet while unspent experience covers a purchase: attribute current x4, ability current x2 (new 3), Gift level x3 from breed, auspice or tribe and x5 otherwise, up to Rank, Rage current, Gnosis current x2, Willpower current. The total goes to Spent Experience.

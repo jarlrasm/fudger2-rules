@@ -456,6 +456,7 @@ Fudge = system
 | `encounterDifficulty (party, foes)` | Optional. Rates an encounter for the gamemaster, on the encounter page and in the MCP's `create_encounter` and `get_entity`. `party` is the list of the player characters' `encounterStats` records, `foes` that of the other participants whose ruleset has `encounterStats`. Return `{ Label = "High"  Step = 2  Steps = ["Low", "Moderate", "High", "Deadly"]  Detail = "700 / 1,200 XP" }`: `Step` counts from 0 into `Steps`, and `Detail` is optional. Anything else shows no rating. Used by DnD 5e, Pathfinder 2e and Draw Steel. |
 | `quickdice` | Dice buttons shown in sessions |
 | `cssFiles` | Extra stylesheets, loaded for every campaign of the system. See [Styling a sheet](#styling-a-sheet). |
+| `styles` | Optional. Other looks for the sheet, see [Sheet styles](#sheet-styles). |
 | `libraries` | Built-in libraries, as paths to JSON files in this repo, e.g. `["/systems/DND/dndsrd2024.json"]`. Every campaign of the system can use their items. |
 | `removedLibraries` | Optional. Paths to drop from `libraries`, so an extension can remove or replace a built-in library of its base system. |
 | `nameSettings` | Optional. Which name generator suggests names for each type, see [Name settings](#name-settings). |
@@ -523,6 +524,23 @@ For each system with open content:
 - Put a `LICENSE-<system>.md` next to the library: where the data came from (URL, version), what was changed, and the licence's required text. For the OGL that is the full licence with a section 15 that copies the source's section 15 lines exactly; for ORC, the exact attribution notice. Copy those lines from the source, never from memory. Ship the licence text itself where the licence asks (as YZE does with its agreement PDF).
 - Say in the library's `description` what it holds, from where, and under which licence.
 - Add the attribution to `credits` in the `rules.json` entry. It is shown on the About page.
+
+### Sheet styles
+
+`styles` offers other looks for the sheet beside the one in `cssFiles`, which is called Standard:
+
+```
+Fudge = system
+{
+    cssFiles = ["/systems/Fudge/fudge.css"]
+    styles = [
+        style { name = "Horror" file = "/systems/Fudge/fudge-horror.css" },
+        style { name = "Superheroes" file = "/systems/Fudge/fudge-superheroes.css" }
+    ]
+}
+```
+
+The gamemaster chooses the campaign's style in its settings, and each player can choose their own style for one campaign under that campaign's Your profile, which wins over the gamemaster's choice. A style file replaces the system's stylesheet, so start it with `@import url("/systems/Fudge/fudge.css");` and change only the colour tokens, fonts and borders on top of it (see `DND/dnd-dark.css`). Only files under `/systems/` are used. Keep a name once it is out, since players' and campaigns' choices are saved by name.
 
 ### The rules.json entry
 

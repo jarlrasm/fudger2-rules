@@ -26,3 +26,6 @@ In a session attacks and defences roll without a Difficulty. The gamemaster can 
 
 ## Edges and Perks
 **Edges** are the hunter's tools: **Assets** (gear, arsenal, library), **Aptitudes** (skills honed for the hunt) and **Endowments** (uncanny gifts: sensing, repelling or thwarting the unnatural). Each Edge has **Perks** that sharpen it.
+
+## Wizards
+**Create character** follows the book: Creed, Drive (which fills in the Redemption), attributes (4, 3, 3, 3, 2, 2, 2, 2, 1), a skill spread and the skills, specialties, two Edges and a Perk or one Edge and two Perks, 7 Advantage and 2 Flaw dots, one to three Touchstones with their Convictions, and Ambition and Desire. **Spend experience** shows above the sheet while 3 or more experience is unspent (Total Experience minus Spent Experience) and buys one thing at a time: attribute 5 × new level, skill 3 × new level, specialty 3, Edge 7, Perk 3, Advantage 3 a dot.
