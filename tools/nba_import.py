@@ -47,8 +47,13 @@ def ruleset(name, stats):
     return [{"system": SYSTEM, "implementation": {name: {"Stats": stats}}}]
 
 
+BLUNT = {"Fist or kick", "Police baton", "Small improvised weapon", "Heavy club"}
+
+
 def weapon(name, ability, reach, damage, text):
     stats = {"Ability": ability, "Range": reach, "Damage": damage}
+    if name in BLUNT:
+        stats["Blunt"] = True
     if ability == "Shooting":
         stats.update({"Point Blank": damage + 2, "Close": damage, "Near": damage, "Long": damage})
     return {

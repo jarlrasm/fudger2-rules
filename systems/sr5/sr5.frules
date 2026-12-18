@@ -101,6 +101,20 @@ combatOutcome (attack, defence) =
 
 stunTaken (amount, attack) = if isStun (attack) then amount else 0
 
+stunOverflow (stun, taken, stunMax) = max (0, stun + taken - stunMax) / 2
+
+monitorDamage (sheet, amount, attack) = changes
+{
+    (root.'Condition Monitor'.Stun.realvalue) = min (monitorBoxes (8, sheet.Attributes.Willpower), sheet.'Condition Monitor'.Stun.realvalue + stunTaken (amount, attack))
+    (root.'Condition Monitor'.Physical.realvalue) = sheet.'Condition Monitor'.Physical.realvalue + amount - stunTaken (amount, attack) + stunOverflow (sheet.'Condition Monitor'.Stun.realvalue, stunTaken (amount, attack), monitorBoxes (8, sheet.Attributes.Willpower))
+}
+
+'Stun past the monitor turns into Physical at one box for two' = test
+{
+    given = { Attributes = { Willpower = 3 }  'Condition Monitor' = { Stun = { realvalue = 9 } } }
+    holds = (after (monitorDamage (characterTable, 6, "3 hits, DV 6S"))).'Condition Monitor'.Physical.realvalue == 2 and (after (monitorDamage (characterTable, 6, "3 hits, DV 6S"))).'Condition Monitor'.Stun.realvalue == 10 and (after (monitorDamage (characterTable, 4, "3 hits, DV 4P"))).'Condition Monitor'.Physical.realvalue == 4
+}
+
 soakText (rolls, armorLeft, dv, glitch) =
     toString (hitsOf (rolls)) + hitWord (hitsOf (rolls))
     + (if dv > 0 then ": take " + toString (max (0, dv - hitsOf (rolls))) + " of " + toString (dv) + " DV" + (if dv < armorLeft and dv > hitsOf (rolls) then " as Stun (DV below armor)" else "") else "")
@@ -345,10 +359,25 @@ attackFor (char, w) =
         2 + firstNumber (statOf (w, "weaponStats", "Reach")),
         if inList (weaponSkill (w), meleeSkills) then 2 else weaponRange (w))
 
-spellUse (title, dicePool, startForce, drain, kind, magicRange) = custom
+spellDV (force, damageType) = if damageType == "" then "" else toString (force) + damageType
+
+spellDice (char, pool, startForce, damageType) =
+    ask ("Force", startForce, (f)->ask ("Threshold", sr5AttackPool (pool - woundOf (char), char.Attributes.Edge, pushing (char), f, edgeSpend (char), spellDV (f, damageType))))
+
+spellDamageType (s) =
+    if statOf (s, "spellStats", "Category") != "Combat" then ""
+    else if contains (statOf (s, "spellStats", "Damage"), "S") then "S"
+    else "P"
+
+'The DV of a combat spell is its Force' = test
+{
+    holds = spellDV (6, "S") == "6S" and spellDV (6, "") == "" and dvOf ("3 hits" + dvSuffix (spellDV (6, "S"))) == 6 and isStun ("3 hits" + dvSuffix (spellDV (6, "S"))) and not (isStun ("3 hits" + dvSuffix (spellDV (5, "P"))))
+}
+
+spellUse (title, dicePool, startForce, drain, kind, magicRange, damageType) = custom
 {
     Name = title
-    Cast = integer { description = "Spellcasting plus Magic. Asks the Force, which is the limit on hits." value = dicePool  valuedice = forceDice (characterTable, dicePool, startForce, "Force")  action = kind  reach = 2  range = magicRange  editable = none }
+    Cast = integer { description = "Spellcasting plus Magic. Asks the Force, which is the limit on hits and a combat spell's DV." value = dicePool  valuedice = spellDice (characterTable, dicePool, startForce, damageType)  action = kind  reach = 2  range = magicRange  editable = none }
     Drain = drain
 }
 
@@ -392,11 +421,7 @@ characterTable = ruleset
         important = [Combat, 'Condition Monitor', Limits, Attacks]
         opposedRolls = true
         automaticDamage = degree
-        takeDamage = changes
-        {
-            (root.'Condition Monitor'.Stun.realvalue) = min (monitorBoxes (8, Attributes.Willpower), 'Condition Monitor'.Stun.realvalue + stunTaken (amount, attack))
-            (root.'Condition Monitor'.Physical.realvalue) = 'Condition Monitor'.Physical.realvalue + amount - stunTaken (amount, attack) + max (0, 'Condition Monitor'.Stun.realvalue + stunTaken (amount, attack) - monitorBoxes (8, Attributes.Willpower))
-        }
+        takeDamage = monitorDamage (characterTable, amount, attack)
     }
 
     'Personal Data' = table
@@ -651,7 +676,7 @@ characterTable = ruleset
     {
         description = "Cast each spell with Spellcasting + Magic; the Force asked is the limit. Combat spells are battlemap actions."
         tableLayout = layout { size = wide }
-        source = map ((s)->spellUse (s.Name, poolOf (characterTable, "Spellcasting"), characterTable.Attributes.Magic, statOf (s, "spellStats", "Drain"), spellKind (s), 10000), characterTable.Spells)
+        source = map ((s)->spellUse (s.Name, poolOf (characterTable, "Spellcasting"), characterTable.Attributes.Magic, statOf (s, "spellStats", "Drain"), spellKind (s), 10000, spellDamageType (s)), characterTable.Spells)
         singular = "Spell"
         editable = none
         valueType = spellUse
@@ -832,9 +857,35 @@ spiritMod (kind, attr) =
 
 spiritAttr (kind, force, attr) = max (1, force + spiritMod (kind, attr))
 
+spiritDV (skill, force, strength) =
+    switch skill
+        case "Unarmed Combat" then toString (strength) + "S"
+        case "Astral Combat" then toString (force) + "P"
+        case "Exotic Ranged Weapon" then toString (force) + "P"
+        else ""
+
+'A spirit hits with its Strength or Force as DV' = test
+{
+    holds = spiritDV ("Unarmed Combat", 4, 6) == "6S" and spiritDV ("Exotic Ranged Weapon", 4, 6) == "4P" and spiritDV ("Perception", 4, 6) == ""
+}
+
+'A spirit takes damage on its monitors' = test
+{
+    sheet = "Spirits"
+    given = { Spirit = { Type = "Air"  Force = 4 } }
+    holds = (after (monitorDamage (spiritTable, 3, "2 hits, DV 4P"))).'Condition Monitor'.Physical.realvalue == 3 and (after (monitorDamage (spiritTable, 3, "2 hits, DV 4S"))).'Condition Monitor'.Stun.realvalue == 3
+}
+
 spiritTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/systems/sr5/spirit-entity.svg"  important = [Spirit, 'Condition Monitor', Skills] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sr5/spirit-entity.svg"
+        important = [Spirit, 'Condition Monitor', Skills]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = monitorDamage (spiritTable, amount, attack)
+    }
     Spirit = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -869,7 +920,7 @@ spiritTable = ruleset
         Physical = slots { number = monitorBoxes (8, Attributes.Body)  editable = live  indicator = "#d64545" }
         Stun = slots { number = monitorBoxes (8, Attributes.Willpower)  editable = live  indicator = "#d4b106" }
         'Damage Resistance' = integer { description = "Body + Force x 2 hardened armor: DV at or below the armor does nothing. Asks AP and the modified DV." value = Attributes.Body + Spirit.Force * 2  valuedice = soakRoll (Attributes.Body, Spirit.Force * 2, 0, false, [])  editable = none }
-        Defense = integer { description = "Reaction + Intuition." value = Attributes.Reaction + Attributes.Intuition  valuedice = npcDice (Attributes.Reaction + Attributes.Intuition, 0)  editable = none }
+        Defense = integer { description = "Reaction + Intuition." value = Attributes.Reaction + Attributes.Intuition  valuedice = npcDice (Attributes.Reaction + Attributes.Intuition, 0)  editable = none  defend = true }
         Disrupted = string { value = if Physical.realvalue >= monitorBoxes (8, Attributes.Body) or Stun.realvalue >= monitorBoxes (8, Attributes.Willpower) then "Disrupted" else ""  visible = none  indicator = "#555555" }
     }
     Skills = keyvalues
@@ -882,7 +933,7 @@ spiritTable = ruleset
         valueType = custom
         {
             Attribute = skillAttr (Key)
-            Dice = integer { value = spiritTable.Spirit.Force + attributeValue (spiritTable, skillAttr (Key))  valuedice = npcDice (spiritTable.Spirit.Force + attributeValue (spiritTable, skillAttr (Key)), 0)  action = if Key == "Unarmed Combat" or Key == "Astral Combat" then "melee" else if Key == "Exotic Ranged Weapon" then "ranged" else ""  reach = 2  range = 100  editable = none }
+            Dice = integer { value = spiritTable.Spirit.Force + attributeValue (spiritTable, skillAttr (Key))  valuedice = npcAttackDice (spiritTable.Spirit.Force + attributeValue (spiritTable, skillAttr (Key)), 0, spiritDV (Key, spiritTable.Spirit.Force, spiritTable.Attributes.Strength))  action = if Key == "Unarmed Combat" or Key == "Astral Combat" then "melee" else if Key == "Exotic Ranged Weapon" then "ranged" else ""  reach = 2  range = 100  editable = none }
         }
     }
     Powers = table
@@ -896,6 +947,15 @@ spiritTable = ruleset
 
 vehicleBoxes (kind, body) = (if contains (kind, "Drone") then 6 else 12) + (body + 1) / 2
 
+vehicleDamage (vehicle, amount) = changes { (root.Vehicle.Damage.realvalue) = min (vehicleBoxes (vehicle.Vehicle.Kind, vehicle.Vehicle.Body), vehicle.Vehicle.Damage.realvalue + amount) }
+
+'A vehicle fills its damage monitor' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Kind = "Drone (small)"  Body = 3  Damage = { realvalue = 2 } } }
+    holds = (after (vehicleDamage (vehicleTable, 5))).Vehicle.Damage.realvalue == 7 and (after (vehicleDamage (vehicleTable, 20))).Vehicle.Damage.realvalue == 8
+}
+
 vehicleWeapon = custom
 {
     Name = string {}
@@ -905,12 +965,19 @@ vehicleWeapon = custom
     Mode = string {}
     Ammo = string { editable = live }
     Range = integer { description = "Longest range in metres." default = 550 }
-    Attack = integer { description = "Pilot + Targeting autosoft, capped by Accuracy. A rigger rolls Gunnery + Logic instead." value = vehicleTable.Vehicle.Pilot + vehicleTable.Autosofts.Targeting  valuedice = npcDice (vehicleTable.Vehicle.Pilot + vehicleTable.Autosofts.Targeting, Accuracy)  action = ranged  range = Range  editable = none }
+    Attack = integer { description = "Pilot + Targeting autosoft, capped by Accuracy. A rigger rolls Gunnery + Logic instead." value = vehicleTable.Vehicle.Pilot + vehicleTable.Autosofts.Targeting  valuedice = npcAttackDice (vehicleTable.Vehicle.Pilot + vehicleTable.Autosofts.Targeting, Accuracy, DV)  action = ranged  range = Range  editable = none }
 }
 
 vehicleTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/systems/sr5/drone-entity.svg"  important = [Vehicle, Tests, Weapons] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sr5/drone-entity.svg"
+        important = [Vehicle, Tests, Weapons]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = vehicleDamage (vehicleTable, amount)
+    }
     Vehicle = table
     {
         tableLayout = layout { columns = 4  size = wide }
@@ -945,7 +1012,7 @@ vehicleTable = ruleset
         Initiative = integer { description = "Autopilot: Pilot x 2 + 4D6." value = Vehicle.Pilot * 2  valuedice = initRoll (4)  render = toString (Vehicle.Pilot * 2) + " + 4D6"  editable = none }
         Maneuver = integer { description = "Pilot + Maneuvering, capped by Handling." value = Vehicle.Pilot + Autosofts.Maneuvering  valuedice = npcDice (Vehicle.Pilot + Autosofts.Maneuvering, Vehicle.Handling)  editable = none }
         Sensors = integer { description = "Pilot + Clearsight, capped by Sensor." value = Vehicle.Pilot + Autosofts.Clearsight  valuedice = npcDice (Vehicle.Pilot + Autosofts.Clearsight, Vehicle.Sensor)  editable = none }
-        Defense = integer { description = "Pilot + Evasion." value = Vehicle.Pilot + Autosofts.Evasion  valuedice = npcDice (Vehicle.Pilot + Autosofts.Evasion, 0)  editable = none }
+        Defense = integer { description = "Pilot + Evasion." value = Vehicle.Pilot + Autosofts.Evasion  valuedice = npcDice (Vehicle.Pilot + Autosofts.Evasion, 0)  editable = none  defend = true }
         'Damage Resistance' = integer { description = "Body + Armor; asks AP and the modified DV." value = Vehicle.Body + Vehicle.Armor  valuedice = soakRoll (Vehicle.Body, Vehicle.Armor, 0, false, [])  editable = none }
     }
     Weapons = list

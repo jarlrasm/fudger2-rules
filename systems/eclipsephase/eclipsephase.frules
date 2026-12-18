@@ -136,15 +136,17 @@ unarmedDice (text) = if contains (toLower (text), "unarmed") then 1 else 0
 
 flatOf (text) = bonusWithValue ([[text]], "\+ *([0-9]+)(?![0-9]|d)")
 
-damageText (total, crit) = toString (total) + " damage" + (if crit then " (doubled by the critical)" else "") + ", before armor"
+isEnergy (text) = contains (toLower (text), "energy")
 
-damageRoll (n10, n6, flat, crit) = ([dice { number = n10  sides = 10  label = if n10 > 0 then "DV d10" else "" }, dice { number = n6  sides = 6  label = if n6 > 0 then "DV d6" else ""  color = "orange" }],
+damageText (total, crit, energy) = toString (total) + (if energy then " energy" else "") + " damage" + (if crit then " (doubled by the critical)" else "") + ", before armor"
+
+damageRoll (n10, n6, flat, crit, energy) = ([dice { number = n10  sides = 10  label = if n10 > 0 then "DV d10" else "" }, dice { number = n6  sides = 6  label = if n6 > 0 then "DV d6" else ""  color = "orange" }],
     ((baseline, throws)->{
-        Text = damageText ((sum (first (throws).rolls) + sum (item (1, throws).rolls) + flat) * (if crit then 2 else 1), crit)
+        Text = damageText ((sum (first (throws).rolls) + sum (item (1, throws).rolls) + flat) * (if crit then 2 else 1), crit, energy)
         Value = (sum (first (throws).rolls) + sum (item (1, throws).rolls) + flat) * (if crit then 2 else 1)
     }))
 
-dvRoll (dvText) = damageRoll (diceOf (dvText, 10), diceOf (dvText, 6) + unarmedDice (dvText), flatOf (dvText), false)
+dvRoll (dvText) = ask ("Superior successes", 0, (n)->damageRoll (diceOf (dvText, 10), diceOf (dvText, 6) + unarmedDice (dvText) + n, flatOf (dvText), false, isEnergy (dvText)))
 
 hitNote (target, roll) =
     if epCrit (roll) and epSuccess (target, roll) then "; hits a defender who fails, damage doubled"
@@ -157,7 +159,7 @@ attackResult (target, roll, shift, dvText, spend, poolName) =
     Value = roll
     Outcome = epLevel (target, roll)
     Push =
-        if epSuccess (target, roll) then damageRoll (diceOf (dvText, 10), diceOf (dvText, 6) + unarmedDice (dvText) + superiors (target, roll), flatOf (dvText), epCrit (roll))
+        if epSuccess (target, roll) then damageRoll (diceOf (dvText, 10), diceOf (dvText, 6) + unarmedDice (dvText) + superiors (target, roll), flatOf (dvText), epCrit (roll), isEnergy (dvText))
         else if count (spend) > 0 and flipHelps (target, roll) then attackFlipped (target, flipOf (roll), shift, dvText)
         else 0
     PushLabel = if epSuccess (target, roll) then "Roll damage" else flipLabel (poolName, roll)
@@ -188,6 +190,12 @@ itemStat (item, rulesetName, field) = valueOr (valueOr (valueOr (item.data, rule
 
 armorSum (char, field) = sum (map ((a)->firstNumber (toString (itemStat (a, "epArmor", field))), char.Armor))
 
+energyWeapon (weapon) =
+    contains (toString (itemStat (weapon, "epWeapon", "Category")), "Beam")
+    or contains (weapon.Name, "Laser") or contains (weapon.Name, "Plasma") or weapon.Name == "Torch"
+
+weaponDV (weapon) = toString (itemStat (weapon, "epWeapon", "DV")) + (if energyWeapon (weapon) then " energy" else "")
+
 isMelee (weapon) = itemStat (weapon, "epWeapon", "Kind") == "Melee"
 
 uniformRadius (notes) = bonusWithValue ([[notes]], "[Uu]niform, *([0-9]+) *m")
@@ -200,8 +208,8 @@ weaponAttack (name, target, dvText, kind, rangeMetres, radius) = custom
 }
 
 attackFor (char, weapon) =
-    if isMelee (weapon) then weaponAttack (weapon.Name, skillTotal (char, "Melee"), itemStat (weapon, "epWeapon", "DV"), "melee", 2, uniformRadius (toString (itemStat (weapon, "epWeapon", "Notes"))))
-    else weaponAttack (weapon.Name, skillTotal (char, "Guns"), itemStat (weapon, "epWeapon", "DV"), "ranged", 0, uniformRadius (toString (itemStat (weapon, "epWeapon", "Notes"))))
+    if isMelee (weapon) then weaponAttack (weapon.Name, skillTotal (char, "Melee"), weaponDV (weapon), "melee", 2, uniformRadius (toString (itemStat (weapon, "epWeapon", "Notes"))))
+    else weaponAttack (weapon.Name, skillTotal (char, "Guns"), weaponDV (weapon), "ranged", 0, uniformRadius (toString (itemStat (weapon, "epWeapon", "Notes"))))
 
 physicalState (damage, durability, death) =
     if death > 0 and damage >= death then "Dead"
@@ -240,6 +248,59 @@ combatOutcome (attack, defence) =
 
 hitDamage (amount, armor) = max (0, amount - armor)
 
+armorFor (damage, energyArmor, kineticArmor) = if isEnergy (damage) then energyArmor else kineticArmor
+
+harm (amount, damage, energyArmor, kineticArmor) = hitDamage (amount, armorFor (damage, energyArmor, kineticArmor))
+
+characterDamage (char, amount, damage) = changes
+{
+    (root.Health.Damage) = char.Health.Damage + harm (amount, damage, char.Combat.'Energy Armor', char.Combat.'Kinetic Armor')
+    (root.Health.Wounds) = char.Health.Wounds + woundsFrom (harm (amount, damage, char.Combat.'Energy Armor', char.Combat.'Kinetic Armor'), char.Morph.'Wound Threshold')
+}
+
+creatureDamage (stats, amount, damage) = changes
+{
+    (root.Stats.Damage) = stats.Damage + harm (amount, damage, stats.'Energy Armor', stats.'Kinetic Armor')
+    (root.Stats.Wounds) = stats.Wounds + woundsFrom (harm (amount, damage, stats.'Energy Armor', stats.'Kinetic Armor'), stats.'Wound Threshold')
+}
+
+botDamage (stats, amount, damage) = changes
+{
+    (root.Bot.Damage) = stats.Damage + harm (amount, damage, stats.'Energy Armor', stats.'Kinetic Armor')
+    (root.Bot.Wounds) = stats.Wounds + woundsFrom (harm (amount, damage, stats.'Energy Armor', stats.'Kinetic Armor'), stats.'Wound Threshold')
+}
+
+vehicleDamage (stats, amount, damage) = changes
+{
+    (root.Vehicle.Damage) = stats.Damage + harm (amount, damage, stats.'Energy Armor', stats.'Kinetic Armor')
+    (root.Vehicle.Wounds) = stats.Wounds + woundsFrom (harm (amount, damage, stats.'Energy Armor', stats.'Kinetic Armor'), stats.'Wound Threshold')
+}
+
+'Energy armor stops beams and kinetic armor stops bullets' = test
+{
+    given = { Morph = { 'Energy Armor' = 10  'Kinetic Armor' = 4  'Wound Threshold' = 5 } }
+    holds = characterTable.Combat.'Energy Armor' == 10 and (after (characterDamage (characterTable, 12, "12 energy damage, before armor"))).Health.Damage == 2 and (after (characterDamage (characterTable, 12, "12 damage, before armor"))).Health.Damage == 8 and (after (characterDamage (characterTable, 12, "12 damage, before armor"))).Health.Wounds == 1
+}
+
+'Bots and vehicles take damage and wounds' = test
+{
+    sheet = "Bots"
+    given = { Bot = { 'Energy Armor' = 6  'Kinetic Armor' = 14  'Wound Threshold' = 4 } }
+    holds = (after (botDamage (botTable.Bot, 15, "15 damage, before armor"))).Bot.Damage == 1 and (after (botDamage (botTable.Bot, 15, "15 energy damage, before armor"))).Bot.Wounds == 2
+}
+
+'A vehicle takes damage past its armor' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { 'Kinetic Armor' = 8  'Wound Threshold' = 6 } }
+    holds = (after (vehicleDamage (vehicleTable.Vehicle, 20, "20 damage, before armor"))).Vehicle.Damage == 12 and (after (vehicleDamage (vehicleTable.Vehicle, 20, "20 damage, before armor"))).Vehicle.Wounds == 2
+}
+
+'Weapon DV names energy weapons' = test
+{
+    holds = weaponDV ({ Name = "Laser Pulser (Lethal)"  data = { epWeapon = { Stats = { Category = "Beam Weapons"  DV = "2d10" } } } }) == "2d10 energy" and weaponDV ({ Name = "Medium Pistol"  data = { epWeapon = { Stats = { Category = "Kinetic Weapons"  DV = "2d10" } } } }) == "2d10" and flatOf ("2d10+2 energy") == 2 and diceOf ("2d10+2 energy", 10) == 2
+}
+
 characterTable = ruleset
 {
     rulesetConfiguration =
@@ -247,11 +308,7 @@ characterTable = ruleset
         defaultImage = "/images/character.svg"
         important = [Pools, Health, Combat, Attacks]
         damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
-        takeDamage = changes
-        {
-            (root.Health.Damage) = Health.Damage + hitDamage (amount, Combat.'Kinetic Armor')
-            (root.Health.Wounds) = Health.Wounds + woundsFrom (hitDamage (amount, Combat.'Kinetic Armor'), Morph.'Wound Threshold')
-        }
+        takeDamage = characterDamage (characterTable, amount, damage)
     }
     Ego = table
     {
@@ -510,11 +567,7 @@ creatureTable = ruleset
         defaultImage = "/images/monster.svg"
         important = [Stats, Attacks]
         damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
-        takeDamage = changes
-        {
-            (root.Stats.Damage) = Stats.Damage + hitDamage (amount, Stats.'Kinetic Armor')
-            (root.Stats.Wounds) = Stats.Wounds + woundsFrom (hitDamage (amount, Stats.'Kinetic Armor'), Stats.'Wound Threshold')
-        }
+        takeDamage = creatureDamage (creatureTable.Stats, amount, damage)
     }
     Stats = table
     {
@@ -562,7 +615,7 @@ creatureTable = ruleset
         {
             Name = string {}
             Skill = integer { default = 40  valuedice = npcAttack (creatureTable.Stats, DV)  action = if isRanged (Kind) then "ranged" else "melee"  reach = 2 }
-            DV = string { default = "1d10" }
+            DV = string { description = "Damage Value, such as 2d10+2; add energy for beams, plasma and fire, which energy armor stops."  default = "1d10" }
             Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
             Damage = integer { value = flatOf (DV)  valuedice = dvRoll (DV)  render = DV  editable = none }
         }
@@ -580,13 +633,19 @@ shellWeapon = custom
 {
     Name = string {}
     Skill = integer { description = "The operator's Guns or Interface, or the bot AI's skill." default = 40  valuedice = attackFixed (0, DV)  action = "ranged" }
-    DV = string { default = "2d10" }
+    DV = string { description = "Damage Value, such as 2d10+2; add energy for beams, plasma and fire, which energy armor stops."  default = "2d10" }
     Damage = integer { value = flatOf (DV)  valuedice = dvRoll (DV)  render = DV  editable = none }
 }
 
 botTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/systems/eclipsephase/bot-entity.svg"  important = [Bot, Weapons] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/eclipsephase/bot-entity.svg"
+        important = [Bot, Weapons]
+        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        takeDamage = botDamage (botTable.Bot, amount, damage)
+    }
     Bot = table
     {
         description = "A robotic shell, run by its AI, remote-controlled or jammed. Pick a model to fill in the numbers."
@@ -625,7 +684,13 @@ botTable = ruleset
 
 vehicleTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/systems/eclipsephase/vehicle-entity.svg"  important = [Vehicle, Weapons] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/eclipsephase/vehicle-entity.svg"
+        important = [Vehicle, Weapons]
+        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        takeDamage = vehicleDamage (vehicleTable.Vehicle, amount, damage)
+    }
     Vehicle = table
     {
         description = "Vehicles, exosuits and spacecraft. The pilot rolls Pilot; jammers sleeve into it. Pick a model to fill in the numbers."

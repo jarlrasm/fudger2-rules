@@ -17,7 +17,7 @@ Skill ranks change the roll: **rank 3** lets the Hero reroll one die (the push b
 
 ## Hero Points and Villain Points
 
-Heroes start each session with a Hero Point and gain more by acting on their Hubris or a Quirk, or when the GM buys unused dice from a roll (one Hero Point per die, and the GM gains as many Danger Points). Spend one to make the 10s of a roll explode (the push button after a roll with 10s), to give another Hero 3 dice, or to use an Advantage or sorcery. The personal pool holds 5.
+Heroes start each session with a Hero Point and gain more by acting on their Hubris or a Quirk, or when the GM buys unused dice from a roll (one Hero Point per die, and the GM gains as many Danger Points). Spend one before a Risk for a bonus die (several may be spent on one Risk; add them to Bonus dice and take the points off the sheet), to give another Hero 3 dice, or to use an Advantage or sorcery. The personal pool holds 5.
 
 Villains spend Villain Points the same way: 2 more dice before the roll, exploding 10s after it, or their sorcery.
 
@@ -34,8 +34,8 @@ Each Raise spent to hurt someone deals a Wound. The Death Spiral has 20 boxes; e
 - 3: the Hero's 10s explode (the sheet does it).
 - 4: Helpless. The Hero is down, needs a Hero Point for each Action, and a Villain may spend a point to kill them. Another Hero can spend all their Raises and a Hero Point to save them.
 
-Rest and care clear ordinary Wounds (the Heal button); Dramatic Wounds take longer.
-- In a session, an attack on a token resolves without a defence roll: no Raises misses, and a hit deals a Wound for each Raise, marked on the Death Spiral (every fifth is a Dramatic Wound). A Brute Squad's hit deals its Strength in Wounds for each Raise, and a hit on a squad takes out a brute per Raise. Lower the amount first for Raises the target spends to stop it or that the attacker keeps for other things.
+Rest and care clear ordinary Wounds (the Heal button); Dramatic Wounds take longer: the button keeps them marked on the Dramatic Wounds track.
+- In a session, an attack on a token resolves without a defence roll: no Raises misses, and a hit deals a Wound for each Raise, marked on the Death Spiral (every fifth is a Dramatic Wound). A Brute Squad's hit deals its Strength in Wounds for each Raise, and a hit on a squad takes out a brute per Raise. A ship's crew fights a boarding action the same way: its Crew Attack deals Crew in Wounds per Raise, and hits on the ship take crew out. Lower the amount first for Raises the target spends to stop it or that the attacker keeps for other things.
 
 ## Villains and Brute Squads
 

@@ -61,7 +61,18 @@ creatureAction (key) = if key == "Fight" then "melee" else if key == "Shoot" the
 
 initiativeOrder (notice, athletics, physique) = notice * 10000 + athletics * 100 + physique
 
-creatureInitiative = ([1d1], ((baseline, throws)->{ Text = ladder (baseline)  Value = initiativeOrder (baseline, 0, 0) }))
+initiativeText (notice, athletics, physique) = ladder (notice) + ", Athletics " + withSign (athletics) + ", Physique " + withSign (physique)
+
+initiativeRoll (notice, athletics, physique) = ([1d1], ((baseline, throws)->{ Text = initiativeText (notice, athletics, physique)  Value = initiativeOrder (notice, athletics, physique) }))
+
+initiativeKey (text) = initiativeOrder (numberIn (text), numberIn (orElse (item (1, split (",", text)), "")), numberIn (orElse (item (2, split (",", text)), "")))
+
+creatureSkill (char, name) = valueAt (char.Skills, name + ".Rating", 0)
+
+'Initiative sorts by Notice then Athletics then Physique' = test
+{
+    holds = initiativeText (3, 2, -1) == "Good +3, Athletics +2, Physique -1" and initiativeKey (initiativeText (3, 2, -1)) > initiativeKey (initiativeText (3, 1, 4)) and initiativeKey (initiativeText (3, 1, 4)) > initiativeKey (initiativeText (2, 8, 8)) and initiativeKey ("Poor -1") < initiativeKey ("Mediocre +0")
+}
 
 plainFate = fateRoll (0, false)
 
@@ -79,7 +90,23 @@ combatOutcome (attack, defence) =
 
 fateBoxCount (rating) = if rating > 2 then 4 else if rating > 0 then 3 else 2
 
-fateBoxSoak (marked, boxes, shifts) = if shifts > 0 and marked < min (shifts, boxes) then min (shifts, boxes) else 0
+fateBoxSoak (marked, boxes, shifts) =
+    if shifts < 1 then 0
+    else if marked < min (shifts, boxes) then min (shifts, boxes)
+    else if marked < boxes then marked + 1
+    else 0
+
+'A hit whose box is checked checks a higher free box' = test
+{
+    holds = fateBoxSoak (0, 3, 1) == 1 and fateBoxSoak (1, 3, 1) == 2 and fateLeft (1, 3, 1) == 0 and fateBoxSoak (3, 3, 1) == 0 and fateLeft (3, 3, 1) == 1 and fateBoxSoak (1, 3, 5) == 3 and fateLeft (1, 3, 5) == 2
+}
+
+'A creature is taken out when its hit is more than boxes and a consequence can hold' = test
+{
+    sheet = "creatures"
+    given = { Stress = { Boxes = { realvalue = 2 }  Consequence = "Battered" } }
+    holds = creatureTakenOut (creatureTable, 1) and not (creatureTakenOut (creatureTable, 0))
+}
 
 fateLeft (marked, boxes, shifts) = max (0, shifts - fateBoxSoak (marked, boxes, shifts))
 
@@ -93,6 +120,8 @@ fateConsequence (char, shifts) =
     else "Taken"
 
 fateCreatureLeft (char, shifts) = fateLeft (char.Stress.Boxes.realvalue, 2, shifts)
+
+creatureTakenOut (char, shifts) = fateCreatureLeft (char, shifts) > 2 or (fateCreatureLeft (char, shifts) >= 1 and char.Stress.Consequence != "")
 
 characterTable = ruleset
 {
@@ -152,7 +181,7 @@ characterTable = ruleset
         Shoot = modifier { description = "Shooting and throwing at range." reference = ["core", 65] default = 0  minvalue = -2  maxvalue = 8  valuedice = fateDice (characterTable)  action = ranged  render = ladder (Shoot) }
         Stealth = modifier { description = "Staying hidden and moving quietly." reference = ["core", 65] default = 0  minvalue = -2  maxvalue = 8  valuedice = fateDice (characterTable)  render = ladder (Stealth) }
         Will = modifier { description = "Mental strength and resolve. High Will adds stress boxes." reference = ["core", 66] default = 0  minvalue = -2  maxvalue = 8  valuedice = fateDice (characterTable)  render = ladder (Will) }
-        Initiative = modifier { description = "Turn order in physical conflicts, from Notice, with ties broken by Athletics and then Physique." reference = ["core", 83] value = initiativeOrder (Notice, Athletics, Physique)  valuedice = ([1d1], ((baseline, throws)->{ Text = ladder (Notice)  Value = baseline }))  editable = none  render = ladder (Notice) }
+        Initiative = modifier { description = "Turn order in physical conflicts, from Notice, with ties broken by Athletics and then Physique." reference = ["core", 83] value = initiativeOrder (Notice, Athletics, Physique)  valuedice = initiativeRoll (Notice, Athletics, Physique)  editable = none  render = ladder (Notice) }
     }
 
     'Other Skills' = keyvalues
@@ -244,6 +273,7 @@ creatureTable = ruleset
         {
             (root.Stress.Boxes.realvalue) = max (Stress.Boxes.realvalue, fateBoxSoak (Stress.Boxes.realvalue, 2, amount))
             (root.Stress.Consequence) = if fateCreatureLeft (creatureTable, amount) < 1 then Stress.Consequence else if fateCreatureLeft (creatureTable, amount) <= 2 and Stress.Consequence == "" then "Battered" else "Taken out"
+            (root.Stress.'Taken Out') = Stress.'Taken Out' or creatureTakenOut (creatureTable, amount)
         }
     }
     Aspects = table
@@ -272,7 +302,7 @@ creatureTable = ruleset
         Consequence = string { default = ""  description = "A consequence the creature has taken." reference = ["core", 85] editable = live  indicator = "#d64545" }
         'Taken Out' = bool { default = false  editable = live  indicator = "#555555" }
         'End of conflict' = button { description = "After a conflict, every stress box is free again."  reference = ["core", 85]  editable = live  onClick = changes { (root.Stress.Boxes.realvalue) = 0 } }
-        Initiative = modifier { description = "The creature's Notice, for turn order." default = 0  valuedice = creatureInitiative  render = ladder (Initiative) }
+        Initiative = modifier { description = "The creature's Notice, for turn order, with ties broken by Athletics and then Physique." value = creatureSkill (creatureTable, "Notice")  valuedice = initiativeRoll (creatureSkill (creatureTable, "Notice"), creatureSkill (creatureTable, "Athletics"), creatureSkill (creatureTable, "Physique"))  editable = none  render = ladder (Initiative) }
     }
     Stunts = table
     {
@@ -338,7 +368,7 @@ FateCore = system
     Extras = extraStats
     secondaryTypes = ["Stunts", "Extras"]
     description = "Fate Core: proactive, competent characters driven by their aspects"
-    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    initiativeCompare (item1, item2) = compare (initiativeKey (item1), initiativeKey (item2))
     quickdice = [4df, 1d6]
     cssFiles = ["/systems/fate/fate.css"]
     libraries = ["/systems/fate/fatecore.json", "/systems/names/fantasy.json", "/systems/names/scifi.json", "/systems/names/cyberpunk.json", "/systems/names/heroes.json", "/systems/names/spies.json", "/systems/names/weirdwest.json", "/systems/names/victorian.json", "/systems/names/pirates.json", "/systems/names/samurai.json", "/systems/tables/fantasy.json", "/systems/tables/scifi.json", "/systems/tables/modern.json"]

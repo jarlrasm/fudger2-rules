@@ -10,8 +10,8 @@ tens (n) = if n >= 100 then 10 else n / 10
 dhSuccess (target, roll) = roll == 1 or (roll <= target and roll != 100)
 
 dhDegrees (target, roll) =
-    if dhSuccess (target, roll) then max (1, 1 + tens (max (0, target)) - tens (roll))
-    else max (1, 1 + tens (roll) - tens (max (0, target)))
+    if dhSuccess (target, roll) then max (1, 1 + max (0, target) / 10 - tens (roll))
+    else max (1, 1 + tens (roll) - max (0, target) / 10)
 
 reversed (roll) = mod (roll, 10) * 10 + tens (mod (roll, 100))
 
@@ -44,20 +44,59 @@ dhResult (target, roll, reroll, spend) =
 
 jams (roll, kind) = kind == "ranged" and roll >= 96
 
-dhAttackResult (target, roll, kind, reroll, spend) =
+meleeModes = ["Standard attack +10", "All-out attack +30", "Charge +20", "Guarded attack -10", "Swift attack +0", "Lightning attack -10", "Called shot -20"]
+
+rangedModes = ["Standard attack +10", "Semi-auto burst +0", "Full auto burst -10", "Called shot -20"]
+
+attackModes (kind) = if kind == "melee" then meleeModes else rangedModes
+
+modeBonus (kind, mode) =
+    if kind == "melee" then (switch mode case 1 then 30 case 2 then 20 case 3 then -10 case 4 then 0 case 5 then -10 case 6 then -20 else 10)
+    else (switch mode case 1 then 0 case 2 then -10 case 3 then -20 else 10)
+
+isBurst (kind, mode) = kind == "ranged" and (mode == 1 or mode == 2)
+
+isFlurry (kind, mode) = kind == "melee" and (mode == 4 or mode == 5)
+
+halfRate (kind, mode) = (kind == "ranged" and mode == 1) or (kind == "melee" and mode == 4)
+
+rofCap (rof, mode) = if count (split ("/", rof)) > mode then toInt (item (mode, split ("/", rof))) else 0
+
+lacksMode (kind, mode, rof) = isBurst (kind, mode) and rof != "" and rofCap (rof, mode) == 0
+
+capHits (n, cap) = if cap > 0 then min (n, cap) else n
+
+extraDegrees (kind, mode, degrees) = if halfRate (kind, mode) then (degrees - 1) / 2 else degrees - 1
+
+hitsFor (kind, mode, rof, degrees) =
+    if isBurst (kind, mode) then capHits (1 + extraDegrees (kind, mode, degrees), rofCap (rof, mode))
+    else if isFlurry (kind, mode) then 1 + extraDegrees (kind, mode, degrees)
+    else 1
+
+hitText (hits, roll) =
+    if hits == 1 then ", hits the " + hitLocation (roll)
+    else ", " + toString (hits) + " hits, the first hits the " + hitLocation (roll)
+
+dhAttackResult (target, roll, kind, mode, rof, reroll, spend) =
 {
-    Text = (if jams (roll, kind) then "Rolled " + toString (roll) + " vs " + toString (target) + ": the weapon jams and the shot misses"
-            else dhText (target, roll) + (if dhSuccess (target, roll) then ", hits the " + hitLocation (roll) else ""))
+    Text = (if lacksMode (kind, mode, rof) then "The weapon can't fire " + (if mode == 1 then "semi-auto bursts" else "full auto bursts") + " (RoF " + rof + ")"
+            else if jams (roll, kind) then "Rolled " + toString (roll) + " vs " + toString (target) + ": the weapon jams and the shot misses"
+            else dhText (target, roll) + (if dhSuccess (target, roll) then hitText (hitsFor (kind, mode, rof, dhDegrees (target, roll)), roll) else ""))
     Value = roll
-    Outcome = if dhSuccess (target, roll) and not (jams (roll, kind)) then "Hit" else if jams (roll, kind) then "Jam" else "Miss"
-    Push = if count (spend) > 0 and not (dhSuccess (target, roll) and not (jams (roll, kind))) then reroll else 0
+    Outcome = if lacksMode (kind, mode, rof) then "Miss" else if dhSuccess (target, roll) and not (jams (roll, kind)) then "Hit" else if jams (roll, kind) then "Jam" else "Miss"
+    Push = if count (spend) > 0 and not (lacksMode (kind, mode, rof)) and not (dhSuccess (target, roll) and not (jams (roll, kind))) then reroll else 0
     PushLabel = "Spend Fate: reroll"
     PushSets = spend
 }
 
-dhPowerResult (target, roll, reroll, spend) =
+phenomenaText (mode, roll) =
+    if mode >= 2 then ", pushed: roll Psychic Phenomena"
+    else if mode == 1 and isDouble (roll) then ", doubles: roll Psychic Phenomena"
+    else ""
+
+dhPowerResult (target, roll, mode, reroll, spend) =
 {
-    Text = dhText (target, roll) + (if isDouble (roll) then ", doubles: Psychic Phenomena if unfettered or pushed" else "")
+    Text = dhText (target, roll) + phenomenaText (mode, roll)
     Value = roll
     Outcome = if dhSuccess (target, roll) then "Success" else "Failure"
     Push = if count (spend) > 0 and not (dhSuccess (target, roll)) then reroll else 0
@@ -75,19 +114,27 @@ dhTest = ask ("Difficulty", difficulties, -6, dhAskedRoll ([]))
 
 dhFateTest (char) = ask ("Difficulty", difficulties, -6, dhAskedRoll (fateSpend (char)))
 
-dhAttackRoll (modifier, kind) = ([1d100], ((baseline, throws)->dhAttackResult (baseline + modifier, first (first (throws).rolls), kind, 0, [])))
+dhAttackRoll (modifier, kind) = ([1d100], ((baseline, throws)->dhAttackResult (baseline + modifier, first (first (throws).rolls), kind, -1, "", 0, [])))
 
-dhAskedAttack (kind, spend) = ([1d100], ((baseline, throws)->dhAttackResult (baseline + asked * 10, first (first (throws).rolls), kind, dhAskedAttack (kind, []), spend)))
+dhAskedAttack (kind, mode, rof, spend) = ([1d100], ((baseline, throws)->dhAttackResult (baseline + modeBonus (kind, mode) + asked * 10, first (first (throws).rolls), kind, mode, rof, dhAskedAttack (kind, mode, rof, []), spend)))
 
-dhAttack (kind) = ask ("Difficulty", difficulties, -6, dhAskedAttack (kind, []))
+dhAttack (kind, rof) = ask ("Attack", attackModes (kind), 0, (mode)->ask ("Difficulty", difficulties, -6, dhAskedAttack (kind, mode, rof, [])))
 
-dhFateAttack (char, kind) = ask ("Difficulty", difficulties, -6, dhAskedAttack (kind, fateSpend (char)))
+dhFateAttack (char, kind, rof) = ask ("Attack", attackModes (kind), 0, (mode)->ask ("Difficulty", difficulties, -6, dhAskedAttack (kind, mode, rof, fateSpend (char))))
 
-dhAskedPower (spend) = ([1d100], ((baseline, throws)->dhPowerResult (baseline + asked * 10, first (first (throws).rolls), dhAskedPower ([]), spend)))
+psyModes = ["Fettered", "Unfettered", "Push +1", "Push +2", "Push +3"]
 
-dhPower = ask ("Difficulty", difficulties, -6, dhAskedPower ([]))
+effectivePR (rating, mode) =
+    switch mode
+        case 0 then (rating + 1) / 2
+        case 1 then rating
+        else rating + mode - 1
 
-dhFatePower (char) = ask ("Difficulty", difficulties, -6, dhAskedPower (fateSpend (char)))
+dhAskedPower (rating, mode, spend) = ([1d100], ((baseline, throws)->dhPowerResult (baseline + effectivePR (rating, mode) * 5 + asked * 10, first (first (throws).rolls), mode, dhAskedPower (rating, mode, []), spend)))
+
+dhPower (rating) = ask ("Manifest", psyModes, 0, (mode)->ask ("Difficulty", difficulties, -6, dhAskedPower (rating, mode, [])))
+
+dhFatePower (char) = ask ("Manifest", psyModes, 0, (mode)->ask ("Difficulty", difficulties, -6, dhAskedPower (char.Psychic.'Psy rating', mode, fateSpend (char))))
 
 damageResult (rolls, bonus, pen) =
 {
@@ -167,18 +214,18 @@ itemStat (item, rulesetName, field) = valueOr (valueOr (valueOr (item.data, rule
 
 isMelee (weapon) = itemStat (weapon, "dhWeapon", "Class") == "Melee" or itemStat (weapon, "dhWeapon", "Class") == ""
 
-damageDice (text) = max (1, firstNumber (text))
+damageDice (text) = max (1, bonusWithValue ([[text]], "([0-9]+)[dD]"))
 
-damageSides (text) = if bonusWithValue ([[text]], "d([0-9]+)") > 0 then bonusWithValue ([[text]], "d([0-9]+)") else 10
+damageSides (text) = if bonusWithValue ([[text]], "[dD]([0-9]+)") > 0 then bonusWithValue ([[text]], "[dD]([0-9]+)") else 10
 
 damageBonus (text) = bonusWithValue ([[text]], "\+([0-9]+)") - bonusWithValue ([[text]], "-([0-9]+)")
 
 blastOf (special) = bonusWithValue ([[special]], "[Bb]last *\(([0-9]+)\)")
 
-weaponAttack (name, target, kind, rangeMetres, damage, damageBase, pen, special) = custom
+weaponAttack (name, target, kind, rangeMetres, damage, damageBase, pen, rof, special) = custom
 {
     Name = name
-    Test = integer { value = target  valuedice = dhFateAttack (characterTable, kind)  action = kind  reach = 2  range = rangeMetres  area = if blastOf (special) > 0 then "circle" else ""  areaSize = blastOf (special)  areaFrom = "point"  editable = none }
+    Test = integer { value = target  valuedice = dhFateAttack (characterTable, kind, rof)  action = kind  reach = 2  range = rangeMetres  area = if blastOf (special) > 0 then "circle" else ""  areaSize = blastOf (special)  areaFrom = "point"  editable = none }
     Damage = integer { value = damageBase  valuedice = damageRoll (damageDice (damage), damageSides (damage), 0, pen)  editable = none }
     Pen = pen
     Special = special
@@ -186,9 +233,9 @@ weaponAttack (name, target, kind, rangeMetres, damage, damageBase, pen, special)
 
 attackFor (char, weapon) =
     if isMelee (weapon) then
-        weaponAttack (weapon.Name, char.Characteristics.'Weapon Skill'.Total, "melee", 0, itemStat (weapon, "dhWeapon", "Damage"), damageBonus (itemStat (weapon, "dhWeapon", "Damage")) + char.Characteristics.Strength.Bonus, itemStat (weapon, "dhWeapon", "Pen"), itemStat (weapon, "dhWeapon", "Special"))
+        weaponAttack (weapon.Name, char.Characteristics.'Weapon Skill'.Total, "melee", 0, itemStat (weapon, "dhWeapon", "Damage"), damageBonus (itemStat (weapon, "dhWeapon", "Damage")) + char.Characteristics.Strength.Bonus, itemStat (weapon, "dhWeapon", "Pen"), "", itemStat (weapon, "dhWeapon", "Special"))
     else
-        weaponAttack (weapon.Name, char.Characteristics.'Ballistic Skill'.Total, "ranged", firstNumber (itemStat (weapon, "dhWeapon", "Range")) * 3, itemStat (weapon, "dhWeapon", "Damage"), damageBonus (itemStat (weapon, "dhWeapon", "Damage")) + (if itemStat (weapon, "dhWeapon", "Class") == "Thrown" then char.Characteristics.Strength.Bonus else 0), itemStat (weapon, "dhWeapon", "Pen"), itemStat (weapon, "dhWeapon", "Special"))
+        weaponAttack (weapon.Name, char.Characteristics.'Ballistic Skill'.Total, "ranged", firstNumber (itemStat (weapon, "dhWeapon", "Range")) * 3, itemStat (weapon, "dhWeapon", "Damage"), damageBonus (itemStat (weapon, "dhWeapon", "Damage")) + (if itemStat (weapon, "dhWeapon", "Class") == "Thrown" then char.Characteristics.Strength.Bonus else 0), itemStat (weapon, "dhWeapon", "Pen"), itemStat (weapon, "dhWeapon", "RoF"), itemStat (weapon, "dhWeapon", "Special"))
 
 woundState (wounds, critical, fatigue, toughness) =
     if wounds <= 0 and critical > 0 then "Critical damage " + toString (critical)
@@ -331,7 +378,7 @@ characterTable = ruleset
     Attacks = list
     {
         tableLayout = layout { size = wide }
-        source = concat ([weaponAttack ("Unarmed", Characteristics.'Weapon Skill'.Total, "melee", 0, "1d5-3", Characteristics.Strength.Bonus - 3, "0", "Primitive")], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        source = concat ([weaponAttack ("Unarmed", Characteristics.'Weapon Skill'.Total, "melee", 0, "1d5-3", Characteristics.Strength.Bonus - 3, "0", "", "Primitive")], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
         singular = "Attack"
         editable = none
         valueType = weaponAttack
@@ -354,7 +401,7 @@ characterTable = ruleset
         description = "Psykers only: psy rating and the Focus Power test."
         tableLayout = layout { columns = 3 }
         'Psy rating' = integer { default = 0 }
-        'Focus Power' = integer { description = "Willpower test to manifest a power. Doubles bring Psychic Phenomena when unfettered or pushed." value = Characteristics.Willpower.Total  valuedice = dhFatePower (characterTable)  editable = none }
+        'Focus Power' = integer { description = "Willpower plus 5 per psy rating used. Fettered halves the rating; unfettered brings Psychic Phenomena on doubles; pushing adds to the rating and always brings them." value = Characteristics.Willpower.Total  valuedice = dhFatePower (characterTable)  editable = none }
         'Sustained powers' = string { editable = live }
     }
 
@@ -448,7 +495,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Test = integer { default = 30  valuedice = dhAttack ("melee")  action = melee  reach = 2 }
+            Test = integer { default = 30  valuedice = dhAttack ("melee", "")  action = melee  reach = 2 }
             Damage = string { default = "1d10" }
             Pen = string { default = "0" }
             'Damage roll' = integer { value = damageBonus (Damage)  valuedice = damageRoll (damageDice (Damage), damageSides (Damage), 0, Pen)  visible = none  editable = none }
@@ -462,7 +509,7 @@ creatureTable = ruleset
         valueType = custom
         {
             Name = string {}
-            Test = integer { default = 30  valuedice = dhAttack ("ranged")  action = ranged }
+            Test = integer { default = 30  valuedice = dhAttack ("ranged", "")  action = ranged }
             Damage = string { default = "1d10" }
             Pen = string { default = "0" }
             'Damage roll' = integer { value = damageBonus (Damage)  valuedice = damageRoll (damageDice (Damage), damageSides (Damage), 0, Pen)  visible = none  editable = none }
@@ -614,4 +661,24 @@ DarkHeresy2e = system
     cssFiles = ["/systems/darkheresy/darkheresy.css"]
     libraries = ["/systems/names/grimdark.json", "/systems/names/gothic.json"]
     nameSettings = [grimdarkNameSetting, gothicHorrorNameSetting]
+}
+
+'Damage without a count rolls one die' = test
+{
+    holds = damageDice ("d10+3") == 1 and damageDice ("2D10") == 2 and damageSides ("1D5") == 5
+}
+
+'Targets over 100 keep their degrees' = test
+{
+    holds = dhDegrees (115, 5) == 12 and dhDegrees (100, 100) == 1
+}
+
+'Semi auto hits stop at the rate of fire' = test
+{
+    holds = hitsFor ("ranged", 1, "S/3/-", 9) == 3 and hitsFor ("ranged", 2, "S/-/10", 4) == 4 and hitsFor ("melee", 0, "", 6) == 1
+}
+
+'Psy rating by how the power is used' = test
+{
+    holds = effectivePR (3, 0) == 2 and effectivePR (3, 1) == 3 and effectivePR (3, 3) == 5
 }

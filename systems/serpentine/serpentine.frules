@@ -136,18 +136,28 @@ initiativeResult (name, rating) =
 
 initiativeDice (name, rating) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->initiativeResult (name, rating)))
 
-damageResult (total, bonus, count, unskilled) =
+damageResult (total, bonus, count, unskilled, sway) =
 {
-    Text = toString (max (0, total + bonus)) + " damage" + (if count > 1 then " (" + toString (count) + " dice)" else "") + (if unskilled then " (2 less, no rating)" else "")
+    Text = toString (max (0, total + bonus)) + (if sway then " Morale damage" else " damage") + (if count > 1 then " (" + toString (count) + " dice)" else "") + (if unskilled then " (2 less, no rating)" else "")
     Value = max (0, total + bonus)
     Outcome = "Damage"
 }
 
-damageDice (count, bonus, unskilled) = ([dice { number = count  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (sum (first (throws).rolls), bonus, count, unskilled)))
+damageDice (count, bonus, unskilled, sway) = ([dice { number = count  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (sum (first (throws).rolls), bonus, count, unskilled, sway)))
 
 unskilledCut (unskilled) = if unskilled then -2 else 0
 
-damageRoll (bonus, unskilled) = ask ("Points spent on the hit", 0, (s)->ask ("Extra dice", 0, (e)->damageDice (1 + max (0, e), bonus + max (0, s) + unskilledCut (unskilled), unskilled)))
+damageRoll (bonus, unskilled, sway) = ask ("Points spent on the hit", 0, (s)->ask ("Extra dice", 0, (e)->damageDice (1 + max (0, e), bonus + max (0, s) + unskilledCut (unskilled), unskilled, sway)))
+
+isSwayHit (damageText) = contains (damageText, "Morale")
+
+heroHurt (char, amount, damageText) =
+    if isSwayHit (damageText) then changes { (root.Morale.Pool) = max (-11, char.Morale.Pool - max (0, amount)) }
+    else changes { (root.Health.Pool) = max (-11, char.Health.Pool - max (0, amount - char.Combat.Armor)) }
+
+foeHurt (char, amount, damageText) =
+    if isSwayHit (damageText) then changes { (root.Abilities.Morale.Pool) = max (-11, char.Abilities.Morale.Pool - max (0, amount)) }
+    else changes { (root.Abilities.Health.Pool) = max (-11, char.Abilities.Health.Pool - max (0, amount - char.Profile.Armor)) }
 
 rangeMetres (band) =
     switch band
@@ -172,7 +182,7 @@ weaponAttack (char, name, ability, stats) = custom
     Name = name
     Ability = ability
     Attack = integer { description = "d6 plus the points you spend against the target's Health Threshold (Morale Threshold for Sway). Every 5 over adds a damage die." value = abilityPool (char.General, ability)  valuedice = attackTest (char, ability, abilityRating (char.General, ability), abilityPool (char.General, ability), targetLabel (ability))  action = attackKind (weaponRange (stats))  reach = 2  range = rangeMetres (weaponRange (stats))  editable = none }
-    Damage = modifier { description = "d6 plus the damage modifier and the points spent on the hit. Extra dice from a critical or an investigative spend are asked." value = weaponDamage (stats)  valuedice = damageRoll (weaponDamage (stats), abilityRating (char.General, ability) < 1)  editable = none }
+    Damage = modifier { description = "d6 plus the damage modifier and the points spent on the hit. Extra dice from a critical or an investigative spend are asked." value = weaponDamage (stats)  valuedice = damageRoll (weaponDamage (stats), abilityRating (char.General, ability) < 1, ability == "Sway")  editable = none }
 }
 
 unarmedStats = { Ability = "Warfare"  Damage = -2  Range = "Point Blank" }
@@ -189,10 +199,7 @@ characterTable = ruleset
     {
         defaultImage = "/images/character.svg"
         important = [Health, Morale, Combat, Attacks, General, Hero]
-        takeDamage = changes
-        {
-            (root.Health.Pool) = max (-11, Health.Pool - max (0, amount - Combat.Armor))
-        }
+        takeDamage = heroHurt (characterTable, amount, damage)
     }
     Hero = table
     {
@@ -431,7 +438,7 @@ creatureAttack (char, name, ability, bonus, band) = custom
     Name = name
     Ability = ability
     Attack = integer { value = abilityPool (char.Abilities, ability)  valuedice = creatureTest (ability, abilityRating (char.Abilities, ability), abilityPool (char.Abilities, ability), targetLabel (ability), true)  action = attackKind (band)  reach = 2  range = rangeMetres (band)  editable = none }
-    Damage = modifier { value = bonus  valuedice = damageRoll (bonus, false)  editable = none }
+    Damage = modifier { value = bonus  valuedice = damageRoll (bonus, false, ability == "Sway")  editable = none }
 }
 
 creatureTable = ruleset
@@ -440,10 +447,7 @@ creatureTable = ruleset
     {
         defaultImage = "/images/monster.svg"
         important = [Profile, Abilities, Attacks]
-        takeDamage = changes
-        {
-            (root.Abilities.Health.Pool) = max (-11, Abilities.Health.Pool - max (0, amount - Profile.Armor))
-        }
+        takeDamage = foeHurt (creatureTable, amount, damage)
     }
     Profile = table
     {
@@ -628,4 +632,18 @@ SwordsOfTheSerpentine = system
     cssFiles = ["/systems/serpentine/serpentine.css"]
     libraries = ["/systems/names/barbarian.json", "/systems/names/desert.json", "/systems/names/towercity.json"]
     nameSettings = [serpentineNameSetting, swordAndSorceryNameSetting, desertRealmsNameSetting]
+}
+
+'A Sway hit takes Morale and ignores Armor' = test
+{
+    given = { Health = { Rating = 6  Pool = 6 }  Morale = { Rating = 6  Pool = 6 }  Combat = { Armor = 1 } }
+    holds = (after (heroHurt (characterTable, 4, "4 Morale damage"))).Morale.Pool == 2 and (after (heroHurt (characterTable, 4, "4 Morale damage"))).Health.Pool == 6
+        and (after (heroHurt (characterTable, 4, "4 damage"))).Health.Pool == 3
+}
+
+'A Sway hit on a foe takes its Morale' = test
+{
+    given = { Profile = { Armor = 1 }  Abilities = { Health = { Rating = 6  Pool = 6 }  Morale = { Rating = 6  Pool = 6 } } }
+    holds = (after (foeHurt (creatureTable, 4, "4 Morale damage"))).Abilities.Morale.Pool == 2 and (after (foeHurt (creatureTable, 4, "4 damage"))).Abilities.Health.Pool == 3
+    sheet = "creatures"
 }

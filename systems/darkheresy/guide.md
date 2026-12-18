@@ -24,7 +24,7 @@ A characteristic's **bonus** is its tens digit; Strength bonus adds to melee dam
 
 ## Combat
 - **Initiative**: 1d10 + Agility bonus, highest first. Each turn has a full action or two half actions.
-- **Attacks**: Weapon Skill for melee, Ballistic Skill for shooting. The **hit location** is the attack roll's digits reversed (34 hits location 43): 1-10 head, 11-20 right arm, 21-30 left arm, 31-70 body, 71-85 right leg, 86-100 left leg. Semi-auto bursts score an extra hit per two degrees, full auto one per degree.
+- **Attacks**: Weapon Skill for melee, Ballistic Skill for shooting. The **hit location** is the attack roll's digits reversed (34 hits location 43): 1-10 head, 11-20 right arm, 21-30 left arm, 31-70 body, 71-85 right leg, 86-100 left leg. An attack asks the action first: Standard attack +10, All-out +30, Charge +20, Guarded -10, Called shot -20; a Semi-auto burst (+0) scores an extra hit per two degrees beyond the first and a Full auto burst (-10) one per degree, up to the weapon's RoF in total; Swift (+0) and Lightning (-10) melee attacks count extra hits the same way.
 - **Damage**: roll the weapon's damage (add Strength bonus in melee; unarmed is 1d5-3 plus Strength bonus, Primitive), subtract the location's armour (less the weapon's penetration) and the Toughness bonus. What is left comes off **Wounds**. A natural 10 on a damage die is **Righteous Fury**: confirm with another attack test, then deal critical damage.
 - Damage past 0 wounds is **critical damage**, read on the critical tables by location and damage type.
 - Targets may **Dodge** (Agility) or **Parry** (Weapon Skill) once per turn.
@@ -37,7 +37,7 @@ A characteristic's **bonus** is its tens digit; Strength bonus adds to melee dam
 - **Insanity** comes from horror; it brings trauma and disorders.
 
 ## Psykers
-A psyker rolls a **Focus Power** test (usually Willpower) using a psy rating. Pushing the power or rolling **doubles** while unfettered causes **Psychic Phenomena**, which can lead to Perils of the Warp.
+A psyker rolls a **Focus Power** test (usually Willpower) plus 5 per psy rating used: fettered uses half the rating, unfettered the full rating, and pushing adds up to +3 to it. Pushing the power or rolling **doubles** while unfettered causes **Psychic Phenomena**, which can lead to Perils of the Warp.
 
 ## Healing
 Rest removes fatigue. Wounds heal slowly, about 1 a day without medicae; Medicae tests speed this.

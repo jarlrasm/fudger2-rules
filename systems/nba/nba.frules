@@ -90,6 +90,8 @@ testDice (field, name, rating, pool, spent, penalty, attack) = ([1d6], ((baselin
 generalTest (field, name, rating, pool, floor, penalty, label, attack) =
     ask ("Points to spend", 0, (n)->ask (label, testDice (field, name, rating, pool, spentOf (n, pool, floor), penalty, attack)))
 
+trackTest (track, rating, pool, penalty) = generalTest ("characterTable." + track + ".Pool", track, rating, pool, -11, penalty, "Difficulty", false)
+
 characterTest (char, name, rating, pool) = generalTest (poolField ("characterTable", "General", name), name, rating, pool, 0, penaltyOf (char), "Difficulty", false)
 
 pointsTest (name, pool) = generalTest ("", name, 1, pool, 0, 0, "Difficulty", false)
@@ -182,20 +184,24 @@ bandName (band) =
         case 2 then "long"
         else "close"
 
-damageResult (die, bonus, unskilled, where) =
+damageTotal (rolls, bonus) = sum (map ((die)->max (0, die + bonus), rolls))
+
+instancesText (rolls) = if count (rolls) > 1 then ", " + toString (count (rolls)) + " instances" else ""
+
+damageResult (rolls, bonus, unskilled, where) =
 {
-    Text = toString (max (0, die + bonus)) + " damage" + where + (if unskilled then " (2 less, no rating)" else "")
-    Value = max (0, die + bonus)
+    Text = toString (damageTotal (rolls, bonus)) + " damage" + where + instancesText (rolls) + (if unskilled then " (2 less, no rating)" else "")
+    Value = damageTotal (rolls, bonus)
     Outcome = "Damage"
 }
 
-damageDice (bonus, unskilled, where) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (first (first (throws).rolls), bonus, unskilled, where)))
+damageDice (bonus, unskilled, where) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->damageResult (first (throws).rolls, bonus, unskilled, where)))
 
 unskilledCut (unskilled) = if unskilled then -2 else 0
 
 firearmDamage (stats, unskilled) = ask ("Range", ["Point-blank", "Close", "Near", "Long"], -1, (band)->damageDice (bandBonus (stats, band) + unskilledCut (unskilled), unskilled, " at " + bandName (band) + " range"))
 
-handDamage (bonus, unskilled) = damageDice (bonus + unskilledCut (unskilled), unskilled, "")
+handDamage (bonus, unskilled, blunt) = damageDice (bonus + unskilledCut (unskilled), unskilled, if blunt then " (blunt)" else "")
 
 weaponAbility (stats) = valueOr (stats, "Ability", "Weapons")
 
@@ -216,10 +222,10 @@ weaponAttack (char, name, ability, stats) = custom
     Name = name
     Ability = ability
     Attack = integer { description = "d6 plus the points you spend against the target's Hit Threshold. A natural 6 that beats it by 5 or more is a critical hit." value = abilityPool (char.General, ability)  valuedice = generalTest (poolField ("characterTable", "General", ability), ability, abilityRating (char.General, ability), abilityPool (char.General, ability), 0, penaltyOf (char), "Hit Threshold", true)  action = attackKind (stats)  reach = 2  range = rangeMetres (weaponRange (stats))  editable = none }
-    Damage = modifier { description = "d6 plus the weapon's damage modifier. Guns ask the range band." value = valueOr (stats, "Damage", 0)  valuedice = if ability == "Shooting" then firearmDamage (stats, abilityRating (char.General, ability) < 1) else handDamage (valueOr (stats, "Damage", 0), abilityRating (char.General, ability) < 1)  editable = none }
+    Damage = modifier { description = "d6 plus the weapon's damage modifier. Guns ask the range band." value = valueOr (stats, "Damage", 0)  valuedice = if ability == "Shooting" then firearmDamage (stats, abilityRating (char.General, ability) < 1) else handDamage (valueOr (stats, "Damage", 0), abilityRating (char.General, ability) < 1, valueOr (stats, "Blunt", false))  editable = none }
 }
 
-unarmedStats = { Ability = "Hand to Hand"  Damage = -2  Range = "Melee" }
+unarmedStats = { Ability = "Hand to Hand"  Damage = -2  Range = "Melee"  Blunt = true }
 
 attackFor (char, weapon) = weaponAttack (char, weapon.Name, weaponAbility (weapon.data.weaponStats.Stats), weapon.data.weaponStats.Stats)
 
@@ -248,7 +254,13 @@ drives = ["Altruism", "Atonement", "Avenger", "Bad Ass", "Comradeship", "Curiosi
 
 backgrounds = ["Assassin", "Bagman", "Black Bag Specialist", "Wheelman", "Analyst", "Hacker", "Face", "Spook", "Soldier", "Cop", "Doctor", "Forger", "Sniper", "Other"]
 
-nbaArmour (char, damageText) = sum (map ((a)->valueAt (a.data, if contains (toLower (damageText), "range") then "armourStats.Stats.Against Bullets" else "armourStats.Stats.Against Blades", 0), char.Armour))
+nbaArmour (char, damageText) =
+    if contains (toLower (damageText), "blunt") and not (contains (toLower (damageText), "range")) then 0
+    else sum (map ((a)->valueAt (a.data, if contains (toLower (damageText), "range") then "armourStats.Stats.Against Bullets" else "armourStats.Stats.Against Blades", 0), char.Armour))
+
+nbaCreatureArmour (armour, damageText) =
+    if contains (toLower (armour), "bullet") or contains (toLower (armour), "gun") then (if contains (toLower (damageText), "range") then abs (numberIn (armour)) else 0)
+    else abs (numberIn (armour))
 
 nbaInstances (outcome) = if contains (toLower (outcome), "crit") then 2 else 1
 
@@ -283,7 +295,7 @@ characterTable = ruleset
         tableLayout = layout { columns = 3 }
         Rating = integer { description = "Health rating." default = 4  minvalue = 1 }
         Pool = integer { description = "Health points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
-        Test = integer { description = "Consciousness roll: d6 plus Health spent against how far below 0 your Health is." value = Pool  valuedice = generalTest (poolField ("characterTable", "Health", "Health"), "Health", Rating, Pool, -11, 0, "Difficulty", false)  editable = none }
+        Test = integer { description = "Consciousness roll: d6 plus Health spent against how far below 0 your Health is." value = Pool  valuedice = trackTest ("Health", Rating, Pool, 0)  editable = none }
         State = string { value = healthState (Pool)  visible = none  indicator = "#d64545" }
     }
 
@@ -293,7 +305,7 @@ characterTable = ruleset
         tableLayout = layout { columns = 3 }
         Rating = integer { description = "Stability rating." default = 4  minvalue = 1 }
         Pool = integer { description = "Stability points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
-        Test = integer { description = "Stability test: d6 plus Stability spent against 4. You may spend down to -11." value = Pool  valuedice = generalTest (poolField ("characterTable", "Stability", "Stability"), "Stability", Rating, Pool, -11, penaltyOf (characterTable), "Difficulty", false)  editable = none }
+        Test = integer { description = "Stability test: d6 plus Stability spent against 4. You may spend down to -11." value = Pool  valuedice = trackTest ("Stability", Rating, Pool, penaltyOf (characterTable))  editable = none }
         State = string { value = stabilityState (Pool)  visible = none  indicator = "#8e5cc4" }
     }
 
@@ -610,12 +622,12 @@ creatureAbility (name) = custom
     Test = integer { value = Pool  valuedice = creatureTest (name, Rating, Pool, "Difficulty", false)  editable = none }
 }
 
-creatureAttack (char, name, ability, bonus, band) = custom
+creatureAttack (char, name, ability, bonus, band, blunt) = custom
 {
     Name = name
     Ability = ability
     Attack = integer { value = abilityPool (char.Abilities, ability)  valuedice = creatureTest (ability, abilityRating (char.Abilities, ability), abilityPool (char.Abilities, ability), "Hit Threshold", true)  action = if ability == "Shooting" then "ranged" else "melee"  reach = 2  range = rangeMetres (band)  editable = none }
-    Damage = modifier { value = bonus  valuedice = handDamage (bonus, false)  editable = none }
+    Damage = modifier { value = bonus  valuedice = if ability == "Shooting" then firearmDamage ({ Damage = bonus }, false) else handDamage (bonus, false, blunt)  editable = none }
 }
 
 vampirePowers = ["Apportation", "Clairvoyance", "Cloud Men's Minds", "Dominance", "Drain", "Enhanced Hearing", "Infravision", "Magic", "Mesmerism", "Necromancy", "Regeneration", "Spider Climb", "Strength", "Summoning", "Tracking By Smell", "Turn to Mist", "Unfeeling", "Vampiric Speed", "Other"]
@@ -630,7 +642,7 @@ creatureTable = ruleset
         damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
         takeDamage = changes
         {
-            (root.Abilities.Health.Pool) = max (0, Abilities.Health.Pool - max (0, amount - nbaInstances (outcome) * abs (numberIn (Profile.Armor))))
+            (root.Abilities.Health.Pool) = max (0, Abilities.Health.Pool - max (0, amount - nbaInstances (outcome) * nbaCreatureArmour (Profile.Armor, damage)))
         }
     }
     Profile = table
@@ -691,13 +703,14 @@ creatureTable = ruleset
             Ability = string { keys = ["Hand to Hand", "Weapons", "Shooting"]  default = "Hand to Hand" }
             Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
             Range = string { keys = ["Melee", "Point Blank", "Close", "Near", "Long"]  default = "Melee" }
+            Blunt = bool { description = "Fists and clubs: body armour does not stop it." default = false }
         }
     }
     Attacks = list
     {
         tableLayout = layout { size = wide }
         description = "Attack rolls against an agent's Hit Threshold, and damage rolls."
-        source = map ((weapon)->creatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Hand to Hand"), valueOr (weapon, "Damage", 0), valueOr (weapon, "Range", "Melee")), creatureTable.Weapons)
+        source = map ((weapon)->creatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Hand to Hand"), valueOr (weapon, "Damage", 0), valueOr (weapon, "Range", "Melee"), valueOr (weapon, "Blunt", false)), creatureTable.Weapons)
         singular = "Attack"
         editable = none
         valueType = creatureAttack
@@ -775,6 +788,7 @@ weaponStats = ruleset
         Range = string { description = "The longest range band it reaches." keys = ["Melee", "Point Blank", "Close", "Near", "Long"]  default = "Melee" }
         Damage = modifier { description = "Damage modifier for a hand weapon, or for a gun at close range." default = 0 }
         'Point Blank' = modifier { description = "Damage modifier at point-blank range: +2 for guns." default = Damage + 2 }
+        Blunt = bool { description = "Fists, batons and clubs: body armour stops only bullets and blades." default = Ability == "Hand to Hand" }
         Close = modifier { description = "Damage modifier at close range: +1 for shotguns." default = Damage }
         Near = modifier { description = "Damage modifier at near range." default = Damage }
         Long = modifier { description = "Damage modifier at long range." default = Damage }
@@ -889,4 +903,21 @@ NightsBlackAgents = system
     cssFiles = ["/systems/nba/nba.css"]
     libraries = ["/systems/nba/nba-gumshoe-srd.json", "/systems/names/spies.json", "/systems/names/nightworld.json", "/systems/names/gothic.json", "/systems/tables/modern.json"]
     nameSettings = [nbaNameSetting, spyThrillerNameSetting, nightWorldNameSetting]
+}
+
+'A critical hit adds two instances of damage' = test
+{
+    holds = damageTotal ([4, 5], 1) == 11 and damageTotal ([1], -2) == 0
+}
+
+'Body armour stops bullets and blades but not blunt blows' = test
+{
+    holds = nbaArmour ({ Armour = [{ Name = "Vest"  data = { armourStats = { Stats = { 'Against Bullets' = 2  'Against Blades' = 1 } } } }] }, "4 damage at close range") == 2
+        and nbaArmour ({ Armour = [{ Name = "Vest"  data = { armourStats = { Stats = { 'Against Bullets' = 2  'Against Blades' = 1 } } } }] }, "4 damage") == 1
+        and nbaArmour ({ Armour = [{ Name = "Vest"  data = { armourStats = { Stats = { 'Against Bullets' = 2  'Against Blades' = 1 } } } }] }, "3 damage (blunt)") == 0
+}
+
+'Opponent armour against bullets counts only for gunshots' = test
+{
+    holds = nbaCreatureArmour ("-2 vs bullets", "4 damage at close range") == 2 and nbaCreatureArmour ("-2 vs bullets", "3 damage") == 0 and nbaCreatureArmour ("-1", "3 damage") == 1
 }

@@ -22,7 +22,7 @@ Kill tests deal the weapon's stress die to the adversary's resistance, minus its
 The City Beneath is made of **landmarks** (havens, ruins, horrors) linked by **delves**, dangerous journeys with a resistance the delvers wear down with Delve tests while the GM deals stress. Landmarks have a tier (depth), domains, haunts and resources.
 
 ## Callings and beats
-Each character follows a **calling** (Adventure, Enlightenment, Forced, Heartsblood, Penitent) with beats: hit them to earn minor, major and eventually zenith abilities from the class.
+Each character follows a **calling** (Adventure, Enlightenment, Forced, Heartsong, Penitent) with beats: hit them to earn minor, major and eventually zenith abilities from the class.
 
 ## Making and advancing a delver
 **Create delver** (Character (wizard) in the add menu) follows the book: ancestry (story only), calling (its core ability: Enlightenment gives Discern, Heartsong +1 Echo protection), class (its skill, domain, resource, equipment and every core ability), one major ability and three minor abilities from the class (minor upgrades of the chosen major count), equipment, and two beats. It ticks the skills and domains, adds protection, writes the abilities under Advances and the kit under Other equipment.
