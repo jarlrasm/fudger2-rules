@@ -1,0 +1,801 @@
+#include "/systems/common.frules"
+#include "/systems/fitd/core.frules"
+
+woPool (rating, shock, bonus) = max (0, rating - shock + min (bonus, 0)) + max (bonus, 0)
+
+woOutcome (pool, firstRolls) =
+    if bladesSixes (pool, firstRolls) > 1 then "Critical"
+    else if bladesBest (pool, firstRolls) == 6 then "Success"
+    else if bladesBest (pool, firstRolls) > 3 then "Mixed"
+    else "Failure"
+
+woBaseTicks (outcome) = switch outcome
+    case "Critical" then 3
+    case "Success" then 2
+    case "Mixed" then 1
+    else 0
+
+woEffectShift (effect) = switch effect
+    case "Strong" then 1
+    case "Weak" then -1
+    else 0
+
+woTicks (outcome, effect) =
+    if effect == "Zero" or woBaseTicks (outcome) == 0 then 0
+    else max (0, woBaseTicks (outcome) + woEffectShift (effect))
+
+'Ticks follow the result and the effect' = test
+{
+    given = {}
+    holds = woTicks ("Critical", "Default") == 3 and woTicks ("Mixed", "Strong") == 2 and woTicks ("Mixed", "Weak") == 0 and woTicks ("Failure", "Strong") == 0 and woTicks ("Success", "Zero") == 0 and woTicks ("Success", "Weak") == 1
+}
+
+'Penalties come off first and the pool never drops below zero before bonuses' = test
+{
+    given = {}
+    holds = woPool (1, 1, 1) == 1 and woPool (0, 1, -1) == 0 and woPool (3, 0, 2) == 5 and woPool (2, 1, -1) == 0
+}
+
+woSeverity (position) = switch position
+    case "Dominant" then "an annoying"
+    case "Dire" then "a devastating"
+    case "Deadly" then "a deadly"
+    else "a frustrating"
+
+woMeaning (outcome, position) = switch outcome
+    case "Critical" then "critical, you do it and gain +effect or a bonus"
+    case "Success" then "success, you do it"
+    case "Mixed" then "mixed, you do it but suffer " + woSeverity (position) + " consequence"
+    else "failure, you suffer " + woSeverity (position) + " consequence"
+
+woPositionColor (position) = switch position
+    case "Dominant" then "green"
+    case "Dire" then "red"
+    case "Deadly" then "black"
+    else ""
+
+woActionResult (pool, firstRolls, position, effect, canReroll) =
+{
+    Text = toString (bladesBest (pool, firstRolls)) + ": " + woMeaning (woOutcome (pool, firstRolls), position) + " (" + position + " position, " + effect + " effect, " + pluralOf (woTicks (woOutcome (pool, firstRolls), effect), "tick", "ticks") + ")"
+    Value = bladesBest (pool, firstRolls)
+    Outcome = woOutcome (pool, firstRolls)
+    Push = if canReroll and woOutcome (pool, firstRolls) == "Failure" then woActionDice (pool, position, effect, false) else 0
+    PushLabel = "Reroll (Strings)"
+}
+
+woActionDice (pool, position, effect, canReroll) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  color = woPositionColor (position) }],
+    ((baseline, throws)->woActionResult (pool, first (throws).rolls, position, effect, canReroll)))
+
+woResistMeaning (outcome) = switch outcome
+    case "Critical" then "full resist, clear 1 stress"
+    case "Success" then "full resist, take 1 stress"
+    case "Mixed" then "partial resist, take 2 stress"
+    else "partial resist, take 3 stress"
+
+woGritOutcome (best) = if best == 6 then "Critical" else if best > 3 then "Mixed" else "Failure"
+
+woGritResult (best) =
+{
+    Text = toString (best) + " with Grit: " + woResistMeaning (woGritOutcome (best)) + (if best == 6 then " (the success counts as a critical)" else "")
+    Value = best
+    Outcome = woGritOutcome (best)
+}
+
+woGrit (pool, firstRolls) = ([dice { number = 1  sides = 6  label = "Grit" }],
+    ((baseline, throws)->woGritResult (max (bladesBest (pool, firstRolls), firstOr (first (throws).rolls, 0)))))
+
+woResistResult (pool, firstRolls) =
+{
+    Text = toString (bladesBest (pool, firstRolls)) + ": " + woResistMeaning (woOutcome (pool, firstRolls))
+    Value = bladesBest (pool, firstRolls)
+    Outcome = woOutcome (pool, firstRolls)
+    Push = if woOutcome (pool, firstRolls) == "Failure" then woGrit (pool, firstRolls) else 0
+    PushLabel = "Grit +1d"
+}
+
+woResistDice (pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = "Resist" }],
+    ((baseline, throws)->woResistResult (pool, first (throws).rolls)))
+
+woRoll (pool, rollAs, position, effect) = if rollAs == "Resistance" then woResistDice (pool) else woActionDice (pool, position, effect, true)
+
+woShockDice (shocked) = if shocked then 1 else 0
+
+woDice (char, rating, shocked) = ask ("Bonus dice", 0, (n)->woRoll (woPool (rating, woShockDice (shocked), n), char.'Wicked One'.'Roll As', char.'Wicked One'.Position, char.'Wicked One'.Effect))
+
+woMinionDice (char, rating) = ask ("Bonus dice", 0, (n)->woActionDice (woPool (rating, woShockDice (char.'Minion Pack'.Bloodied), n), char.'Wicked One'.Position, char.'Wicked One'.Effect, false))
+
+woTableResult (pool, firstRolls, what, failure, mixed, success, critical) =
+{
+    Text = toString (bladesBest (pool, firstRolls)) + ", " + what + ": " + (switch woOutcome (pool, firstRolls) case "Critical" then critical case "Success" then success case "Mixed" then mixed else failure)
+    Value = bladesBest (pool, firstRolls)
+    Outcome = woOutcome (pool, firstRolls)
+}
+
+woTableDice (pool, what, failure, mixed, success, critical) = ([dice { number = if pool < 1 then 2 else pool  sides = 6 }],
+    ((baseline, throws)->woTableResult (pool, first (throws).rolls, what, failure, mixed, success, critical)))
+
+woLikely (n) = if n < 1 then 2 else n
+
+woOdds = ["Unlikely 1d", "Toss-up 2d", "Likely 3d"]
+
+woFortuneDice (pool) = woTableDice (pool, "fortune", "it is not good at all", "it is good, but not perfect", "it is an ideal situation", "they get more than they hoped for")
+
+woFortuneAsk = ask ("How likely are they to get lucky", woOdds, 1, (n)->woFortuneDice (woLikely (n)))
+
+woEngagementAsk = ask ("How likely are they to start off well", woOdds, 1, (n)->woTableDice (woLikely (n), "engagement", "start in a tight spot, with consequences already landing", "start on equal footing", "start with the upper hand", "start with the upper hand and a lucky turn of events"))
+
+woCalamityAsk = ask ("How much are the denizens grumbling", ["Heavily 1d", "As usual 2d", "Not at all 3d"], 1, (n)->woTableDice (woLikely (n), "calamity", "major calamity", "minor calamity", "the minions gain morale and join the next raid for free", "the minions gain morale and join the next raid for free, and a success discovery"))
+
+woBlowbackAsk = ask ("How did the raid plan go", ["Off the rails 1d", "A little awry 2d", "Perfectly 3d"], 1, (n)->woTableDice (woLikely (n), "blowback", "major blowback", "minor blowback", "each Wicked One gains a dark heart", "each Wicked One gains a dark heart, and a faction takes the blame"))
+
+woDiscoveryAsk = ask ("How likely is a good discovery", woOdds, 1, (n)->woTableDice (woLikely (n), "discovery", "it clearly hurts the dungeon", "a light impact, neither good nor bad", "it clearly improves the dungeon", "two success discoveries"))
+
+woDefensiveDice (tier) = woTableDice (tier, "defensive move", "they resist nothing", "they partially resist it", "they fully resist it", "they fully resist it and make a free offensive move")
+
+woDutyResult (duty, pool, firstRolls) = switch duty
+    case "Lock" then woTableResult (pool, firstRolls, "lock", "they get through the door", "they go another way", "an adventurer wastes a move, then they go another way", "each adventurer wastes a move, then they go another way")
+    case "Trap" then woTableResult (pool, firstRolls, "trap", "the trap is disabled or avoided", "it damages an adventurer of the GM's choice", "it damages an adventurer of your choice; roll again", "it damages two adventurers of your choice; roll again")
+    case "Trick" then woTableResult (pool, firstRolls, "trick", "it fools nobody", "it works, but not perfectly", "it works as intended", "it works better than hoped")
+    else woTableResult (pool, firstRolls, "creature", "it is slain or flees the dungeon", "it damages an adventurer of the GM's choice and is knocked out", "it damages an adventurer of your choice; roll again", "it damages two adventurers of your choice; roll again")
+
+woDutyRoll (duty, pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = duty }],
+    ((baseline, throws)->woDutyResult (duty, pool, first (throws).rolls)))
+
+woDutyDice (duty, tier) = ask ("Bonus or penalty dice", 0, (n)->woDutyRoll (duty, woPool (tier, 0, n)))
+
+woLootKept (n, firstRolls) = if n < 1 then [min (firstRolls)] else firstRolls
+
+woLootResult (kept) =
+{
+    Text = "Loot: " + pluralOf (count (filter ((x)->x < 4, kept)), "revelry die", "revelry dice") + " (a dark heart or morale each), " + toString (count (filter ((x)->x == 4 or x == 5, kept))) + " gold, " + pluralOf (count (filter ((x)->x == 6, kept)), "valuable item", "valuable items") + (if count (filter ((x)->x == 6, kept)) > 1 then "; two successes can become a powerful item" else "")
+    Value = count (filter ((x)->x > 3, kept))
+}
+
+woLootRoll (n) = ([dice { number = if n < 1 then 2 else n  sides = 6  label = "Loot" }],
+    ((baseline, throws)->woLootResult (woLootKept (n, first (throws).rolls))))
+
+woLootAsk = ask ("Loot from the last raid or invasion", (n)->woLootRoll (n))
+
+woDegree (outcome) = switch outcome
+    case "Critical" then 3
+    case "Success" then 2
+    case "Mixed" then 1
+    else 0
+
+woResisted (attackOutcome, defence) =
+    if defence == "" or attackOutcome == "Critical" then 0
+    else switch defence.Outcome
+        case "Critical", "Success" then woDegree (attackOutcome)
+        case "Mixed" then 1
+        else 0
+
+woHit (attack, degree) =
+    if degree < 1 then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "Critical" then { Outcome = "Critical hit"  Text = attack.Text  Degree = degree }
+    else { Outcome = "Hit"  Text = attack.Text  Degree = degree }
+
+combatOutcome (attack, defence) = woHit (attack, max (0, woDegree (attack.Outcome) - woResisted (attack.Outcome, defence)))
+
+woFirstShock (c) =
+    if not (c.Muscles.Shock) then "Muscles"
+    else if not (c.Brains.Shock) then "Brains"
+    else if not (c.Guts.Shock) then "Guts"
+    else ""
+
+woTakeDamage (c, amount) =
+    if amount < 1 then changes {}
+    else if amount > 1 and c.Condition.Bloodied then changes { (root.Condition.Slain) = true }
+    else if amount > 1 then changes
+        {
+        (root.Condition.Bloodied) = true
+        (root.Brains.Shock) = true
+        (root.Muscles.Shock) = true
+        (root.Guts.Shock) = true
+        }
+    else switch woFirstShock (c)
+        case "Muscles" then changes { (root.Muscles.Shock) = true }
+        case "Brains" then changes { (root.Brains.Shock) = true }
+        case "Guts" then changes { (root.Guts.Shock) = true }
+        else changes {}
+
+'A light blow is shock to Muscles first' = test
+{
+    given = {}
+    holds = (after (woTakeDamage (characterTable, 1))).Muscles.Shock and not ((after (woTakeDamage (characterTable, 1))).Condition.Bloodied)
+}
+
+'Shock moves on to Brains when Muscles is already shocked' = test
+{
+    given = { Muscles = { Shock = true } }
+    holds = (after (woTakeDamage (characterTable, 1))).Brains.Shock and not ((after (woTakeDamage (characterTable, 1))).Guts.Shock)
+}
+
+'A heavy blow bloodies and shocks every attribute' = test
+{
+    given = {}
+    holds = (after (woTakeDamage (characterTable, 2))).Condition.Bloodied and (after (woTakeDamage (characterTable, 2))).Guts.Shock and (after (woTakeDamage (characterTable, 2))).Brains.Shock
+}
+
+'A heavy blow while bloodied kills' = test
+{
+    given = { Condition = { Bloodied = true } }
+    holds = (after (woTakeDamage (characterTable, 3))).Condition.Slain
+}
+
+woRecovery (c) = changes
+    {
+    (root.Stress.'Stress Clock'.realvalue) = 0
+    (root.Brains.Shock) = false
+    (root.Muscles.Shock) = false
+    (root.Guts.Shock) = false
+    (root.Condition.Bloodied) = false
+    (root.Supply.'Boxes Used'.realvalue) = 0
+    (root.Defenses.'Gear Defense Used') = false
+    (root.Defenses.'Other Defense Used') = false
+    (root.'Minion Pack'.Bloodied) = false
+    }
+
+'Recovery clears stress shock bloodied supply and defenses' = test
+{
+    given = { Stress = { 'Stress Clock' = { realvalue = 5 } }  Guts = { Shock = true }  Condition = { Bloodied = true }  Supply = { 'Boxes Used' = { realvalue = 2 } }  Defenses = { 'Gear Defense Used' = true } }
+    holds = (after (woRecovery (characterTable))).Stress.'Stress Clock'.realvalue == 0 and not ((after (woRecovery (characterTable))).Guts.Shock) and not ((after (woRecovery (characterTable))).Condition.Bloodied) and (after (woRecovery (characterTable))).Supply.'Boxes Used'.realvalue == 0 and not ((after (woRecovery (characterTable))).Defenses.'Gear Defense Used')
+}
+
+woFeral (ticks) = if max (0, ticks) >= 6 then "Feral" else ""
+
+'A full stress clock means going feral' = test
+{
+    given = { Stress = { 'Stress Clock' = { realvalue = 6 } } }
+    holds = characterTable.Stress.Feral == "Feral" and woFeral (5) == ""
+}
+
+woSlashes (degree, effect) = if degree < 1 or effect == "Zero" then 0 else max (0, degree + woEffectShift (effect))
+
+'Slashes follow the degree and the effect' = test
+{
+    given = {}
+    holds = woSlashes (1, "Default") == 1 and woSlashes (2, "Strong") == 3 and woSlashes (1, "Weak") == 0 and woSlashes (3, "Zero") == 0 and woSlashes (0, "Strong") == 0
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stress, Condition, Brains, Muscles, Guts]
+        kind = 'Wicked One'.Race
+        automaticDamage = woSlashes (degree, 'Wicked One'.Effect)
+        takeDamage = woTakeDamage (characterTable, amount)
+    }
+
+    'Wicked One' = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "The kind of monster you are. It matters only in extreme cases."  default = "Goblin"  keys = ["Bugbear", "Demon", "Goblin", "Kobold", "Orc", "Slissik", "Other"] }
+        Calling = string { description = "How you go about your monstrous work: it gives your core ability, flashbacks and calling abilities."  default = "Brute"  keys = ["Brute", "Conniver", "Crafter", "Hunter", "Marauder", "Shadow", "Shaman", "Warlock", "Zealot"] }
+        Look = string { description = "What you look like, and what makes you stand out among monsters." }
+        'Vile Friend' = string { description = "A monster in the region you can pay for help, items and information." }
+        'Dark Impulse' = string { description = "What pulls at your attention. Follow a compel to gain a dark heart, or spend stress to suppress it."  default = "Cruel"  keys = ["Bigmouth", "Cruel", "Deranged", "Fickle", "Obsessed", "Paranoid", "Reckless", "Vengeful"] }
+        Revelry = string { description = "How you blow off steam with loot, and what happens when you overdo it."  default = "Drinking"  keys = ["Craving", "Drinking", "Gambling", "Occult", "Violence", "Worship"] }
+        Position = selector
+        {
+            description = "How risky the action is. Default is assumed and left unsaid; the GM moves it when you have the upper hand or are in a tight spot."
+            options = ["Dominant", "Default", "Dire", "Deadly"]
+            labels = ["Dominant", "Default", "Dire", "Deadly"]
+            colors = ["green", "white", "red", "red"]
+            default = "Default"
+            editable = live
+            save = nosave
+        }
+        Effect = selector
+        {
+            description = "How much the action can achieve: strong adds a tick, weak takes one off, zero achieves nothing."
+            options = ["Strong", "Default", "Weak", "Zero"]
+            labels = ["Strong", "Default", "Weak", "Zero"]
+            colors = ["green", "white", "red", "red"]
+            default = "Default"
+            editable = live
+            save = nosave
+        }
+        'Roll As' = selector
+        {
+            description = "Roll an action normally, or roll it to resist a consequence: the result then says how much stress the resistance costs."
+            options = ["Action", "Resistance"]
+            labels = ["Action", "Resist"]
+            colors = ["white", "blue"]
+            default = "Action"
+            editable = live
+            save = nosave
+        }
+    }
+
+    Brains = table
+    {
+        description = "Smarts, awareness and insight."
+        tableLayout = layout { columns = 1 }
+        Shock = bool { description = "Brains shock: -1d on the next roll with a Brains action, then it clears."  default = false  editable = live  indicator = "#d4b106"  indicatorLabel = "Brains shock" }
+        Scan = integer { description = "Perceptively read situations or search for information."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Scan, Shock) }
+        Tinker = integer { description = "Cleverly fiddle with a device, mechanism or concoction."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Tinker, Shock) }
+        Trick = integer { description = "Slyly deceive, confuse or manipulate someone."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Trick, Shock) }
+    }
+
+    Muscles = table
+    {
+        description = "Strength, agility and speed."
+        tableLayout = layout { columns = 1 }
+        Shock = bool { description = "Muscles shock: -1d on the next roll with a Muscles action, then it clears."  default = false  editable = live  indicator = "#e8913a"  indicatorLabel = "Muscles shock" }
+        Finesse = integer { description = "Precisely take aim, manoeuvre or use tools."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Finesse, Shock)  action = ranged  range = 50 }
+        Skulk = integer { description = "Sneakily move unnoticed or launch a surprise attack."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Skulk, Shock)  action = melee  reach = 2 }
+        Smash = integer { description = "Powerfully assault someone or something."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Smash, Shock)  action = melee  reach = 2 }
+    }
+
+    Guts = table
+    {
+        description = "Personality, mettle and magic."
+        tableLayout = layout { columns = 1 }
+        Shock = bool { description = "Guts shock: -1d on the next roll with a Guts action, then it clears."  default = false  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Guts shock" }
+        Banter = integer { description = "Affably get people to help you because they like you."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Banter, Shock) }
+        Invoke = integer { description = "Magically work with dark, mystical forces: cast spells of your path."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Invoke, Shock)  action = ranged  range = 50 }
+        Threaten = integer { description = "Forcefully make someone obey or fear you."  default = 0  minvalue = 0  maxvalue = 3  valuedice = woDice (characterTable, Threaten, Shock) }
+    }
+
+    Stress = table
+    {
+        tableLayout = layout { columns = 1 }
+        'Stress Clock' = clock { label = "Stress"  description = "Spend stress on abilities, flashbacks, resistance, teaming up and suppressing your impulse. When the clock is full, you go feral."  segments = 6  editable = live }
+        Feral = string { value = woFeral ('Stress Clock'.realvalue)  visible = none  editable = none  indicator = "#8e5cc4" }
+        Recovery = button { description = "At the start of the lurking phase: all stress, shock and bloodied clear, and used supply and defenses come back."  editable = live  onClick = woRecovery (characterTable) }
+    }
+
+    Condition = table
+    {
+        tableLayout = layout { columns = 3 }
+        Bloodied = bool { description = "A severe injury: shock to every attribute, and it clears when all the shock has cleared. Another such wound kills you."  default = false  editable = live  indicator = "#d64545" }
+        'Dark Hearts' = slots { description = "Bankable dice, at most two: spend one for +1d. When you die with dark hearts left, take a final action at +1d each."  number = 2  editable = live  indicator = "#3a7bd5" }
+        Slain = bool { description = "Dead. Resisting death: a failure still kills you, a mixed knocks you out of the scene."  default = false  editable = live  indicator = "#555555" }
+    }
+
+    Defenses = table
+    {
+        description = "A defense counts as a success on a resistance roll against its kind of consequence, without stress. Mark it when used; it comes back at recovery."
+        tableLayout = layout { columns = 2 }
+        'Gear Defense' = string { description = "The one defense your four gear items give you together."  default = "" }
+        'Gear Defense Used' = bool { label = "Used"  default = false  editable = live }
+        'Other Defense' = string { description = "A defense from an ability, a potion or a magic item."  default = "" }
+        'Other Defense Used' = bool { label = "Used"  default = false  editable = live }
+    }
+
+    Gear = list
+    {
+        description = "The four items you always carry. Concoctions, contraptions, potions and magic items go here too."
+        source = secondary.Items
+        singular = "Item"
+        editable = character
+    }
+
+    Supply = table
+    {
+        tableLayout = layout { columns = 1 }
+        'Boxes Used' = slots { description = "Mark a box to pull out something you listed in supply. They clear at recovery."  number = 2  editable = live }
+        Packed = string { description = "Items in your backpack, pulled out when you mark a box."  multiline = true }
+    }
+
+    Gold = table
+    {
+        tableLayout = layout { columns = 2 }
+        Gold = integer { description = "Your share of the hoard, at most three. Pay it for creatures, help, minion actions, recruits and upgrades."  default = 0  minvalue = 0  maxvalue = 3  editable = live }
+        'Loot Roll' = integer { description = "Roll a die per loot from the last raid: 1-3 revelry (a dark heart, maybe overdoing it), 4-5 a gold, 6 a valuable item."  value = 0  valuedice = woLootAsk  editable = none }
+    }
+
+    'Calling Abilities' = list
+    {
+        description = "Your core ability, one calling ability at the start and another each time wicked xp fills. One may come from another calling (the flexibility slot)."
+        source = secondary.Abilities
+        singular = "Ability"
+        editable = character
+    }
+
+    Spells = list
+    {
+        description = "Spells of your magic path. Tier 1 is like an action; tier 2 and 3 need your core ability, stress and -1d or -2d on Invoke."
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    'Minion Pack' = table
+    {
+        description = "Your minions act as a second character: a primary action at 2d and two at 1d. They have no stress and can't resist."
+        tableLayout = layout { columns = 4  size = wide }
+        Number = integer { description = "How many minions are in the pack, two to five."  default = 3  minvalue = 0  maxvalue = 5 }
+        Race = string { default = "" }
+        Job = string { default = "Grunts"  keys = ["Acolytes", "Alchemists", "Builders", "Cutthroats", "Envoys", "Grunts", "Jesters", "Mages", "Miners", "Priests", "Raiders", "Sappers", "Scouts", "Thieves", "Trappers", "Tricksters", "Witches", "Workers"] }
+        'Dark Impulse' = string { default = "Greedy"  keys = ["Addicted", "Aggressive", "Disloyal", "Greedy", "Impatient", "Lazy", "Moody", "Superstitious"] }
+        Morale = bool { description = "Spend it for +1d on an action or fortune roll. Minions hold one at a time."  default = false  editable = live }
+        Bloodied = bool { description = "Bloodied minions take -1d on every roll until recovery."  default = false  editable = live }
+        Adept = bool { description = "Can cast one tier 2 spell per cycle without stress."  default = false }
+        Companion = bool { description = "From an ability: always joins a raid for free."  default = false }
+        Equipped = bool { description = "A defense from their gear."  default = false }
+        Expendable = bool { description = "Come back on their own at recovery."  default = false }
+        Fluent = bool { description = "Speak the Light Tongue, badly."  default = false }
+        Mindset = bool { description = "Fearless, loyal, zealous or your own."  default = false }
+        Strapped = bool { description = "One supply box from your supply."  default = false }
+        Trained = bool { description = "+1d on one kind of downtime project."  default = false }
+        Versatile = bool { description = "Another 2d action and two more at 1d."  default = false }
+    }
+
+    'Minion Actions' = keyvalues
+    {
+        description = "The pack's action ratings: 2 for the primary action, 1 for the two secondary ones, 0 for the rest."
+        tableLayout = layout { columns = 3 }
+        keys = ["Scan", "Tinker", "Trick", "Finesse", "Skulk", "Smash", "Banter", "Invoke", "Threaten"]
+        valueType = custom
+        {
+            Dots = integer { default = 0  minvalue = 0  maxvalue = 2  valuedice = woMinionDice (characterTable, Dots) }
+        }
+    }
+
+    'Dungeon Duties' = list
+    {
+        description = "The locks, traps, tricks and creatures you roll for when the dungeon is invaded."
+        tableLayout = layout { size = wide }
+        singular = "Duty"
+        editable = character
+        valueType = custom
+        {
+            Duty = string { default = "Trap"  keys = ["Creature", "Lock", "Trap", "Trick"] }
+            Tier = integer { default = 1  minvalue = 0  maxvalue = 4  valuedice = woDutyDice (Duty, Tier) }
+            Description = string {}
+        }
+    }
+
+    'Project Clocks' = list
+    {
+        description = "Downtime projects: brew, build, contact, craft, incant, recruit or torture. Tier 1 is one action, tier 2 a 4-segment clock, tier 3 an 8-segment clock."
+        tableLayout = layout { size = wide }
+        singular = "Project"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Size = integer { default = 4  minvalue = 1  maxvalue = 12 }
+            Progress = clock { segments = Size  editable = live }
+        }
+    }
+
+    XP = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Wicked XP' = slots { description = "Mark 1 for each: progress on the master plan, jumping into someone else's dungeon scene, acting like a monster, using gear or supply in creative ways. When full, take a calling ability."  number = 9  editable = live  allowedchange = increaseAndClear }
+        'Reckless XP' = slots { description = "Mark 1 per session when you played up being bloodied or going feral. When full, add an action dot."  number = 3  editable = live  allowedchange = increaseAndClear }
+        'Practice XP' = string { description = "Rolling an action with no dots gives it practice xp; at three, it rises to 1d. Note the actions and marks here."  default = "" }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+woAdversaryDown (slashes, hearts) = if max (0, slashes) >= hearts * 2 then "Taken out" else ""
+
+woHeartsOf (kind, tier) = if kind == "Hireling" then 1 else tier + 1
+
+'Adventurers have tier plus one hearts and hirelings one' = test
+{
+    sheet = "creatures"
+    given = { Adversary = { Tier = 2 } }
+    holds = woAdversary.Adversary.Hearts == 3 and woHeartsOf ("Hireling", 3) == 1
+}
+
+'An adventurer is taken out when every heart is slashed twice' = test
+{
+    sheet = "creatures"
+    given = { Adversary = { Tier = 0  Slashes = { realvalue = 2 } } }
+    holds = woAdversary.Adversary.Down == "Taken out" and woAdversaryDown (3, 2) == ""
+}
+
+woAdversary = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Adversary, Moves]
+        kind = Adversary.Class
+        automaticDamage = if contains (toLower (outcome), "crit") then 2 else 1
+        takeDamage = changes
+        {
+            (root.Adversary.Slashes.realvalue) = min (Adversary.Hearts * 2, max (0, Adversary.Slashes.realvalue) + amount)
+        }
+    }
+
+    Adversary = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Adventurer"  keys = ["Adventurer", "Hireling", "Enemy", "Creature", "Minion pack"] }
+        Class = string { description = "What the adventurer does in the party: it decides their gear, passive and moves."  default = "" }
+        Tier = integer { description = "How dangerous they are, 0 to 4. Above the dungeon's tier, it weighs on position and effect."  default = 1  minvalue = 0  maxvalue = 4 }
+        Hearts = integer { description = "Tier + 1 for an adventurer, 1 for a hireling. Each takes two slashes."  value = woHeartsOf (Kind, Tier)  editable = none }
+        Slashes = clock { description = "A mixed slashes once, a success twice, a critical three times; strong effect adds one and weak takes one off."  segments = Hearts * 2  editable = live  indicator = "#d64545" }
+        'Moves Used' = slots { description = "An adventurer makes three moves, offensive or defensive."  number = 3  editable = live  allowedchange = increaseAndClear }
+        'Positive Trait' = string { default = ""  keys = ["", "Clever", "Confident", "Generous", "Helpful", "Honest", "Optimistic", "Persistent", "Steady"] }
+        'Negative Trait' = string { default = ""  keys = ["", "Brash", "Cocky", "Dishonest", "Dumb", "Greedy", "Impatient", "Indecisive", "Stubborn"] }
+        Motivation = string { default = ""  keys = ["", "Challenge", "Exploration", "Justice", "Respect", "Riches", "Thrills", "Vengeance"] }
+        'Offensive Move' = integer { description = "Roll the tier when they strike: a hit is shock, a critical bloodies."  value = Tier  valuedice = woFortuneDice (Tier)  editable = none  action = melee  reach = 2 }
+        'Defensive Move' = integer { description = "Roll the tier to resist a Wicked One's action; it can't stop a critical."  value = Tier  valuedice = woDefensiveDice (Tier)  editable = none  defend = true }
+        Down = string { value = woAdversaryDown (Slashes.realvalue, Hearts)  visible = none  editable = none  indicator = "#555555" }
+    }
+
+    Moves = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Passive = string { description = "Something always true about them that gives them an edge."  multiline = true }
+        'Offensive Moves' = string { description = "Moves that inflict consequences or change the scene."  multiline = true }
+        'Defensive Moves' = string { description = "Moves that resist what the Wicked Ones do."  multiline = true }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+woDungeon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/wickedones/dungeon-entity.svg"
+        important = [Dungeon, 'Dungeon Rolls']
+    }
+
+    Dungeon = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Theme = string { description = "Enclave, Forge, Hideout, Stronghold or Temple: its core function and tier 3 rooms."  default = "Stronghold"  keys = ["Enclave", "Forge", "Hideout", "Stronghold", "Temple"] }
+        Tier = integer { description = "The dungeon's strength, 0 to 4. It rises after a successful pillaging raid, adding a creature lair and a discovery."  default = 0  minvalue = 0  maxvalue = 4 }
+        Imps = string { description = "What the imps are and their two traits: clever, cowardly, cruel, manic, noisy, stupid, surly or troublesome." }
+        Hoard = string { description = "What makes up the piles of treasure." }
+        Entrance = string { description = "What the entrance looks like from outside." }
+        Structure = string { description = "What the floors and walls are made of." }
+        Lighting = string { description = "What lights the dungeon, and how dark it is." }
+        Atmospherics = string { description = "The sounds and smells that greet those who enter." }
+    }
+
+    'Dungeon Rolls' = table
+    {
+        tableLayout = layout { columns = 3 }
+        Engagement = integer { description = "Rolled by the GM to start a raid or scene."  value = 0  valuedice = woEngagementAsk  editable = none }
+        Calamity = integer { description = "After lurking: how well the dungeon followed dungeon logic."  value = 0  valuedice = woCalamityAsk  editable = none }
+        Blowback = integer { description = "After a raid: how well the raid plan was followed."  value = 0  valuedice = woBlowbackAsk  editable = none }
+        Discovery = integer { description = "When the tier rises, or a success on calamity: what the diggers found."  value = 0  valuedice = woDiscoveryAsk  editable = none }
+        Fortune = integer { description = "When the GM isn't sure how something turns out."  value = 0  valuedice = woFortuneAsk  editable = none }
+        'Imps Downtime' = integer { description = "Each downtime, the imps take one downtime action rolling the dungeon tier."  value = Dungeon.Tier  valuedice = woActionDice (Dungeon.Tier, "Dominant", "Default", false)  editable = none }
+    }
+
+    'Master Plan' = table
+    {
+        description = "The steps towards the group's master plan; each always starts with gathering a hoard."
+        tableLayout = layout { columns = 2 }
+        'Step 1' = string { default = "Gather a hoard" }
+        'Step 2' = string {}
+        'Step 3' = string {}
+        'Step 4' = string {}
+        'Step 5' = string {}
+        'Final Goal' = string {}
+        'Steps Done' = slots { number = 5  editable = live }
+    }
+
+    Creatures = list
+    {
+        description = "Creature lairs. Roll the creature's tier when invaders come near."
+        singular = "Creature"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Tier = integer { default = 1  minvalue = 0  maxvalue = 4  valuedice = woDutyDice ("Creature", Tier) }
+            Traits = string { description = "Two of: clever, corrupted, corrosive, diseased, incorporeal, flaming, freezing, magical, oozing, sneaky, strong, swarming, terrifying, tireless, venomous." }
+        }
+    }
+
+    Locks = list
+    {
+        description = "Door material and lock mechanism. Roll the lock's tier when invaders reach it."
+        singular = "Lock"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Tier = integer { default = 1  minvalue = 0  maxvalue = 4  valuedice = woDutyDice ("Lock", Tier) }
+            Details = string {}
+        }
+    }
+
+    Traps = list
+    {
+        description = "Mechanism and trigger. Roll the trap's tier when it goes off."
+        singular = "Trap"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Tier = integer { default = 1  minvalue = 0  maxvalue = 4  valuedice = woDutyDice ("Trap", Tier) }
+            Details = string {}
+        }
+    }
+
+    Tricks = list
+    {
+        description = "Method, trigger and intent. Roll the trick's tier as a fortune roll."
+        singular = "Trick"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Tier = integer { default = 1  minvalue = 0  maxvalue = 4  valuedice = woDutyDice ("Trick", Tier) }
+            Details = string {}
+        }
+    }
+
+    Rooms = list
+    {
+        description = "Rooms and structures. Tier 1 and 2 rooms are open to every dungeon; tier 3 rooms belong to the theme."
+        source = secondary.Rooms
+        singular = "Room"
+        editable = character
+    }
+
+    'Project Clocks' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Clock"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Size = integer { default = 4  minvalue = 1  maxvalue = 12 }
+            Progress = clock { segments = Size  editable = live }
+        }
+    }
+
+    Discoveries = list
+    {
+        description = "Formations, structures, resources, creatures and magic found while digging."
+        singular = "Discovery"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+woAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Calling }
+        filters = [filter { name = "Calling" prefix = "" filter = Stats.Calling }, filter { name = "Core" prefix = "" filter = if Stats.Core then "Core ability" else "Calling ability" }]
+    }
+    Stats = table
+    {
+        Calling = string { default = "Any"  keys = ["Any", "Brute", "Conniver", "Crafter", "Hunter", "Marauder", "Shadow", "Shaman", "Warlock", "Zealot"] }
+        Core = bool { description = "A core ability: the one every member of the calling starts with."  default = false }
+    }
+}
+
+woItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Tier" prefix = "Tier" filter = Stats.Tier }, filter { name = "Calling" prefix = "" filter = split (", ", Stats.Calling) }]
+    }
+    Stats = table
+    {
+        Kind = string { default = "Gear"  keys = ["Gear", "Concoction", "Contraption", "Potion", "Magic item"] }
+        Tier = integer { description = "0 for mundane gear; 1 is valuable, 2 and 3 powerful."  default = 0  minvalue = 0  maxvalue = 3 }
+        Calling = string { description = "The callings that list it as an example item."  default = "" }
+    }
+}
+
+woSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+        filters = [filter { name = "Path" prefix = "" filter = Stats.Path }, filter { name = "Tier" prefix = "Tier" filter = Stats.Tier }, filter { name = "Art" prefix = "" filter = Stats.Art }]
+    }
+    Stats = table
+    {
+        Art = string { default = "Sorcery"  keys = ["Sorcery", "Witchcraft", "Channeling"] }
+        Path = string { description = "The sorcery or witchcraft path, or the god whose domains it comes from."  default = "" }
+        Tier = integer { description = "1 is like an action, 2 a team's action or one over time, 3 a team over time or the impossible."  default = 1  minvalue = 1  maxvalue = 3 }
+    }
+}
+
+woRoom = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/room.svg"
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+        filters = [filter { name = "Tier" prefix = "Tier" filter = Stats.Tier }, filter { name = "Theme" prefix = "" filter = Stats.Theme }]
+    }
+    Stats = table
+    {
+        Tier = integer { description = "Tier 1 and 2 rooms suit any dungeon; tier 3 rooms belong to a theme and need materials; tier 0 is a theme's core function."  default = 1  minvalue = 0  maxvalue = 3 }
+        Theme = string { description = "Empty for rooms any dungeon can build."  default = "" }
+    }
+}
+
+woNames = nameSetting
+{
+    name = "Wicked Ones"
+    characters = [generator { library = "Wicked monsters"  variant = 'Wicked One'.Race }, generator { library = "Fantasy folk"  variant = "Monster" }]
+    creatures = [generator { library = "Fantasy folk"  variant = "Human" }, generator { library = "Fantasy folk"  variant = "Elf" }, generator { library = "Fantasy folk"  variant = "Dwarf" }, generator { library = "Fantasy folk"  variant = "Halfling" }]
+    Location = [generator { library = "Fantasy places"  variant = "Village" }, generator { library = "Fantasy places"  variant = "Town" }, generator { library = "Fantasy places"  variant = "Castle" }, generator { library = "Fantasy places"  variant = "Temple" }, generator { library = "Fantasy places"  variant = "Wilds" }]
+    Dungeons = generator { library = "Fantasy places"  variant = "Dungeon" }
+    Items = generator { library = "Fantasy things"  variant = "Artifact" }
+}
+
+WickedOnes = system
+{
+    hints = [
+        hint
+        {
+            title = "The dungeon first"
+            topic = "Getting started"
+            text = ["In session zero, pick the sandbox, the dungeon theme and which monster races may be played. Add the dungeon under Dungeons, then make the Wicked Ones: race, calling, a calling ability, actions (one at 3, two at 2, two at 1), a dark impulse (and a dark heart), a revelry, four gear items with a gear defense and three in supply."]
+        },
+        hint
+        {
+            title = "Action rolls"
+            topic = "Play"
+            text = ["The GM moves position and effect on the sheet only when they aren't the default. Roll a d6 per dot and read the highest: 6 success, 4-5 mixed, 1-3 failure, two 6s a critical. With no dots, roll 2d and keep the lowest.", "The roll asks for bonus dice: a dark heart or a dark bargain (+1d), or an ability. Shock takes 1d off on its own. A failure offers a Strings reroll for a Conniver's ally."]
+        },
+        hint
+        {
+            title = "Resisting"
+            topic = "Play"
+            text = ["Set Roll As to Resist and roll an action that makes sense: failure takes 3 stress, mixed 2, success 1, a critical clears 1. A failure offers a Grit die for Hunters. When the 6-segment stress clock fills, the Wicked One goes feral."]
+        },
+        hint
+        {
+            title = "Raids and lurking"
+            topic = "Play"
+            text = ["The dungeon sheet has the GM's engagement, blowback, calamity, discovery and fortune rolls. After a raid each Wicked One makes a loot roll from their sheet; Recovery starts every lurking phase."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative order: the spotlight moves with the fiction, and flashbacks stand in for planning."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = woAdversary
+    entityTypeNames = [entityTypeName ("Character", "Wicked One", "Wicked Ones"), entityTypeName ("Creature", "Adversary", "Adversaries")]
+    Dungeons = woDungeon
+    Abilities = woAbility
+    Items = woItem
+    Spells = woSpell
+    Rooms = woRoom
+    secondaryTypes = ["Abilities", "Items", "Spells", "Rooms"]
+    itemTypes = ["Items"]
+    extraEntityTypes = [entityTypeDescription ("Dungeons", "dungeon", false, "/systems/wickedones/dungeon-entity.svg", ["Rooms"])]
+    description = "Wicked Ones: play the monsters, build a dungeon, raid the surface and fend off the adventurers"
+    quickdice = [1d6, 2d6, 3d6, 4d6]
+    cssFiles = ["/systems/wickedones/wickedones.css"]
+    libraries = ["/systems/wickedones/wickedones.json", "/systems/names/wickedones.json", "/systems/names/fantasy.json"]
+    nameSettings = [woNames]
+}
