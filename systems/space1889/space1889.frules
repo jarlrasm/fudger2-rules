@@ -1,0 +1,713 @@
+#include "/systems/common.frules"
+
+s89Successes (rolls) = count (filter ((x)->mod (x, 2) == 0, rolls))
+
+s89Plural (n) = if n == 1 then " success" else " successes"
+
+s89CheckText (successes, difficulty) =
+    toString (successes) + s89Plural (successes)
+    + (if difficulty > 0 then " vs " + toString (difficulty) + ": " + (if successes >= difficulty then "Success" + (if successes > difficulty then ", " + toString (successes - difficulty) + " extra" else "") else "Failure") else "")
+
+s89CheckResult (successes, difficulty) =
+{
+    Text = s89CheckText (successes, difficulty)
+    Value = successes
+    Outcome = if difficulty > 0 then (if successes >= difficulty then "Success" else "Failure") else ""
+}
+
+s89Pool (pool) = ([dice { number = max (0, pool)  sides = 6 }], ((baseline, throws)->s89CheckResult (s89Successes (first (throws).rolls), asked)))
+
+s89PlainPool (pool) = ([dice { number = max (0, pool)  sides = 6 }], ((baseline, throws)->s89CheckResult (s89Successes (first (throws).rolls), 0)))
+
+s89Check (pool) = ask ("Bonus dice", 0, (n)->ask ("Difficulty", [1, 2, 3, 4, 5, 6], s89Pool (pool + n)))
+
+s89DefenseRoll (pool) = ask ("Bonus dice", 0, (n)->s89PlainPool (pool + n))
+
+s89DamageWord (kind) = if kind == "N" then "nonlethal" else "lethal"
+
+s89AttackText (successes, defense, defended, kind) =
+    toString (successes) + s89Plural (successes)
+    + (if defended then " vs " + toString (defense) + " Defense: " + (if successes > defense then "Hit, " + toString (successes - defense) + " " + s89DamageWord (kind) + " damage" else "Miss") else ", " + s89DamageWord (kind))
+
+s89AttackResult (successes, defense, defended, kind) =
+{
+    Text = s89AttackText (successes, defense, defended, kind)
+    Value = successes
+    Outcome = if defended then (if successes > defense then "Hit" else "Miss") else ""
+}
+
+s89AttackDice (pool, kind) = ([dice { number = max (0, pool)  sides = 6 }], ((baseline, throws)->s89AttackResult (s89Successes (first (throws).rolls), asked, answered, kind)))
+
+s89Attack (pool, kind) = ask ("Bonus dice", 0, (n)->ask ("Defense successes", s89AttackDice (pool + n, kind)))
+
+s89Net (attack, defence) = attack.Value - defence.Value
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if attack.Value > 0 then { Outcome = "Undefended hit"  Text = "Not defended: the target's Passive Defense comes off " + toString (attack.Value) + s89Plural (attack.Value)  Degree = attack.Value }
+         else { Outcome = "Miss"  Text = "Not defended, but no successes"  Degree = 0 })
+    else if s89Net (attack, defence) > 0 then { Outcome = "Hit"  Text = toString (attack.Value) + " against " + toString (defence.Value) + " Defense: " + toString (s89Net (attack, defence)) + " damage"  Degree = s89Net (attack, defence) }
+    else { Outcome = "Defended"  Text = toString (attack.Value) + " against " + toString (defence.Value) + " Defense: the defence holds"  Degree = 0 }
+
+s89Taken (amount, outcome, passive) = if contains (outcome, "Undefended") then max (0, amount - passive) else max (0, amount)
+
+s89Nonlethal (attack) = contains (attack, "nonlethal")
+
+s89LethalTaken (amount, attack) = if s89Nonlethal (attack) then 0 else max (0, amount)
+
+s89NonlethalTaken (amount, attack) = if s89Nonlethal (attack) then max (0, amount) else 0
+
+s89DayOfRest (char) = changes
+{
+    (root.Wounds.Nonlethal) = 0
+    (root.Wounds.Lethal) = max (0, char.Wounds.Lethal - 1)
+    (root.Wounds.Stunned) = false
+    (root.Wounds.'Knocked out') = false
+}
+
+s89InitiativeResult (successes, rating, dex) =
+{
+    Text = toString (successes) + s89Plural (successes) + " (Initiative " + toString (rating) + ", Dex " + toString (dex) + ")"
+    Value = successes
+}
+
+s89Initiative (rating, dex) = ([dice { number = max (0, rating)  sides = 6 }], ((baseline, throws)->s89InitiativeResult (s89Successes (first (throws).rolls), rating, dex)))
+
+s89InitiativeOrder (text) =
+    bonusWithValue ([[text]], "^([0-9]+)") * 10000
+    + bonusWithValue ([[text]], "Initiative ([0-9]+)") * 100
+    + bonusWithValue ([[text]], "Dex ([0-9]+)")
+
+s89Average (rating) = toString (max (0, rating) / 2) + (if mod (max (0, rating), 2) == 1 then "+" else "")
+
+s89MoveText (move) = toString (move) + " (" + toString (move * 3 / 2) + (if mod (abs (move), 2) == 1 then ".5" else "") + " m)"
+
+s89Rating (base, levels, bonus) = if levels > 0 then base + levels + bonus else max (0, base - 2 + bonus)
+
+s89Attr (char, attrName) =
+    switch attrName
+        case "Body" then char.Attributes.Body
+        case "Dexterity" then char.Attributes.Dexterity
+        case "Strength" then char.Attributes.Strength
+        case "Charisma" then char.Attributes.Charisma
+        case "Intelligence" then char.Attributes.Intelligence
+        else char.Attributes.Willpower
+
+s89SkillAttr (skillName) =
+    switch skillName
+        case "Archery", "Drive", "Firearms", "Larceny", "Pilot", "Ride", "Stealth" then "Dexterity"
+        case "Athletics", "Brawl", "Melee" then "Strength"
+        case "Animal Handling", "Bureaucracy", "Con", "Diplomacy", "Intimidation", "Performance", "Streetwise" then "Charisma"
+        else "Intelligence"
+
+s89NoSkill = { Levels = 0 }
+
+s89SkillLevels (char, skillName) = valueOr (valueOr (char.Skills, skillName, s89NoSkill), "Levels", 0)
+
+s89SkillBonus (char, skillName) = valueOr (valueOr (char.Skills, skillName, s89NoSkill), "Bonus", 0)
+
+s89SkillRating (char, skillName) = s89Rating (s89Attr (char, s89SkillAttr (skillName)), s89SkillLevels (char, skillName), s89SkillBonus (char, skillName))
+
+s89Skill (attrName) = custom
+{
+    Base = integer { description = "The skill's attribute." value = s89Attr (characterTable, attrName)  editable = none }
+    Levels = integer { description = "Skill levels bought, 0 to 5. Without levels the attribute rolls at -2." default = 0  minvalue = 0  maxvalue = 6 }
+    Bonus = integer { description = "Bonus from talents such as Skill Aptitude." default = 0 }
+    Rating = integer { description = "Base plus levels: roll this many dice, each even die is a success." value = s89Rating (Base, Levels, Bonus)  valuedice = s89Check (s89Rating (Base, Levels, Bonus))  editable = none }
+    Average = string { description = "Half the rating, taken as successes instead of rolling when there is no pressure." value = s89Average (s89Rating (Base, Levels, Bonus))  editable = none }
+    Specialty = string { description = "A narrow field of the skill that rolls one more die." }
+    Spec = integer { description = "The rating with the specialty, one die more." value = s89Rating (Base, Levels, Bonus) + 1  valuedice = s89Check (s89Rating (Base, Levels, Bonus) + 1)  editable = none }
+}
+
+s89NoStats = { Stats = { Unset = 0 } }
+
+s89WeaponStat (weapon, field, fallback) = valueOr (valueOr (valueOr (weapon.data, "s89Weapon", s89NoStats), "Stats", s89NoStats.Stats), field, fallback)
+
+s89RangedSkill (skillName) = skillName == "Firearms" or skillName == "Archery" or skillName == "Gunnery" or skillName == "Athletics"
+
+s89WeaponAttack (weaponName, pool, kind, damageKind, rangeMetres, rating) = custom
+{
+    Name = weaponName
+    Attack = integer { value = pool  valuedice = s89Attack (pool, damageKind)  action = kind  reach = 1.5 m  range = rangeMetres  editable = none }
+    Average = s89Average (pool)
+    Damage = toString (rating) + damageKind
+}
+
+s89AttackFor (char, weapon) =
+    s89WeaponAttack (
+        weapon.Name,
+        s89SkillRating (char, s89WeaponStat (weapon, "Skill", "Melee")) + s89WeaponStat (weapon, "Damage", 1) - char.Secondary.Size,
+        if s89RangedSkill (s89WeaponStat (weapon, "Skill", "Melee")) then "ranged" else "melee",
+        s89WeaponStat (weapon, "Type", "L"),
+        if s89RangedSkill (s89WeaponStat (weapon, "Skill", "Melee")) then s89WeaponStat (weapon, "Range", 0) else 0,
+        s89WeaponStat (weapon, "Damage", 1))
+
+s89HealthState (health, lethal, nonlethal) =
+    if health - lethal <= -5 then "Dead"
+    else if health - lethal - nonlethal < 0 then "Unconscious"
+    else if lethal + nonlethal > 0 then "Hurt"
+    else ""
+
+s89Archetypes = ["Adventurer", "Aristocrat", "Criminal", "Diplomat", "Doctor", "Engineer", "Explorer", "Hunter", "Inventor", "Journalist", "Merchant", "Missionary", "Officer", "Scientist", "Soldier", "Spy", "Other"]
+
+s89Motivations = ["Discovery", "Duty", "Faith", "Fame", "Greed", "Honor", "Justice", "Love", "Power", "Revenge", "Survival", "Truth", "Other"]
+
+s89Races = ["Human", "Canal Martian", "Hill Martian", "High Martian", "Venusian Lizardman", "Other"]
+
+s89AttributeTotal (char) = char.Attributes.Body + char.Attributes.Dexterity + char.Attributes.Strength + char.Attributes.Charisma + char.Attributes.Intelligence + char.Attributes.Willpower
+
+s89Creation = wizard {
+    name = "Create character"
+    creation = true
+    steps = [
+        step {
+            title = "Concept"
+            text = "Pick an archetype, the kind of person the character is, and a motivation, what drives them. Acting on the motivation earns Style."
+            blocks = [Character]
+        },
+        step {
+            title = "Primary attributes"
+            text = "Spread 15 points over the six attributes. 1 is weak, 2 is average, 3 is good, 5 is the human peak."
+            blocks = [Attributes]
+            blocked = if s89AttributeTotal (characterTable) != 15 then "Use exactly 15 points; you have used " + toString (s89AttributeTotal (characterTable)) else ""
+        },
+        step {
+            title = "Skills"
+            text = "Spend 15 points on skill levels, at most 5 in a skill. A specialty costs a point and adds a die for its narrow field."
+            blocks = [Skills]
+        },
+        step {
+            title = "Talents, resources and flaws"
+            text = "Take one talent or resource, and one flaw. The flaw earns Style whenever it gets the character into trouble."
+            blocks = [Talents, Resources, Flaws]
+            result = [ set { field = Character.Style  value = 3 } ]
+        }
+    ]
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Secondary, Wounds, Attacks]
+        wizards = [s89Creation]
+        kind = Character.Race
+        movement = 1.5 m * Secondary.Move
+        dash = 3 m * Secondary.Move
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes
+        {
+            (root.Wounds.Lethal) = Wounds.Lethal + s89LethalTaken (s89Taken (amount, outcome, Secondary.'Passive Defense'), attack)
+            (root.Wounds.Nonlethal) = Wounds.Nonlethal + s89NonlethalTaken (s89Taken (amount, outcome, Secondary.'Passive Defense'), attack)
+            (root.Wounds.Stunned) = Wounds.Stunned or s89Taken (amount, outcome, Secondary.'Passive Defense') > Secondary.Stun
+            (root.Wounds.'Knocked out') = Wounds.'Knocked out' or s89Taken (amount, outcome, Secondary.'Passive Defense') > 2 * Secondary.Stun
+        }
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string {}
+        Archetype = string { description = "What kind of person the character is: explorer, inventor, officer. It has no rules of its own." default = "Explorer"  keys = s89Archetypes }
+        Motivation = string { description = "What drives the character. Acting on it in play earns Style points." default = "Discovery"  keys = s89Motivations }
+        Race = string { description = "Human or one of the peoples of Mars and Venus. Set Size and attributes to match." default = "Human"  keys = s89Races }
+        Style = integer { description = "Style points: spend one per bonus die, two to cut an attack's damage by 1. Earned by playing the motivation and flaws." default = 3  minvalue = 0  editable = live }
+        Experience = integer { description = "Experience points to spend on attributes, skills and talents." default = 0  minvalue = 0  editable = live }
+        Age = integer { default = 30 }
+        Nationality = string {}
+        Money = string { description = "Pounds, shillings and pence, or the local coin." default = "" }
+        Description = string { multiline = true }
+    }
+
+    Attributes = table
+    {
+        description = "Primary attributes, from 1 (weak) to 5 (exceptional) for humans."
+        tableLayout = layout { columns = 2 }
+        Body = integer { description = "Toughness and endurance. Gives Stun and Health." default = 2  minvalue = 1  maxvalue = 8  valuedice = s89Check (Body) }
+        Charisma = integer { description = "Presence and charm, for social skills." default = 2  minvalue = 0  maxvalue = 8  valuedice = s89Check (Charisma) }
+        Dexterity = integer { description = "Agility and reflexes, for shooting, stealth and Defense." default = 2  minvalue = 1  maxvalue = 8  valuedice = s89Check (Dexterity) }
+        Intelligence = integer { description = "Knowledge, wits and reasoning, for science and gunnery. Adds to Initiative and Perception." default = 2  minvalue = 0  maxvalue = 8  valuedice = s89Check (Intelligence) }
+        Strength = integer { description = "Muscle, for melee, brawling and Move." default = 2  minvalue = 1  maxvalue = 8  valuedice = s89Check (Strength) }
+        Willpower = integer { description = "Courage and resolve. Adds to Perception and Health." default = 2  minvalue = 0  maxvalue = 8  valuedice = s89Check (Willpower) }
+    }
+
+    Secondary = table
+    {
+        description = "Secondary attributes, worked out from the primary ones."
+        tableLayout = layout { columns = 2 }
+        Size = integer { description = "0 for a grown human, -1 for a child, 2 for a large Martian beast. Lowers attacks and Defense, raises Health." default = 0  minvalue = -4  maxvalue = 8 }
+        Move = integer { description = "Strength plus Dexterity: the character moves 1.5 metres per point in a turn." value = Attributes.Strength + Attributes.Dexterity + Modifiers.'Move bonus'  render = s89MoveText (Attributes.Strength + Attributes.Dexterity + Modifiers.'Move bonus')  editable = none }
+        Perception = integer { description = "Intelligence plus Willpower: noticing things, and spotting hidden foes." value = Attributes.Intelligence + Attributes.Willpower + Modifiers.'Perception bonus'  valuedice = s89Check (Attributes.Intelligence + Attributes.Willpower + Modifiers.'Perception bonus')  editable = none }
+        Initiative = integer { description = "Dexterity plus Intelligence: roll it, most successes act first; ties go to the higher rating, then Dexterity." value = Attributes.Dexterity + Attributes.Intelligence + Modifiers.'Initiative bonus'  valuedice = s89Initiative (Attributes.Dexterity + Attributes.Intelligence + Modifiers.'Initiative bonus', Attributes.Dexterity)  editable = none }
+        Defense = integer { description = "Body plus Dexterity minus Size, plus armour: roll it against each attack." value = Attributes.Body + Attributes.Dexterity - Size + Modifiers.Armor + Modifiers.'Defense bonus'  valuedice = s89DefenseRoll (Attributes.Body + Attributes.Dexterity - Size + Modifiers.Armor + Modifiers.'Defense bonus')  editable = none  defend = true }
+        'Passive Defense' = integer { description = "Half Defense, used when the character can't or doesn't roll." value = max (0, Attributes.Body + Attributes.Dexterity - Size + Modifiers.Armor + Modifiers.'Defense bonus') / 2  editable = none }
+        Stun = integer { description = "Body: one attack doing more damage than this stuns for a turn; more than twice this knocks out." value = Attributes.Body + Modifiers.'Stun bonus'  editable = none }
+        Health = integer { description = "Body plus Willpower plus Size: damage the character can take before going down." value = Attributes.Body + Attributes.Willpower + Size + Modifiers.'Health bonus'  editable = none }
+    }
+
+    Wounds = table
+    {
+        description = "Lethal and nonlethal damage. Below 0 Health the character is out; at -5 from lethal damage, dead."
+        tableLayout = layout { columns = 2 }
+        Lethal = integer { description = "Damage from blades, bullets, teeth and claws. Heals slowly." default = 0  minvalue = 0  editable = live }
+        Nonlethal = integer { description = "Damage from fists, falls and exhaustion. Heals quickly." default = 0  minvalue = 0  editable = live }
+        Remaining = integer { description = "Health left after both kinds of damage." value = Secondary.Health - Lethal - Nonlethal  editable = none }
+        Stunned = bool { description = "Took more damage from one attack than Stun: loses the next action." default = false  editable = live  indicator = "#d4b106" }
+        'Knocked out' = bool { description = "Took more than twice Stun from one attack: out for a minute per extra point, until someone brings them round." default = false  editable = live  indicator = "#555555" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        State = string { value = s89HealthState (Secondary.Health, Lethal, Nonlethal)  visible = none  indicator = "#d64545" }
+        'Day of rest' = button
+        {
+            description = "A day of rest clears nonlethal damage and heals one point of lethal damage."
+            editable = live
+            onClick = s89DayOfRest (characterTable)
+        }
+    }
+
+    Modifiers = table
+    {
+        description = "Bonuses from talents and armour to the secondary attributes."
+        tableLayout = layout { columns = 4  size = wide }
+        Armor = integer { description = "Armour rating, added to Defense." default = 0  minvalue = 0 }
+        'Defense bonus' = integer { default = 0 }
+        'Initiative bonus' = integer { default = 0 }
+        'Perception bonus' = integer { default = 0 }
+        'Move bonus' = integer { default = 0 }
+        'Stun bonus' = integer { default = 0 }
+        'Health bonus' = integer { default = 0 }
+    }
+
+    Skills = table
+    {
+        description = "Each skill rolls its attribute plus levels. A specialty rolls one die more."
+        tableLayout = layout { size = wide }
+        Academics = s89Skill ("Intelligence")
+        'Animal Handling' = s89Skill ("Charisma")
+        Archery = s89Skill ("Dexterity")
+        Art = s89Skill ("Intelligence")
+        Athletics = s89Skill ("Strength")
+        Brawl = s89Skill ("Strength")
+        Bureaucracy = s89Skill ("Charisma")
+        Con = s89Skill ("Charisma")
+        Craft = s89Skill ("Intelligence")
+        Diplomacy = s89Skill ("Charisma")
+        Drive = s89Skill ("Dexterity")
+        Empathy = s89Skill ("Intelligence")
+        Firearms = s89Skill ("Dexterity")
+        Gambling = s89Skill ("Intelligence")
+        Gunnery = s89Skill ("Intelligence")
+        Intimidation = s89Skill ("Charisma")
+        Investigation = s89Skill ("Intelligence")
+        Larceny = s89Skill ("Dexterity")
+        Linguistics = s89Skill ("Intelligence")
+        Medicine = s89Skill ("Intelligence")
+        Melee = s89Skill ("Strength")
+        Performance = s89Skill ("Charisma")
+        Pilot = s89Skill ("Dexterity")
+        Ride = s89Skill ("Dexterity")
+        Science = s89Skill ("Intelligence")
+        Stealth = s89Skill ("Dexterity")
+        Streetwise = s89Skill ("Charisma")
+        Survival = s89Skill ("Intelligence")
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Resources = list
+    {
+        source = secondary.Resources
+        singular = "Resource"
+        editable = character
+    }
+
+    Flaws = list
+    {
+        source = secondary.Flaws
+        singular = "Flaw"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Skill plus the weapon's damage rating, minus Size. Enter the target's Defense successes to get the damage."
+        tableLayout = layout { size = wide }
+        source = concat ([s89WeaponAttack ("Punch", s89SkillRating (characterTable, "Brawl") - Secondary.Size, "melee", "N", 0, 0)], map ((weapon)->s89AttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = s89WeaponAttack
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Languages = string { multiline = true }
+        History = string { multiline = true }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, 'Attack pools', 'Dice pools']
+        kind = Profile.Kind
+        movement = 1.5 m * Stats.Move
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes
+        {
+            (root.Stats.Lethal) = Stats.Lethal + s89LethalTaken (s89Taken (amount, outcome, Stats.Defense / 2), attack)
+            (root.Stats.Nonlethal) = Stats.Nonlethal + s89NonlethalTaken (s89Taken (amount, outcome, Stats.Defense / 2), attack)
+        }
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Human"  keys = ["Human", "Canal Martian", "Hill Martian", "High Martian", "Venusian", "Animal", "Beast", "Other"] }
+        Archetype = string { default = "Soldier" }
+        Motivation = string { default = "Duty" }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Body = integer { default = 2  valuedice = s89Check (Body) }
+        Dexterity = integer { default = 2  valuedice = s89Check (Dexterity) }
+        Strength = integer { default = 2  valuedice = s89Check (Strength) }
+        Charisma = integer { default = 1  valuedice = s89Check (Charisma) }
+        Intelligence = integer { default = 1  valuedice = s89Check (Intelligence) }
+        Willpower = integer { default = 2  valuedice = s89Check (Willpower) }
+        Size = integer { description = "0 for a human, 2 for a big Martian beast." default = 0 }
+        Move = integer { description = "1.5 metres per point in a turn." default = 4 }
+        Perception = integer { default = 4  valuedice = s89Check (Perception) }
+        Initiative = integer { default = 4  valuedice = s89Initiative (Initiative, Dexterity) }
+        Defense = integer { default = 4  valuedice = s89DefenseRoll (Defense)  defend = true }
+        Stun = integer { default = 2 }
+        Health = integer { default = 4 }
+        Lethal = integer { default = 0  minvalue = 0  editable = live }
+        Nonlethal = integer { default = 0  minvalue = 0  editable = live }
+        Down = string { value = s89HealthState (Health, Lethal, Nonlethal)  visible = none  indicator = "#d64545" }
+    }
+    'Attack pools' = keyvalues
+    {
+        description = "Each attack's full pool, with the weapon and Size already counted."
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Punch", "Knife"]
+        valueType = custom
+        {
+            Attack = integer { default = 6  valuedice = s89Attack (Attack, Type)  action = if Range > 0 then "ranged" else "melee"  reach = 1.5 m  range = Range }
+            Type = string { default = "L"  keys = ["L", "N"] }
+            Range = integer { description = "Range in metres for a ranged attack, 0 for melee." default = 0 }
+        }
+    }
+    'Dice pools' = keyvalues
+    {
+        description = "Skill ratings the creature rolls."
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Stealth", "Survival"]
+        valueType = custom
+        {
+            Rating = integer { default = 4  valuedice = s89Check (Rating) }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Talents = string { multiline = true }
+        Flaws = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+s89Wrecked (damage, structure) = if damage >= structure then "Wrecked" else if damage > 0 then "Damaged" else ""
+
+s89Repair (ship) = changes { (root.Ship.Damage) = max (0, ship.Ship.Damage - ship.Ship.Size / 2 - 1) }
+
+s89Ship = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/space1889/aether-flyer.svg"
+        important = [Ship, 'Ship guns']
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes { (root.Ship.Damage) = Ship.Damage + s89Taken (amount, outcome, Ship.Defense / 2) }
+    }
+    Ship = table
+    {
+        description = "An aether flyer, Martian cloudship or other sky vessel."
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Aether flyer"  keys = ["Aether flyer", "Steam flyer", "Cloudship", "Screw galley", "Kite", "Aerial gunboat", "Zeppelin", "Other"] }
+        Hull = string { description = "Steel, wood or a gas envelope." default = "Wood"  keys = ["Wood", "Steel", "Zeppelin"] }
+        Size = integer { description = "Ships are big: a small yacht is about 4, a fifty ton steamer 8, a great battleship 16." default = 8  minvalue = 0 }
+        Handling = integer { description = "Bonus or penalty dice on Pilot rolls, from how high and nimble the ship is." default = 0 }
+        Defense = integer { description = "Rolled against attacks: hull and handling." default = 6  valuedice = s89DefenseRoll (Defense)  defend = true }
+        Armor = integer { description = "Armour plate, already counted in Defense; an undefended shot loses half the Defense." default = 0  minvalue = 0 }
+        Structure = integer { description = "Damage the ship can take before it is wrecked." default = 20  minvalue = 1 }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Condition = string { value = s89Wrecked (Damage, Structure)  visible = none  indicator = "#d64545" }
+        Initiative = integer { description = "The pilot's rating: the ship acts in the pilot's turn." default = 4  valuedice = s89Initiative (Initiative, Handling) }
+        Speed = integer { description = "Top speed in miles per hour." default = 20 }
+        Ceiling = string { description = "How high the ship can fly: low, medium, high or very high." default = "High"  keys = ["Low", "Medium", "High", "Very high"] }
+        Crew = integer { default = 8 }
+        Cargo = integer { description = "Tons of cargo." default = 10 }
+        'Dock repairs' = button
+        {
+            description = "A week in a dockyard mends half the ship's Size plus one point of damage."
+            editable = live
+            onClick = s89Repair (s89Ship)
+        }
+    }
+    'Ship guns' = keyvalues
+    {
+        description = "Each gun's attack pool: the gunner's Gunnery plus the gun's damage rating."
+        singular = "Gun"
+        editablekeys = character
+        keys = ["Nordenfelt gun"]
+        valueType = custom
+        {
+            Attack = integer { default = 9  valuedice = s89Attack (Attack, "L")  action = "ranged"  range = Range }
+            Damage = integer { description = "The gun's damage rating, already in the attack pool." default = 5 }
+            Range = integer { description = "Range in metres." default = 300 }
+            Crew = integer { default = 5 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true }
+    }
+}
+
+s89Weapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The skill the weapon is used with." default = "Melee"  keys = ["Brawl", "Melee", "Firearms", "Archery", "Athletics", "Gunnery"] }
+        Damage = integer { description = "Damage rating: dice added to the attack." default = 1 }
+        Type = string { description = "L for lethal, N for nonlethal." default = "L"  keys = ["L", "N"] }
+        Range = integer { description = "Range in metres; 0 for a hand weapon." default = 0  minvalue = 0 }
+        Strength = string { description = "Strength needed to use it well." default = "" }
+        Capacity = string { default = "" }
+        Rate = string { description = "Shots per turn, or automatic fire." default = "" }
+        Weight = string { default = "" }
+    }
+}
+
+s89Talent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Combat"  keys = ["Combat", "Mental", "Physical", "Social", "Skill", "Martian"] }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 3 }
+        Prerequisites = string { default = "" }
+    }
+}
+
+s89Resource = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/place.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Wealth"  keys = ["Allies", "Artifact", "Contacts", "Fame", "Followers", "Mentor", "Rank", "Refuge", "Status", "Wealth"] }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 5 }
+    }
+}
+
+s89Flaw = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/flaw.svg" }
+    Stats = table
+    {
+        Style = string { description = "When the flaw earns a Style point." default = "" }
+    }
+}
+
+s89Gear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Bonus = string { description = "Bonus dice it gives, such as +2 Medicine." default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+s89NameSetting = nameSetting
+{
+    name = "Aether age"
+    characters = [generator { library = "Gaslight" variant = "Gentleman" }, generator { library = "Gaslight" variant = "Lady" }, generator { library = "Aether age" variant = "Canal Martian" }]
+    creatures = [generator { library = "Aether age" variant = "Hill Martian" }, generator { library = "Aether age" variant = "Canal Martian" }, generator { library = "Aether age" variant = "High Martian" }, generator { library = "Gaslight" variant = "Gentleman" }]
+    Location = [generator { library = "Aether age" variant = "Martian city" }, generator { library = "Aether age" variant = "Wild place" }, generator { library = "Gaslight" variant = "Street" }]
+    Spaceships = generator { library = "Aether age" variant = "Ship" }
+    Gear = generator { library = "Gaslight" variant = "Invention" }
+}
+
+Space1889 = system
+{
+    hints = [
+        hint
+        {
+            title = "Victorian adventurers in space"
+            topic = "Getting started"
+            text = ["Pick an archetype and a motivation, spread 15 points over six attributes and 15 over skills, and take a talent or resource and a flaw. Everyone starts with 3 Style points.", "The creation wizard walks through these steps."]
+        },
+        hint
+        {
+            title = "Rolling dice"
+            topic = "Play"
+            text = ["Roll as many d6 as the rating; every even die is a success. Meet the difficulty to succeed (2 is easy, 3 average, 4 hard). Before the roll, enter bonus dice (Style points buy one each) and the difficulty.", "When there is no pressure, take the average instead: half the rating in successes, no roll."]
+        },
+        hint
+        {
+            title = "Attack and Defense"
+            topic = "Combat"
+            text = ["The attacker rolls skill plus weapon damage, the target rolls Defense. Each attack success over the Defense successes is a point of damage, lethal or nonlethal by the weapon. Enter the Defense successes when attacking to see the damage.", "More damage than Stun from one attack stuns; more than twice Stun knocks out. Below 0 Health the character is out, at -5 from lethal damage dead."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative and count successes. Most goes first; ties go to the higher rating, then Dexterity. The GM rolls once for each group of like foes."]
+        },
+        hint
+        {
+            title = "Aether flyers and cloudships"
+            topic = "Ships"
+            text = ["Ships have their own sheets: Size, Defense, Armor, Structure, Speed and guns. Gunners roll their Gunnery plus the gun's damage; the pilot's rating is the ship's Initiative."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 1.5 m
+    characters = characterTable
+    creatures = creatureTable
+    Spaceships = s89Ship
+    Weapons = s89Weapon
+    Talents = s89Talent
+    Resources = s89Resource
+    Flaws = s89Flaw
+    Gear = s89Gear
+    secondaryTypes = ["Weapons", "Talents", "Resources", "Flaws", "Gear"]
+    itemTypes = ["Weapons", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "ship", true, "/systems/space1889/aether-flyer.svg", [])]
+    description = "Space: 1889 (Ubiquity edition): Victorian adventure on Mars, Venus and the aether, Ubiquity d6 pools where even dice succeed"
+    initiativeCompare (item1, item2) = compare (s89InitiativeOrder (item1), s89InitiativeOrder (item2))
+    quickdice = [1d6, 2d6, 4d6, 6d6]
+    cssFiles = ["/systems/space1889/space1889.css"]
+    libraries = ["/systems/names/victorian.json", "/systems/names/space1889.json"]
+    nameSettings = [s89NameSetting]
+}
+
+'An undefended hit loses the Passive Defense' = test
+{
+    holds = s89Taken (4, "Undefended hit", 2) == 2 and s89Taken (4, "Hit", 2) == 4 and s89Taken (1, "Undefended hit", 2) == 0 and (combatOutcome ({ Value = 4  Text = "4 successes"  Outcome = "" }, "")).Outcome == "Undefended hit"
+}
+
+'A defended attack deals the successes over Defense' = test
+{
+    holds = (combatOutcome ({ Value = 5  Text = "5 successes"  Outcome = "" }, { Value = 2  Text = "2 successes"  Outcome = "" })).Degree == 3 and (combatOutcome ({ Value = 2  Text = "2 successes"  Outcome = "" }, { Value = 2  Text = "2 successes"  Outcome = "" })).Outcome == "Defended"
+}
+
+'A day of rest wakes a knocked out character' = test
+{
+    given = { Wounds = { 'Knocked out' = true  Lethal = 2  Nonlethal = 3 } }
+    holds = not ((after (s89DayOfRest (characterTable))).Wounds.'Knocked out') and (after (s89DayOfRest (characterTable))).Wounds.Lethal == 1 and (after (s89DayOfRest (characterTable))).Wounds.Nonlethal == 0
+}
+
+'A fresh character has the derived attributes' = test
+{
+    holds = characterTable.Secondary.Defense == 4 and characterTable.Secondary.'Passive Defense' == 2 and characterTable.Secondary.Health == 4 and characterTable.Secondary.Move == 4 and characterTable.Secondary.Stun == 2 and characterTable.Secondary.Initiative == 4 and characterTable.Secondary.Perception == 4
+}
+
+'A skill without levels rolls its attribute minus two' = test
+{
+    given = { Attributes = { Intelligence = 4 }  Skills = { Gunnery = { Levels = 2 }  Science = { Bonus = 1 } } }
+    holds = characterTable.Skills.Gunnery.Rating == 6 and characterTable.Skills.Science.Rating == 3 and characterTable.Skills.Medicine.Rating == 2 and characterTable.Skills.Gunnery.Average == "3" and characterTable.Skills.Gunnery.Spec == 7
+}
+
+'Armour and Size change Defense and Health' = test
+{
+    given = { Attributes = { Body = 3  Dexterity = 3  Willpower = 3 }  Secondary = { Size = 1 }  Modifiers = { Armor = 2 } }
+    holds = characterTable.Secondary.Defense == 7 and characterTable.Secondary.'Passive Defense' == 3 and characterTable.Secondary.Health == 7
+}
+
+'Damage takes the character down and kills at minus five' = test
+{
+    holds = s89HealthState (4, 9, 0) == "Dead" and s89HealthState (4, 2, 3) == "Unconscious" and s89HealthState (4, 2, 2) == "Hurt" and s89HealthState (4, 0, 0) == ""
+}
+
+'Taking damage adds lethal or nonlethal and stuns' = test
+{
+    given = { Wounds = { Lethal = 1 } }
+    holds = (after (changes { (root.Wounds.Lethal) = characterTable.Wounds.Lethal + s89LethalTaken (3, "4 successes vs 1 Defense: Hit, 3 lethal damage") })).Wounds.Lethal == 4 and s89NonlethalTaken (3, "4 successes, nonlethal") == 3 and s89LethalTaken (3, "4 successes, nonlethal") == 0
+}
+
+'Weapons default to melee with a damage of one' = test
+{
+    holds = (s89AttackFor (characterTable, { Name = "Club"  data = { Unset = 0 } })).Damage == "1L" and (s89AttackFor (characterTable, { Name = "Club"  data = { s89Weapon = { Stats = { Unset = 0 } } } })).Attack == 1
+}
+
+'A rifle attack adds the damage rating to Firearms' = test
+{
+    given = { Skills = { Firearms = { Levels = 3 } } }
+    holds = (s89AttackFor (characterTable, { Name = "Rifle"  data = { s89Weapon = { Stats = { Skill = "Firearms"  Damage = 3  Range = 30 } } } })).Attack == 8
+}
+
+'Dock repairs mend damage by Size' = test
+{
+    sheet = "Spaceships"
+    given = { Ship = { Damage = 9  Size = 8 } }
+    holds = (after (s89Repair (s89Ship))).Ship.Damage == 4 and s89Wrecked (20, 20) == "Wrecked" and s89Wrecked (3, 20) == "Damaged"
+}
+
+'Move shows the metres a turn' = test
+{
+    holds = s89MoveText (5) == "5 (7.5 m)" and s89MoveText (4) == "4 (6 m)"
+}
+
+'Higher initiative goes first and ties go to the rating then Dexterity' = test
+{
+    holds = s89InitiativeOrder ("3 successes (Initiative 6, Dex 4)") == 30604 and s89InitiativeOrder ("3 successes (Initiative 6, Dex 4)") > s89InitiativeOrder ("3 successes (Initiative 5, Dex 5)") and s89Average (5) == "2+" and s89Average (4) == "2"
+}

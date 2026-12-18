@@ -1,0 +1,812 @@
+#include "/systems/common.frules"
+
+bgsDifficulties = [2, 3, 4, 5, 6, 7, 8]
+
+bgsBonusPath = "root.Composure.Throwdown Bonus"
+
+bgsSpentOf (wanted, pool) = max (0, min (wanted, pool))
+
+bgsPoolPath (group, name) = "root." + group + "." + name + ".Pool"
+
+bgsPayFor (field, pool, spent, bonusField, newBonus, setBonus) =
+    concat (if spent > 0 and field != "" then [{ Field = field  Value = pool - spent }] else [], if setBonus and bonusField != "" then [{ Field = bonusField  Value = newBonus }] else [])
+
+bgsPaid (name, pool, spent) =
+{
+    Text = if spent > 0 then "Paid {spent} {name}, {pool - spent} left" else "Throwdown Bonus used up"
+    Value = pool - spent
+}
+
+bgsPayDice (name, pool, spent) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->bgsPaid (name, pool, spent)))
+
+bgsPayLabel (name, spent) = if spent > 0 then "Pay {spent} {name}" else "Clear the bonus"
+
+bgsLead (lead) = if lead != "" then lead + ": " else ""
+
+bgsSumText (die, spent, bonus) =
+    if spent > 0 and bonus > 0 then "{die} + {spent} spent + {bonus} bonus = {die + spent + bonus}"
+    else if spent > 0 then "{die} + {spent} spent = {die + spent}"
+    else if bonus > 0 then "{die} + {bonus} bonus = {die + bonus}"
+    else toString (die)
+
+bgsCrushing (social, die, total, difficulty, known) = social and known and die == 6 and total - difficulty >= 5
+
+bgsOutcome (total, difficulty, known, attack, crushing) =
+    if not (known) then ""
+    else if crushing then "Critical success"
+    else if total >= difficulty then (if attack then "Hit" else "Success")
+    else if attack then "Miss"
+    else "Failure"
+
+bgsJudged (total, difficulty, known, attack, crushing) =
+    if known then " vs {difficulty}: " + bgsOutcome (total, difficulty, known, attack, crushing) + (if crushing then ", crushing it: two damage rolls" else "")
+    else ""
+
+bgsWeaponNote (weapon) = if weapon then ". Using a weapon takes a Cool test against 5 first" else ""
+
+bgsTestResult (field, name, lead, rating, pool, spent, bonus, bonusField, die, difficulty, known, social, weapon) =
+    if rating < 1 then
+    {
+        Text = bgsLead (lead) + "No {name} rating: you can't do this under pressure"
+        Value = die
+        Outcome = if lead != "" then "Miss" else "Failure"
+    }
+    else
+    {
+        Text = bgsLead (lead) + bgsSumText (die, spent, bonus) + bgsJudged (die + spent + bonus, difficulty, known, lead != "", bgsCrushing (social, die, die + spent + bonus, difficulty, known)) + bgsWeaponNote (weapon)
+        Value = die + spent + bonus
+        Outcome = bgsOutcome (die + spent + bonus, difficulty, known, lead != "", bgsCrushing (social, die, die + spent + bonus, difficulty, known))
+        Push = if count (bgsPayFor (field, pool, spent, bonusField, 0, bonus > 0)) > 0 then bgsPayDice (name, pool, spent) else 0
+        PushLabel = bgsPayLabel (name, spent)
+        PushSets = bgsPayFor (field, pool, spent, bonusField, 0, bonus > 0)
+    }
+
+bgsTestDice (field, name, lead, rating, pool, spent, bonus, bonusField, social, weapon) =
+    ([1d6], ((baseline, throws)->bgsTestResult (field, name, lead, rating, pool, spent, bonus, bonusField, first (first (throws).rolls), asked, answered, social, weapon)))
+
+bgsTest (field, name, lead, rating, pool, bonus, bonusField, label, social, weapon) =
+    ask ("Points to spend", 0, (n)->ask (label, bgsDifficulties, bgsTestDice (field, name, lead, rating, pool, bgsSpentOf (n, pool), bonus, bonusField, social, weapon)))
+
+'A general test is a die plus the spend against the Difficulty' = test
+{
+    holds = bgsTestResult ("root.General.Athletics.Pool", "Athletics", "", 5, 5, 2, 0, "", 2, 4, true, false, false).Outcome == "Success"
+        and bgsTestResult ("root.General.Athletics.Pool", "Athletics", "", 5, 5, 2, 0, "", 2, 4, true, false, false).Text == "2 + 2 spent = 4 vs 4: Success"
+        and bgsTestResult ("root.General.Athletics.Pool", "Athletics", "", 5, 5, 0, 0, "", 3, 4, true, false, false).Outcome == "Failure"
+        and bgsTestResult ("root.General.Athletics.Pool", "Athletics", "", 5, 5, 0, 0, "", 3, 4, false, false, false).Text == "3"
+        and bgsTestResult ("root.General.Athletics.Pool", "Athletics", "", 0, 0, 0, 0, "", 6, 2, true, false, false).Outcome == "Failure"
+}
+
+'Paying a spend takes it off the pool and clears the Throwdown Bonus' = test
+{
+    given = { General = { Throwdown = { Rating = 6 } }  Composure = { 'Throwdown Bonus' = 3 } }
+    holds = (after (bgsTestResult ("root.General.Throwdown.Pool", "Throwdown", "Throwdown", 6, 6, 2, 3, bgsBonusPath, 4, 4, true, true, false).PushSets)).General.Throwdown.Pool == 4
+        and (after (bgsTestResult ("root.General.Throwdown.Pool", "Throwdown", "Throwdown", 6, 6, 2, 3, bgsBonusPath, 4, 4, true, true, false).PushSets)).Composure.'Throwdown Bonus' == 0
+        and count (bgsTestResult ("root.General.Athletics.Pool", "Athletics", "", 5, 5, 0, 0, "", 4, 4, true, false, false).PushSets) == 0
+}
+
+'A natural 6 beating the Difficulty by 5 in a throwdown is crushing it' = test
+{
+    holds = bgsTestResult ("root.General.Throwdown.Pool", "Throwdown", "Throwdown", 6, 6, 2, 0, "", 6, 3, true, true, false).Outcome == "Critical success"
+        and bgsTestResult ("root.General.Throwdown.Pool", "Throwdown", "Throwdown", 6, 6, 1, 0, "", 6, 3, true, true, false).Outcome == "Hit"
+        and bgsTestResult ("root.General.Throwdown.Pool", "Throwdown", "Throwdown", 6, 6, 4, 0, "", 5, 3, true, true, false).Outcome == "Hit"
+        and bgsTestResult ("root.General.Fighting.Pool", "Fighting", "Fists", 6, 6, 4, 0, "", 6, 3, true, false, false).Outcome == "Hit"
+}
+
+bgsSpendText (name, rating, pool, spent, perPoint) =
+    if rating < 1 then "No {name} rating: you can't use it"
+    else if spent == 0 and pool > 0 then "{name}: core clues come free. Spend points for more"
+    else if spent == 0 then "No {name} points left. Core clues still come free"
+    else if perPoint > 0 then "Spend {spent} {name}: +{spent * perPoint} on your next Throwdown roll"
+    else "Spend {spent} {name} for a benefit"
+
+bgsSpendResult (field, name, rating, pool, spent, perPoint, bonusField, bonusNow) =
+    if rating < 1 or spent == 0 then { Text = bgsSpendText (name, rating, pool, spent, perPoint)  Value = 0 }
+    else
+    {
+        Text = bgsSpendText (name, rating, pool, spent, perPoint)
+        Value = spent
+        Outcome = "Spend"
+        Push = bgsPayDice (name, pool, spent)
+        PushLabel = bgsPayLabel (name, spent)
+        PushSets = bgsPayFor (field, pool, spent, bonusField, bonusNow + spent * perPoint, perPoint > 0)
+    }
+
+bgsThrowdownUse (use, perPoint) = if use > 0 then perPoint else 0
+
+bgsSpendDice (field, name, rating, pool, spent, perPoint, bonusField, bonusNow) =
+    ([dice { number = 0  sides = 6 }], ((baseline, throws)->bgsSpendResult (field, name, rating, pool, spent, bgsThrowdownUse (asked, perPoint), bonusField, bonusNow)))
+
+bgsSpend (field, name, rating, pool, social, bonusNow) =
+    if social then ask ("Points to spend", 1, (n)->ask ("Spend on", ["A benefit", "A throwdown"], 0, bgsSpendDice (field, name, rating, pool, bgsSpentOf (n, pool), 2, bgsBonusPath, bonusNow)))
+    else ask ("Points to spend", 1, (n)->bgsSpendDice (field, name, rating, pool, bgsSpentOf (n, pool), 0, "", 0))
+
+'An interpersonal spend in a throwdown adds 2 a point to the Throwdown Bonus' = test
+{
+    given = { Interpersonal = { Taunt = { Rating = 3 } }  Composure = { 'Throwdown Bonus' = 1 } }
+    holds = (after (bgsSpendResult ("root.Interpersonal.Taunt.Pool", "Taunt", 3, 3, 2, 2, bgsBonusPath, 1).PushSets)).Interpersonal.Taunt.Pool == 1
+        and (after (bgsSpendResult ("root.Interpersonal.Taunt.Pool", "Taunt", 3, 3, 2, 2, bgsBonusPath, 1).PushSets)).Composure.'Throwdown Bonus' == 5
+        and bgsSpendResult ("root.Interpersonal.Taunt.Pool", "Taunt", 3, 3, 2, 0, "", 1).Text == "Spend 2 Taunt for a benefit"
+        and count (bgsSpendResult ("root.Interpersonal.Taunt.Pool", "Taunt", 3, 3, 2, 0, "", 1).PushSets) == 1
+        and bgsSpendResult ("root.Academic.Notice.Pool", "Notice", 2, 2, 0, 0, "", 0).Text == "Notice: core clues come free. Spend points for more"
+        and bgsSpendResult ("root.Academic.Notice.Pool", "Notice", 0, 0, 1, 0, "", 0).Text == "No Notice rating: you can't use it"
+}
+
+bgsInvestigative (group, name, social) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds. With 1 or more you get every core clue it can find." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left to spend." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Spend = integer { description = "Spend points for more than the core clue. Interpersonal points also give +2 each to a Throwdown roll. Pay takes them off the pool." value = Pool  valuedice = bgsSpend (bgsPoolPath (group, name), name, Rating, Pool, social, Composure.'Throwdown Bonus')  editable = none }
+}
+
+bgsGeneral (name, start, lowest) = custom
+{
+    Rating = integer { description = "Rating: the most points this ability holds." default = start  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them before a test, one for one, to add to the die." default = Rating  minvalue = lowest  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty, usually 4. Pay takes the spend off the pool." value = Pool  valuedice = bgsTest (bgsPoolPath ("General", name), name, "", Rating, Pool, if name == "Throwdown" then Composure.'Throwdown Bonus' else 0, if name == "Throwdown" then bgsBonusPath else "", "Difficulty", name == "Throwdown", false)  editable = none }
+}
+
+bgsRelText (key, nature, spent, use) =
+    if spent == 0 then "{key}: nothing spent"
+    else if nature == "Hate" then "The GM spends {spent} of {key}'s Hate against you"
+    else if use > 0 then "{key} backs you: +{spent} on your next Throwdown roll. Now you may spend Cool, doubled after a Love"
+    else "Lean on {key}: {spent} for their help, their ability or their access"
+
+bgsRelResult (key, nature, pool, spent, use, bonusNow) =
+    if spent == 0 or contains (key, ".") then { Text = bgsRelText (key, nature, spent, use)  Value = 0 }
+    else
+    {
+        Text = bgsRelText (key, nature, spent, use)
+        Value = spent
+        Outcome = "Spend"
+        Push = bgsPayDice (key, pool, spent)
+        PushLabel = bgsPayLabel (key, spent)
+        PushSets = bgsPayFor ("root.Relationships." + key + ".Pool", pool, spent, bgsBonusPath, bonusNow + spent, use > 0 and nature != "Hate")
+    }
+
+bgsRelDice (key, nature, pool, spent, bonusNow) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->bgsRelResult (key, nature, pool, spent, if nature == "Hate" then 0 else asked, bonusNow)))
+
+bgsRelSpend (key, nature, pool, bonusNow) =
+    if nature == "Hate" then ask ("Points the GM spends", 1, (n)->bgsRelDice (key, nature, pool, bgsSpentOf (n, pool), bonusNow))
+    else ask ("Points to spend", 1, (n)->ask ("Spend on", ["Their help", "A throwdown"], 0, bgsRelDice (key, nature, pool, bgsSpentOf (n, pool), bonusNow)))
+
+'A Like or Love spent in a throwdown adds a point a point and a Hate never does' = test
+{
+    given = { Relationships = { Dad = { Nature = "Love"  Rating = 5 } } }
+    holds = (after (bgsRelResult ("Dad", "Love", 5, 2, 1, 0).PushSets)).Relationships.Dad.Pool == 3
+        and (after (bgsRelResult ("Dad", "Love", 5, 2, 1, 0).PushSets)).Composure.'Throwdown Bonus' == 2
+        and count (bgsRelResult ("Dad", "Love", 5, 2, 0, 0).PushSets) == 1
+        and count (bgsRelResult ("Kaitlyn", "Hate", 3, 2, 1, 0).PushSets) == 1
+        and bgsRelResult ("Kaitlyn", "Hate", 3, 2, 0, 0).Text == "The GM spends 2 of Kaitlyn's Hate against you"
+        and characterTable.Relationships.Dad.Pool == 5
+}
+
+bgsCoolSpendText (spent, use) =
+    if spent == 0 then "No Cool spent"
+    else "Spend {spent} Cool: +{spent * (use + 1)} on your next Throwdown roll"
+
+bgsCoolSpendResult (pool, spent, use, bonusNow) =
+    if spent == 0 then { Text = bgsCoolSpendText (spent, use)  Value = 0 }
+    else
+    {
+        Text = bgsCoolSpendText (spent, use)
+        Value = spent
+        Outcome = "Spend"
+        Push = bgsPayDice ("Cool", pool, spent)
+        PushLabel = bgsPayLabel ("Cool", spent)
+        PushSets = bgsPayFor ("root.General.Cool.Pool", pool, spent, bgsBonusPath, bonusNow + spent * (use + 1), true)
+    }
+
+bgsCoolSpend (pool, bonusNow) =
+    ask ("Cool to spend", 1, (n)->ask ("After spending", ["A Like", "A Love"], 0, ([dice { number = 0  sides = 6 }], ((baseline, throws)->bgsCoolSpendResult (pool, bgsSpentOf (n, pool), asked, bonusNow)))))
+
+'Cool spent after a Love counts double' = test
+{
+    given = { General = { Cool = { Rating = 8 } } }
+    holds = (after (bgsCoolSpendResult (8, 2, 1, 0).PushSets)).Composure.'Throwdown Bonus' == 4
+        and (after (bgsCoolSpendResult (8, 2, 0, 0).PushSets)).Composure.'Throwdown Bonus' == 2
+        and (after (bgsCoolSpendResult (8, 2, 0, 0).PushSets)).General.Cool.Pool == 6
+}
+
+bgsHarmNames = ["Fine", "Scuffed", "Injured", "Dead"]
+
+bgsHarmName (harm) = item (max (0, min (3, harm)), bgsHarmNames)
+
+bgsHarmState (harm) = if harm > 0 then bgsHarmName (harm) else ""
+
+bgsCoolState (pool) = if pool < 1 then "Lost Cool" else ""
+
+bgsHarmAfter (harm, amount, damageText) =
+    if contains (toLower (damageText), "unarmed") then max (harm, min (1, harm + max (0, amount)))
+    else min (3, harm + max (0, amount))
+
+bgsIsSocial (attackText, damageText) = contains (toLower (attackText), "throwdown") or contains (toLower (damageText), "cool damage")
+
+bgsLowestCool = -10
+
+'Fists only scuff and weapons injure' = test
+{
+    holds = bgsHarmAfter (0, 1, "1 harm, unarmed: Scuffed at most") == 1 and bgsHarmAfter (1, 1, "1 harm, unarmed: Scuffed at most") == 1 and bgsHarmAfter (1, 1, "1 harm with a weapon") == 2 and bgsHarmAfter (2, 3, "") == 3 and bgsHarmName (2) == "Injured"
+}
+
+bgsCoolDamageResult (rolls, bonus) =
+{
+    Text = "{sum (rolls) + bonus * count (rolls)} Cool damage" + (if count (rolls) > 1 then ", crushing it" else "")
+    Value = sum (rolls) + bonus * count (rolls)
+    Outcome = "Damage"
+}
+
+bgsCoolDamageDice (rollsWanted) = ([dice { number = max (1, min (2, rollsWanted))  sides = 6  label = "Cool damage" }], ((baseline, throws)->bgsCoolDamageResult (first (throws).rolls, asked)))
+
+bgsCoolDamage = ask ("Damage rolls, 2 when crushing it", 1, (d)->ask ("Damage bonus", [0, 1, 2, 3, 5], 0, bgsCoolDamageDice (d)))
+
+'Crushing it adds two damage rolls with their bonus' = test
+{
+    holds = bgsCoolDamageResult ([4, 3], 1).Value == 9 and bgsCoolDamageResult ([4], 2).Text == "6 Cool damage" and bgsCoolDamageResult ([4, 3], 0).Text == "7 Cool damage, crushing it"
+}
+
+bgsHarmResult (weapon) =
+{
+    Text = if weapon then "1 harm with a weapon. Hurting someone: a Cool test against 5" else "1 harm, unarmed: Scuffed at most"
+    Value = 1
+    Outcome = "Damage"
+}
+
+bgsHarmDamage (weapon) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->bgsHarmResult (weapon)))
+
+bgsAttackKind (social) = if social then "ranged" else "melee"
+
+bgsAttackRange (social) = if social then 10 else 2
+
+bgsAttack (lead, ability, rating, pool, bonus, bonusField, field, social, weapon) = custom
+{
+    Name = lead
+    Ability = ability
+    Attack = integer { description = "d6 plus the points you spend: against the Hit Threshold in a fight, the Throwdown Difficulty in a throwdown." value = pool  valuedice = bgsTest (field, ability, lead, rating, pool, bonus, bonusField, if social then "Throwdown Difficulty" else "Hit Threshold", social, weapon)  action = bgsAttackKind (social)  reach = 2  range = bgsAttackRange (social)  editable = none }
+    Damage = integer { description = "A throwdown takes d6 Cool, two rolls when crushing it. A fight does a step of harm." value = if social then 0 else 1  render = if social then "d6 Cool" else "1 harm"  valuedice = if social then bgsCoolDamage else bgsHarmDamage (weapon)  editable = none }
+}
+
+bgsLandsText (attackText) = if contains (toLower (attackText), "throwdown") then "The put-down lands: d6 off their Cool" else "The blow lands: a step of harm"
+
+bgsAgainst (attack) = toInt (orElse (attack.Against, 0))
+
+combatOutcome (attack, defence) =
+    if contains (toLower (attack.Outcome), "critical") then { Outcome = "Critical hit"  Text = "Crushing it: two damage rolls added together"  Degree = 2 }
+    else if contains (toLower (attack.Outcome), "hit") or contains (toLower (attack.Outcome), "success") then { Outcome = "Hit"  Text = bgsLandsText (attack.Text)  Degree = 1 }
+    else if attack.Outcome == "" and attack.Value >= bgsAgainst (attack) then { Outcome = "Hit"  Text = bgsLandsText (attack.Text)  Degree = 1 }
+    else { Outcome = "Miss"  Text = "It misses"  Degree = 0 }
+
+'Crushing it is a critical hit with two damage rolls and a miss does nothing' = test
+{
+    holds = combatOutcome ({ Text = "Throwdown: 6 + 2 spent = 8 vs 3: Critical success"  Value = 8  Outcome = "Critical success" }, "").Degree == 2
+        and combatOutcome ({ Text = "Fists: 4 vs 3: Hit"  Value = 4  Outcome = "Hit" }, "").Text == "The blow lands: a step of harm"
+        and combatOutcome ({ Text = "Throwdown: 5 vs 4: Hit"  Value = 5  Outcome = "Hit" }, "").Text == "The put-down lands: d6 off their Cool"
+        and combatOutcome ({ Text = "Fists: 2 vs 3: Miss"  Value = 2  Outcome = "Miss" }, "").Outcome == "Miss"
+        and combatOutcome ({ Text = "Fists: No Fighting rating"  Value = 6  Outcome = "Miss" }, "").Degree == 0
+        and combatOutcome ({ Text = "Fists: 5"  Value = 5  Outcome = ""  Against = "3" }, "").Outcome == "Hit"
+        and combatOutcome ({ Text = "Fists: 2"  Value = 2  Outcome = ""  Against = "3" }, "").Outcome == "Miss"
+}
+
+'A relationship row with nothing stored has 1 point to spend' = test
+{
+    given = { Relationships = { Dev = { Tag = "Best friend" } } }
+    holds = characterTable.Relationships.Dev.Pool == 1 and characterTable.Relationships.Dev.Nature == "Like"
+}
+
+bgsHitThreshold (athletics) = if athletics >= 8 then 4 else 3
+
+bgsInitiativeResult (name, rating, pool) =
+{
+    Text = if rating < 1 then "0 (no " + name + " rating, acts last)" else "{rating} {name} (pool {pool})"
+    Value = rating
+}
+
+bgsInitiativeDice (name, rating, pool) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->bgsInitiativeResult (name, rating, pool)))
+
+bgsPoolNumber (text) = bonusWithValue ([[text]], "pool (-?[0-9]+)")
+
+bgsInitiativeOrder (a, b) =
+    if numberIn (a) != numberIn (b) then compare (numberIn (a), numberIn (b))
+    else compare (bgsPoolNumber (a), bgsPoolNumber (b))
+
+'The highest rating goes first and ties go to the bigger pool' = test
+{
+    holds = bgsInitiativeOrder ("6 Throwdown (pool 4)", "3 Throwdown (pool 3)") == -1 and bgsInitiativeOrder ("3 Fighting (pool 1)", "3 Fighting (pool 3)") == 1 and bgsInitiativeOrder ("4 Fighting (pool 4)", "4 Fighting (pool 4)") == 0
+}
+
+bgsNextDay (c) = changes
+{
+    (root.General.Athletics.Pool) = c.General.Athletics.Rating
+    (root.General.Computers.Pool) = c.General.Computers.Rating
+    (root.General.Cool.Pool) = c.General.Cool.Rating
+    (root.General.Driving.Pool) = c.General.Driving.Rating
+    (root.General.Filch.Pool) = c.General.Filch.Rating
+    (root.General.Fighting.Pool) = c.General.Fighting.Rating
+    (root.General.'First Aid'.Pool) = c.General.'First Aid'.Rating
+    (root.General.Intuition.Pool) = c.General.Intuition.Rating
+    (root.General.Preparedness.Pool) = c.General.Preparedness.Rating
+    (root.General.Repair.Pool) = c.General.Repair.Rating
+    (root.General.Sneaking.Pool) = c.General.Sneaking.Rating
+    (root.General.Throwdown.Pool) = c.General.Throwdown.Rating
+    (root.Interpersonal.'BS Detector'.Pool) = c.Interpersonal.'BS Detector'.Rating
+    (root.Interpersonal.Flattery.Pool) = c.Interpersonal.Flattery.Rating
+    (root.Interpersonal.Flirting.Pool) = c.Interpersonal.Flirting.Rating
+    (root.Interpersonal.Gossip.Pool) = c.Interpersonal.Gossip.Rating
+    (root.Interpersonal.'Grownup Face'.Pool) = c.Interpersonal.'Grownup Face'.Rating
+    (root.Interpersonal.Impersonate.Pool) = c.Interpersonal.Impersonate.Rating
+    (root.Interpersonal.Intimidation.Pool) = c.Interpersonal.Intimidation.Rating
+    (root.Interpersonal.Negotiation.Pool) = c.Interpersonal.Negotiation.Rating
+    (root.Interpersonal.Performance.Pool) = c.Interpersonal.Performance.Rating
+    (root.Interpersonal.Reassurance.Pool) = c.Interpersonal.Reassurance.Rating
+    (root.Interpersonal.Taunt.Pool) = c.Interpersonal.Taunt.Rating
+    (root.Composure.'Throwdown Bonus') = 0
+}
+
+bgsEndOfMystery (c) = combine (bgsNextDay (c), changes
+{
+    (root.Academic.Fashion.Pool) = c.Academic.Fashion.Rating
+    (root.Academic.Notice.Pool) = c.Academic.Notice.Rating
+    (root.Academic.Outdoors.Pool) = c.Academic.Outdoors.Rating
+    (root.Academic.Photography.Pool) = c.Academic.Photography.Rating
+    (root.Academic.'Pop Culture'.Pool) = c.Academic.'Pop Culture'.Rating
+    (root.Academic.Research.Pool) = c.Academic.Research.Rating
+    (root.Academic.Scholarship.Pool) = c.Academic.Scholarship.Rating
+    (root.Academic.'Town Lore'.Pool) = c.Academic.'Town Lore'.Rating
+    (root.Cap.Pool) = c.Cap.Rating
+})
+
+bgsBeatAHate (c) = changes { (root.General.Cool.Pool) = min (c.General.Cool.Rating, c.General.Cool.Pool + 3) }
+
+bgsPatchedUp (c) = if c.Composure.Harm >= 3 or c.Composure.Harm <= 0 then changes {} else changes { (root.Composure.Harm) = c.Composure.Harm - 1 }
+
+'A new day refreshes general and interpersonal pools but not investigative ones' = test
+{
+    given = { General = { Athletics = { Rating = 5  Pool = 1 }  Cool = { Rating = 8  Pool = -2 } }  Interpersonal = { Taunt = { Rating = 2  Pool = 0 } }  Academic = { Notice = { Rating = 3  Pool = 0 } }  Composure = { 'Throwdown Bonus' = 4 } }
+    holds = (after (bgsNextDay (characterTable))).General.Athletics.Pool == 5
+        and (after (bgsNextDay (characterTable))).General.Cool.Pool == 8
+        and (after (bgsNextDay (characterTable))).Interpersonal.Taunt.Pool == 2
+        and (after (bgsNextDay (characterTable))).Academic.Notice.Pool == 0
+        and (after (bgsNextDay (characterTable))).Composure.'Throwdown Bonus' == 0
+        and (after (bgsEndOfMystery (characterTable))).Academic.Notice.Pool == 3
+}
+
+'A new day on a fresh sheet keeps the 4 free Cool' = test
+{
+    holds = (after (bgsNextDay (characterTable))).General.Cool.Pool == 4 and (after (bgsEndOfMystery (characterTable))).Cap.Pool == 0
+}
+
+'Beating a Hate gives back 3 Cool up to the rating' = test
+{
+    given = { General = { Cool = { Rating = 8  Pool = 6 } } }
+    holds = (after (bgsBeatAHate (characterTable))).General.Cool.Pool == 8
+}
+
+'Patching up takes harm down a step but the dead stay dead' = test
+{
+    given = { Composure = { Harm = 2 } }
+    holds = (after (bgsPatchedUp (characterTable))).Composure.Harm == 1 and characterTable.Composure.State == "Injured"
+}
+
+'A dead sleuth is not patched up' = test
+{
+    given = { Composure = { Harm = 3 } }
+    holds = count (bgsPatchedUp (characterTable)) == 0
+}
+
+'A fresh sleuth has 4 Cool and Hit Threshold 3' = test
+{
+    holds = characterTable.General.Cool.Pool == 4 and characterTable.Combat.'Hit Threshold' == 3 and characterTable.Composure.'Cool Left' == 4 and characterTable.Composure.State == "" and characterTable.Composure.'Cool State' == ""
+}
+
+'A good athlete is harder to hit' = test
+{
+    given = { General = { Athletics = { Rating = 8 } } }
+    holds = characterTable.Combat.'Hit Threshold' == 4
+}
+
+'Throwdowns take Cool and fights take harm' = test
+{
+    given = { General = { Cool = { Rating = 6 } } }
+    holds = (after (bgsCharacterDamage (characterTable, 4, "Throwdown: 5 vs 4: Hit", "4 Cool damage"))).General.Cool.Pool == 2
+        and (after (bgsCharacterDamage (characterTable, 1, "Fists: 4 vs 3: Hit", "1 harm, unarmed: Scuffed at most"))).Composure.Harm == 1
+        and (after (bgsCharacterDamage (characterTable, 9, "Throwdown: 6 vs 3: Hit", "9 Cool damage"))).Composure.'Cool State' == "Lost Cool"
+}
+
+bgsCharacterDamage (c, hurt, attackText, damageText) =
+    if bgsIsSocial (attackText, damageText) then changes { (root.General.Cool.Pool) = max (bgsLowestCool, c.General.Cool.Pool - max (0, hurt)) }
+    else changes { (root.Composure.Harm) = bgsHarmAfter (c.Composure.Harm, hurt, damageText) }
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/bubblegumshoe/sleuth.svg"
+        important = [Composure, Combat, Attacks, General, Relationships]
+        defence = if kind == "ranged" then Combat.'Throwdown Difficulty' else Combat.'Hit Threshold'
+        takeDamage = bgsCharacterDamage (characterTable, amount, attack, damage)
+        kind = Sleuth.Clique
+    }
+
+    Sleuth = table
+    {
+        tableLayout = layout { columns = 2 }
+        School = string { description = "The school the sleuth goes to." }
+        Class = string { description = "Where the family stands: upper crust, comfortable middle, wrong side of the tracks. It sets the Difficulty of throwdowns and who feels at home where." autocomplete = ["Upper Class", "Upper Middle Class", "Comfortable Middle", "Aspiring Middle", "Working Class", "Wrong Side of the Tracks"] }
+        Clique = string { description = "The school crowd the sleuth runs with: Jocks, Cheerleaders, Grinds, Makers, Stoners, Gearheads." }
+        Club = string { description = "An after-school activity, in school or out of it." }
+        Drive = string { description = "Why the sleuth sticks their nose into mysteries. Following it recklessly can refresh Cool." }
+        'Story Arc' = string { description = "A personal goal for the season. Reaching it earns Relationship points; then pick a new one." }
+    }
+
+    Composure = table
+    {
+        description = "Cool is your social hit points: throwdowns and failed Cool tests take it away. Harm is what fights do to you."
+        'Cool Left' = integer { description = "Your Cool pool now. At 0 or less you have lost your Cool: test Cool to stay in a throwdown." value = General.Cool.Pool  editable = none }
+        Harm = integer { description = "Fine, Scuffed, Injured or Dead. A fistfight only scuffs; weapons injure." default = 0  minvalue = 0  maxvalue = 3  render = bgsHarmName (Harm)  editable = live }
+        'Throwdown Bonus' = integer { description = "What you have spent from interpersonal abilities (+2 a point), relationships and Cool for your next Throwdown roll. The roll adds it, and Pay clears it." default = 0  minvalue = 0  editable = live }
+        'Spend Cool' = integer { description = "In a throwdown, after leaning on a relationship, spend Cool for +1 a point, or +2 after a Love." value = General.Cool.Pool  valuedice = bgsCoolSpend (General.Cool.Pool, Composure.'Throwdown Bonus')  editable = none }
+        State = string { value = bgsHarmState (Harm)  visible = none  indicator = "#d64545" }
+        'Cool State' = string { value = bgsCoolState (General.Cool.Pool)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Academic = table
+    {
+        label = "Investigate"
+        description = "Academic investigative abilities. With a rating you find every core clue there is; spend points for more."
+        Fashion = bgsInvestigative ("Academic", "Fashion", false)
+        Notice = bgsInvestigative ("Academic", "Notice", false)
+        Outdoors = bgsInvestigative ("Academic", "Outdoors", false)
+        Photography = bgsInvestigative ("Academic", "Photography", false)
+        'Pop Culture' = bgsInvestigative ("Academic", "Pop Culture", false)
+        Research = bgsInvestigative ("Academic", "Research", false)
+        Scholarship = bgsInvestigative ("Academic", "Scholarship", false)
+        'Town Lore' = bgsInvestigative ("Academic", "Town Lore", false)
+    }
+
+    General = table
+    {
+        label = "General Abilities"
+        description = "A test is d6 plus the points you spend against a Difficulty from 2 to 8, usually 4. With no rating you can't try under pressure."
+        Athletics = bgsGeneral ("Athletics", 0, 0)
+        Computers = bgsGeneral ("Computers", 0, 0)
+        Cool = bgsGeneral ("Cool", 4, bgsLowestCool)
+        Driving = bgsGeneral ("Driving", 0, 0)
+        Filch = bgsGeneral ("Filch", 0, 0)
+        Fighting = bgsGeneral ("Fighting", 0, 0)
+        'First Aid' = bgsGeneral ("First Aid", 0, 0)
+        Intuition = bgsGeneral ("Intuition", 0, 0)
+        Preparedness = bgsGeneral ("Preparedness", 0, 0)
+        Repair = bgsGeneral ("Repair", 0, 0)
+        Sneaking = bgsGeneral ("Sneaking", 0, 0)
+        Throwdown = bgsGeneral ("Throwdown", 0, 0)
+    }
+
+    Interpersonal = table
+    {
+        description = "Getting people to tell you things. Points spent in a throwdown add 2 each to the roll."
+        'BS Detector' = bgsInvestigative ("Interpersonal", "BS Detector", true)
+        Flattery = bgsInvestigative ("Interpersonal", "Flattery", true)
+        Flirting = bgsInvestigative ("Interpersonal", "Flirting", true)
+        Gossip = bgsInvestigative ("Interpersonal", "Gossip", true)
+        'Grownup Face' = bgsInvestigative ("Interpersonal", "Grownup Face", true)
+        Impersonate = bgsInvestigative ("Interpersonal", "Impersonate", true)
+        Intimidation = bgsInvestigative ("Interpersonal", "Intimidation", true)
+        Negotiation = bgsInvestigative ("Interpersonal", "Negotiation", true)
+        Performance = bgsInvestigative ("Interpersonal", "Performance", true)
+        Reassurance = bgsInvestigative ("Interpersonal", "Reassurance", true)
+        Taunt = bgsInvestigative ("Interpersonal", "Taunt", true)
+    }
+
+    Relationships = keyvalues
+    {
+        description = "The people who Love, Like or Hate your sleuth, each with a pool of points. Spend Love and Like points for their help or in a throwdown; the GM spends Hate points against you. Keep dots out of their names."
+        tableLayout = layout { size = wide }
+        singular = "Relationship"
+        editablekeys = character
+        keys = []
+        valueType = custom
+        {
+            Nature = string { description = "Love, Like or Hate." keys = ["Love", "Like", "Hate"]  default = "Like" }
+            Tag = string { description = "Why they feel that way, such as Dad or Rival. Bringing it into a scene can refresh Cool or the relationship." }
+            Rating = integer { description = "Points put into the relationship." default = 1  minvalue = 0 }
+            Pool = integer { description = "Points left to spend." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+            Spend = integer { description = "Lean on them, or spend in a throwdown for +1 a point. For a Hate, the GM spends." value = Pool  valuedice = bgsRelSpend (Key, Nature, Pool, characterTable.Composure.'Throwdown Bonus')  editable = none }
+            Ability = string { description = "What they can do or know that you can't." }
+            Trouble = string { description = "Their own problem, which may become yours." }
+        }
+    }
+
+    Cap = table
+    {
+        label = "Cap Ability"
+        description = "One ability no other sleuth has, beyond what normal teenagers can do: an investigative cap goes up to 2, a general one up to 6."
+        tableLayout = layout { columns = 2 }
+        Ability = string { description = "Such as Cop Talk, Electronic Surveillance, Escape Artist or Stunt Driving." }
+        Type = string { keys = ["Investigative", "Interpersonal", "General"]  default = "Investigative" }
+        Rating = integer { default = 0  minvalue = 0  maxvalue = 6  checks = [check { holds = Type == "General" or Rating <= 2  message = "An investigative or interpersonal cap goes up to 2" }] }
+        Pool = integer { default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+        Use = integer { description = "A general cap is tested like a general ability; others are spent like investigative ones." value = Pool  valuedice = if Type == "General" then bgsTest ("root.Cap.Pool", if Ability == "" then "Cap" else Ability, "", Rating, Pool, 0, "", "Difficulty", false, false) else bgsSpend ("root.Cap.Pool", if Ability == "" then "Cap" else Ability, Rating, Pool, Type == "Interpersonal", Composure.'Throwdown Bonus')  editable = none }
+    }
+
+    Combat = table
+    {
+        description = "Fights are scuffles against a Hit Threshold; throwdowns are social fights against a Difficulty set by who the foe is."
+        tableLayout = layout { columns = 2 }
+        'Hit Threshold' = integer { description = "What a foe must roll to hit you in a fight: 3, or 4 with Athletics 8 or more." value = bgsHitThreshold (General.Athletics.Rating)  editable = none }
+        'Throwdown Difficulty' = integer { description = "What a foe must roll to score on you in a throwdown: 3 from your own crowd or lower, 4 from higher, 1 more for a special challenge." default = 3  minvalue = 2  maxvalue = 8  editable = live }
+        Conflict = string { description = "Throwdown or Fighting. The highest rating goes first, ties by the larger pool." keys = ["Throwdown", "Fighting"]  default = "Throwdown"  editable = live }
+        Initiative = integer { description = "Your place in the order: the rating of the ability in Conflict." value = if Conflict == "Fighting" then General.Fighting.Rating else General.Throwdown.Rating  valuedice = if Conflict == "Fighting" then bgsInitiativeDice ("Fighting", General.Fighting.Rating, General.Fighting.Pool) else bgsInitiativeDice ("Throwdown", General.Throwdown.Rating, General.Throwdown.Pool)  editable = none }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Fists and weapons against a Hit Threshold, put-downs against a Throwdown Difficulty, and what each does."
+        source = [bgsAttack ("Throwdown", "Throwdown", characterTable.General.Throwdown.Rating, characterTable.General.Throwdown.Pool, characterTable.Composure.'Throwdown Bonus', bgsBonusPath, "root.General.Throwdown.Pool", true, false), bgsAttack ("Fists", "Fighting", characterTable.General.Fighting.Rating, characterTable.General.Fighting.Pool, 0, "", "root.General.Fighting.Pool", false, false), bgsAttack ("Weapon", "Fighting", characterTable.General.Fighting.Rating, characterTable.General.Fighting.Pool, 0, "", "root.General.Fighting.Pool", false, true)]
+        singular = "Attack"
+        editable = none
+        valueType = bgsAttack
+    }
+
+    Refreshes = table
+    {
+        description = "General and interpersonal pools come back after a day, the rest when the mystery is solved."
+        tableLayout = layout { columns = 2  rowTitle = hidden }
+        'Next day' = button { description = "General and interpersonal pools, Cool too, back to their ratings." editable = live  onClick = bgsNextDay (characterTable) }
+        'Mystery solved' = button { description = "Every pool back, investigative and cap ability included." editable = live  onClick = bgsEndOfMystery (characterTable) }
+        'Beat a Hate' = button { description = "Winning a throwdown against a Hate gives back 3 Cool." editable = live  onClick = bgsBeatAHate (characterTable) }
+        'Patched up' = button { description = "First Aid or a few days of rest take harm down a step." editable = live  onClick = bgsPatchedUp (characterTable) }
+    }
+
+    Clues = list
+    {
+        tableLayout = layout { size = wide }
+        description = "What you found, where, and where it points."
+        singular = "Clue"
+        editable = live
+        valueType = custom
+        {
+            Clue = string {}
+            Location = string {}
+            'Leads To' = string {}
+        }
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+bgsNpcAbility (name, start, lowest) = custom
+{
+    Rating = integer { default = start  minvalue = 0 }
+    Pool = integer { default = Rating  minvalue = lowest  maxvalue = Rating  editable = live }
+    Test = integer { value = Pool  valuedice = bgsTest (bgsPoolPath ("Abilities", name), name, "", Rating, Pool, 0, "", "Difficulty", name == "Throwdown", false)  editable = none }
+}
+
+bgsNpcThrowdownDifficulty (standing, special, status) = 3 + (if standing == "Higher" then 1 else 0) + (if special then 1 else 0) + status
+
+bgsNpcDamage (c, hurt, attackText, damageText) =
+    if bgsIsSocial (attackText, damageText) then changes { (root.Abilities.Cool.Pool) = max (bgsLowestCool, c.Abilities.Cool.Pool - max (0, hurt)) }
+    else changes { (root.Profile.Harm) = bgsHarmAfter (c.Profile.Harm, hurt, damageText) }
+
+'An NPC loses Cool in a throwdown and takes harm in a fight' = test
+{
+    sheet = "creatures"
+    given = { Abilities = { Cool = { Rating = 10 } } }
+    holds = (after (bgsNpcDamage (bgsNpc, 3, "Throwdown: 7 vs 4: Hit", "3 Cool damage"))).Abilities.Cool.Pool == 7
+        and (after (bgsNpcDamage (bgsNpc, 1, "Weapon: 4 vs 3: Hit", "1 harm with a weapon"))).Profile.Harm == 1
+        and bgsNpc.Profile.'Throwdown Difficulty' == 3
+}
+
+'A higher crowd and a special challenge make an NPC harder to throw down' = test
+{
+    sheet = "creatures"
+    given = { Profile = { 'Class Standing' = "Higher"  'Special Challenge' = true  'Status Modifier' = 2 } }
+    holds = bgsNpc.Profile.'Throwdown Difficulty' == 7
+}
+
+bgsNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Profile, Abilities, Attacks]
+        defence = if kind == "ranged" then Profile.'Throwdown Difficulty' else Profile.'Hit Threshold'
+        takeDamage = bgsNpcDamage (bgsNpc, amount, attack, damage)
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Location = string { description = "Where the sleuths can find them." }
+        Trouble = string { description = "Their own problem." }
+        Thumbnail = string { description = "A line on who they are." multiline = true }
+        'Class Standing' = string { description = "Their class or crowd against the sleuths': the same or lower makes a throwdown Difficulty 3, higher makes it 4." keys = ["Same or lower", "Higher"]  default = "Same or lower" }
+        'Special Challenge' = bool { description = "Someone with a special position and high status, such as the starting quarterback: +1 to the Difficulty." default = false }
+        'Status Modifier' = modifier { description = "Added to the Difficulty of the sleuths' Throwdown attacks." default = 0 }
+        'Throwdown Difficulty' = integer { description = "What a sleuth must roll to score on them in a throwdown." value = bgsNpcThrowdownDifficulty ('Class Standing', 'Special Challenge', 'Status Modifier')  editable = none }
+        'Hit Threshold' = integer { description = "What a sleuth must roll to hit them: 3, or 4 for a skilled athlete." default = 3  minvalue = 2  maxvalue = 6 }
+        'Alertness Modifier' = modifier { description = "Added to the Difficulty of Filch and Sneaking against them." default = 0 }
+        'Stealth Modifier' = modifier { description = "Added to the Difficulty of noticing them." default = 0 }
+        Harm = integer { default = 0  minvalue = 0  maxvalue = 3  render = bgsHarmName (Harm)  editable = live }
+        Conflict = string { keys = ["Throwdown", "Fighting"]  default = "Throwdown"  editable = live }
+        Initiative = integer { value = if Conflict == "Fighting" then Abilities.Fighting.Rating else Abilities.Throwdown.Rating  valuedice = if Conflict == "Fighting" then bgsInitiativeDice ("Fighting", Abilities.Fighting.Rating, Abilities.Fighting.Pool) else bgsInitiativeDice ("Throwdown", Abilities.Throwdown.Rating, Abilities.Throwdown.Pool)  editable = none }
+        State = string { value = bgsHarmState (Harm)  visible = none  indicator = "#d64545" }
+        'Cool State' = string { value = bgsCoolState (Abilities.Cool.Pool)  visible = none  indicator = "#8e5cc4" }
+    }
+    Abilities = table
+    {
+        description = "Cool, Throwdown and Fighting, with pools the GM spends like a player."
+        tableLayout = layout { columns = 3  size = wide }
+        Cool = bgsNpcAbility ("Cool", 6, bgsLowestCool)
+        Throwdown = bgsNpcAbility ("Throwdown", 3, 0)
+        Fighting = bgsNpcAbility ("Fighting", 0, 0)
+    }
+    'Other Abilities' = list
+    {
+        description = "Their other abilities, general and investigative."
+        singular = "Ability"
+        editable = character
+        valueType = custom
+        {
+            Ability = string {}
+            Rating = integer { default = 1  minvalue = 0 }
+            Test = integer { value = Rating  valuedice = bgsTest ("", Ability, "", Rating, Rating, 0, "", "Difficulty", false, false)  editable = none }
+        }
+    }
+    Interpersonal = list
+    {
+        description = "Interpersonal abilities they bring to a throwdown or spend to make a sleuth's job harder."
+        singular = "Ability"
+        editable = character
+        valueType = custom
+        {
+            Ability = string {}
+            Rating = integer { default = 1  minvalue = 0 }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = [bgsAttack ("Throwdown", "Throwdown", bgsNpc.Abilities.Throwdown.Rating, bgsNpc.Abilities.Throwdown.Pool, 0, "", "root.Abilities.Throwdown.Pool", true, false), bgsAttack ("Fists", "Fighting", bgsNpc.Abilities.Fighting.Rating, bgsNpc.Abilities.Fighting.Pool, 0, "", "root.Abilities.Fighting.Pool", false, false), bgsAttack ("Weapon", "Fighting", bgsNpc.Abilities.Fighting.Rating, bgsNpc.Abilities.Fighting.Pool, 0, "", "root.Abilities.Fighting.Pool", false, true)]
+        singular = "Attack"
+        editable = none
+        valueType = bgsAttack
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+bgsHangout = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/bubblegumshoe/hangout-entity.svg"
+        important = [Hangout]
+    }
+    Hangout = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Threshold = integer { description = "The Cool a sleuth must test or spend to walk in and fit in. Higher where they don't belong or were humiliated." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Home Turf Of' = string { description = "The crowd or class that owns the place. A Humble throwdown must happen on the target's home turf." }
+        Face = string { description = "The person who runs it or rules it." }
+        'Bad Blood' = string { description = "Sleuths who lost a big throwdown here, and find it hostile now." editable = live }
+        'Set Dressing' = string { description = "What it looks, sounds and smells like." multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+bgsCapStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/skill.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        Type = string { description = "Investigative and interpersonal caps go up to 2, general ones up to 6." keys = ["Investigative", "Interpersonal", "General"]  default = "Investigative" }
+        'Usual Source' = string { description = "Who teaches it or lends it, such as a relationship with a cop." }
+    }
+}
+
+bgsGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Everyday", "Tech", "Ride", "Tool", "Other"]  default = "Everyday" }
+        Notes = string {}
+    }
+}
+
+bgsNameSetting = nameSetting
+{
+    name = "Small town mysteries"
+    characters = [generator { library = "Small town" variant = "Kid" }]
+    creatures = [generator { library = "Small town" variant = "Kid" }, generator { library = "Small town" variant = "Grown-up" }]
+    Location = [generator { library = "Small town" variant = "Hangout" }, generator { library = "Small town" variant = "Business" }, generator { library = "Small town" variant = "Street" }]
+    Hangouts = [generator { library = "Small town" variant = "Hangout" }, generator { library = "Small town" variant = "Business" }]
+}
+
+Bubblegumshoe = system
+{
+    hints = [
+        hint
+        {
+            title = "Teen sleuths in a small town"
+            topic = "Getting started"
+            text = ["The players are high school sleuths solving mysteries in their own town. Each picks a Class, Clique and Club, a Drive and a Story Arc, and the people who Love, Like and Hate them.", "Make the town's hangouts as Hangouts, each with a Cool Threshold, and the adults and rivals as NPCs."]
+        },
+        hint
+        {
+            title = "Clues are free"
+            topic = "Getting started"
+            text = ["A sleuth with 1 or more in the right investigative ability always gets the core clue. Never roll for clues.", "Points spent from an investigative or interpersonal pool buy something extra: more information, an advantage later, time saved."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["A general test is d6 plus the points spent against a Difficulty from 2 to 8, usually 4. The roll asks for the spend and the Difficulty; leave the Difficulty empty if only the GM knows it.", "Press Pay in the roll window to take the points off the pool. With no rating in an ability a sleuth can't use it under pressure."]
+        },
+        hint
+        {
+            title = "Throwdowns"
+            topic = "Combat"
+            text = ["A throwdown is a social fight. The Difficulty is 3 against your own crowd or lower and 4 against a higher one, 1 more for a special challenge. Each success takes d6 Cool; a natural 6 that beats the Difficulty by 5 is crushing it, two damage rolls.", "Before rolling, spend interpersonal points (+2 each), Love and Like points (+1 each) and then Cool into the Throwdown Bonus. Backing down costs d6 Cool."]
+        },
+        hint
+        {
+            title = "Fights"
+            topic = "Combat"
+            text = ["Fights are scuffles: a Cool test against 3 to start one, Fighting against a Hit Threshold of 3, or 4 against a good athlete. Fists only scuff; picking up a weapon takes a Cool test against 5 and injures.", "Running away costs d6+2 Cool."]
+        },
+        hint
+        {
+            title = "Fighting order"
+            topic = "Initiative"
+            text = ["The highest Throwdown rating goes first in a throwdown and the highest Fighting rating in a fight, ties by the larger pool. Pick the kind in Conflict and roll Initiative."]
+        },
+        hint
+        {
+            title = "Refreshing pools"
+            topic = "Characters"
+            text = ["General and interpersonal pools come back the next day, investigative ones when the mystery is solved. Beating a Hate gives back 3 Cool."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = bgsNpc
+    Hangouts = bgsHangout
+    Gear = bgsGearStats
+    'Cap Abilities' = bgsCapStats
+    secondaryTypes = ["Gear"]
+    itemTypes = ["Gear"]
+    otherLibararyTypes = ["Cap Abilities"]
+    extraEntityTypes = [entityTypeDescription ("Hangouts", "hangout", false, "/systems/bubblegumshoe/hangout-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "NPC", "NPCs")]
+    description = "Bubblegumshoe: GUMSHOE teen sleuths solving small town mysteries"
+    initiativeCompare (item1, item2) = bgsInitiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/bubblegumshoe/bubblegumshoe.css"]
+    libraries = ["/systems/names/smalltown.json", "/systems/tables/modern.json"]
+    nameSettings = [bgsNameSetting]
+}
