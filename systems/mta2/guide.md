@@ -11,7 +11,7 @@ The game uses the Chronicles of Darkness rules. Roll a pool of d10s, usually **a
 - Every roll asks first for a **dice bonus or penalty** (Willpower +3, equipment, your modifiers). Melee attacks also ask the **target's Defense**.
 
 ## Mage traits
-- **Path** (the Watchtower): Acanthus (Fate, Time; inferior Forces), Mastigos (Mind, Space; Matter), Moros (Death, Matter; Spirit), Obrimos (Forces, Prime; Death), Thyrsus (Life, Spirit; Mind). The two **Ruling Arcana** are cheap to improvise with; the **Inferior** one is hard. Each Path gives a free dot in Composure or Resolve; the sheet shows it.
+- **Path** (the Watchtower): Acanthus (Fate, Time; inferior Forces), Mastigos (Mind, Space; Matter), Moros (Death, Matter; Spirit), Obrimos (Forces, Prime; Death), Thyrsus (Life, Spirit; Mind). The two **Ruling Arcana** are cheap to improvise with; the **Inferior** one is hard. The Awakening gives a free dot in Composure, Resolve or Stamina; the sheet shows the one that suits the Path.
 - **Order**: Adamantine Arrow, Free Council, Guardians of the Veil, Mysterium, Silver Ladder, or the Seers of the Throne. Each has three **rote skills**; used as a Mudra they give one die more.
 - **Gnosis** (1 to 10) sets most of a mage's limits, all shown in the Awakening block: the most **Mana** held and spent per turn, the ritual interval, how many Yantras a spell can use, **Paradox dice per Reach**, active spells kept, Obsessions, and the highest Arcana allowed.
 - **Arcana**: Death, Fate, Forces, Life, Matter, Mind, Prime, Space, Spirit, Time, 0 to 5 dots each. Spells come in practices by level: Compelling, Knowing, Unveiling (1); Ruling, Shielding, Veiling (2); Fraying, Perfecting, Weaving (3); Patterning, Unravelling (4); Making, Unmaking (5).
@@ -47,4 +47,8 @@ Wisdom runs 0 to 10 (Enlightened 8+, Understanding 4-7, Falling 1-3). An **Act o
 **Familiars** are their own entity type: a spirit of Rank 1 or 2 bound to a mage, with Power, Finesse and Resistance, Corpus, Essence, Influence, Numina, a Ban and a Bane. **Cabals** hold the shared Sanctum (its dots add to spell control inside) and Hallow (Mana each day, which sets into tass up to three times its rating; the New day button does it). The creature sheet covers rival mages, Seers, Banishers, Sleepwalkers, spirits and Abyssal things with Gnosis, Mana, Wisdom and a list of dice pools.
 
 ## Experience
-Resolving a Condition or fulfilling an Aspiration earns a **Beat**; Obsessions, Paradox and the mysteries earn **Arcane Beats**. Five of either make an Experience, and Arcane Experiences buy Gnosis, Arcana, rotes and Praxes.
+Resolving a Condition or fulfilling an Aspiration earns a **Beat**; Obsessions, Paradox and the mysteries earn **Arcane Beats**. Five of either make an Experience, and Arcane Experiences buy Gnosis and Arcana (and tutored Legacy Attainments, by hand).
+
+## Wizards
+- **Character (wizard)** makes a mage in the book's order: concept, Aspirations, Virtue and Vice, attributes (5/4/3), skills (11/7/4), three Specialties, Path, Order (a free Occult dot, High Speech and Status 1), a free dot in Composure, Resolve or Stamina, six Arcanum dots (3 to 5 in the Ruling Arcana, none above 3 or in the Inferior one), Gnosis (2 or 3 for 5 or 10 Merit dots), three rotes, a Praxis per Gnosis dot, Obsessions and Nimbus, Merits, then Wisdom 7 and full Mana.
+- **Spend experience** shows above the sheet while there are unspent Experiences or Arcane Experiences. It buys one thing a run and takes the cost off: attribute 4, skill 2, Specialty 1, Merit 1 a dot, rote 1, Arcanum 4 and Gnosis 5, those two from Arcane Experiences first. Arcana stay within Gnosis's limits.
