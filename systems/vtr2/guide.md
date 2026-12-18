@@ -38,3 +38,7 @@ Clan Disciplines are cheaper; three dots at the start, two of them in clan. **Ce
 
 ## Experience
 Resolving a Condition, fulfilling an Aspiration or taking a bane earns a **Beat**; five Beats make an Experience.
+
+## Wizards
+- **Character (wizard)** makes a vampire in the book's order: concept and Aspirations, attributes (5/4/3), skills (11/7/4), three Specialties, clan and its free favored attribute dot, covenant, Mask and Dirge, three Discipline dots (two in clan; Crúac, Theban Sorcery and the Coils only for their covenant), Blood Potency (2 or 3 for 5 or 10 Merit dots), Merits, a Touchstone, then Humanity 7.
+- **Spend experience** shows above the sheet while Advantages has unspent Experiences. It buys one thing a run and takes the cost off: attribute 4, skill 2, Specialty 1, Merit 1 a dot, Discipline 3 in clan or for the Coils and 4 otherwise or for Crúac and Theban Sorcery, a Devotion at its listed cost, a rite or miracle 2, Blood Potency 5, Humanity 2.

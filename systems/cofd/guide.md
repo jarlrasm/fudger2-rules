@@ -28,3 +28,7 @@ Bashing heals in minutes, lethal in days, aggravated in weeks.
 - **Willpower** = Resolve + Composure. Regain all of it by acting on your Virtue at a cost, one by indulging your Vice, and one each night's sleep.
 - **Integrity** measures how well the character holds together; **breaking points** (horrors, violence) can lower it and bring conditions.
 - **Conditions** (Shaken, Frightened, Guilty...) change rolls until resolved; resolving one earns a **Beat**. Five Beats make an Experience.
+
+## Wizards
+- **Character (wizard)** walks through creation: concept, Aspirations, Virtue and Vice; attributes (5/4/3 extra dots over Mental, Physical and Social); skills (11/7/4); three Specialties; 7 Merit dots; then shows the derived traits.
+- **Spend experience** shows above the sheet while the character has an unspent Experience (Advantages, Experiences holds the unspent pool). It buys one thing per run: an attribute dot for 4, a skill dot for 2, a Specialty for 1, Merit dots for 1 each, or an Integrity dot for 2, and takes the cost off.

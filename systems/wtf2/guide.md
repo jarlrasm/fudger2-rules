@@ -116,3 +116,7 @@ The creature sheet covers werewolves, the Pure, the Wolf-Blooded, mortals, Hosts
 
 ## Experience
 Resolving a Condition or fulfilling an Aspiration earns a **Beat**, and five Beats make an Experience.
+
+## Wizards
+- **Character (wizard)** makes a werewolf in the book's order: concept and Aspirations, attributes (5/4/3), skills (11/7/4), three Specialties, auspice, tribe, a free fourth Specialty in an auspice skill, Blood and Bone, two Renown dots (auspice and tribe; a Ghost Wolf picks the second), the first Moon Gift facet, two Shadow Gift facets and a Wolf Gift facet, Primal Urge (2 or 3 for 5 or 10 Merit dots), rites worth 2 dots (more for Merit dots), Merits, Touchstones and Kuruth triggers, then Harmony 7.
+- **Spend experience** shows above the sheet while Advantages has unspent Experiences. It buys one thing a run and takes the cost off: attribute 4, skill 2, Specialty 1, Merit 1 a dot, Renown 3, Primal Urge 5, a rite 1 a dot, and a Gift facet 1 for a Wolf Gift, 2 for another facet of a Gift you have, 3 for a new affinity Shadow Gift and 5 for any other.

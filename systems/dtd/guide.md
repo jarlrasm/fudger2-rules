@@ -44,3 +44,7 @@ The game uses the Chronicles of Darkness rules. Roll a pool of d10s, usually **a
 
 ## Experience
 Resolving a Condition, fulfilling an Aspiration or a dramatic failure earns a **Beat**; five Beats make an Experience.
+
+## Wizards
+- **Create character**: concept, Aspirations, Virtue and Vice, attributes 5/4/3, skills 11/7/4, three Specialties, Incarnation, Agenda, Catalyst and Cover, four Embeds, one Exploit, a form of three Modifications, two Technologies, a Propulsion and a Process, 10 Merit dots, then Primum 1, 10 Aether and Cover 7.
+- **Spend experience** shows above the sheet while Experiences (the unspent pool) is 1 or more. It buys one thing a run: attribute dot 4 (up to Primum, at least 5), skill dot 2, Specialty 1, Merit 1 a dot, Embed 3, Exploit 4, form ability 2, Primum dot 5.

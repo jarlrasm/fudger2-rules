@@ -75,3 +75,9 @@ The players are the Created: bodies made from dead flesh, clay or metal and woke
 
 - **Creatures:** use the NPC sheet, with dice pools, for mortals, alchemists, qashmallim and Centimani.
 - **Pandorans:** use their own sheet. Rank (1 to 5) sets Pyros, the Pyros a destroyed one yields, and attribute limits. They spend Pyros on Dread Powers.
+
+## Wizards
+
+- **Create character** follows the book: concept, Elpis and Torment; attributes 5/4/3; skills 11/7/4; three Specialties; Lineage and one of its Bestowments; a basic Refinement and a first Role; one Alembic in each of its two Transmutations; 10 Merit dots; Azoth 1, Pyros 5, Pilgrimage 1.
+- **Spend experience** shows while there is an Experience under Advantages (the unspent pool) and buys one thing a run: attribute 4, skill 2, Specialty 1 or Merit 1 a dot. Azoth above 5 raises the cap.
+- **Raise Azoth** shows while you hold 5 Vitriol and Azoth is under 10, and trades them for a dot. Spend Vitriol on Bestowments and calcifying Alembics by hand.

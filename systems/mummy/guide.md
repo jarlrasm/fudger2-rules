@@ -38,3 +38,8 @@ A Cults entity tracks a mummy's cult: Reach (open, legal and social reach) and G
 
 - Health is Size + Stamina; bashing, lethal and aggravated as usual. A body full of aggravated damage is destroyed and the soul returns to Duat to rise again later.
 - NPCs (cultists, mortals, Sadikh, Shuankhsen, Amkhata) have a compact sheet with free-form dice pools.
+
+## Wizards
+
+- **Create character**: concept and Aspirations, attributes 5/4/3, skills 11/7/4, three Specialties, Decree, Guild, Judge with Balance and Burden, Pillars with the Defining Pillar the highest, four Affinities (one of the Guild), two Utterances, 10 Merit dots, then Sekhem 10, Memory 3, full Pillars and 10 Experiences to spend.
+- **Spend experience** shows above the sheet while Experiences (the unspent pool) is 1 or more. It buys one thing a run: attribute dot 4, skill dot 2, Specialty 1, Merit 1 a dot, Pillar dot 4, Affinity 3, Utterance 3. Memory rises with Reminisce Experiences, by hand.
