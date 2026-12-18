@@ -75,19 +75,35 @@ expanseMinor (threat) = threat == "Minor" or threat == ""
 
 expanseOverflow (amount, toughness, armor, fortune) = max (0, expanseSoaked (amount, toughness, armor) - fortune)
 
+expanseShed (already, left) = if already then left else max (0, left - 3)
+
+expanseAfterInjured (injured, overflow) = if overflow > 0 then expanseShed (injured, overflow) else 0
+
+expanseAfterWounded (injured, wounded, overflow) = if expanseAfterInjured (injured, overflow) > 0 then expanseShed (wounded, expanseAfterInjured (injured, overflow)) else 0
+
+expanseCharacterDamage (char, amount) = changes
+{
+    (root.Combat.Fortune) = max (0, char.Combat.Fortune - expanseSoaked (amount, char.Combat.Toughness, char.Combat.Armor))
+    (root.Conditions.Injured) = char.Conditions.Injured or expanseOverflow (amount, char.Combat.Toughness, char.Combat.Armor, char.Combat.Fortune) > 0
+    (root.Conditions.Wounded) = char.Conditions.Wounded or expanseAfterInjured (char.Conditions.Injured, expanseOverflow (amount, char.Combat.Toughness, char.Combat.Armor, char.Combat.Fortune)) > 0
+    (root.Conditions.Dying) = char.Conditions.Dying or expanseAfterWounded (char.Conditions.Injured, char.Conditions.Wounded, expanseOverflow (amount, char.Combat.Toughness, char.Combat.Armor, char.Combat.Fortune)) > 0
+}
+
+expanseCreatureDamage (npc, amount) = changes
+{
+    (root.Stats.Fortune) = max (0, npc.Stats.Fortune - expanseSoaked (amount, npc.Stats.Toughness, npc.Stats.Armor))
+    (root.Stats.Injured) = npc.Stats.Injured or (not (expanseMinor (npc.Stats.Threat)) and expanseOverflow (amount, npc.Stats.Toughness, npc.Stats.Armor, npc.Stats.Fortune) > 0)
+    (root.Stats.Wounded) = npc.Stats.Wounded or (not (expanseMinor (npc.Stats.Threat)) and expanseAfterInjured (npc.Stats.Injured, expanseOverflow (amount, npc.Stats.Toughness, npc.Stats.Armor, npc.Stats.Fortune)) > 0)
+    (root.Stats.'Taken Out') = npc.Stats.'Taken Out' or (expanseMinor (npc.Stats.Threat) and expanseOverflow (amount, npc.Stats.Toughness, npc.Stats.Armor, npc.Stats.Fortune) > 0) or expanseAfterWounded (npc.Stats.Injured, npc.Stats.Wounded, expanseOverflow (amount, npc.Stats.Toughness, npc.Stats.Armor, npc.Stats.Fortune)) > 0
+}
+
 characterTable = ruleset
 {
     rulesetConfiguration =
     {
         important = [Combat, Conditions, Attacks]
         defence = Combat.Defense
-        takeDamage = changes
-        {
-            (root.Combat.Fortune) = max (0, Combat.Fortune - expanseSoaked (amount, Combat.Toughness, Combat.Armor))
-            (root.Conditions.Injured) = Conditions.Injured or expanseOverflow (amount, Combat.Toughness, Combat.Armor, Combat.Fortune) > 0
-            (root.Conditions.Wounded) = Conditions.Wounded or (Conditions.Injured and expanseOverflow (amount, Combat.Toughness, Combat.Armor, Combat.Fortune) > 0)
-            (root.Conditions.Dying) = Conditions.Dying or (Conditions.Wounded and expanseOverflow (amount, Combat.Toughness, Combat.Armor, Combat.Fortune) > 0)
-        }
+        takeDamage = expanseCharacterDamage (characterTable, amount)
     }
     Character = table
     {
@@ -226,10 +242,20 @@ characterTable = ruleset
     }
 }
 
+expanseNpcRange (key) =
+    switch key
+        case "Pistol" then 50
+        case "Shoot" then 50
+        case "Rifle" then 150
+        else 0
+
+expanseNpcRangeOf (key, longRange) = if longRange > 0 then longRange else expanseNpcRange (key)
+
 npcAttack = custom
 {
-    Attack = modifier { default = 2  valuedice = expanseAttack  action = if Key == "Shoot" or Key == "Pistol" or Key == "Rifle" then "ranged" else "melee"  reach = 2 }
+    Attack = modifier { default = 2  valuedice = expanseAttack  action = if expanseNpcRangeOf (Key, 'Long Range') > 0 then "ranged" else "melee"  reach = 2  range = expanseNpcRangeOf (Key, 'Long Range') }
     Damage = string { default = "1d6+1" }
+    'Long Range' = integer { description = "Metres; 0 for melee, or the usual range for Pistol, Rifle and Shoot." default = 0  minvalue = 0 }
     'Roll damage' = integer { value = damageBonus (Damage)  valuedice = damageRoll (diceCount (Damage), dieSize (Damage))  editable = none }
 }
 
@@ -240,13 +266,7 @@ creatureTable = ruleset
         defaultImage = "/images/character.svg"
         important = [Stats, Attacks]
         defence = Stats.Defense
-        takeDamage = changes
-        {
-            (root.Stats.Fortune) = max (0, Stats.Fortune - expanseSoaked (amount, Stats.Toughness, Stats.Armor))
-            (root.Stats.Injured) = Stats.Injured or (not (expanseMinor (Stats.Threat)) and expanseOverflow (amount, Stats.Toughness, Stats.Armor, Stats.Fortune) > 0)
-            (root.Stats.Wounded) = Stats.Wounded or (not (expanseMinor (Stats.Threat)) and Stats.Injured and expanseOverflow (amount, Stats.Toughness, Stats.Armor, Stats.Fortune) > 0)
-            (root.Stats.'Taken Out') = Stats.'Taken Out' or (expanseOverflow (amount, Stats.Toughness, Stats.Armor, Stats.Fortune) > 0 and (expanseMinor (Stats.Threat) or Stats.Wounded))
-        }
+        takeDamage = expanseCreatureDamage (creatureTable, amount)
     }
     Abilities = table
     {
@@ -443,4 +463,28 @@ TheExpanse = system
     cssFiles = ["/systems/expanse/expanse.css"]
     libraries = ["/systems/names/bluecollar.json", "/systems/names/scifi.json", "/systems/tables/scifi.json", "/systems/tables/modern.json"]
     nameSettings = [blueCollarSpaceNameSetting, spaceNameSetting]
+}
+
+'Creature attacks use their own long range or the usual one for their name' = test
+{
+    holds = expanseNpcRangeOf ("Pistol", 0) == 50 and expanseNpcRangeOf ("Assault Rifle", 150) == 150 and expanseNpcRangeOf ("Unarmed", 0) == 0
+}
+
+'Each condition sheds 3 damage and what gets through ticks the next' = test
+{
+    given = { Combat = { Fortune = 2 }  Abilities = { Constitution = 1 } }
+    holds = (after (expanseCharacterDamage (characterTable, 20))).Conditions.Dying and (after (expanseCharacterDamage (characterTable, 6))).Conditions.Injured and (after (expanseCharacterDamage (characterTable, 6))).Conditions.Wounded == false and (after (expanseCharacterDamage (characterTable, 7))).Conditions.Wounded and (after (expanseCharacterDamage (characterTable, 7))).Conditions.Dying == false
+}
+
+'An injured character hit past Fortune is wounded' = test
+{
+    given = { Combat = { Fortune = 0 }  Abilities = { Constitution = 1 }  Conditions = { Injured = true } }
+    holds = (after (expanseCharacterDamage (characterTable, 2))).Conditions.Wounded and (after (expanseCharacterDamage (characterTable, 2))).Conditions.Dying == false
+}
+
+'A creature hit hard enough is taken out at once' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Threat = "Moderate"  Fortune = 0  Toughness = 0  Armor = 0 } }
+    holds = (after (expanseCreatureDamage (creatureTable, 7))).Stats.'Taken Out' and (after (expanseCreatureDamage (creatureTable, 6))).Stats.'Taken Out' == false and (after (expanseCreatureDamage (creatureTable, 6))).Stats.Wounded
 }

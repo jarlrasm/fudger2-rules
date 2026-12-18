@@ -344,9 +344,10 @@ def trait_number(traits, prefix):
     return 0
 
 
-def strike_traits(traits):
-    increment = trait_number(traits, "range-increment-")
-    flat = trait_number(traits, "range-")
+def strike_traits(traits, range_data=None):
+    range_data = range_data or {}
+    increment = int(range_data.get("increment") or 0) or trait_number(traits, "range-increment-")
+    flat = int(range_data.get("max") or 0) or trait_number(traits, "range-")
     ranged = bool(increment or flat)
     return {
         "Agile": "agile" in traits,
@@ -367,7 +368,7 @@ def creature(r):
         if i["type"] == "melee":
             damage = " plus ".join(f"{d.get('damage')} {d.get('damageType', '')}".strip() for d in (i["system"].get("damageRolls") or {}).values())
             traits = (i["system"].get("traits") or {}).get("value") or []
-            strikes.append({"Name": i["name"], "Strike": int((i["system"].get("bonus") or {}).get("value") or 0), "Damage": damage} | strike_traits(traits))
+            strikes.append({"Name": i["name"], "Strike": int((i["system"].get("bonus") or {}).get("value") or 0), "Damage": damage} | strike_traits(traits, i["system"].get("range")))
         elif i["type"] == "action":
             abilities.append(f"**{i['name']}.** {text((i['system'].get('description') or {}).get('value'))}")
         elif i["type"] == "spell":

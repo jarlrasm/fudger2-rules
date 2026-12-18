@@ -23,7 +23,7 @@ Survival horror in a world where the dead walk. The gamemaster is the Zombie Mas
 ## Damage and healing
 
 - **Life Points** = (Str + Con) x 4 + 10, plus 3 per level of Hard to Kill.
-- At 5 or less the character is badly hurt. At 0 or less they are down and need a Simple Willpower test (less the points below 0) each turn to stay conscious. At -10 or less a **Survival Test** (Con + Wil + Hard to Kill, -1 per full 10 points below -10) decides whether they die.
+- At 5 or less the character is badly hurt. At 0 or less they are down and need a Willpower plus Constitution test (less the points below 0) each turn to stay conscious. At -10 or less a **Survival Test** (Con + Wil + Hard to Kill, -1 per full 10 points below 0) decides whether they die.
 - **Endurance** = (Str + Con + Wil) x 3 + 5, spent by running, fighting and hard work; a rest brings it back.
 - **Essence** = the sum of the six attributes. The Inspired spend it on miracles; some zombies feed on it.
 - Healing: the Day of healing button gives back Con Life Points; Recovered restores them all.

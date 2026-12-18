@@ -13,7 +13,7 @@ Savage Worlds rules (Adventure Edition) with the Pathfinder world: ancestries, c
 ## Combat
 - Initiative is the action card: deal from the 54-card deck each round. Highest card first, ties by suit (spades, hearts, diamonds, clubs). A Joker acts any time with +2 to trait and damage rolls, and the deck is reshuffled.
 - Damage is rolled against Toughness. Equal or more is Shaken; each raise is a wound. A Shaken target that is Shaken again takes a wound. Extras are out at one wound, wild cards take three and are Incapacitated by a fourth.
-- A raise on the attack adds a d6 to damage. AP ignores that much armor.
+- A raise on the attack adds a d6 to damage. AP ignores that much armor: the damage roll names it, and applied damage takes it off the target's Armor part of Toughness.
 - Large monsters (Size 4, 8, 12) take one, two or three extra wounds.
 - In a session, an attack on a token is rolled against the target's Parry in melee and against 4 at range (put range, cover and light in the sheet's Modifier); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise and one when it was already Shaken, and a wild card past three Wounds is Incapacitated.
 

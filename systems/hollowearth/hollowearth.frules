@@ -39,9 +39,21 @@ hexAttackResult (successes, defense, defended, kind) =
 hexNet (attack, defence) = attack.Value - defence.Value
 
 combatOutcome (attack, defence) =
-    if defence == "" then { Outcome = ""  Text = "Not defended: take the target's Passive Defense off " + toString (attack.Value) + hexPlural (attack.Value)  Degree = attack.Value }
+    if defence == "" then
+        (if attack.Value > 0 then { Outcome = "Undefended hit"  Text = "Not defended: the target's Passive Defense comes off " + toString (attack.Value) + hexPlural (attack.Value)  Degree = attack.Value }
+         else { Outcome = "Miss"  Text = "Not defended, but no successes"  Degree = 0 })
     else if hexNet (attack, defence) > 0 then { Outcome = "Hit"  Text = toString (attack.Value) + " against " + toString (defence.Value) + " Defense: " + toString (hexNet (attack, defence)) + " damage"  Degree = hexNet (attack, defence) }
     else { Outcome = "Defended"  Text = toString (attack.Value) + " against " + toString (defence.Value) + " Defense: the defence holds"  Degree = 0 }
+
+hexTaken (amount, outcome, passive) = if contains (outcome, "Undefended") then max (0, amount - passive) else max (0, amount)
+
+hexDayOfRest (char) = changes
+{
+    (root.Wounds.Nonlethal) = 0
+    (root.Wounds.Lethal) = max (0, char.Wounds.Lethal - 1)
+    (root.Wounds.Stunned) = false
+    (root.Wounds.'Knocked out') = false
+}
 
 hexNonlethal (attack) = contains (attack, "nonlethal")
 
@@ -191,9 +203,10 @@ characterTable = ruleset
         automaticDamage = degree
         takeDamage = changes
         {
-            (root.Wounds.Lethal) = Wounds.Lethal + hexLethalTaken (amount, attack)
-            (root.Wounds.Nonlethal) = Wounds.Nonlethal + hexNonlethalTaken (amount, attack)
-            (root.Wounds.Stunned) = Wounds.Stunned or amount > Secondary.Stun
+            (root.Wounds.Lethal) = Wounds.Lethal + hexLethalTaken (hexTaken (amount, outcome, Secondary.'Passive Defense'), attack)
+            (root.Wounds.Nonlethal) = Wounds.Nonlethal + hexNonlethalTaken (hexTaken (amount, outcome, Secondary.'Passive Defense'), attack)
+            (root.Wounds.Stunned) = Wounds.Stunned or hexTaken (amount, outcome, Secondary.'Passive Defense') > Secondary.Stun
+            (root.Wounds.'Knocked out') = Wounds.'Knocked out' or hexTaken (amount, outcome, Secondary.'Passive Defense') > 2 * Secondary.Stun
         }
     }
     Character = table
@@ -243,18 +256,14 @@ characterTable = ruleset
         Nonlethal = integer { description = "Damage from fists, falls and exhaustion. Heals quickly." default = 0  minvalue = 0  editable = live  indicator = "#e8913a" }
         Remaining = integer { description = "Health left after both kinds of damage." value = Secondary.Health - Lethal - Nonlethal  editable = none }
         Stunned = bool { description = "Took more damage from one attack than Stun: loses the next action." default = false  editable = live  indicator = "#d4b106" }
+        'Knocked out' = bool { description = "Took more than twice Stun from one attack: out until someone brings them round." default = false  editable = live  indicator = "#555555" }
         Prone = bool { default = false  editable = live  indicator = "#e8913a" }
         State = string { value = hexHealthState (Secondary.Health, Lethal, Nonlethal)  visible = none  indicator = "#555555" }
         'Day of rest' = button
         {
             description = "A day of rest clears nonlethal damage and heals one point of lethal damage."
             editable = live
-            onClick = changes
-            {
-                (root.Wounds.Nonlethal) = 0
-                (root.Wounds.Lethal) = max (0, Lethal - 1)
-                (root.Wounds.Stunned) = false
-            }
+            onClick = hexDayOfRest (characterTable)
         }
     }
 
@@ -365,8 +374,8 @@ creatureTable = ruleset
         automaticDamage = degree
         takeDamage = changes
         {
-            (root.Stats.Lethal) = Stats.Lethal + hexLethalTaken (amount, attack)
-            (root.Stats.Nonlethal) = Stats.Nonlethal + hexNonlethalTaken (amount, attack)
+            (root.Stats.Lethal) = Stats.Lethal + hexLethalTaken (hexTaken (amount, outcome, Stats.Defense / 2), attack)
+            (root.Stats.Nonlethal) = Stats.Nonlethal + hexNonlethalTaken (hexTaken (amount, outcome, Stats.Defense / 2), attack)
         }
     }
     Profile = table
@@ -431,13 +440,20 @@ creatureTable = ruleset
 
 hexVehicleTable = ruleset
 {
-    rulesetConfiguration = { defaultImage = "/systems/hollowearth/vehicle.svg"  important = [Vehicle, 'Vehicle weapons'] }
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/hollowearth/vehicle.svg"
+        important = [Vehicle, 'Vehicle weapons']
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = changes { (root.Vehicle.Damage) = Vehicle.Damage + hexTaken (amount, outcome, Vehicle.Defense / 2) }
+    }
     Vehicle = table
     {
         tableLayout = layout { columns = 4  size = wide }
         Type = string { default = "Car"  keys = ["Car", "Truck", "Motorcycle", "Aircraft", "Airship", "Boat", "Ship", "Other"] }
         Size = integer { description = "Vehicles are big: a car is about 2, an airship 8 or more." default = 2 }
-        Defense = integer { description = "Rolled against attacks; the driver's skill can stand in for it." default = 2  valuedice = hexDefenseRoll (Defense) }
+        Defense = integer { description = "Rolled against attacks; the driver's skill can stand in for it." default = 2  valuedice = hexDefenseRoll (Defense)  defend = true }
         Structure = integer { description = "Damage the vehicle can take before it is wrecked." default = 10 }
         Damage = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
         Wrecked = string { value = if Damage >= Structure then "Wrecked" else ""  visible = none  indicator = "#555555" }
@@ -593,4 +609,15 @@ HollowEarthExpedition = system
     cssFiles = ["/systems/hollowearth/hollowearth.css"]
     libraries = ["/systems/names/pulp.json", "/systems/names/spies.json", "/systems/tables/modern.json"]
     nameSettings = [hexPulpNameSetting]
+}
+
+'An undefended hit loses the Passive Defense' = test
+{
+    holds = hexTaken (4, "Undefended hit", 2) == 2 and hexTaken (4, "Hit", 2) == 4 and hexTaken (1, "Undefended hit", 2) == 0 and (combatOutcome ({ Value = 4  Text = "4 successes"  Outcome = "" }, "")).Outcome == "Undefended hit"
+}
+
+'A day of rest wakes a knocked out character' = test
+{
+    given = { Wounds = { 'Knocked out' = true  Lethal = 2  Nonlethal = 3 } }
+    holds = not ((after (hexDayOfRest (characterTable))).Wounds.'Knocked out') and (after (hexDayOfRest (characterTable))).Wounds.Lethal == 1 and (after (hexDayOfRest (characterTable))).Wounds.Nonlethal == 0
 }

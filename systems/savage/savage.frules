@@ -4,11 +4,36 @@
 
 weaponStat (weapon, field) = valueOr (weapon.data.weaponStats.Stats, field, "")
 
+weaponCategory (range, damage) = if longRange (range) < 1 then "Melee" else if hasStrength (damage) and toInt (first (split ("/", range))) < 10 then "Thrown" else "Ranged"
+
+weaponKind (weapon) = if weaponStat (weapon, "Category") == "" then weaponCategory (weaponStat (weapon, "Range"), weaponStat (weapon, "Damage")) else weaponStat (weapon, "Category")
+
+meleeAttackFor (char, weapon) =
+    weaponAttackAp (weapon.Name, skillDie (char, "Fighting"), weaponStat (weapon, "Damage"), "melee", if contains (toLower (weaponStat (weapon, "Notes")), "reach") then 4 else 2, toInt (weaponStat (weapon, "AP")))
+
 attackFor (char, weapon) =
-    if longRange (weaponStat (weapon, "Range")) > 0 then
-        weaponAttack (weapon.Name, skillDie (char, "Shooting"), weaponStat (weapon, "Damage"), "ranged", longRange (weaponStat (weapon, "Range")) * 2)
-    else
-        weaponAttack (weapon.Name, skillDie (char, "Fighting"), weaponStat (weapon, "Damage"), "melee", if contains (toLower (weaponStat (weapon, "Notes")), "reach") then 4 else 2)
+    if weaponKind (weapon) == "Ranged" then
+        weaponAttackAp (weapon.Name, skillDie (char, "Shooting"), weaponStat (weapon, "Damage"), "ranged", longRange (weaponStat (weapon, "Range")) * 2, toInt (weaponStat (weapon, "AP")))
+    else meleeAttackFor (char, weapon)
+
+thrownFor (char, weapon) =
+    weaponAttackAp (weapon.Name + " thrown", skillDie (char, "Athletics"), weaponStat (weapon, "Damage"), "ranged", longRange (weaponStat (weapon, "Range")) * 2, toInt (weaponStat (weapon, "AP")))
+
+savageAttacks (char) =
+    concat (concat ([weaponAttackAp ("Unarmed", skillDie (char, "Fighting"), "Str", "melee", 2, 0)], map ((weapon)->attackFor (char, weapon), char.Weapons)),
+        map ((weapon)->thrownFor (char, weapon), filter ((weapon)->weaponKind (weapon) == "Thrown", char.Weapons)))
+
+savageHit (char, amount, damage) = changes
+{
+    (root.Status.Shaken) = swShakenAfter (amount, swToughnessVs (char.Derived.Toughness, char.Derived.Armor, damage), char.Status.Shaken)
+    (root.Status.Wounds) = min (4, char.Status.Wounds + swNewWounds (amount, swToughnessVs (char.Derived.Toughness, char.Derived.Armor, damage), char.Status.Shaken))
+}
+
+savageCreatureHit (npc, amount, damage) = changes
+{
+    (root.Stats.Shaken) = swShakenAfter (amount, swToughnessVs (npc.Stats.Toughness, npc.Stats.Armor, damage), npc.Stats.Shaken)
+    (root.Stats.Wounds) = min (4, npc.Stats.Wounds + swNewWounds (amount, swToughnessVs (npc.Stats.Toughness, npc.Stats.Armor, damage), npc.Stats.Shaken))
+}
 
 characterTable = ruleset
 {
@@ -16,11 +41,7 @@ characterTable = ruleset
     {
         important = [Character.Bennies, Attributes, Derived, Status, Attacks]
         defence = if kind == "ranged" then 4 else Derived.Parry
-        takeDamage = changes
-        {
-            (root.Status.Shaken) = swShakenAfter (amount, Derived.Toughness, Status.Shaken)
-            (root.Status.Wounds) = min (4, Status.Wounds + swNewWounds (amount, Derived.Toughness, Status.Shaken))
-        }
+        takeDamage = savageHit (characterTable, amount, damage)
     }
     Character = table
     {
@@ -156,10 +177,10 @@ characterTable = ruleset
     Attacks = list
     {
         tableLayout = layout { size = wide }
-        source = concat ([weaponAttack ("Unarmed", skillDie (characterTable, "Fighting"), "Str", "melee", 2)], map ((weapon)->attackFor (characterTable, weapon), characterTable.Weapons))
+        source = savageAttacks (characterTable)
         singular = "Attack"
         editable = none
-        valueType = weaponAttack
+        valueType = weaponAttackAp
     }
 
     Powers = table
@@ -202,11 +223,7 @@ creatureTable = ruleset
         defaultImage = "/images/armour.svg"
         important = [Traits, Stats]
         defence = if kind == "ranged" then 4 else Stats.Parry
-        takeDamage = changes
-        {
-            (root.Stats.Shaken) = swShakenAfter (amount, Stats.Toughness, Stats.Shaken)
-            (root.Stats.Wounds) = min (4, Stats.Wounds + swNewWounds (amount, Stats.Toughness, Stats.Shaken))
-        }
+        takeDamage = savageCreatureHit (creatureTable, amount, damage)
     }
     Traits = table
     {
@@ -224,7 +241,8 @@ creatureTable = ruleset
         'Wild Card' = bool { description = "Wild cards roll a wild die and take three wounds before falling." default = false }
         Pace = integer { description = "Movement in inches per turn." default = 6 }
         Parry = integer { description = "What attackers must reach to hit in melee." default = 5 }
-        Toughness = integer { description = "Damage needed to shake the creature." default = 5 }
+        Toughness = integer { description = "Damage needed to shake the creature, armor included." default = 5 }
+        Armor = integer { description = "The armor part of Toughness, which AP gets through." default = 0  minvalue = 0 }
         Shaken = bool { default = false  editable = live  indicator = "#d4b106" }
         Wounds = integer { description = "Wounds taken. Extras are out at one." default = 0  minvalue = 0  maxvalue = 4  editable = live  indicator = "#d64545" }
         Initiative = integer { description = "Action card drawn each round." default = 0  valuedice = actionCard }
@@ -240,7 +258,8 @@ creatureTable = ruleset
             Die = string { default = "d6"  keys = skillDieTypes }
             Roll = integer { value = dieSides (Die)  valuedice = creatureAttack (Die, Stats.'Wild Card', Stats.Wounds, if Key == "Shooting" then "ranged" else "melee")  editable = none  render = Die  action = if Key == "Shooting" then "ranged" else if Key == "Notice" then "" else "melee"  reach = 2 }
             Damage = string { description = "Damage of a Fighting or Shooting attack, such as Str+d4 for claws or 2d6 for a gun."  default = if Key == "Fighting" then "Str+d4" else "" }
-            'Damage Roll' = integer { value = 0  valuedice = if Damage == "" then 0 else swDamage (Traits.Strength.Die, Damage)  visible = none  editable = none }
+            AP = integer { description = "Armor Piercing of the attack." default = 0  minvalue = 0 }
+            'Damage Roll' = integer { value = 0  valuedice = if Damage == "" then 0 else swDamageAp (Traits.Strength.Die, Damage, AP)  visible = none  editable = none }
         }
     }
     Notes = table
@@ -258,6 +277,7 @@ weaponStats = ruleset
     {
         Damage = string { default = "Str+d6" }
         Range = string {}
+        Category = string { description = "Melee, Thrown (rolled with Athletics and also usable in melee) or Ranged (rolled with Shooting). Blank: thrown for a Str weapon with a short range under 10, ranged for other weapons with a range, such as bows." default = ""  keys = ["", "Melee", "Thrown", "Ranged"] }
         AP = string {}
         ROF = string {}
         Shots = string {}
@@ -370,4 +390,35 @@ SavageWorlds = system
     cssFiles = ["/systems/savage/savage.css"]
     libraries = ["/systems/cards/standard.json", "/systems/names/fantasy.json", "/systems/names/weirdwest.json", "/systems/names/pirates.json", "/systems/names/scifi.json", "/systems/names/heroes.json", "/systems/names/wasteland.json", "/systems/names/spies.json", "/systems/names/victorian.json", "/systems/tables/fantasy.json", "/systems/tables/scifi.json", "/systems/tables/modern.json"]
     nameSettings = [fantasyNameSetting, weirdWestNameSetting, highSeasNameSetting, spaceNameSetting, superheroesNameSetting, wastelandNameSetting, spyThrillerNameSetting, gaslightNameSetting]
+}
+
+'A weapon with a short range and Str damage is thrown other ranged weapons shoot' = test
+{
+    holds = weaponCategory ("3/6/12", "Str+d4") == "Thrown" and weaponCategory ("12/24/48", "2d6") == "Ranged" and weaponCategory ("", "Str+d8") == "Melee"
+        and weaponCategory ("12/24/48", "Str+d6") == "Ranged" and weaponCategory ("15/30/60", "Str+d6") == "Ranged"
+        and count (savageAttacks (characterTable with { Weapons = [{ Name = "Bow"  data = { weaponStats = { Stats = { Damage = "Str+d6"  Range = "12/24/48"  Category = ""  AP = ""  Notes = "" } } } }] })) == 2
+}
+
+'AP takes armor off Toughness never more than the armor' = test
+{
+    holds = swToughnessVs (9, 2, "11 damage, AP 2") == 7 and swToughnessVs (9, 2, "11 damage, AP 4") == 7 and swToughnessVs (9, 2, "11 damage") == 9 and swApIn ("14 damage with a raise, AP 3") == 3
+}
+
+'An AP hit against armor wounds as well as shakes' = test
+{
+    given = { Attributes = { Vigor = { Die = "d6" } }  Derived = { Armor = 2  'Toughness Bonus' = 2 } }
+    holds = characterTable.Derived.Toughness == 9 and (after (savageHit (characterTable, 11, "11 damage, AP 2"))).Status.Wounds == 1 and (after (savageHit (characterTable, 11, "11 damage"))).Status.Wounds == 0 and (after (savageHit (characterTable, 11, "11 damage"))).Status.Shaken
+}
+
+'AP gets through creature armor' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Toughness = 11  Armor = 3 } }
+    holds = (after (savageCreatureHit (creatureTable, 13, "13 damage, AP 2"))).Stats.Wounds == 1 and (after (savageCreatureHit (creatureTable, 13, "13 damage"))).Stats.Wounds == 0
+}
+
+'A thrown dagger gets a Fighting row and an Athletics row' = test
+{
+    given = { Skills = { Athletics = { Die = "d8" }  Fighting = { Die = "d6" } } }
+    holds = count (savageAttacks (characterTable with { Weapons = [{ Name = "Dagger"  data = { weaponStats = { Stats = { Damage = "Str+d4"  Range = "3/6/12"  Category = ""  AP = ""  Notes = "" } } } }] })) == 3 and (item (2, savageAttacks (characterTable with { Weapons = [{ Name = "Dagger"  data = { weaponStats = { Stats = { Damage = "Str+d4"  Range = "3/6/12"  Category = ""  AP = ""  Notes = "" } } } }] }))).Name == "Dagger thrown"
 }

@@ -99,6 +99,31 @@ abilityMod (char, name) =
 
 conMultiplier (level) = if level >= 8 then 3 else if level >= 5 then 2 else 1
 
+heroDamage (level, die, modifier) =
+    if die == "" then ""
+    else toString (level) + die + (if modifier * conMultiplier (level) > 0 then "+" else "") + (if modifier == 0 then "" else toString (modifier * conMultiplier (level)))
+
+hitDiceCount (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)d[0-9]+")
+
+hitDiceSides (text) = bonusWithValue ([[text]], "^[^0-9]*[0-9]+d([0-9]+)")
+
+hitFlat (text) =
+    if hitDiceSides (text) > 0 then bonusWithValue ([[text]], "^[^0-9]*[0-9]+d[0-9]+ *[+] *([0-9]+)")
+    else bonusWithValue ([[text]], "^[^0-9]*([0-9]+)[^0-9,;]*damage")
+
+hitRoll (text) = ([dice { number = hitDiceCount (text)  sides = max (2, hitDiceSides (text)) }],
+    ((baseline, throws)->{ Text = toString (baseline + sum (first (throws).rolls)) + " damage"  Value = baseline + sum (first (throws).rolls) }))
+
+'Hero damage is level times the weapon die plus the ability doubled from 5th level' = test
+{
+    holds = heroDamage (3, "d8", 2) == "3d8+2" and heroDamage (5, "d6", 3) == "5d6+6" and heroDamage (8, "d10", -1) == "8d10-3" and heroDamage (1, "d4", 0) == "1d4" and heroDamage (2, "", 3) == ""
+}
+
+'A monster hit text gives its damage' = test
+{
+    holds = hitFlat ("8 damage") == 8 and hitDiceSides ("8 damage") == 0 and hitFlat ("The target takes 5 damage and pops free.") == 5 and hitDiceCount ("3d10 fire damage") == 3 and hitDiceSides ("3d10 fire damage") == 10 and hitFlat ("3d10 fire damage") == 0 and hitFlat ("2d6+4 damage") == 4 and hitFlat ("25 negative energy damage, and the target takes +1d8 damage") == 25 and hitDiceSides ("25 negative energy damage, and the target takes +1d8 damage") == 0 and hitFlat ("Damage and effect depends on the natural roll") == 0
+}
+
 deathSaveResult (natural) =
 {
     Text = toString (natural) + " vs 16: " + (if natural >= 16 then "success, spend a recovery and get up" else "failure")
@@ -114,11 +139,48 @@ hpState (hp, maxHp) =
     else if hp <= maxHp / 2 then "Staggered"
     else ""
 
+recoveryHeal (char) = min (char.Health.'Max HP', max (0, char.Health.HP) + char.Health.Recovered)
+
+spendRecovery (char) = changes
+{
+    (root.Health.HP) = recoveryHeal (char)
+    (root.Health.Recoveries) = max (0, char.Health.Recoveries - 1)
+    (root.Health.Recovered) = 0
+}
+
+'A recovery heals from 0 and uses one recovery' = test
+{
+    given = { Health = { HP = -4  Recoveries = 3  Recovered = 12 } }
+    holds = (after (spendRecovery (characterTable))).Health.HP == 12 and (after (spendRecovery (characterTable))).Health.Recoveries == 2 and (after (spendRecovery (characterTable))).Health.Recovered == 0
+}
+
+recoveryWizard = wizard
+{
+    name = "Spend a recovery"
+    fromButton = true
+    available = Health.Recoveries > 0 and Health.HP < Health.'Max HP'
+    steps = [
+        step
+        {
+            title = "Roll"
+            text = "Roll your recovery dice: " + Health.Recovery + ". Below 0 HP you start from 0."
+            rolls = [ roll { field = Health.Recovered  label = "Recovered"  dice = toString (Character.Level) + Health.'Recovery die'  plus = Abilities.Con.Modifier * conMultiplier (Character.Level)  min = 0 } ]
+        },
+        step
+        {
+            title = "Heal"
+            text = "You heal " + toString (Health.Recovered) + " hit points, up to your maximum, and have " + toString (max (0, Health.Recoveries - 1)) + " recoveries left."
+            result = spendRecovery (characterTable)
+        }
+    ]
+}
+
 characterTable = ruleset
 {
     rulesetConfiguration =
     {
         important = [Defenses, Health, Attacks]
+        wizards = [recoveryWizard]
         defence = defenseFor (targets, Defenses.AC, Defenses.PD, Defenses.MD)
         takeDamage = changes
         {
@@ -172,6 +234,8 @@ characterTable = ruleset
         Recoveries = integer { description = "How many times a day you can heal by rolling recovery dice." reference = ["srd", 13] default = 'Max recoveries'  minvalue = 0  editable = live }
         'Recovery die' = string { default = "d8"  keys = ["d6", "d8", "d10", "d12"] }
         Recovery = string { description = "What one recovery heals: level times the recovery die, plus Con (twice Con from 5th level, three times from 8th)." reference = ["srd", 13] value = toString (Character.Level) + 'Recovery die' + (if Abilities.Con.Modifier >= 0 then "+" else "") + toString (Abilities.Con.Modifier * conMultiplier (Character.Level))  editable = none }
+        Recovered = integer { default = 0  visible = none }
+        'Spend recovery' = button { description = "Rally or heal: roll a recovery and add it to your hit points, starting from 0 if you are below."  reference = ["srd", 13]  wizard = recoveryWizard  editable = live }
         'Death save' = integer { description = "At 0 HP or below, roll a d20 at the start of each turn: 16 or more spends a recovery and gets you up." value = 0  valuedice = deathSave  editable = none }
         'Failed death saves' = slots { description = "The fourth failed death save in a battle kills you. Clear it after the battle." number = 4  editable = live  indicator = "#d64545" }
         'Full heal up' = button { description = "After about four battles: hit points back to full and every recovery regained. Untick your used powers too."  reference = ["srd", 338]  editable = live  onClick = changes
@@ -195,6 +259,8 @@ characterTable = ruleset
             Bonus = integer { default = 0 }
             Defense = string { default = "AC"  keys = ["AC", "PD", "MD"] }
             Attack = modifier { description = "Total attack bonus: ability modifier plus level plus any bonus." reference = ["srd", 328] value = abilityMod (characterTable, Ability) + characterTable.Character.Level + Bonus  valuedice = askedAttack  action = if contains (toLower (Name), "ranged") then "ranged" else "melee"  targets = Defense  reach = 1  editable = none }
+            'Damage die' = string { description = "The weapon's damage die. Damage is level times this die plus the ability modifier." default = ""  keys = ["", "d4", "d6", "d8", "d10", "d12"] }
+            Damage = string { description = "Weapon damage: level times the damage die, plus the ability modifier (twice from 5th level, three times from 8th)." value = heroDamage (characterTable.Character.Level, 'Damage die', abilityMod (characterTable, Ability))  editable = none }
             Hit = string {}
             Miss = string {}
         }
@@ -339,6 +405,7 @@ monsterTable = ruleset
             Attack = modifier { default = 6  valuedice = monsterAttack  action = melee  targets = Defense  reach = 1 }
             Defense = string { default = "AC"  keys = ["AC", "PD", "MD"] }
             Hit = string {}
+            Damage = integer { value = hitFlat (Hit)  valuedice = if hitFlat (Hit) == 0 and hitDiceSides (Hit) == 0 then 0 else hitRoll (Hit)  visible = none  editable = none }
             Triggers = string {}
         }
     }
