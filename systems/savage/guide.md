@@ -15,7 +15,7 @@ Deal one **action card** to each Wild Card and to each group of Extras at the st
 During a rest, a player can draw from the **52-card deck** and tell a short tale about their character by the suit: clubs misfortune, spades victory, hearts love, diamonds desire. Reward it with a Benny.
 
 ## Combat
-1. Fighting against Parry, Shooting and Throwing against 4 (modified by range, cover and light). A weapon's Category picks the skill: a thrown weapon (blank Category with Str damage and a range) gets a Fighting row and a thrown row rolled with Athletics.
+1. Fighting against Parry, Shooting and Throwing against 4 (modified by range, cover and light). A weapon's Category picks the skill: a thrown weapon (blank Category with Str damage and a short range under 10, so bows shoot) gets a Fighting row and a thrown row rolled with Athletics.
 2. Damage (weapon dice, many add Strength's die; a raise adds +1d6) against **Toughness**, less the weapon's AP off armor (the damage roll names the AP, and Armor on the sheet is the part of Toughness it can pierce). The Damage in each Attacks row rolls it: the Strength die and weapon dice ace, and it asks for the raises on the attack, adding the d6 for one or more: success makes the target **Shaken**, each raise adds a **Wound**. An Extra with any wound is out of the fight.
 3. A Shaken character can only move until they recover (a Spirit roll at the start of their turn, or a Benny).
 4. Wild Cards with more than three wounds are **Incapacitated** and roll Vigor to see whether they are bleeding out.
