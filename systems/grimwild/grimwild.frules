@@ -1,0 +1,748 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+gwNoDice = [dice { number = 0  sides = 6 }]
+
+gwBest (rolls) = if count (rolls) == 0 then 0 else max (rolls)
+
+gwSixes (rolls) = count (filter ((x)->x == 6, rolls))
+
+gwCuts (thorns) = count (filter ((x)->x >= 7, thorns))
+
+gwBase (best) = if best >= 6 then 3 else if best >= 4 then 2 else 1
+
+gwLevel (rolls, thorns) = if gwSixes (rolls) > 1 then 4 else gwBase (gwBest (rolls)) - gwCuts (thorns)
+
+gwOutcome (level) =
+    if level >= 4 then "Critical"
+    else if level == 3 then "Perfect success"
+    else if level == 2 then "Messy success"
+    else if level == 1 then "Grim failure"
+    else "Disastrous failure"
+
+gwWord (level) =
+    if level >= 4 then "Critical"
+    else if level == 3 then "Perfect"
+    else if level == 2 then "Messy"
+    else if level == 1 then "Grim"
+    else "Disaster"
+
+gwActionMeaning (level) =
+    if level >= 4 then "you do it; pick greater effect, a secondary effect or a setup"
+    else if level == 3 then "you do it and avoid trouble"
+    else if level == 2 then "you do it, but there is trouble"
+    else if level == 1 then "you fail, and there is trouble"
+    else "the worst case comes to pass; take spark"
+
+gwDefenseMeaning (level) =
+    if level >= 3 then "you avoid the trouble"
+    else if level == 2 then "the GM lessens the consequences"
+    else if level == 1 then "you take the full consequences"
+    else "the worst case comes to pass; take spark"
+
+gwStoryMeaning (level) =
+    if level >= 3 then "it goes your way"
+    else if level == 2 then "yes, but with a catch"
+    else if level == 1 then "it goes against you"
+    else "it backfires badly"
+
+gwMeaning (rollKind, level) = switch rollKind
+    case "defense" then gwDefenseMeaning (level)
+    case "story" then gwStoryMeaning (level)
+    else gwActionMeaning (level)
+
+gwCutText (rolls, thorns) =
+    if gwSixes (rolls) > 1 then (if gwCuts (thorns) > 0 then ", cuts ignored" else "")
+    else if gwCuts (thorns) == 1 then ", 1 cut"
+    else if gwCuts (thorns) > 1 then ", " + toString (gwCuts (thorns)) + " cuts"
+    else ""
+
+gwClearMark (statName) = switch statName
+    case "Brawn" then changes { (root.Stats.Brawn.Marked) = false }
+    case "Agility" then changes { (root.Stats.Agility.Marked) = false }
+    case "Wits" then changes { (root.Stats.Wits.Marked) = false }
+    case "Presence" then changes { (root.Stats.Presence.Marked) = false }
+    else changes {}
+
+gwTakeSpark (spark) = if spark >= 2 then changes {} else changes { (root.Resources.Spark) = spark + 1 }
+
+gwMarkPending (statName, marked) = marked and statName != ""
+
+gwPushLabel (statName, marked, level) =
+    if gwMarkPending (statName, marked) and level <= 0 then "Clear the mark and take spark"
+    else if gwMarkPending (statName, marked) then "Clear the mark"
+    else "Take spark"
+
+gwPushText (statName, marked, level) =
+    if gwMarkPending (statName, marked) and level <= 0 then statName + " mark cleared, 1 spark taken"
+    else if gwMarkPending (statName, marked) then statName + " mark cleared"
+    else "1 spark taken"
+
+gwResult (rollKind, rolls, thorns, statName, marked, spark) =
+{
+    Text = toString (gwBest (rolls)) + gwCutText (rolls, thorns) + ": " + gwWord (gwLevel (rolls, thorns)) + ", " + gwMeaning (rollKind, gwLevel (rolls, thorns))
+    Value = gwBest (rolls)
+    Outcome = gwOutcome (gwLevel (rolls, thorns))
+    Push = if gwMarkPending (statName, marked) or gwLevel (rolls, thorns) <= 0 then (gwNoDice, ((baseline, throws)->gwPushText (statName, marked, gwLevel (rolls, thorns)))) else 0
+    PushLabel = gwPushLabel (statName, marked, gwLevel (rolls, thorns))
+    PushSets = combine (if gwMarkPending (statName, marked) then gwClearMark (statName) else changes {}, if gwLevel (rolls, thorns) <= 0 then gwTakeSpark (spark) else changes {})
+}
+
+gwDice (n, thorns) = [dice { number = max (1, n)  sides = 6  label = "Dice" }, dice { number = max (0, thorns)  sides = 8  color = "red"  label = "Thorns" }]
+
+gwPool (rollKind, n, thorns, statName, marked, spark) = (gwDice (n, thorns), ((baseline, throws)->gwResult (rollKind, first (throws).rolls, item (1, throws).rolls, statName, marked, spark)))
+
+gwAsked (rollKind, n, autoThorns, statName, marked, spark) = ask ("Extra dice: spark, assist, setup", 0, (e)->ask ("Thorns", 0, (t)->gwPool (rollKind, n + e, autoThorns + t, statName, marked, spark)))
+
+gwAutoThorns (char, marked) = (if marked then 1 else 0) + (if char.Harm.Bloodied then 1 else 0) + (if char.Harm.Rattled then 1 else 0)
+
+gwStatRoll (char, rollKind, statName, rating, marked) = gwAsked (rollKind, rating, gwAutoThorns (char, marked), statName, marked, char.Resources.Spark)
+
+gwRatingOf (char, statName) = switch statName
+    case "Agility" then char.Stats.Agility.Rating
+    case "Wits" then char.Stats.Wits.Rating
+    case "Presence" then char.Stats.Presence.Rating
+    else char.Stats.Brawn.Rating
+
+gwMarkedOf (char, statName) = switch statName
+    case "Agility" then char.Stats.Agility.Marked
+    case "Wits" then char.Stats.Wits.Marked
+    case "Presence" then char.Stats.Presence.Marked
+    else char.Stats.Brawn.Marked
+
+gwStoryRoll (char) = ask ("Odds", ["Bad odds", "Even odds", "Good odds"], -1, (n)->gwPool ("story", 2 + n, 0, "", false, char.Resources.Spark))
+
+gwQuarrelResult (rolls, spark) =
+{
+    Text = "Highest " + toString (gwBest (rolls)) + ": the highest die wins the quarrel, a tie means compromise or keep quarrelling. Everyone in it takes spark"
+    Value = gwBest (rolls)
+    Push = if spark < 2 then (gwNoDice, ((baseline, throws)->"1 spark taken")) else 0
+    PushLabel = "Take spark"
+    PushSets = gwTakeSpark (spark)
+}
+
+gwQuarrelDice (n, spark) = ([dice { number = max (1, n)  sides = 6  label = "Dice" }], ((baseline, throws)->gwQuarrelResult (first (throws).rolls, spark)))
+
+gwQuarrel (spark) = ask ("Assisting dice", 0, (n)->gwQuarrelDice (2 + n, spark))
+
+gwDropped (rolls) = count (filter ((x)->x <= 3, rolls))
+
+gwDropText (n, rolls) =
+    if n <= 0 then "No pool: one good hit takes it out"
+    else "Drops " + toString (gwDropped (rolls)) + " of " + toString (n) + ": " + toString (n - gwDropped (rolls)) + "d left" + (if n - gwDropped (rolls) <= 0 then ", the pool is cleared" else "")
+
+gwPoolResult (n, rolls) =
+{
+    Text = gwDropText (n, rolls)
+    Value = gwDropped (rolls)
+}
+
+gwPoolDice (n) = ([dice { number = max (0, n)  sides = 6  label = "Pool" }], ((baseline, throws)->gwPoolResult (n, first (throws).rolls)))
+
+gwPoolAsked = ask ("Target's pool dice", [0, 2, 4, 6, 8], (n)->gwPoolDice (n))
+
+gwPowerResult (n, rolls) =
+{
+    Text = (if n <= 0 then "The pool is empty" else toString (gwBest (rolls)) + ": " + gwWord (gwBase (gwBest (rolls))) + ". " + gwDropText (n, rolls))
+    Value = gwBest (rolls)
+    Outcome = if n <= 0 then "" else gwOutcome (gwBase (gwBest (rolls)))
+}
+
+gwPowerDice (n) = ([dice { number = max (0, n)  sides = 6  label = "Pool" }], ((baseline, throws)->gwPowerResult (n, first (throws).rolls)))
+
+gwChallengeSets (pool, rolls) = changes
+{
+    (root.Challenge.Pool) = max (0, pool - gwDropped (rolls))
+    (root.Challenge.Out) = pool - gwDropped (rolls) <= 0
+}
+
+gwChallengeResult (pool, rolls) =
+{
+    Text = gwDropText (pool, rolls)
+    Value = gwDropped (rolls)
+    Push = if pool > 0 and gwDropped (rolls) > 0 then (gwNoDice, ((baseline, throws)->toString (gwDropped (rolls)) + "d dropped")) else 0
+    PushLabel = "Drop the dice"
+    PushSets = gwChallengeSets (pool, rolls)
+}
+
+gwChallengeDice (pool) = ([dice { number = max (0, pool)  sides = 6  label = "Pool" }], ((baseline, throws)->gwChallengeResult (pool, first (throws).rolls)))
+
+gwTrackSets (pool, rolls) = changes
+{
+    (root.Track.Pool) = max (0, pool - gwDropped (rolls))
+}
+
+gwTrackResult (pool, rolls) =
+{
+    Text = gwDropText (pool, rolls)
+    Value = gwDropped (rolls)
+    Push = if pool > 0 and gwDropped (rolls) > 0 then (gwNoDice, ((baseline, throws)->toString (gwDropped (rolls)) + "d dropped")) else 0
+    PushLabel = "Drop the dice"
+    PushSets = gwTrackSets (pool, rolls)
+}
+
+gwTrackDice (pool) = ([dice { number = max (0, pool)  sides = 6  label = "Pool" }], ((baseline, throws)->gwTrackResult (pool, first (throws).rolls)))
+
+gwImpact (harmKind) = (gwNoDice, ((baseline, throws)->{ Text = "Impact move: " + harmKind + " harm, roll a defense to avoid it"  Value = 0  Outcome = "Hit" }))
+
+gwLevelFor (xp) =
+    if xp >= 27 then 7
+    else if xp >= 20 then 6
+    else if xp >= 14 then 5
+    else if xp >= 9 then 4
+    else if xp >= 5 then 3
+    else if xp >= 2 then 2
+    else 1
+
+gwNextLevelXP (level) = switch level
+    case 1 then 2
+    case 2 then 5
+    case 3 then 9
+    case 4 then 14
+    case 5 then 20
+    case 6 then 27
+    else 27
+
+gwDots (n, most) = item (max (0, min (most, n)), ["○○", "●○", "●●"])
+
+gwHarmState (bloodied, rattled, dropped) =
+    if dropped then "Dropped"
+    else if bloodied and rattled then "Bloodied and rattled"
+    else if bloodied then "Bloodied"
+    else if rattled then "Rattled"
+    else ""
+
+gwMental (attackText) = contains (toLower (attackText), "mental")
+
+gwMarkOrHarm (char, mental) =
+    if mental then
+        (if not (char.Stats.Wits.Marked) then changes { (root.Stats.Wits.Marked) = true }
+         else if not (char.Stats.Presence.Marked) then changes { (root.Stats.Presence.Marked) = true }
+         else gwHarm (char, true))
+    else
+        (if not (char.Stats.Brawn.Marked) then changes { (root.Stats.Brawn.Marked) = true }
+         else if not (char.Stats.Agility.Marked) then changes { (root.Stats.Agility.Marked) = true }
+         else gwHarm (char, false))
+
+gwHarm (char, mental) =
+    if mental then
+        (if char.Harm.Rattled then changes { (root.Harm.Dropped) = true } else changes { (root.Harm.Rattled) = true })
+    else
+        (if char.Harm.Bloodied then changes { (root.Harm.Dropped) = true } else changes { (root.Harm.Bloodied) = true })
+
+gwHarmAndDrop (mental) =
+    if mental then changes
+    {
+        (root.Harm.Rattled) = true
+        (root.Harm.Dropped) = true
+    }
+    else changes
+    {
+        (root.Harm.Bloodied) = true
+        (root.Harm.Dropped) = true
+    }
+
+gwTakeDamage (char, amountTaken, attackText) =
+    if amountTaken <= 0 then gwMarkOrHarm (char, gwMental (attackText))
+    else if amountTaken == 1 then gwHarm (char, gwMental (attackText))
+    else gwHarmAndDrop (gwMental (attackText))
+
+gwRest (char) = changes
+{
+    (root.Stats.Brawn.Marked) = false
+    (root.Stats.Agility.Marked) = false
+    (root.Stats.Wits.Marked) = false
+    (root.Stats.Presence.Marked) = false
+    (root.Harm.Bloodied) = false
+    (root.Harm.Rattled) = false
+}
+
+gwDowntime (char) = combine (gwRest (char), changes
+{
+    (root.Harm.Dropped) = false
+    (root.Resources.Story) = 2
+})
+
+gwNewSession (char) = changes
+{
+    (root.Resources.Spark) = min (2, char.Resources.Spark + 1)
+    (root.Resources.Story) = 2
+}
+
+gwMonsterDamage (pool, amountTaken, outcomeText) = changes
+{
+    (root.Challenge.Pool) = max (0, pool - amountTaken - (if contains (toLower (outcomeText), "crit") then 1 else 0))
+    (root.Challenge.Out) = pool - amountTaken - (if contains (toLower (outcomeText), "crit") then 1 else 0) <= 0
+}
+
+gwDefended (defenceOutcome) =
+    if defenceOutcome == "Critical" or defenceOutcome == "Perfect success" then { Outcome = "Miss"  Text = "Avoided: the defense stops the trouble"  Degree = 0 }
+    else if defenceOutcome == "Messy success" then { Outcome = "Hit"  Text = "Lessened: a mark instead of harm"  Degree = 0 }
+    else if defenceOutcome == "Disastrous failure" then { Outcome = "Critical hit"  Text = "Disaster: harm, and they are dropped"  Degree = 2 }
+    else { Outcome = "Hit"  Text = "Harm: the full consequences"  Degree = 1 }
+
+gwAttackOutcome (attackOutcome) = switch attackOutcome
+    case "Critical" then { Outcome = "Critical hit"  Text = "Critical: greater effect, one more die drops from its pool"  Degree = 1 }
+    case "Perfect success" then { Outcome = "Hit"  Text = "Perfect: roll its pool"  Degree = 1 }
+    case "Messy success" then { Outcome = "Hit"  Text = "Messy: roll its pool, but there is trouble, an impact move"  Degree = 1 }
+    else { Outcome = "Miss"  Text = "Grim: no harm done, and there is trouble"  Degree = 0 }
+
+combatOutcome (attack, defence) =
+    if contains (attack.Text, "Impact move") then
+        (if defence == "" then { Outcome = "Hit"  Text = "Not defended: harm"  Degree = 1 } else gwDefended (defence.Outcome))
+    else gwAttackOutcome (attack.Outcome)
+
+gwStat (statName, what) = custom
+{
+    Rating = integer { description = what  default = 1  minvalue = 1  maxvalue = 3 }
+    Marked = bool { description = "A mark adds a thorn to the next roll of this stat, then clears. Marking it again means harm." default = false  editable = live }
+    Action = integer { description = "Roll as many dice as the stat and read the highest: 6 perfect, 4 or 5 messy, 1 to 3 grim. Each thorn showing 7 or 8 cuts one step." value = Rating  valuedice = gwStatRoll (characterTable, "action", statName, Rating, Marked)  render = toString (Rating) + "d"  editable = none }
+    Defense = integer { description = "Roll to avoid trouble you didn't cause: perfect avoids it, messy lessens it, grim takes it." value = Rating  valuedice = gwStatRoll (characterTable, "defense", statName, Rating, Marked)  render = toString (Rating) + "d"  editable = none  defend = true }
+}
+
+gwAttack (attackKind, distance, defaultStat, what) = custom
+{
+    Stat = string { description = what  keys = ["Brawn", "Agility", "Wits", "Presence"]  default = defaultStat }
+    Roll = integer { description = "An action roll against a foe: a hit rolls its pool." value = gwRatingOf (characterTable, Stat)  valuedice = gwStatRoll (characterTable, "action", Stat, gwRatingOf (characterTable, Stat), gwMarkedOf (characterTable, Stat))  render = toString (gwRatingOf (characterTable, Stat)) + "d"  action = attackKind  reach = 2  range = distance  editable = none }
+    Damage = integer { label = "Pool roll" description = "After a hit, roll the foe's pool: each 1 to 3 drops a die. A foe with no pool is taken out." value = 0  valuedice = gwPoolAsked  render = "pool"  editable = none }
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats, Harm, Resources, Attacks]
+        takeDamage = gwTakeDamage (characterTable, amount, attack)
+    }
+
+    Adventurer = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Path = string { description = "Your path gives your core talent; it is a label, the talents are what count." keys = ["Artificer", "Bard", "Berserker", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Psion", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"] default = "Fighter" }
+        XP = integer { description = "One box after each session, sometimes a bonus one. Fill as many boxes as the next level to reach it." default = 0  minvalue = 0  maxvalue = 27  editable = live }
+        Level = integer { description = "From 1 to 7; each new level brings a new talent." value = gwLevelFor (XP)  editable = none }
+        'Next level' = integer { description = "XP needed for the next level." value = gwNextLevelXP (gwLevelFor (XP))  editable = none }
+    }
+
+    Stats = table
+    {
+        description = "Rated 1 poor, 2 average, 3 great. Brawn and Agility are physical, Wits and Presence mental."
+        tableLayout = layout { columns = 4  size = wide }
+        Brawn = gwStat ("Brawn", "Power, menace and toughness.")
+        Agility = gwStat ("Agility", "Precision, athletics and reflexes.")
+        Wits = gwStat ("Wits", "Smarts, trickery and reading situations.")
+        Presence = gwStat ("Presence", "Influence, willpower and reading people.")
+    }
+
+    Harm = table
+    {
+        description = "Heavy damage. Each harm adds a thorn to every roll; taking the same harm again drops you."
+        tableLayout = layout { columns = 4  size = wide }
+        Bloodied = bool { description = "Heavy physical damage, or a marked physical stat marked again." default = false  editable = live  indicator = "#d64545" }
+        Rattled = bool { description = "Heavy mental damage, or a marked mental stat marked again." default = false  editable = live  indicator = "#8e5cc4" }
+        Dropped = bool { description = "Out of the scene: make a 2d story roll to see how bad it is." default = false  editable = live  indicator = "#555555" }
+        Conditions = string { description = "Specific injuries and maladies, some with a pool: 4d bleeding out, twisted ankle, broken arm." default = ""  multiline = true  editable = live  indicator = "#e8913a" }
+        State = string { value = gwHarmState (Bloodied, Rattled, Dropped)  visible = none }
+    }
+
+    Resources = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Spark = integer { description = "Protagonist energy, at most 2. Spend it before a roll for +1d. Taken for tangles, disasters, resolved arcs and quarrels." default = 0  minvalue = 0  maxvalue = 2  render = gwDots (Spark, 2)  editable = live }
+        Story = integer { description = "2 each session: spend one to add a story detail that fits your vantage." default = 2  minvalue = 0  maxvalue = 2  render = gwDots (Story, 2)  editable = live }
+        'New session' = button { description = "Before each session: take spark and reset story." editable = live  onClick = gwNewSession (characterTable) }
+        Rest = button { description = "A night's camp or a week's travel clears all marks and harm." editable = live  onClick = gwRest (characterTable) }
+        Downtime = button { description = "A month or a season: heal fully, come back from being dropped, and reset story." editable = live  onClick = gwDowntime (characterTable) }
+    }
+
+    Attacks = table
+    {
+        description = "Weapons and spells against foes. The GM picks the stat that fits; heavy weapons use Brawn, light and ranged ones Agility."
+        tableLayout = layout { columns = 3  size = wide }
+        Melee = gwAttack ("melee", 2, "Brawn", "The stat you fight with up close.")
+        Ranged = gwAttack ("ranged", 30, "Agility", "The stat you shoot or throw with.")
+        Spell = gwAttack ("ranged", 30, "Wits", "The stat your talent casts spells with.")
+    }
+
+    Rolls = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Story roll' = integer { description = "For things outside your character: 2d, 1d at bad odds, 3d at good odds." value = 2  valuedice = gwStoryRoll (characterTable)  render = "2d"  editable = none }
+        'Montage roll' = integer { description = "A sequence played out in a few beats: 2d, read as one action roll." value = 2  valuedice = gwAsked ("action", 2, 0, "", false, Resources.Spark)  render = "2d"  editable = none }
+        Quarrel = integer { description = "A conflict between adventurers: each rolls 2d and the highest wins. Everyone involved takes spark." value = 2  valuedice = gwQuarrel (Resources.Spark)  render = "2d"  editable = none }
+    }
+
+    Pools = list
+    {
+        description = "Diminishing pools of your talents and arcana: roll them all and drop each die showing 1 to 3."
+        singular = "Pool"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Dice = integer { default = 4  minvalue = 0  maxvalue = 12  editable = live }
+            Roll = integer { value = Dice  valuedice = gwPowerDice (Dice)  render = toString (Dice) + "d"  editable = none }
+        }
+    }
+
+    Talents = list
+    {
+        description = "Special abilities. Your path's core talent first; a new one each level."
+        tableLayout = layout { size = wide }
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Arcana = list
+    {
+        description = "Magic items: touchstones, limitations and often a power pool."
+        tableLayout = layout { size = wide }
+        source = secondary.Arcana
+        singular = "Arcana"
+        editable = character
+    }
+
+    Identity = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Backgrounds = string { description = "Two backgrounds: heritage, upbringing or profession. The core of your vantage." default = "" }
+        Wises = string { description = "Three wises from each background: key phrases that widen what you know and can do." default = ""  multiline = true }
+        Features = string { description = "Your three most distinctive outward features." default = ""  multiline = true }
+        Traits = string { description = "Two that describe you strongly, one that doesn't: brave and rash, not quiet." default = "" }
+        Desires = string { description = "Two you strongly desire, one you don't: love and thrills, not wealth." default = "" }
+    }
+
+    Bonds = list
+    {
+        description = "How you see each other adventurer: an intensity and a nature. Change it any time with a short vignette; they take spark."
+        singular = "Bond"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Ally = string { default = "" }
+            Intensity = string { keys = ["Deep", "Complex", "Growing", "Lowkey", "Playful", "Tense"]  default = "Growing" }
+            Nature = string { default = "Respect" }
+        }
+    }
+
+    Arcs = table
+    {
+        description = "Story arcs: resolve one with a meaningful moment to take spark."
+        tableLayout = layout { columns = 2  size = wide }
+        'Group arc' = string { description = "The party's shared direction, such as Find Belonging." default = "" }
+        'Character arc' = string { description = "Your own next step, such as Settle Debts." default = "" }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1  size = wide }
+        Notes = string { label = "Notes" default = ""  multiline = true }
+    }
+}
+
+'A fresh adventurer is level 1 with full story' = test
+{
+    holds = characterTable.Adventurer.Level == 1 and characterTable.Adventurer.'Next level' == 2 and characterTable.Resources.Story == 2 and characterTable.Stats.Brawn.Action == 1
+}
+
+'Level follows the XP boxes' = test
+{
+    given = { Adventurer = { XP = 9 } }
+    holds = characterTable.Adventurer.Level == 4 and characterTable.Adventurer.'Next level' == 14
+}
+
+'Level 7 needs 27 XP' = test
+{
+    holds = gwLevelFor (26) == 6 and gwLevelFor (27) == 7 and gwLevelFor (5) == 3
+}
+
+'Attack rows read the chosen stat' = test
+{
+    given = { Stats = { Agility = { Rating = 3 } }  Attacks = { Melee = { Stat = "Agility" } } }
+    holds = characterTable.Attacks.Melee.Roll == 3 and characterTable.Attacks.Ranged.Roll == 3 and characterTable.Attacks.Spell.Roll == 1
+}
+
+'Harm state names the worst harm' = test
+{
+    given = { Harm = { Bloodied = true  Rattled = true } }
+    holds = characterTable.Harm.State == "Bloodied and rattled"
+}
+
+'Marks and harm add thorns' = test
+{
+    given = { Harm = { Bloodied = true } }
+    holds = gwAutoThorns (characterTable, true) == 2 and gwAutoThorns (characterTable, false) == 1
+}
+
+'Rest clears marks and harm' = test
+{
+    given = { Stats = { Wits = { Marked = true } }  Harm = { Bloodied = true  Rattled = true  Dropped = true } }
+    holds = (after (gwRest (characterTable))).Stats.Wits.Marked == false and (after (gwRest (characterTable))).Harm.Bloodied == false and (after (gwRest (characterTable))).Harm.Dropped == true
+}
+
+'Downtime heals fully and resets story' = test
+{
+    given = { Harm = { Dropped = true }  Resources = { Story = 0 } }
+    holds = (after (gwDowntime (characterTable))).Harm.Dropped == false and (after (gwDowntime (characterTable))).Resources.Story == 2
+}
+
+'A new session takes spark up to 2 and resets story' = test
+{
+    given = { Resources = { Spark = 2  Story = 0 } }
+    holds = (after (gwNewSession (characterTable))).Resources.Spark == 2 and (after (gwNewSession (characterTable))).Resources.Story == 2
+}
+
+'A new session adds a spark' = test
+{
+    given = { Resources = { Spark = 0 } }
+    holds = (after (gwNewSession (characterTable))).Resources.Spark == 1
+}
+
+'Harm bloodies first then drops' = test
+{
+    given = { Harm = { Bloodied = true } }
+    holds = (after (gwTakeDamage (characterTable, 1, "Impact move: physical harm"))).Harm.Dropped == true and (after (gwTakeDamage (characterTable, 1, "Impact move: mental harm"))).Harm.Rattled == true
+}
+
+'A lessened hit marks an unmarked stat' = test
+{
+    given = { Stats = { Brawn = { Marked = true } } }
+    holds = (after (gwTakeDamage (characterTable, 0, "Impact move: physical harm"))).Stats.Agility.Marked == true and (after (gwTakeDamage (characterTable, 0, "Impact move: mental harm"))).Stats.Wits.Marked == true
+}
+
+'A mark on two marked stats is harm' = test
+{
+    given = { Stats = { Brawn = { Marked = true }  Agility = { Marked = true } } }
+    holds = (after (gwTakeDamage (characterTable, 0, "Impact move: physical harm"))).Harm.Bloodied == true
+}
+
+'Dire stakes harm and drop at once' = test
+{
+    holds = (after (gwTakeDamage (characterTable, 2, "Impact move: physical harm"))).Harm.Bloodied == true and (after (gwTakeDamage (characterTable, 2, "Impact move: physical harm"))).Harm.Dropped == true
+}
+
+'Pushing a marked roll clears the mark' = test
+{
+    given = { Stats = { Presence = { Marked = true } } }
+    holds = (after (gwClearMark ("Presence"))).Stats.Presence.Marked == false and count (gwClearMark ("")) == 0
+}
+
+'Spark stops at 2' = test
+{
+    given = { Resources = { Spark = 1 } }
+    holds = (after (gwTakeSpark (1))).Resources.Spark == 2 and count (gwTakeSpark (2)) == 0
+}
+
+'Roll levels' = test
+{
+    holds = gwLevel ([6, 6], [8, 8]) == 4 and gwLevel ([6, 2], [7]) == 2 and gwLevel ([3], [8]) == 0 and gwLevel ([5], []) == 2 and gwLevel ([2, 3], [1, 2]) == 1
+}
+
+'Defenses judge impact moves' = test
+{
+    holds = (combatOutcome ({ Text = "Impact move: physical harm"  Outcome = "Hit" }, { Outcome = "Messy success" })).Degree == 0 and (combatOutcome ({ Text = "Impact move: physical harm"  Outcome = "Hit" }, { Outcome = "Perfect success" })).Outcome == "Miss" and (combatOutcome ({ Text = "Impact move: physical harm"  Outcome = "Hit" }, "")).Degree == 1
+}
+
+'Attacks hit on perfect and messy' = test
+{
+    holds = (combatOutcome ({ Text = "5: Messy"  Outcome = "Messy success" }, "")).Outcome == "Hit" and (combatOutcome ({ Text = "3: Grim"  Outcome = "Grim failure" }, "")).Outcome == "Miss" and (combatOutcome ({ Text = "6: Critical"  Outcome = "Critical" }, "")).Outcome == "Critical hit"
+}
+
+gwMonster = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Challenge, Nature]
+        kind = Challenge.Role
+        defence = Challenge.Thorns
+        automaticDamage = degree
+        takeDamage = gwMonsterDamage (Challenge.Pool, amount, outcome)
+        filters = [filter { name = "Role" prefix = "" filter = Challenge.Role }, filter { name = "Tier" prefix = "" filter = Challenge.Tier }]
+        sortedBy = sort { prefix = "Role" sort = Challenge.Role }
+    }
+
+    Challenge = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Tier = string { description = "Mooks fall several to a roll, a tough to one hit, elites and bosses need a pool." keys = ["Mook", "Tough", "Elite", "Boss"] default = "Tough" }
+        Role = string { description = "How it fights: its tactics in the heat of battle." keys = ["Blaster", "Brute", "Lurker", "Marauder", "Marksman", "Overseer", "Predator", "Protector", "Skirmisher", "Swarmer", "Tactician", "Trickster"] default = "Brute" }
+        Pool = integer { description = "Its task pool: hits roll it and drop dice on 1 to 3. At 0d it is defeated. Elites have about 4d to 6d, bosses linked pools." default = 0  minvalue = 0  maxvalue = 12  editable = live }
+        Linked = string { description = "Further pools unlocked when this one empties, such as 4d tail then 4d body." default = "" }
+        Thorns = integer { description = "Thorns it usually adds to rolls against it: scale, skill, numbers." default = 0  minvalue = 0  maxvalue = 4 }
+        'Pool roll' = integer { description = "Roll the pool and drop the dice that show 1 to 3." value = Pool  valuedice = gwChallengeDice (Pool)  render = toString (Pool) + "d"  editable = none }
+        Out = bool { description = "Defeated or taken out of the scene." default = false  editable = live  indicator = "#555555" }
+        'Physical impact' = integer { description = "An impact move that threatens physical harm: the target rolls a defense." value = 0  valuedice = gwImpact ("physical")  render = "harm"  action = melee  reach = 2  editable = none }
+        'Mental impact' = integer { description = "An impact move that threatens mental harm: fear, spells, lies." value = 0  valuedice = gwImpact ("mental")  render = "harm"  action = ranged  range = 30  editable = none }
+    }
+
+    Nature = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Traits = string { description = "Strengths and weaknesses that shape vantage and prompt impact moves." default = ""  multiline = true }
+        Moves = string { description = "What it does, in combat and out of it." default = ""  multiline = true }
+        Desires = string { description = "What it wants, and what it fears." default = ""  multiline = true }
+        Sensories = string { description = "Sights, sounds and smells near it." default = ""  multiline = true }
+        Palette = string { description = "Colours of the creature and its haunts." default = "" }
+        Tables = string { description = "Ideas for variants and hooks." default = ""  multiline = true }
+    }
+}
+
+'A monster with no pool is taken out by a hit' = test
+{
+    sheet = "creatures"
+    holds = (after (gwMonsterDamage (0, 0, "Hit"))).Challenge.Out == true and gwMonster.Challenge.'Pool roll' == 0
+}
+
+'A hit drops dice from the pool' = test
+{
+    sheet = "creatures"
+    given = { Challenge = { Pool = 6 } }
+    holds = (after (gwMonsterDamage (6, 2, "Hit"))).Challenge.Pool == 4 and (after (gwMonsterDamage (6, 2, "Hit"))).Challenge.Out == false and (after (gwMonsterDamage (6, 2, "Critical hit"))).Challenge.Pool == 3
+}
+
+'Emptying the pool defeats it' = test
+{
+    sheet = "creatures"
+    given = { Challenge = { Pool = 2 } }
+    holds = (after (gwChallengeSets (2, [1, 3]))).Challenge.Out == true and (after (gwChallengeSets (2, [1, 3]))).Challenge.Pool == 0
+}
+
+gwChallenges = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/grimwild/challenge-entity.svg"
+        important = [Track]
+    }
+
+    Track = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Task pools track effort, pressure pools threats closing in, timers events in the background, resources what runs out, campaign pools long-term events." keys = ["Task", "Pressure", "Timer", "Resource", "Campaign"] default = "Task" }
+        Pool = integer { description = "4d short, 6d mid, 8d long." default = 4  minvalue = 0  maxvalue = 12  editable = live }
+        'Pool roll' = integer { description = "Roll the pool and drop the dice that show 1 to 3." value = Pool  valuedice = gwTrackDice (Pool)  render = toString (Pool) + "d"  editable = none }
+        Done = string { value = if Pool <= 0 then "Done" else ""  visible = none  indicator = "#555555" }
+        Linked = string { description = "The pools that follow when this one empties." default = "" }
+        Trigger = string { description = "When to roll it." default = ""  multiline = true }
+        'At zero' = string { description = "What happens when the pool runs out." default = ""  multiline = true }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { label = "Notes" default = ""  multiline = true }
+    }
+}
+
+'A challenge starts at 4d' = test
+{
+    sheet = "Challenges"
+    holds = gwChallenges.Track.Pool == 4 and gwChallenges.Track.Done == ""
+}
+
+'Dropping a challenge pool' = test
+{
+    sheet = "Challenges"
+    holds = (after (gwTrackSets (4, [1, 6, 2, 5]))).Track.Pool == 2
+}
+
+talentStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Path" prefix = "" filter = Stats.Path }, filter { name = "Core" prefix = "" filter = if Stats.Core then "Core" else "Path" }]
+        sortedBy = sort { prefix = "Path" sort = Stats.Path }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Path = string { keys = ["Artificer", "Bard", "Berserker", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Psion", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard", "Any"] default = "Any" }
+        Core = bool { description = "The core talent a path starts with." default = false }
+        Trackers = string { description = "Uses, points and pools the talent tracks." default = "" }
+    }
+}
+
+arcanaStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/artifact.svg"
+        filters = [filter { name = "Tier" prefix = "" filter = Stats.Tier }]
+        sortedBy = sort { prefix = "Tier" sort = Stats.Tier }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Tier = string { description = "Minor arcana are small wonders, major ones powerful, mythic ones legendary." keys = ["Minor", "Major", "Mythic"] default = "Minor" }
+        Touchstones = string { description = "Key words that say what its magic can do." default = "" }
+        Limitations = string { description = "Its costs, pools and how it recharges." default = ""  multiline = true }
+        Pool = integer { description = "Its power or resource pool, if it has one." default = 0  minvalue = 0 }
+    }
+}
+
+grimwildNameSetting = nameSetting
+{
+    name = "Grimwild"
+    characters = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Fantasy folk" variant = "Elf" }, generator { library = "Fantasy folk" variant = "Dwarf" }, generator { library = "Fantasy folk" variant = "Halfling" }, generator { library = "Faerie courts" variant = "Fey" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }, generator { library = "Faerie courts" variant = "Fey noble" }]
+    Location = [generator { library = "Fantasy places" variant = "Wilds" }, generator { library = "Fantasy places" variant = "Village" }, generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Tavern" }, generator { library = "Fantasy places" variant = "Dungeon" }, generator { library = "Faerie courts" variant = "Glade" }]
+    Arcana = generator { library = "Fantasy things" variant = "Artifact" }
+}
+
+Grimwild = system
+{
+    hints = [
+        hint
+        {
+            title = "Action rolls"
+            topic = "Play"
+            text = ["Roll as many d6 as the stat the GM picks, plus spark, assists and setups, and read the highest die: 6 is perfect, 4 or 5 messy (you do it, with trouble), 1 to 3 grim. Two or more sixes is a critical and ignores thorns.", "Thorns are d8s the GM adds for difficulty, usually 0 to 2. Each 7 or 8 cuts the result one step; a cut grim is a disaster, and you take spark. Marks and harm add their own thorns, which the sheet counts for you."]
+        },
+        hint
+        {
+            title = "Defense, story and montage rolls"
+            topic = "Play"
+            text = ["A defense roll avoids trouble you didn't cause: perfect avoids it, messy lessens it, grim takes it. Story rolls (2d, 1d or 3d by the odds) settle things outside your character. Montage rolls condense a sequence into one 2d roll."]
+        },
+        hint
+        {
+            title = "Damage"
+            topic = "Combat"
+            text = ["Light damage marks a stat: its next roll takes a thorn and clears the mark. Marking a marked stat, or heavy damage, is harm: bloodied or rattled, a thorn on every roll. The same harm again drops you. Rest clears marks and harm."]
+        },
+        hint
+        {
+            title = "Pools and foes"
+            topic = "Combat"
+            text = ["Tasks, timers, threats and tougher foes are diminishing pools of d6s: roll the pool and drop every die showing 1 to 3; at 0d the event happens or the foe falls. A hit on a foe rolls its pool; mooks and toughs without a pool fall to one good hit."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["There is no turn order: the adventurers act, and the GM answers with impact moves. Use the encounter list only to share the spotlight."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = gwMonster
+    Challenges = gwChallenges
+    Talents = talentStats
+    Arcana = arcanaStats
+    secondaryTypes = ["Talents", "Arcana"]
+    itemTypes = ["Arcana"]
+    extraEntityTypes = [entityTypeDescription ("Challenges", "challenge", true, "/systems/grimwild/challenge-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Monster", "Monsters")]
+    description = "Grimwild: cinematic heroic fantasy with d6 pools, thorns, diminishing pools and talents"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d6, 2d6, 3d6, 4d6, 1d8, 2d8]
+    cssFiles = ["/systems/grimwild/grimwild.css"]
+    libraries = ["/systems/grimwild/grimwild.json", "/systems/names/fantasy.json", "/systems/names/faerie.json"]
+    nameSettings = [grimwildNameSetting]
+}
