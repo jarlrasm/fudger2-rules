@@ -1,0 +1,446 @@
+#include "/systems/common.frules"
+
+eqDieKeys = ["d4", "d6", "d8", "d10", "d12", "d20"]
+
+eqDifficulties = [2, 3, 4, 5, 6, 7, 10, 13, 16, 20]
+
+eqSides (die) = switch die
+    case "d6" then 6
+    case "d8" then 8
+    case "d10" then 10
+    case "d12" then 12
+    case "d20" then 20
+    else 4
+
+eqNext (dieSize) = switch dieSize
+    case 4 then 6
+    case 6 then 8
+    case 8 then 10
+    case 10 then 12
+    case 12 then 20
+    else 0
+
+'Die names give their sizes and a top face rolls the next die up to a d20' = test
+{
+    holds = eqSides ("d4") == 4 and eqSides ("d10") == 10 and eqSides ("d20") == 20 and eqSides ("") == 4 and eqNext (4) == 6 and eqNext (12) == 20 and eqNext (20) == 0
+}
+
+eqTarget (difficulty, helpers) = max (1, difficulty - max (0, helpers))
+
+eqOutcome (best, target, known) =
+    if best <= 1 then "Mishap"
+    else if not (known) then ""
+    else if best >= 2 * target then "Amazing success"
+    else if best >= target then "Success"
+    else "Failure"
+
+eqOutcomeWord (best, target) =
+    if best <= 1 then "a 1, something goes wrong"
+    else if best >= 2 * target then "Amazing success"
+    else if best >= target then "Success"
+    else "Failure"
+
+eqHelpNote (difficulty, helpers) =
+    if helpers > 0 then " (difficulty {difficulty}, " + pluralOf (helpers, "pony", "ponies") + " helping)" else ""
+
+eqText (best, difficulty, helpers, known, upSides) =
+    (if known then "{best} vs {eqTarget (difficulty, helpers)}" + eqHelpNote (difficulty, helpers) + ": " + eqOutcomeWord (best, eqTarget (difficulty, helpers))
+    else if best <= 1 then "Highest 1: something goes wrong"
+    else "Highest {best}")
+    + (if upSides > 0 then ". Top face: roll a d{upSides}" else "")
+
+eqSpend (tokens, cost) =
+    if tokens < cost then refused ("Not enough Tokens of Friendship")
+    else changes { (root.Friendship.Tokens) = tokens - cost }
+
+eqResult (best, difficulty, helpers, known, upSides, reroll, tokens) =
+    let base = { Text = eqText (best, difficulty, helpers, known, upSides)  Value = best  Outcome = eqOutcome (best, eqTarget (difficulty, helpers), known) }
+    in
+    if upSides > 0 then base with { Push = eqRollUp (best, upSides, difficulty, helpers, known)  PushLabel = "Roll a d{upSides}" }
+    else if known and best < eqTarget (difficulty, helpers) and tokens >= 0 then base with { Push = reroll  PushLabel = "Reroll for a Token of Friendship"  PushSets = eqSpend (tokens, 1) }
+    else base
+
+eqUpResult (best, newRoll, upSides, difficulty, helpers, known) =
+    eqResult (max (best, newRoll), difficulty, helpers, known, if newRoll == upSides then eqNext (upSides) else 0, 0, -1)
+
+eqRollUp (best, upSides, difficulty, helpers, known) = ([dice { number = 1  sides = upSides  label = "Roll up" }],
+    ((baseline, throws)->eqUpResult (best, firstOr (first (throws).rolls, 0), upSides, difficulty, helpers, known)))
+
+eqTopSide (dieSize, dieRolls) = if any ((r)->r == dieSize, dieRolls) then dieSize else 0
+
+eqJudge (throws, traitSides, talentSides, difficulty, helpers, known, tokens) =
+    let traitRolls = first (throws).rolls
+        talentRolls = if talentSides > 0 then item (1, throws).rolls else []
+        best = max (concat (traitRolls, talentRolls))
+        upSides = eqNext (max (eqTopSide (traitSides, traitRolls), eqTopSide (talentSides, talentRolls)))
+    in eqResult (best, difficulty, helpers, known, upSides, eqRolled (traitSides, talentSides, difficulty, helpers, known, tokens - 1), tokens)
+
+eqDice (traitSides, talentSides) = [dice { number = 1  sides = traitSides  label = "Trait" }, dice { number = if talentSides > 0 then 1 else 0  sides = max (4, talentSides)  label = "Talent"  color = "purple" }]
+
+eqRolled (traitSides, talentSides, difficulty, helpers, known, tokens) = (eqDice (traitSides, talentSides),
+    ((baseline, throws)->eqJudge (throws, traitSides, talentSides, difficulty, helpers, known, tokens)))
+
+eqPair (traitSides, talentSides, helpers, tokens) = (eqDice (traitSides, talentSides),
+    ((baseline, throws)->eqJudge (throws, traitSides, talentSides, asked, helpers, answered, tokens)))
+
+eqRoll (traitSides, talentSides, tokens) = ask ("Ponies helping", 0, (h)->ask ("Difficulty", eqDifficulties, eqPair (traitSides, talentSides, h, tokens)))
+
+'A roll keeps the highest die and a 1 is bad news and twice the difficulty is an amazing success' = test
+{
+    holds = eqResult (5, 5, 0, true, 0, 0, -1).Outcome == "Success" and eqResult (4, 5, 0, true, 0, 0, -1).Outcome == "Failure" and eqResult (10, 5, 0, true, 0, 0, -1).Outcome == "Amazing success" and eqResult (1, 2, 0, true, 0, 0, -1).Outcome == "Mishap" and eqResult (1, 0, 0, false, 0, 0, -1).Text == "Highest 1: something goes wrong" and eqResult (6, 0, 0, false, 0, 0, -1).Outcome == "" and eqResult (4, 7, 3, true, 0, 0, -1).Text == "4 vs 4 (difficulty 7, 3 ponies helping): Success"
+}
+
+'A failed roll offers a reroll for a token and a top face offers the next die' = test
+{
+    holds = eqResult (3, 5, 0, true, 0, 0, 2).PushLabel == "Reroll for a Token of Friendship" and first (eqResult (3, 5, 0, true, 0, 0, 2).PushSets).Value == 1 and has (eqResult (3, 5, 0, true, 0, 0, -1).Push) == false and eqResult (6, 7, 0, true, 8, 0, 2).PushLabel == "Roll a d8" and eqUpResult (6, 8, 8, 7, 0, true).Text == "8 vs 7: Success. Top face: roll a d10" and eqUpResult (6, 2, 8, 7, 0, true).Text == "6 vs 7: Failure"
+}
+
+eqBigResult (best, difficulty, helpers, known, tokens) =
+    eqResult (best, difficulty, helpers, known, 0, 0, -1) with
+    {
+        Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "2 Tokens of Friendship spent on the d20"  Value = best }))
+        PushLabel = "Pay 2 Tokens"
+        PushSets = eqSpend (tokens, 2)
+    }
+
+eqBigPair (helpers, tokens) = ([dice { number = 1  sides = 20  label = "Friendship" }],
+    ((baseline, throws)->eqBigResult (firstOr (first (throws).rolls, 0), asked, helpers, answered, tokens)))
+
+eqBigRoll (tokens) = ask ("Ponies helping", 0, (h)->ask ("Difficulty", eqDifficulties, eqBigPair (h, tokens)))
+
+eqActionOf (scuffle) = switch scuffle
+    case "Up close" then "melee"
+    case "At range" then "ranged"
+    else ""
+
+eqTraitDie (traits, trait) = switch trait
+    case "Mind" then traits.Mind.Die
+    case "Charm" then traits.Charm.Die
+    else traits.Body.Die
+
+eqTrait (what) = custom
+{
+    Die = string { description = what  default = "d6"  keys = eqDieKeys }
+    Roll = integer { description = "Roll the die against the difficulty; a top face rolls the next die up."  value = eqSides (Die)  valuedice = eqRoll (eqSides (Die), 0, characterTable.Friendship.Tokens)  render = Die  editable = none  defend = true }
+}
+
+eqAttack (name, die, moveKind, tokens) = custom
+{
+    Name = name
+    Roll = integer { value = eqSides (die)  valuedice = eqRoll (eqSides (die), 0, tokens)  action = moveKind  reach = 2  range = 20  render = die  editable = none }
+}
+
+
+eqKindTalent (kind) = switch kind
+    case "Pegasus" then "Fly"
+    case "Unicorn" then "Telekinesis"
+    else "Stout Heart"
+
+eqDownState (current) = if current <= 0 then "Out cold" else ""
+
+eqRest (char) = changes { (root.Stamina.Current) = char.Stamina.Maximum }
+
+eqEndOfAdventure (char) = changes
+{
+    (root.Pony.Level) = char.Pony.Level + 1
+    (root.Friendship.Tokens) = char.Friendship.Tokens + char.Friendship.'Ponies at the table'
+}
+
+eqTakeStamina (current, amount) = max (0, current - amount)
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/equestria/horseshoe.svg"
+        important = [Traits, Stamina, Friendship, Talents]
+        kind = Pony.'Pony type'
+        opposedRolls = true
+        automaticDamage = max (1, degree)
+        takeDamage = changes { (root.Stamina.Current) = eqTakeStamina (Stamina.Current, amount) }
+    }
+
+    Pony = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Pony type' = string { description = "Earth Pony, Pegasus or Unicorn; each kind has its own talent."  default = "Earth Pony"  keys = ["Earth Pony", "Pegasus", "Unicorn"] }
+        Level = integer { description = "Goes up at the end of each adventure."  default = 1  minvalue = 0 }
+        'Kind talent' = string { description = "The talent every pony of this kind has; list it among the talents with its die."  value = eqKindTalent ('Pony type') }
+        'Element of Harmony' = string { description = "The virtue the pony stands for. It guides how they are played and has no dice of its own."  default = ""  keys = ["", "Honesty", "Kindness", "Laughter", "Generosity", "Loyalty", "Magic"] }
+        'Cutie Mark' = string { description = "The picture on the flank that shows what the pony is special at; one talent goes with it."  default = "" }
+        Look = string { description = "Coat, mane, eyes and anything else ponies notice."  default = ""  multiline = true }
+        Friends = string { description = "Who the pony knows and cares about."  default = ""  multiline = true }
+    }
+
+    Traits = table
+    {
+        description = "Body, Mind and Charm are each rated with a die from d4 to d20. Roll it against the difficulty the GM sets."
+        tableLayout = layout { columns = 3  size = wide }
+        Body = eqTrait ("Strength, speed, toughness and nimble hooves.")
+        Mind = eqTrait ("Cleverness, knowledge, magic and keeping calm.")
+        Charm = eqTrait ("Kindness, persuasion, friendship and getting along.")
+    }
+
+    Stamina = table
+    {
+        description = "Stamina stands for hurts, tiredness and upset alike. At 0 the pony is out cold until they rest."
+        tableLayout = layout { columns = 4 }
+        Maximum = integer { description = "The sizes of the Body and Mind dice added up, plus any extra."  value = eqSides (Traits.Body.Die) + eqSides (Traits.Mind.Die) + Extra  editable = none }
+        Extra = integer { description = "Stamina from talents or anything else that adds to it."  default = 0 }
+        Current = integer { default = Maximum  minvalue = 0  editable = live }
+        State = string { value = eqDownState (Current)  visible = none  indicator = "#555555" }
+        Rest = button { description = "A good rest brings Stamina back to its maximum."  editable = live  onClick = eqRest (characterTable) }
+    }
+
+    Friendship = table
+    {
+        description = "Tokens of Friendship: one buys a reroll, two a reroll with a d20, three a success. Ponies may pool them to help each other."
+        tableLayout = layout { columns = 3 }
+        Tokens = integer { description = "Tokens left to spend."  default = 'Ponies at the table'  minvalue = 0  editable = live }
+        'Ponies at the table' = integer { description = "Players and the GM together; a pony starts with this many tokens and gets as many more after each adventure."  default = 4  minvalue = 1 }
+        'Friendship d20' = integer { description = "The two-token reroll: roll a d20 instead, then pay the 2 tokens from the roll window."  value = 20  valuedice = eqBigRoll (Tokens)  render = "d20"  editable = none }
+        'Spend a token' = button { description = "Take one token off, for helping a friend or changing a small detail of the story."  editable = live  onClick = eqSpend (characterTable.Friendship.Tokens, 1) }
+        'Spend 3 for a success' = button { description = "Pay three tokens and the test simply succeeds."  editable = live  onClick = eqSpend (characterTable.Friendship.Tokens, 3) }
+        'End of adventure' = button { description = "Go up a level and gain a token for everypony at the table. Raise one trait and the talents by hand."  editable = live  onClick = eqEndOfAdventure (characterTable) }
+    }
+
+    Talents = list
+    {
+        description = "Talents are rated with dice. Roll the talent's die with its trait's die and keep the higher."
+        tableLayout = layout { size = wide }
+        singular = "Talent"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Trait = string { description = "The trait rolled with the talent."  default = "Body"  keys = ["Body", "Mind", "Charm"] }
+            Die = string { description = "The talent's own die, rolled with the trait's die; the higher counts."  default = "d6"  keys = eqDieKeys }
+            Scuffle = string { description = "Whether the talent can be used in a scuffle, up close or at range."  default = ""  keys = ["", "Up close", "At range"] }
+            Roll = integer { value = eqSides (Die)  valuedice = eqRoll (eqSides (eqTraitDie (characterTable.Traits, Trait)), eqSides (Die), characterTable.Friendship.Tokens)  action = eqActionOf (Scuffle)  reach = 2  range = 20  render = Die  editable = none }
+        }
+    }
+
+    Scuffle = list
+    {
+        description = "Scuffles are opposed rolls. A hit costs the loser Stamina; nopony is ever badly hurt."
+        tableLayout = layout { size = wide }
+        source = [eqAttack ("Hooves (up close)", characterTable.Traits.Body.Die, "melee", characterTable.Friendship.Tokens), eqAttack ("Throw something", characterTable.Traits.Body.Die, "ranged", characterTable.Friendship.Tokens)]
+        singular = "Scuffle move"
+        editable = none
+        valueType = eqAttack
+    }
+
+    Quirks = list
+    {
+        description = "Every pony has a quirk. When it gets in the way and the player lets it, the GM may give a Token of Friendship."
+        source = secondary.Quirks
+        singular = "Quirk"
+        editable = character
+    }
+
+    Possessions = list
+    {
+        source = secondary.Possessions
+        singular = "Possession"
+        editable = character
+    }
+
+    Purse = table
+    {
+        Bits = integer { description = "Pony money."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Story = string { description = "Where the pony comes from and what they dream of."  default = ""  multiline = true }
+    }
+}
+
+'Stamina is the Body and Mind die sizes added up' = test
+{
+    given = { Traits = { Body = { Die = "d4" }  Mind = { Die = "d8" } }  Stamina = { Extra = 2 } }
+    holds = characterTable.Stamina.Maximum == 14 and characterTable.Stamina.Current == 14
+}
+
+'A rest brings Stamina back and a scuffle takes it away' = test
+{
+    given = { Stamina = { Current = 3 } }
+    holds = (after (eqRest (characterTable))).Stamina.Current == 12 and eqTakeStamina (3, 5) == 0 and eqDownState (0) == "Out cold" and eqDownState (2) == ""
+}
+
+'Tokens pay for rerolls and come back at the end of an adventure' = test
+{
+    given = { Friendship = { Tokens = 2 } }
+    holds = (after (eqSpend (characterTable.Friendship.Tokens, 1))).Friendship.Tokens == 1 and count (filter ((c)->has (c.Refused), eqSpend (characterTable.Friendship.Tokens, 3))) == 1 and (after (eqEndOfAdventure (characterTable))).Friendship.Tokens == 6 and (after (eqEndOfAdventure (characterTable))).Pony.Level == 2
+}
+
+'A fresh pony starts with a token for everypony at the table' = test
+{
+    holds = characterTable.Friendship.Tokens == 4 and characterTable.Pony.'Kind talent' == "Stout Heart" and eqTraitDie (characterTable.Traits, "Charm") == "d6" and characterTable.Stamina.Maximum == 12
+}
+
+
+eqCreatureDie (stats, trait) = switch trait
+    case "Mind" then stats.Mind
+    case "Charm" then stats.Charm
+    else stats.Body
+
+eqCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/equestria/critter.svg"
+        important = [Stats, Talents]
+        kind = Stats.Kind
+        opposedRolls = true
+        automaticDamage = max (1, degree)
+        takeDamage = changes { (root.Stats.Current) = eqTakeStamina (Stats.Current, amount) }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Creature"  keys = ["Pony", "Creature", "Critter", "Monster", "Other"] }
+        Body = string { default = "d6"  keys = eqDieKeys }
+        Mind = string { default = "d6"  keys = eqDieKeys }
+        Charm = string { default = "d6"  keys = eqDieKeys }
+        Stamina = integer { default = 10  minvalue = 1 }
+        Current = integer { default = Stamina  minvalue = 0  editable = live }
+        State = string { value = eqDownState (Current)  visible = none  indicator = "#555555" }
+        'Body roll' = integer { value = eqSides (Body)  valuedice = eqRoll (eqSides (Body), 0, -1)  action = "melee"  reach = 2  render = Body  editable = none  defend = true }
+        'Mind roll' = integer { value = eqSides (Mind)  valuedice = eqRoll (eqSides (Mind), 0, -1)  render = Mind  editable = none  defend = true }
+        'Charm roll' = integer { value = eqSides (Charm)  valuedice = eqRoll (eqSides (Charm), 0, -1)  render = Charm  editable = none }
+    }
+    Talents = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Talent"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Trait = string { default = "Body"  keys = ["Body", "Mind", "Charm"] }
+            Die = string { default = "d6"  keys = eqDieKeys }
+            Scuffle = string { default = ""  keys = ["", "Up close", "At range"] }
+            Roll = integer { value = eqSides (Die)  valuedice = eqRoll (eqSides (eqCreatureDie (eqCreature.Stats, Trait)), eqSides (Die), -1)  action = eqActionOf (Scuffle)  reach = 2  range = 20  render = Die  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Wants = string { default = "" }
+        Description = string { default = ""  multiline = true }
+    }
+}
+
+'A creature loses Stamina and is out cold at 0' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Current = 2 } }
+    holds = eqCreature.Stats.State == "" and eqCreature.Stats.Stamina == 10 and eqTakeStamina (eqCreature.Stats.Current, 3) == 0
+}
+
+eqTalentStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [
+            filter { name = "Kind" prefix = "" filter = Stats.Kind },
+            filter { name = "Trait" prefix = "" filter = Stats.Trait }
+        ]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { description = "Which ponies can take it."  default = "Any pony"  keys = ["Any pony", "Earth Pony", "Pegasus", "Unicorn"] }
+        Trait = string { default = "Body"  keys = ["Body", "Mind", "Charm"] }
+        'Starting die' = string { default = "d6"  keys = eqDieKeys }
+    }
+}
+
+eqQuirkStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/flaw.svg" }
+    Stats = table
+    {
+        'Gets in the way when' = string { default = "" }
+    }
+}
+
+eqPossessionStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Cost }
+        filters = [filter { name = "Cost" prefix = "" filter = Stats.Cost }]
+    }
+    Stats = table
+    {
+        Cost = integer { description = "Price in bits."  default = 0 }
+    }
+}
+
+eqNameSetting = nameSetting
+{
+    name = "Pony lands"
+    characters = [generator { library = "Pony lands" variant = Pony.'Pony type' }, generator { library = "Pony lands" variant = "Earth Pony" }, generator { library = "Pony lands" variant = "Pegasus" }, generator { library = "Pony lands" variant = "Unicorn" }]
+    creatures = [generator { library = "Pony lands" variant = "Earth Pony" }, generator { library = "Pony lands" variant = "Critter" }]
+    Location = [generator { library = "Pony lands" variant = "Town" }, generator { library = "Pony lands" variant = "Landmark" }]
+    Possessions = generator { library = "Pony lands" variant = "Trinket" }
+}
+
+'Tails of Equestria' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a pony"
+            topic = "Getting started"
+            text = ["Pick Earth Pony, Pegasus or Unicorn and the kind's talent. Charm starts at d6; put d6 in Body or Mind and d4 in the other. Add a talent that goes with the cutie mark, a quirk and an Element of Harmony. Stamina is the Body and Mind die sizes added up."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll the trait's die, and the talent's die too when one fits; the highest single die counts. Meet the difficulty to succeed, reach twice it for an amazing success. A die that shows its top face lets you roll the next die up. A 1 means something goes wrong.", "The prompt asks how many ponies help (each lowers the difficulty by 1) and the difficulty: 2 very easy, 4 quite easy, 7 very hard, 13 and up for things nopony has done."]
+        },
+        hint
+        {
+            title = "Tokens of Friendship"
+            topic = "Play"
+            text = ["Each pony starts with a token for everypony at the table, the GM included. One buys a reroll (from the roll window), two a d20 roll, three a success. More come at the end of each adventure."]
+        },
+        hint
+        {
+            title = "Scuffles"
+            topic = "Combat"
+            text = ["Scuffles are opposed rolls with no turn order: the higher roll wins and the loser loses Stamina, 2 on an amazing win. A pony at 0 is out cold until they rest; nopony dies."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = eqCreature
+    Talents = eqTalentStats
+    Quirks = eqQuirkStats
+    Possessions = eqPossessionStats
+    secondaryTypes = ["Quirks", "Possessions"]
+    itemTypes = ["Possessions"]
+    otherLibararyTypes = ["Talents"]
+    description = "Tails of Equestria: the pony storytelling game; Body, Mind and Charm rated by dice, talents, rolling the next die up and Tokens of Friendship"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d4, 1d6, 1d8, 1d10, 1d12, 1d20]
+    cssFiles = ["/systems/equestria/equestria.css"]
+    libraries = ["/systems/names/equestria.json"]
+    nameSettings = [eqNameSetting]
+}
+
+eqDegree (attack, defence) = if attack.Value >= 2 * max (1, defence.Value) then 2 else 1
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Mishap" then { Outcome = "Miss"  Text = "{attack.Value}: a 1, the move goes wrong"  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = "{attack.Value}, not contested"  Degree = 1 }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = "{attack.Value} against {defence.Value}: the defender loses Stamina"  Degree = eqDegree (attack, defence) }
+    else { Outcome = "Defended"  Text = "{attack.Value} against {defence.Value}: the defence holds"  Degree = 0 }
