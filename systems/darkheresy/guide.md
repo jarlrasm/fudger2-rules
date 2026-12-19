@@ -3,6 +3,11 @@
 ## The game
 The grim far future of Warhammer 40,000. The players are **acolytes** of an Inquisitor, hunting heretics, mutants, cults and daemons across a decaying Imperium. Investigation matters as much as combat, and every victory costs something: wounds, fate, corruption or sanity.
 
+## Making and advancing acolytes
+The **Create character** wizard goes through the book's order: home world (two characteristics better, one worse, Fate, wounds, an aptitude), background (skills made Known, talents, gear, a choice of aptitude), role (five aptitudes and a talent), the characteristics (rolled 2d10 + 20, keeping the best or worst two of 3d10 for the home world's characteristics, or 60 points bought if the gamemaster set that in the campaign settings), wounds, Fate and the Emperor's blessing, and the divination. Every acolyte has the General aptitude; an aptitude got twice is swapped for a characteristic aptitude. The acolyte then has 1000 XP.
+
+**Spend experience** opens above the sheet while 100 XP or more is left. An advance costs least when the character has both of its aptitudes, more with one and most with none: characteristics 100/250/500/750, 250/500/750/1000 or 500/750/1000/2500 for the four advances; skills 100, 200 or 300 XP times the new rank; talents of tier 1 to 3 200/300/400, 300/450/600 or 600/900/1200. The wizard prices what was raised on the sheet and takes it off *Experience to spend*.
+
 ## Tests
 Roll **d100** and get the **target** or less. The target is a characteristic (or a skill: characteristic + rank) plus the difficulty:
 

@@ -19,3 +19,6 @@ After a fight, a breather restores Toughness and Mettle. A day of rest heals min
 
 ## Magic and miracles
 Spells are cast with Channelling (Soul) against the spell's DN; miracles are invoked with Devotion. Extra successes can overcast the spell. Failing badly with magic can bring a Miscast.
+
+## Building and advancing characters
+The Create character wizard builds a Soulbound: species, archetype, Body, Mind and Soul from 1 with 5 more points (none above 4), a core skill with 1 Training and 1 Focus, 12 XP more of Training and Focus, two talents, spells or miracles for casters, equipment, and short- and long-term goals. After play, the gamemaster awards XP. Raising an attribute costs 2 XP to reach 2, then 5, 7, 9, 11, 13 and 15; each point of Training or Focus costs 1, 2 and then 4 XP; a talent or miracle costs 2 XP. The Spend experience wizard charges these costs and keeps track under XP and Spent XP.

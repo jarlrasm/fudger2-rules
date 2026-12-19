@@ -49,7 +49,7 @@ An Imperial Psyker has a **Psy Rating**. To use a power, roll up to Psy Rating d
 *Night of rest* clears fatigue and heals 1 wound for a lightly damaged acolyte (damage no more than twice the Toughness bonus). Heavily damaged acolytes heal slowly and need Medicae; critical damage must be treated first.
 
 ## Experience
-A new acolyte has 400 XP to spend. Each career has eight **ranks**, reached by total experience (Rank 2 from 500 XP, 3 from 1,000, 4 from 2,000, 5 from 3,000, 6 from 5,000, 7 from 7,000, 8 from 10,000); each rank opens new advances. Characteristic advances go Simple, Intermediate, Trained and Expert, +5 each.
+A new acolyte has 400 XP to spend. Each career has eight **ranks**, reached by total experience (Rank 2 from 500 XP, 3 from 1,000, 4 from 2,000, 5 from 3,000, 6 from 5,000, 7 from 7,000, 8 from 10,000); each rank opens new advances. Characteristic advances go Simple, Intermediate, Trained and Expert, +5 each. The *Create character* wizard makes an acolyte step by step, and *Spend experience* (shown while 100 XP or more is unspent) records the advances bought, their cost and a line in *Advances taken*.
 
 ## Acolyte Cells
 Make the group an **Acolyte Cell**: its Inquisitor and Ordo, the contact who briefs it, its base, the mission, objectives, leads and suspects, and a mission log.

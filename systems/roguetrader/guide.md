@@ -41,6 +41,9 @@ A characteristic's **bonus** is its tens digit, multiplied by any Unnatural char
 ## Profit Factor and Endeavours
 The dynasty's **Profit Factor** stands for its wealth and influence. To get something, test Profit Factor: the roll asks the item's **availability** (Ubiquitous +70 to Unique -70) and any other modifier (better craftsmanship and larger quantities make it harder). **Endeavours** are the dynasty's great undertakings: completing objectives earns Achievement Points, and a finished Endeavour raises Profit Factor. Misfortunes lower it.
 
+## Experience
+A new explorer starts at rank 1 with 4,500 XP, 500 of it to spend on the career's rank 1 advances. Characteristic advances go Simple, Intermediate, Trained and Expert, +5 each. The *Create character* wizard walks the origin path step by step, and *Spend experience* (shown while 100 XP or more is unspent) records the advances bought, their cost and a line in *Advances taken*.
+
 ## Psykers and Navigators
 Astropaths and Navigators use powers with a **power test**: Willpower plus 5 per psy rating used, against the difficulty. Doubles on an unfettered or pushed power bring Psychic Phenomena.
 

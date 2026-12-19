@@ -18,3 +18,8 @@ Mages have Mana and cast spells by spending its cost and making a casting test (
 
 ## NPCs
 Adversaries have the same eight abilities, Health, Defense, armor rating and Speed, with attacks written as a bonus and damage, and powers. Their threat runs from minor to legendary.
+
+## Making and advancing characters
+Roll 3d6 for each ability in order (3 is -2, 4-5 -1, 6-8 0, 9-11 1, 12-14 2, 15-17 3, 18 is 4) and swap two if you like. The background (Apostate, Avvar, Chasind Wilder, Circle Mage, City Elf, Dalish Elf, Ferelden Craftsman, Freeman or Noble, Surface Dwarf) sets the race, the classes open to it, +1 to an ability, a focus, languages and two 2d6 benefit rolls. Classes: Mage (Cunning, Magic, Willpower; Health 20 + Constitution + 1d6; mana 10 + Magic + 1d6), Rogue (Communication, Dexterity, Perception; Health 25) and Warrior (Constitution, Dexterity, Strength; Health 30). The Create character wizard walks through this.
+
+Levels come at 2000, 4500, 7500, 11000 XP and so on. Each level raises an ability by 1 (a primary one at even levels, a secondary one at odd levels) and Health by 1d6 + Constitution (just Constitution from level 11); mages gain Magic + 1d6 mana. Even levels give a new focus. The Level up wizard opens above the sheet when Experience reaches the next level or the GM ticks Level Up.
