@@ -21,7 +21,7 @@ An alternate 1997. The drone war is over, America lies in ruins and most people 
 - **Attacks**: close combat rolls Strength, ranged Agility, neuroscape attacks Wits, each with the weapon's gear dice. Worn armor's Agility penalty comes off Agility.
 - **Defending**: the target can let the attack come, or give up its next turn to **Fight back** (close combat, Strength) or **Dodge** (Agility). Both are opposed: the attacker needs more sixes than the defender. A defender who fights back and wins hurts the attacker instead. **Take the hit** rolls only the armor.
 - **Damage** is the weapon's damage plus 1 for every success after the first that gets through. Armor rolls its rating in dice with every defence; each six stops 1 damage.
-- **Incapacitated** at 0 Health: each turn roll the *Death Roll* (four dice). Three sixes in all stabilise the traveller, who then rolls on the serious injury table; failing that within three rolls, they die. The *Record on the sheet* button tracks the sixes and the rolls. A medic talent or help can stabilise them sooner.
+- **Incapacitated** at 0 Health: each turn roll the *Death Roll* (four dice). Three sixes in all stabilise the traveller, who then rolls on the serious injury table; failing that within three rolls, they die. The *Record on the sheet* button tracks the sixes and the rolls; a hit that drops the traveller to 0 Health again clears them. A medic talent or help can stabilise them sooner.
 
 ## Healing and repair
 Rest and care heal 1 Health (*Rest a shift*). Serious injuries and trauma heal over days; write them and their healing time in *Injuries*.
