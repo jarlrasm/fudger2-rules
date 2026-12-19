@@ -24,5 +24,9 @@ Turn order in physical conflicts follows Notice, then Athletics, then Physique o
 
 - In a session, attacks and defences roll without an opposition. The GM can let the target defend, and its player picks a defence: Athletics or Fight for a character, any skill for a creature. The shifts are the attack's total over the defence's (over Mediocre when nobody defends), and apply without a damage roll: they check the stress box of that value (the highest box when they are more), the rest goes on the smallest free consequence that absorbs it, and a hit nothing absorbs takes the character out. A creature soaks with its two boxes, then one mild consequence, and is taken out after that.
 
+## Wizards
+- **Create character**: high concept, trouble, the phase trio (Other Aspect, Relationship, Another Aspect), the skill pyramid (one Great +4, two Good +3, three Fair +2, four Average +1), stunts (three free, more for 1 refresh each, refresh at least 1), and the stress boxes Physique and Will give.
+- **Milestone**: the GM sets Milestone on the sheet (Minor, Significant or Major) at the end of a session, scenario or arc, and the wizard shows above the sheet. A minor milestone allows one change: swap two skill ratings (or replace an Average skill), change a stunt, buy a stunt for 1 refresh, or rename an aspect. A significant one adds a skill point (banked in Skill points if unspent; skills keep the columns rule), a major one also 1 refresh, a skill past the cap and a new high concept. Moderate (and at significant or major, severe) consequences can be renamed to start healing. The wizard sets Milestone back to None.
+
 ## Style
 Characters are proactive, competent and dramatic. Make the aspects matter, say yes to good ideas, and let failure move the story forward.
