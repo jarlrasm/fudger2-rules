@@ -1,0 +1,843 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+sotcLadder (n) =
+    if n > 8 then "Beyond Legendary +" + toString (n)
+    else if n < -2 then "Terrible " + toString (n)
+    else switch n
+        case 8 then "Legendary +8"
+        case 7 then "Epic +7"
+        case 6 then "Fantastic +6"
+        case 5 then "Superb +5"
+        case 4 then "Great +4"
+        case 3 then "Good +3"
+        case 2 then "Fair +2"
+        case 1 then "Average +1"
+        case 0 then "Mediocre +0"
+        case -1 then "Poor -1"
+        else "Terrible -2"
+
+sotcLevels = ["Terrible -2", "Poor -1", "Mediocre +0", "Average +1", "Fair +2", "Good +3", "Great +4", "Superb +5", "Fantastic +6", "Epic +7", "Legendary +8"]
+
+sotcShiftsOutcome (shifts) =
+    if shifts >= 5 then "Potent success"
+    else if shifts >= 3 then "Significant success, spin"
+    else if shifts >= 1 then "Notable success"
+    else if shifts == 0 then "Minimal success"
+    else "Failure"
+
+sotcVersus (total, opposition, opposed) =
+    if opposed then " vs " + sotcLadder (opposition) + ": " + sotcShiftsOutcome (total - opposition) + ", " + toString (total - opposition) + " shifts" else ""
+
+sotcResult (total, opposition, opposed, tag) =
+{
+    Text = sotcLadder (total) + sotcVersus (total, opposition, opposed) + tag
+    Value = total
+    Outcome = if opposed then sotcShiftsOutcome (total - opposition) else ""
+}
+
+sotcSpendPoint (points) = changes { (root.Character.'Fate Points') = max (0, points - 1) }
+
+sotcInvoked (total, opposition, opposed, points, rating, tag) =
+{
+    Text = sotcLadder (total) + sotcVersus (total, opposition, opposed) + tag
+    Value = total
+    Outcome = if opposed then sotcShiftsOutcome (total - opposition) else ""
+    Push = if points > 0 then sotcReroll (rating, opposition, opposed, points - 1, tag) else 0
+    PushLabel = "Invoke an aspect for a reroll"
+    PushSets = sotcSpendPoint (points)
+}
+
+sotcReroll (rating, opposition, opposed, left, tag) = ([4df], ((baseline, throws)->sotcInvoked (rating + sum (first (throws).rolls), opposition, opposed, left, rating, tag)))
+
+sotcRoll (opposition, opposed) = ([4df], ((baseline, throws)->sotcResult (baseline + first (throws).bonus + sum (first (throws).rolls), opposition, opposed, "")))
+
+sotcPointRoll (points, extra, tag) = ([4df], ((baseline, throws)->sotcInvoked (baseline + extra + first (throws).bonus + sum (first (throws).rolls), asked, answered, points, baseline + extra + first (throws).bonus, tag)))
+
+sotcAskedRoll (extra, tag) = ([4df], ((baseline, throws)->sotcResult (baseline + extra + first (throws).bonus + sum (first (throws).rolls), asked, answered, tag)))
+
+sotcDice (char) = ask ("Bonus", 0, (extra)->ask ("Opposition", sotcLevels, -2, sotcPointRoll (char.Character.'Fate Points', extra, "")))
+
+sotcSocialDice (char) = ask ("Bonus", 0, (extra)->ask ("Opposition", sotcLevels, -2, sotcPointRoll (char.Character.'Fate Points', extra, " (social)")))
+
+sotcNpcDice = ask ("Bonus", 0, (extra)->ask ("Opposition", sotcLevels, -2, sotcAskedRoll (extra, "")))
+
+sotcNpcSocialDice = ask ("Bonus", 0, (extra)->ask ("Opposition", sotcLevels, -2, sotcAskedRoll (extra, " (social)")))
+
+'A roll reads the total on the ladder and the shifts against the opposition' = test
+{
+    holds = sotcLadder (5) == "Superb +5" and sotcLadder (-3) == "Terrible -3" and sotcLadder (9) == "Beyond Legendary +9" and sotcShiftsOutcome (5) == "Potent success" and sotcShiftsOutcome (3) == "Significant success, spin" and sotcShiftsOutcome (1) == "Notable success" and sotcShiftsOutcome (0) == "Minimal success" and sotcShiftsOutcome (-1) == "Failure" and sotcResult (4, 2, true, "").Text == "Great +4 vs Fair +2: Notable success, 2 shifts" and sotcResult (2, 0, false, " (social)").Text == "Fair +2 (social)"
+}
+
+'Invoking for a reroll spends a fate point' = test
+{
+    given = { Character = { 'Fate Points' = 4 } }
+    holds = (after (sotcSpendPoint (4))).Character.'Fate Points' == 3 and (after (sotcSpendPoint (0))).Character.'Fate Points' == 0
+}
+
+sotcInitOrder (alertness, resolve) = alertness * 100 + resolve
+
+sotcInitText (alertness, resolve) = sotcLadder (alertness) + ", Resolve " + withSign (resolve)
+
+sotcInitRank (text) = 100 * numberIn (text) + bonusWithValue ([[text]], "Resolve ([-+]?[0-9]+)")
+
+sotcInitRoll (alertness, resolve) = ([1d1], ((baseline, throws)->{ Text = sotcInitText (alertness, resolve)  Value = sotcInitOrder (alertness, resolve) }))
+
+'Alertness sets turn order and Resolve breaks ties' = test
+{
+    holds = sotcInitText (3, 2) == "Good +3, Resolve +2" and compare (sotcInitRank (sotcInitText (3, 2)), sotcInitRank (sotcInitText (3, 0))) == -1 and compare (sotcInitRank (sotcLadder (2)), sotcInitRank (sotcInitText (3, 0))) == 1 and compare (sotcInitRank (sotcInitText (1, 4)), sotcInitRank (sotcInitText (1, 4))) == 0
+}
+
+sotcShifts (attack, defence) = attack.Value - (if defence == "" then 0 else defence.Value)
+
+sotcAgainst (defence) = if defence == "" then "Mediocre +0, not defended" else defence.Text
+
+sotcAttackText (attack, defence) = attack.Text + " against " + sotcAgainst (defence)
+
+sotcStressText (shifts) = if shifts == 1 then "1 shift of stress" else toString (shifts) + " shifts of stress"
+
+combatOutcome (attack, defence) =
+    if sotcShifts (attack, defence) > 0 then { Outcome = "Hit"  Text = sotcAttackText (attack, defence) + ": " + sotcStressText (sotcShifts (attack, defence))  Degree = sotcShifts (attack, defence) }
+    else if sotcShifts (attack, defence) == 0 then { Outcome = "Miss"  Text = sotcAttackText (attack, defence) + ": a tie, no stress"  Degree = 0 }
+    else if sotcShifts (attack, defence) <= -3 then { Outcome = "Defended"  Text = sotcAttackText (attack, defence) + ": the defence holds and gains spin, +1 or -1 on the next roll"  Degree = 0 }
+    else { Outcome = "Defended"  Text = sotcAttackText (attack, defence) + ": the defence holds"  Degree = 0 }
+
+'An attack hits by the shifts it beats the defence by' = test
+{
+    holds = combatOutcome ({ Text = "Great +4"  Value = 4  Outcome = "" }, { Text = "Fair +2"  Value = 2  Outcome = "" }).Degree == 2 and combatOutcome ({ Text = "Fair +2"  Value = 2  Outcome = "" }, { Text = "Fair +2"  Value = 2  Outcome = "" }).Outcome == "Miss" and contains (combatOutcome ({ Text = "Poor -1"  Value = -1  Outcome = "" }, { Text = "Good +3"  Value = 3  Outcome = "" }).Text, "spin") and combatOutcome ({ Text = "Average +1"  Value = 1  Outcome = "" }, "").Text == "Average +1 against Mediocre +0, not defended: 1 shift of stress"
+}
+
+sotcBonusBoxes (rating) = if rating >= 5 then 3 else if rating >= 3 then 2 else if rating >= 1 then 1 else 0
+
+sotcBoxFor (boxes, cap, n) =
+    if n > cap or n > 9 then 0
+    else if not (item (n - 1, boxes)) then n
+    else sotcBoxFor (boxes, cap, n + 1)
+
+sotcHealthBoxes (char) = [char.Health.'Box 1', char.Health.'Box 2', char.Health.'Box 3', char.Health.'Box 4', char.Health.'Box 5', char.Health.'Box 6', char.Health.'Box 7', char.Health.'Box 8', char.Health.'Box 9']
+
+sotcComposureBoxes (char) = [char.Composure.'Box 1', char.Composure.'Box 2', char.Composure.'Box 3', char.Composure.'Box 4', char.Composure.'Box 5', char.Composure.'Box 6', char.Composure.'Box 7', char.Composure.'Box 8', char.Composure.'Box 9']
+
+'A hit checks the box of its size and rolls up past checked boxes' = test
+{
+    holds = sotcBoxFor ([false, false, false, false, false, false, false, false, false], 5, 3) == 3 and sotcBoxFor ([false, false, true, false, false, false, false, false, false], 5, 3) == 4 and sotcBoxFor ([false, false, true, true, true, false, false, false, false], 5, 3) == 0 and sotcBoxFor ([false, false, false, false, false, false, false, false, false], 5, 6) == 0 and sotcBoxFor ([false, false, false, false, false, false, false, false, false], 8, 6) == 6 and sotcBonusBoxes (0) == 0 and sotcBonusBoxes (2) == 1 and sotcBonusBoxes (4) == 2 and sotcBonusBoxes (5) == 3
+}
+
+sotcSlot (char) =
+    if char.Consequences.Mild == "" then "Mild"
+    else if char.Consequences.Moderate == "" then "Moderate"
+    else if char.Consequences.Severe == "" then "Severe"
+    else "Taken Out"
+
+sotcMarkHealth (char, box) = changes
+{
+    (root.Health.'Box 1') = char.Health.'Box 1' or box == 1
+    (root.Health.'Box 2') = char.Health.'Box 2' or box == 2
+    (root.Health.'Box 3') = char.Health.'Box 3' or box == 3
+    (root.Health.'Box 4') = char.Health.'Box 4' or box == 4
+    (root.Health.'Box 5') = char.Health.'Box 5' or box == 5
+    (root.Health.'Box 6') = char.Health.'Box 6' or box == 6
+    (root.Health.'Box 7') = char.Health.'Box 7' or box == 7
+    (root.Health.'Box 8') = char.Health.'Box 8' or box == 8
+    (root.Health.'Box 9') = char.Health.'Box 9' or box == 9
+}
+
+sotcMarkComposure (char, box) = changes
+{
+    (root.Composure.'Box 1') = char.Composure.'Box 1' or box == 1
+    (root.Composure.'Box 2') = char.Composure.'Box 2' or box == 2
+    (root.Composure.'Box 3') = char.Composure.'Box 3' or box == 3
+    (root.Composure.'Box 4') = char.Composure.'Box 4' or box == 4
+    (root.Composure.'Box 5') = char.Composure.'Box 5' or box == 5
+    (root.Composure.'Box 6') = char.Composure.'Box 6' or box == 6
+    (root.Composure.'Box 7') = char.Composure.'Box 7' or box == 7
+    (root.Composure.'Box 8') = char.Composure.'Box 8' or box == 8
+    (root.Composure.'Box 9') = char.Composure.'Box 9' or box == 9
+}
+
+sotcTakeConsequence (char, social) = changes
+{
+    (root.Consequences.Mild) = if sotcSlot (char) == "Mild" then (if social then "Flustered" else "Bruised and battered") else char.Consequences.Mild
+    (root.Consequences.Moderate) = if sotcSlot (char) == "Moderate" then (if social then "Shaken" else "Wounded") else char.Consequences.Moderate
+    (root.Consequences.Severe) = if sotcSlot (char) == "Severe" then (if social then "Lost my nerve" else "Badly hurt") else char.Consequences.Severe
+    (root.Consequences.'Taken Out') = char.Consequences.'Taken Out' or sotcSlot (char) == "Taken Out"
+}
+
+sotcHealthBox (char, shifts) = sotcBoxFor (sotcHealthBoxes (char), char.Health.Capacity, shifts)
+
+sotcComposureBox (char, shifts) = sotcBoxFor (sotcComposureBoxes (char), char.Composure.Capacity, shifts)
+
+sotcHit (char, shifts, social) =
+    if shifts < 1 then changes {}
+    else if char.Consequences.'Taken Out' then refused ("Already taken out of the conflict")
+    else if social and sotcComposureBox (char, shifts) > 0 then sotcMarkComposure (char, sotcComposureBox (char, shifts))
+    else if not (social) and sotcHealthBox (char, shifts) > 0 then sotcMarkHealth (char, sotcHealthBox (char, shifts))
+    else sotcTakeConsequence (char, social)
+
+'A three shift hit checks the third health box' = test
+{
+    holds = (after (sotcHit (sotcChar, 3, false))).Health.'Box 3' and not ((after (sotcHit (sotcChar, 3, false))).Health.'Box 2') and (after (sotcHit (sotcChar, 3, false))).Consequences.Mild == "" and sotcChar.Health.Capacity == 5
+}
+
+'A hit on a checked box rolls up to the next free box' = test
+{
+    given = { Health = { 'Box 2' = true } }
+    holds = (after (sotcHit (sotcChar, 2, false))).Health.'Box 3' and (after (sotcHit (sotcChar, 2, false))).Consequences.Mild == ""
+}
+
+'A hit bigger than the track takes the next consequence' = test
+{
+    holds = (after (sotcHit (sotcChar, 6, false))).Consequences.Mild == "Bruised and battered" and not ((after (sotcHit (sotcChar, 6, false))).Health.'Box 5')
+}
+
+'A hit that rolls up past the last box takes a consequence' = test
+{
+    given = { Health = { 'Box 4' = true  'Box 5' = true }  Consequences = { Mild = "Twisted Ankle" } }
+    holds = (after (sotcHit (sotcChar, 4, false))).Consequences.Moderate == "Wounded" and (after (sotcHit (sotcChar, 4, false))).Consequences.Mild == "Twisted Ankle"
+}
+
+'Good Endurance adds two health boxes' = test
+{
+    given = { Skills = { Endurance = 3  Resolve = 5 }  Health = { 'Extra Boxes' = 1 } }
+    holds = sotcChar.Health.Capacity == 8 and sotcChar.Composure.Capacity == 8 and (after (sotcHit (sotcChar, 8, false))).Health.'Box 8'
+}
+
+'A social hit goes on composure' = test
+{
+    holds = (after (sotcHit (sotcChar, 2, true))).Composure.'Box 2' and not ((after (sotcHit (sotcChar, 2, true))).Health.'Box 2') and (after (sotcHit (sotcChar, 7, true))).Consequences.Mild == "Flustered"
+}
+
+'With three consequences a hit takes the character out and the next is refused' = test
+{
+    given = { Consequences = { Mild = "Cut"  Moderate = "Shot"  Severe = "Broken Arm" } }
+    holds = (after (sotcHit (sotcChar, 6, false))).Consequences.'Taken Out' and count (filter ((c)->has (c.Refused), sotcHit ((sotcChar with { Consequences = { 'Taken Out' = true } }), 2, false))) == 1
+}
+
+sotcStressMarked (char) = any ((b)->b, concat (sotcHealthBoxes (char), sotcComposureBoxes (char)))
+
+sotcClearStress (char) = changes
+{
+    (root.Health.'Box 1') = false
+    (root.Health.'Box 2') = false
+    (root.Health.'Box 3') = false
+    (root.Health.'Box 4') = false
+    (root.Health.'Box 5') = false
+    (root.Health.'Box 6') = false
+    (root.Health.'Box 7') = false
+    (root.Health.'Box 8') = false
+    (root.Health.'Box 9') = false
+    (root.Composure.'Box 1') = false
+    (root.Composure.'Box 2') = false
+    (root.Composure.'Box 3') = false
+    (root.Composure.'Box 4') = false
+    (root.Composure.'Box 5') = false
+    (root.Composure.'Box 6') = false
+    (root.Composure.'Box 7') = false
+    (root.Composure.'Box 8') = false
+    (root.Composure.'Box 9') = false
+}
+
+sotcEndOfScene (char) =
+    if sotcStressMarked (char) or char.Consequences.Mild != "" or char.Consequences.'Taken Out' then combine (sotcClearStress (char), changes
+        {
+        (root.Consequences.Mild) = ""
+        (root.Consequences.'Taken Out') = false
+        })
+    else changes {}
+
+sotcNightOfRest (char) =
+    if sotcStressMarked (char) or char.Consequences.Mild != "" or char.Consequences.Moderate != "" or char.Consequences.'Taken Out' then combine (sotcClearStress (char), changes
+        {
+        (root.Consequences.Mild) = ""
+        (root.Consequences.Moderate) = ""
+        (root.Consequences.'Taken Out') = false
+        })
+    else changes {}
+
+sotcLongRest (char) =
+    if sotcStressMarked (char) or char.Consequences.Mild != "" or char.Consequences.Moderate != "" or char.Consequences.Severe != "" or char.Consequences.'Taken Out' then combine (sotcClearStress (char), changes
+        {
+        (root.Consequences.Mild) = ""
+        (root.Consequences.Moderate) = ""
+        (root.Consequences.Severe) = ""
+        (root.Consequences.'Taken Out') = false
+        })
+    else changes {}
+
+'The end of a scene clears stress and a mild consequence only' = test
+{
+    given = { Health = { 'Box 3' = true }  Composure = { 'Box 1' = true }  Consequences = { Mild = "Black Eye"  Moderate = "Cracked Rib" } }
+    holds = not ((after (sotcEndOfScene (sotcChar))).Health.'Box 3') and not ((after (sotcEndOfScene (sotcChar))).Composure.'Box 1') and (after (sotcEndOfScene (sotcChar))).Consequences.Mild == "" and (after (sotcEndOfScene (sotcChar))).Consequences.Moderate == "Cracked Rib" and (after (sotcNightOfRest (sotcChar))).Consequences.Moderate == ""
+}
+
+'Weeks of rest clear a severe consequence' = test
+{
+    given = { Consequences = { Severe = "Shattered Leg" } }
+    holds = (after (sotcLongRest (sotcChar))).Consequences.Severe == "" and count (sotcEndOfScene (sotcChar)) == 0 and count (sotcNightOfRest (sotcChar)) == 0
+}
+
+'A fresh character has nothing to recover' = test
+{
+    holds = count (sotcLongRest (sotcChar)) == 0 and sotcChar.Character.'Refresh Rate' == 0 and sotcChar.Composure.Capacity == 5
+}
+
+sotcAspectCount (a) = count (filter ((x)->x != "", [a.'Aspect 1', a.'Aspect 2', a.'Aspect 3', a.'Aspect 4', a.'Aspect 5', a.'Aspect 6', a.'Aspect 7', a.'Aspect 8', a.'Aspect 9', a.'Aspect 10', a.'Aspect 11', a.'Aspect 12']))
+
+sotcRefresh (char) = if char.Character.'Fate Points' < char.Character.'Refresh Rate' then changes { (root.Character.'Fate Points') = char.Character.'Refresh Rate' } else changes {}
+
+'The refresh rate is the number of aspects and a refresh tops fate points up to it' = test
+{
+    given = { Aspects = { 'Aspect 1' = "Rich Man's Son"  'Aspect 2' = "Ace of the Skies"  'Aspect 7' = "Owes Fang a Favour" }  Character = { 'Fate Points' = 1 } }
+    holds = sotcChar.Character.'Refresh Rate' == 3 and (after (sotcRefresh (sotcChar))).Character.'Fate Points' == 3
+}
+
+'A character with more fate points than the refresh rate keeps them' = test
+{
+    given = { Aspects = { 'Aspect 1' = "Two-Fisted Pilot" }  Character = { 'Fate Points' = 4 } }
+    holds = count (sotcRefresh (sotcChar)) == 0
+}
+
+sotcSkillList (c) = [
+    { Name = "Academics"  Rating = c.Skills.Academics },
+    { Name = "Alertness"  Rating = c.Skills.Alertness },
+    { Name = "Art"  Rating = c.Skills.Art },
+    { Name = "Athletics"  Rating = c.Skills.Athletics },
+    { Name = "Burglary"  Rating = c.Skills.Burglary },
+    { Name = "Contacting"  Rating = c.Skills.Contacting },
+    { Name = "Deceit"  Rating = c.Skills.Deceit },
+    { Name = "Drive"  Rating = c.Skills.Drive },
+    { Name = "Empathy"  Rating = c.Skills.Empathy },
+    { Name = "Endurance"  Rating = c.Skills.Endurance },
+    { Name = "Engineering"  Rating = c.Skills.Engineering },
+    { Name = "Fists"  Rating = c.Skills.Fists },
+    { Name = "Gambling"  Rating = c.Skills.Gambling },
+    { Name = "Guns"  Rating = c.Skills.Guns },
+    { Name = "Intimidation"  Rating = c.Skills.Intimidation },
+    { Name = "Investigation"  Rating = c.Skills.Investigation },
+    { Name = "Leadership"  Rating = c.Skills.Leadership },
+    { Name = "Might"  Rating = c.Skills.Might },
+    { Name = "Mysteries"  Rating = c.Skills.Mysteries },
+    { Name = "Pilot"  Rating = c.Skills.Pilot },
+    { Name = "Rapport"  Rating = c.Skills.Rapport },
+    { Name = "Resolve"  Rating = c.Skills.Resolve },
+    { Name = "Resources"  Rating = c.Skills.Resources },
+    { Name = "Science"  Rating = c.Skills.Science },
+    { Name = "Sleight of Hand"  Rating = c.Skills.'Sleight of Hand' },
+    { Name = "Stealth"  Rating = c.Skills.Stealth },
+    { Name = "Survival"  Rating = c.Skills.Survival },
+    { Name = "Weapons"  Rating = c.Skills.Weapons }
+]
+
+sotcAtRung (c, n) = filter ((s)->s.Rating == n, sotcSkillList (c))
+
+sotcRung (c, n) = join (", ", map ((s)->s.Name, sotcAtRung (c, n)))
+
+sotcPyramidFits (c) = count (sotcAtRung (c, 5)) <= 1 and count (sotcAtRung (c, 4)) <= 2 and count (sotcAtRung (c, 3)) <= 3 and count (sotcAtRung (c, 2)) <= 4 and count (sotcAtRung (c, 1)) <= 5
+
+'The pyramid lists the skills on each rung and checks how many there are' = test
+{
+    given = { Skills = { Pilot = 5  Guns = 4  Alertness = 4  Athletics = 3 } }
+    holds = sotcChar.'Skill Pyramid'.Great == "Alertness, Guns" and sotcChar.'Skill Pyramid'.Superb == "Pilot" and sotcChar.'Skill Pyramid'.Average == "" and sotcPyramidFits (sotcChar) and not (sotcPyramidFits (sotcChar with { Skills = { Drive = 5 } })) and sotcChar.Character.Initiative == 400
+}
+
+sotcQualityRating (quality) = switch quality case "Good" then 3 case "Fair" then 2 else 1
+
+sotcGroupBonus (size) = if size >= 10 then 4 else if size >= 7 then 3 else if size >= 4 then 2 else if size >= 2 then 1 else 0
+
+sotcMinionLeft (npc, shifts) = max (0, npc.Minions.Left - (npc.Minions.Marked + shifts) / sotcQualityRating (npc.Threat.Quality))
+
+sotcMinionHit (npc, shifts) =
+    if npc.Minions.Left < 1 then refused ("Every minion in the group is already out")
+    else if shifts < 1 then changes {}
+    else changes
+    {
+        (root.Minions.Left) = sotcMinionLeft (npc, shifts)
+        (root.Minions.Marked) = if sotcMinionLeft (npc, shifts) == 0 then 0 else mod (npc.Minions.Marked + shifts, sotcQualityRating (npc.Threat.Quality))
+    }
+
+sotcNpcHit (npc, shifts, social) = if npc.Threat.Kind == "Minions" then sotcMinionHit (npc, shifts) else sotcHit (npc, shifts, social)
+
+sotcNpcSkill (npc, name) = valueAt (npc.Skills, name + ".Rating", 0)
+
+sotcAttackKind (key) = switch key case "Guns" then "ranged" case "Fists", "Weapons", "Might" then "melee" case "Intimidation", "Deceit", "Rapport" then "ranged" else ""
+
+sotcMinionKind (weapon) = switch weapon case "Guns", "Words" then "ranged" else "melee"
+
+sotcMinionState (npc) = if npc.Threat.Kind == "Minions" and npc.Minions.Left < 1 then "Taken out" else ""
+
+'Minion stress fills one minion after another' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Kind = "Minions"  Quality = "Fair" }  Minions = { Size = 6  Left = 6 } }
+    holds = sotcNpc.Minions.Rating == 4 and (after (sotcNpcHit (sotcNpc, 5, false))).Minions.Left == 4 and (after (sotcNpcHit (sotcNpc, 5, false))).Minions.Marked == 1 and (after (sotcNpcHit (sotcNpc, 1, false))).Minions.Left == 6 and (after (sotcNpcHit (sotcNpc, 13, false))).Minions.Left == 0 and (after (sotcNpcHit (sotcNpc, 13, false))).Minions.Marked == 0
+}
+
+'A smaller group gets a smaller bonus' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Kind = "Minions"  Quality = "Good" }  Minions = { Size = 4  Left = 1  Marked = 2 } }
+    holds = sotcNpc.Minions.Rating == 3 and sotcNpc.Threat.Initiative == 300 and (after (sotcNpcHit (sotcNpc, 1, false))).Minions.Left == 0 and sotcGroupBonus (10) == 4 and sotcGroupBonus (7) == 3 and sotcGroupBonus (3) == 1
+}
+
+'A group with nobody left refuses more stress' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Kind = "Minions" }  Minions = { Size = 3  Left = 0 } }
+    holds = count (filter ((c)->has (c.Refused), sotcNpcHit (sotcNpc, 2, false))) == 1 and sotcNpc.Minions.State == "Taken out"
+}
+
+'A fresh group of three Average minions' = test
+{
+    sheet = "creatures"
+    holds = sotcNpc.Minions.Left == 3 and sotcNpc.Minions.Rating == 2 and (after (sotcNpcHit (sotcNpc, 2, false))).Minions.Left == 1
+}
+
+'A named villain takes stress and consequences like a hero' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Kind = "Named villain" }  Skills = { Endurance = { Rating = 4 }  Alertness = { Rating = 3 }  Resolve = { Rating = 2 } } }
+    holds = sotcNpc.Health.Capacity == 7 and sotcNpc.Threat.Initiative == 302 and (after (sotcNpcHit (sotcNpc, 7, false))).Health.'Box 7' and (after (sotcNpcHit (sotcNpc, 8, false))).Consequences.Mild == "Bruised and battered" and (after (sotcNpcHit (sotcNpc, 3, true))).Composure.'Box 3'
+}
+
+sotcVehicleBoxes (v) = [v.'Vehicle Stress'.'Box 1', v.'Vehicle Stress'.'Box 2', v.'Vehicle Stress'.'Box 3', v.'Vehicle Stress'.'Box 4', v.'Vehicle Stress'.'Box 5', v.'Vehicle Stress'.'Box 6', v.'Vehicle Stress'.'Box 7', v.'Vehicle Stress'.'Box 8']
+
+sotcRepair (v) =
+    if any ((b)->b, sotcVehicleBoxes (v)) or v.'Vehicle Stress'.'Taken Out' then changes
+        {
+        (root.'Vehicle Stress'.'Box 1') = false
+        (root.'Vehicle Stress'.'Box 2') = false
+        (root.'Vehicle Stress'.'Box 3') = false
+        (root.'Vehicle Stress'.'Box 4') = false
+        (root.'Vehicle Stress'.'Box 5') = false
+        (root.'Vehicle Stress'.'Box 6') = false
+        (root.'Vehicle Stress'.'Box 7') = false
+        (root.'Vehicle Stress'.'Box 8') = false
+        (root.'Vehicle Stress'.'Taken Out') = false
+        }
+    else changes {}
+
+'Repairs clear the vehicle stress track' = test
+{
+    sheet = "Vehicles"
+    given = { 'Vehicle Stress' = { 'Box 2' = true  'Taken Out' = true } }
+    holds = not ((after (sotcRepair (sotcVehicle))).'Vehicle Stress'.'Box 2') and not ((after (sotcRepair (sotcVehicle))).'Vehicle Stress'.'Taken Out') and count (sotcRepair (sotcVehicle with { 'Vehicle Stress' = { 'Box 2' = false  'Taken Out' = false } })) == 0
+}
+
+sotcBox (n, track) = bool { default = false  editable = live  visible = visibleIf (Capacity >= n)  description = "Checked by a hit of " + track }
+
+sotcChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sotc/pulp-hero.svg"
+        important = [Character.'Fate Points', Character.Initiative, Aspects, Health, Composure, Consequences]
+        kind = Aspects.'Aspect 1'
+        opposedRolls = true
+        automaticDamage = max (1, degree)
+        takeDamage = sotcHit (sotcChar, amount, contains (attack, "(social)"))
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Fate Points' = integer { default = 0  minvalue = 0  editable = live  description = "Spend one to invoke or tag an aspect (+2 or a reroll), to add +1, to power a stunt or to declare a minor fact. Earn them when an aspect is compelled." }
+        'Refresh Rate' = integer { value = sotcAspectCount (Aspects)  editable = none  description = "How many fate points the character has at a refresh: one per aspect, usually ten." }
+        Refresh = button { editable = live  description = "Between sessions, or after real rest, fate points come back up to the refresh rate. More than that stays."  onClick = sotcRefresh (sotcChar) }
+        Initiative = modifier { value = sotcInitOrder (Skills.Alertness, Skills.Resolve)  valuedice = sotcInitRoll (Skills.Alertness, Skills.Resolve)  editable = none  render = sotcLadder (Skills.Alertness)  description = "Turn order in a physical conflict: the highest Alertness goes first, ties to the higher Resolve. A social conflict goes by Empathy instead." }
+        Description = string { multiline = true  default = ""  description = "The pulp hero at a glance: looks, manner, the catchphrase." }
+    }
+
+    Aspects = table
+    {
+        description = "Ten aspects, two from each phase of the character's life. Invoke one with a fate point for +2 or a reroll; when one makes trouble, it is compelled and you earn a fate point."
+        tableLayout = layout { columns = 2 }
+        'Aspect 1' = string { default = ""  description = "Phase one, background: family, home and youth." }
+        'Aspect 2' = string { default = ""  description = "Phase one, background." }
+        'Aspect 3' = string { default = ""  description = "Phase two, the Great War." }
+        'Aspect 4' = string { default = ""  description = "Phase two, the Great War." }
+        'Aspect 5' = string { default = ""  description = "Phase three, your own pulp novel." }
+        'Aspect 6' = string { default = ""  description = "Phase three, your own pulp novel." }
+        'Aspect 7' = string { default = ""  description = "Phase four, guest star in another hero's novel." }
+        'Aspect 8' = string { default = ""  description = "Phase four, guest star." }
+        'Aspect 9' = string { default = ""  description = "Phase five, guest star in a second novel." }
+        'Aspect 10' = string { default = ""  description = "Phase five, guest star." }
+        'Aspect 11' = string { default = ""  description = "An aspect gained by advancement. Each new aspect raises the refresh rate by one." }
+        'Aspect 12' = string { default = ""  description = "An aspect gained by advancement." }
+    }
+
+    'Skill Pyramid' = table
+    {
+        description = "Fifteen skills: one Superb, two Great, three Good, four Fair and five Average. Everything else is Mediocre."
+        tableLayout = layout { columns = 1 }
+        Superb = string { value = sotcRung (sotcChar, 5)  editable = none  checks = [ check { holds = sotcPyramidFits (sotcChar)  message = "The skill pyramid allows at most 1 Superb, 2 Great, 3 Good, 4 Fair and 5 Average skills" } ] }
+        Great = sotcRung (sotcChar, 4)
+        Good = sotcRung (sotcChar, 3)
+        Fair = sotcRung (sotcChar, 2)
+        Average = sotcRung (sotcChar, 1)
+    }
+
+    Skills = table
+    {
+        description = "Skills on the ladder. Roll 4dF and add the skill. The roll asks for a bonus (invoked aspects, stunts, fate points) and the opposition."
+        tableLayout = layout { columns = 4  size = wide }
+        Academics = modifier { description = "Book learning: research, history, languages and declaring facts you would know."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Academics) }
+        Alertness = modifier { description = "Noticing danger and reacting fast. Sets turn order in a physical conflict."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Alertness) }
+        Art = modifier { description = "Making, performing and knowing art, and moving people with it."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Art) }
+        Athletics = modifier { description = "Running, jumping, climbing and dodging; the usual defence against attacks."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  defend = true  render = sotcLadder (Athletics) }
+        Burglary = modifier { description = "Breaking in, bypassing locks and alarms, and casing a place."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Burglary) }
+        Contacting = modifier { description = "Knowing people and finding information, tips and rumours through them."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Contacting) }
+        Deceit = modifier { description = "Lying, disguise and misdirection. A social attack on Composure."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcSocialDice (sotcChar)  action = ranged  render = sotcLadder (Deceit) }
+        Drive = modifier { description = "Handling cars, trucks and motorcycles under pressure."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Drive) }
+        Empathy = modifier { description = "Reading people and their motives. Sets turn order in a social conflict."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Empathy) }
+        Endurance = modifier { description = "Stamina and toughness. Average or better adds Health boxes."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Endurance) }
+        Engineering = modifier { description = "Building, fixing and breaking machines and gadgets."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Engineering) }
+        Fists = modifier { description = "Fighting bare-handed, from barroom brawls to kung fu. Attacks and parries up close."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  action = melee  reach = 2  defend = kind != "ranged"  render = sotcLadder (Fists) }
+        Gambling = modifier { description = "Games of chance, odds and reading the table."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Gambling) }
+        Guns = modifier { description = "Shooting, up to two zones away, three with a rifle. Can't be used to defend."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  action = ranged  range = 30  render = sotcLadder (Guns) }
+        Intimidation = modifier { description = "Threats and menace. A social attack on Composure."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcSocialDice (sotcChar)  action = ranged  render = sotcLadder (Intimidation) }
+        Investigation = modifier { description = "Searching, surveillance and piecing clues together."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Investigation) }
+        Leadership = modifier { description = "Commanding people, running organisations and handling bureaucracy."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Leadership) }
+        Might = modifier { description = "Raw strength: lifting, breaking, grappling and shoving."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Might) }
+        Mysteries = modifier { description = "The occult and the uncanny: sixth sense, mesmerism, arcane lore."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Mysteries) }
+        Pilot = modifier { description = "Flying planes, autogyros and airships, and handling boats."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Pilot) }
+        Rapport = modifier { description = "Charm, first impressions and getting people to open up. A social attack on Composure."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcSocialDice (sotcChar)  action = ranged  render = sotcLadder (Rapport) }
+        Resolve = modifier { description = "Willpower and nerve; defends against social attacks. Average or better adds Composure boxes."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  defend = true  render = sotcLadder (Resolve) }
+        Resources = modifier { description = "Money, property and the workshops and favours it buys."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Resources) }
+        Science = modifier { description = "Scientific knowledge, lab work, medicine and Science!"  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Science) }
+        'Sleight of Hand' = modifier { description = "Pickpocketing, palming and stage tricks."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder ('Sleight of Hand') }
+        Stealth = modifier { description = "Hiding, sneaking and ambushes."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Stealth) }
+        Survival = modifier { description = "Living rough, tracking, riding and handling animals."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  render = sotcLadder (Survival) }
+        Weapons = modifier { description = "Fighting with blades, clubs and whips, and throwing them one zone. Attacks and parries up close."  default = 0  minvalue = 0  maxvalue = 5  valuedice = sotcDice (sotcChar)  action = melee  reach = 2  defend = kind != "ranged"  render = sotcLadder (Weapons) }
+    }
+
+    Stunts = list
+    {
+        description = "Five stunts at the start: tricks that bend the rules of a skill. Some need other stunts first, and some cost a fate point to use."
+        tableLayout = layout { size = wide }
+        source = secondary.Stunts
+        singular = "Stunt"
+        editable = character
+    }
+
+    'Own Stunts' = list
+    {
+        description = "Stunts made up with the GM, or notes on what a library stunt does for this hero."
+        tableLayout = layout { size = wide }
+        singular = "Stunt"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Health = table
+    {
+        description = "Physical stress. A hit checks the box of its size; if that box is checked it rolls up to the next free one. A hit with no box left, or one the player would rather not take as stress, becomes a consequence."
+        tableLayout = layout { columns = 5 }
+        Capacity = integer { value = 5 + sotcBonusBoxes (Skills.Endurance) + 'Extra Boxes'  editable = none  description = "Five boxes, one more for Average or Fair Endurance, two for Good or Great, three for Superb." }
+        'Extra Boxes' = integer { default = 0  minvalue = 0  maxvalue = 1  description = "From stunts such as Thick Skinned." }
+        'Box 1' = sotcBox (1, "1 shift.")
+        'Box 2' = sotcBox (2, "2 shifts.")
+        'Box 3' = sotcBox (3, "3 shifts.")
+        'Box 4' = sotcBox (4, "4 shifts.")
+        'Box 5' = sotcBox (5, "5 shifts.")
+        'Box 6' = sotcBox (6, "6 shifts.")
+        'Box 7' = sotcBox (7, "7 shifts.")
+        'Box 8' = sotcBox (8, "8 shifts.")
+        'Box 9' = sotcBox (9, "9 shifts.")
+    }
+
+    Composure = table
+    {
+        description = "Social and mental stress, marked like Health. Intimidation, Deceit and Rapport attacks land here."
+        tableLayout = layout { columns = 5 }
+        Capacity = integer { value = 5 + sotcBonusBoxes (Skills.Resolve) + 'Extra Boxes'  editable = none  description = "Five boxes, one more for Average or Fair Resolve, two for Good or Great, three for Superb." }
+        'Extra Boxes' = integer { default = 0  minvalue = 0  maxvalue = 1  description = "From stunts." }
+        'Box 1' = sotcBox (1, "1 shift.")
+        'Box 2' = sotcBox (2, "2 shifts.")
+        'Box 3' = sotcBox (3, "3 shifts.")
+        'Box 4' = sotcBox (4, "4 shifts.")
+        'Box 5' = sotcBox (5, "5 shifts.")
+        'Box 6' = sotcBox (6, "6 shifts.")
+        'Box 7' = sotcBox (7, "7 shifts.")
+        'Box 8' = sotcBox (8, "8 shifts.")
+        'Box 9' = sotcBox (9, "9 shifts.")
+    }
+
+    Consequences = table
+    {
+        description = "Lasting harm, written as an aspect others can tag. The first one taken is mild, the second moderate, the third severe; a hit after that takes the character out. Taking one lets you offer a concession."
+        tableLayout = layout { columns = 1 }
+        Mild = string { default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Mild consequence"  description = "Gone after a short breather at the end of the scene." }
+        Moderate = string { default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Moderate consequence"  description = "Gone after a night's sleep or six hours of downtime." }
+        Severe = string { default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Severe consequence"  description = "Gone after days or weeks of rest, usually by the next adventure." }
+        'Taken Out' = bool { default = false  editable = live  indicator = "#555555"  indicatorLabel = "Taken out"  description = "Lost the conflict: whoever took the character out says how." }
+        'End of Scene' = button { editable = live  description = "A breather: clears both stress tracks and the mild consequence."  onClick = sotcEndOfScene (sotcChar) }
+        'Night of Rest' = button { editable = live  description = "Six hours of downtime: clears stress and the mild and moderate consequences."  onClick = sotcNightOfRest (sotcChar) }
+        'Weeks of Rest' = button { editable = live  description = "Between adventures: clears every consequence."  onClick = sotcLongRest (sotcChar) }
+    }
+
+    'Situation Aspects' = list
+    {
+        description = "Temporary aspects from maneuvers, assessments and declarations. The first tag is free; a fragile one goes away after one tag, a sticky one stays."
+        tableLayout = layout { size = wide }
+        singular = "Aspect"
+        editable = live
+        valueType = custom
+        {
+            Aspect = string { default = "" }
+            'Free Tags' = integer { default = 1  minvalue = 0  editable = live }
+            Sticky = bool { default = false  editable = live }
+        }
+    }
+
+    Gadgets = list
+    {
+        description = "Gadgets, vehicles and signature gear, often bought with Personal Gadget or Universal Gadget stunts."
+        tableLayout = layout { size = wide }
+        source = secondary.Gadgets
+        singular = "Gadget"
+        editable = character
+    }
+
+    Phases = table
+    {
+        description = "The character's story in five phases, from youth to the pulp novels."
+        tableLayout = layout { columns = 1  size = wide }
+        Background = string { multiline = true  default = ""  description = "Phase one, 1900 to 1914: family, home and youth." }
+        'The Great War' = string { multiline = true  default = ""  description = "Phase two, 1914 to 1918: what the character did in the war, and the mentor who inspired them." }
+        'Your Novel' = string { multiline = true  default = ""  description = "Phase three: the title and back cover blurb of the character's own pulp novel." }
+        'Guest Star' = string { multiline = true  default = ""  description = "Phase four: the part the character played in another hero's novel." }
+        'Guest Star Again' = string { multiline = true  default = ""  description = "Phase five: a part in a second hero's novel." }
+    }
+}
+
+
+sotcNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat, Minions, Skills, Health, Composure, Consequences]
+        kind = Threat.Kind
+        opposedRolls = true
+        automaticDamage = max (1, degree)
+        takeDamage = sotcNpcHit (sotcNpc, amount, contains (attack, "(social)"))
+    }
+    Threat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Minions"  keys = ["Minions", "Named villain"]  description = "Minions act as one group with a quality and a head count. A named villain is made like a hero, with skills, stress tracks and consequences." }
+        Quality = string { default = "Average"  keys = ["Average", "Fair", "Good"]  description = "Minions only: their skill in the one kind of conflict they are good at, and how many stress boxes each of them has (1, 2 or 3)." }
+        Initiative = modifier { value = if Kind == "Named villain" then sotcInitOrder (sotcNpcSkill (sotcNpc, "Alertness"), sotcNpcSkill (sotcNpc, "Resolve")) else sotcInitOrder (sotcQualityRating (Quality), 0)  valuedice = if Kind == "Named villain" then sotcInitRoll (sotcNpcSkill (sotcNpc, "Alertness"), sotcNpcSkill (sotcNpc, "Resolve")) else sotcInitRoll (sotcQualityRating (Quality), 0)  editable = none  render = sotcLadder (if Kind == "Named villain" then sotcNpcSkill (sotcNpc, "Alertness") else sotcQualityRating (Quality))  description = "Alertness for a named villain, ties to Resolve; minions go by their quality." }
+        Aspects = string { default = ""  description = "A villain's aspects, or the one or two that describe the mob." }
+        Grit = integer { default = 0  minvalue = 0  maxvalue = 3  description = "Optional: how many consequences the villain takes before offering a concession." }
+        'Fate Points' = integer { default = 0  minvalue = 0  editable = live  description = "A named villain's fate points." }
+    }
+    Minions = table
+    {
+        description = "The group acts as one character with a bonus for its size. Stress fills one minion's boxes, then spills into the next."
+        tableLayout = layout { columns = 3  size = wide }
+        visible = visibleIf (Threat.Kind == "Minions")
+        'Good At' = string { default = ""  description = "The one sort of conflict, physical, social or mental, the minions are good at." }
+        'Attacks With' = string { default = "Fists"  keys = ["Fists", "Weapons", "Guns", "Words"] }
+        Size = integer { default = 3  minvalue = 1  maxvalue = 30  description = "How many minions the group started with." }
+        Left = integer { default = Size  minvalue = 0  maxvalue = 30  editable = live  description = "Minions still in the fight." }
+        Marked = integer { default = 0  minvalue = 0  maxvalue = 2  editable = live  description = "Stress boxes checked on the minion at the front." }
+        Rating = modifier { value = sotcQualityRating (Threat.Quality) + sotcGroupBonus (Left)  valuedice = if 'Attacks With' == "Words" then sotcNpcSocialDice else sotcNpcDice  editable = none  action = sotcMinionKind ('Attacks With')  reach = 2  range = 30  defend = true  render = sotcLadder (Rating)  description = "Quality plus +1 for 2 or 3 in the group, +2 for 4 to 6, +3 for 7 to 9 and +4 for ten or more. Roll it for anything the minions are good at." }
+        State = string { value = sotcMinionState (sotcNpc)  visible = none  indicator = "#555555"  indicatorLabel = "Taken out" }
+    }
+    Skills = keyvalues
+    {
+        description = "A named villain's skills, rated on the ladder. Anything not listed is Mediocre."
+        tableLayout = layout { columns = 3  size = wide }
+        singular = "Skill"
+        editablekeys = character
+        visible = visibleIf (Threat.Kind == "Named villain")
+        keys = ["Alertness", "Athletics", "Endurance", "Fists", "Guns", "Intimidation", "Resolve", "Weapons"]
+        defend = true
+        valueType = custom
+        {
+            Rating = modifier { default = 0  minvalue = -2  maxvalue = 8  valuedice = if Key == "Intimidation" or Key == "Deceit" or Key == "Rapport" then sotcNpcSocialDice else sotcNpcDice  action = sotcAttackKind (Key)  reach = 2  range = 30  render = sotcLadder (Rating) }
+        }
+    }
+    Health = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        visible = visibleIf (Threat.Kind == "Named villain")
+        Capacity = integer { value = 5 + sotcBonusBoxes (sotcNpcSkill (sotcNpc, "Endurance")) + 'Extra Boxes'  editable = none  description = "Five boxes plus the bonus from Endurance." }
+        'Extra Boxes' = integer { default = 0  minvalue = 0  maxvalue = 1 }
+        'Box 1' = sotcBox (1, "1 shift.")
+        'Box 2' = sotcBox (2, "2 shifts.")
+        'Box 3' = sotcBox (3, "3 shifts.")
+        'Box 4' = sotcBox (4, "4 shifts.")
+        'Box 5' = sotcBox (5, "5 shifts.")
+        'Box 6' = sotcBox (6, "6 shifts.")
+        'Box 7' = sotcBox (7, "7 shifts.")
+        'Box 8' = sotcBox (8, "8 shifts.")
+        'Box 9' = sotcBox (9, "9 shifts.")
+    }
+    Composure = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        visible = visibleIf (Threat.Kind == "Named villain")
+        Capacity = integer { value = 5 + sotcBonusBoxes (sotcNpcSkill (sotcNpc, "Resolve")) + 'Extra Boxes'  editable = none  description = "Five boxes plus the bonus from Resolve." }
+        'Extra Boxes' = integer { default = 0  minvalue = 0  maxvalue = 1 }
+        'Box 1' = sotcBox (1, "1 shift.")
+        'Box 2' = sotcBox (2, "2 shifts.")
+        'Box 3' = sotcBox (3, "3 shifts.")
+        'Box 4' = sotcBox (4, "4 shifts.")
+        'Box 5' = sotcBox (5, "5 shifts.")
+        'Box 6' = sotcBox (6, "6 shifts.")
+        'Box 7' = sotcBox (7, "7 shifts.")
+        'Box 8' = sotcBox (8, "8 shifts.")
+        'Box 9' = sotcBox (9, "9 shifts.")
+    }
+    Consequences = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        visible = visibleIf (Threat.Kind == "Named villain")
+        Mild = string { default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Mild consequence" }
+        Moderate = string { default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Moderate consequence" }
+        Severe = string { default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Severe consequence" }
+        'Taken Out' = bool { default = false  editable = live  indicator = "#555555"  indicatorLabel = "Taken out" }
+        'End of Scene' = button { editable = live  description = "Clears both stress tracks and the mild consequence."  onClick = sotcEndOfScene (sotcNpc) }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Stunts and Notes' = string { multiline = true  default = "" }
+    }
+}
+
+sotcVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sotc/vehicle-entity.svg"
+        important = [Vehicle, 'Vehicle Stress']
+        kind = Vehicle.Type
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Type = string { default = "Car"  keys = ["Car", "Motorcycle", "Truck", "Plane", "Autogyro", "Airship", "Boat", "Other"]  description = "Speed means something different for each type: an Average car outruns a Great runner but not an Average plane." }
+        Speed = modifier { default = 1  minvalue = -2  maxvalue = 8  valuedice = sotcNpcDice  render = sotcLadder (Speed)  description = "Top speed for its type. Two vehicles race by rolling speed against speed, each changed by the driver's Drive or Pilot." }
+        Cost = string { default = "Great"  keys = ["Good", "Great", "Superb", "Fantastic", "Epic", "Legendary"]  description = "The Resources difficulty to buy it." }
+        Crew = string { default = ""  description = "Seats and who usually drives or flies it." }
+    }
+    'Vehicle Stress' = table
+    {
+        description = "Hits on the vehicle check boxes as on a character's track, rolling up past checked boxes. A hit with no box left takes it out."
+        tableLayout = layout { columns = 5  size = wide }
+        Capacity = integer { default = 3  minvalue = 1  maxvalue = 8  description = "Stress boxes, usually 3; each Rugged improvement adds 2." }
+        Armored = bool { default = false  description = "A one point hit doesn't roll up past a checked box." }
+        'Box 1' = sotcBox (1, "1 shift.")
+        'Box 2' = sotcBox (2, "2 shifts.")
+        'Box 3' = sotcBox (3, "3 shifts.")
+        'Box 4' = sotcBox (4, "4 shifts.")
+        'Box 5' = sotcBox (5, "5 shifts.")
+        'Box 6' = sotcBox (6, "6 shifts.")
+        'Box 7' = sotcBox (7, "7 shifts.")
+        'Box 8' = sotcBox (8, "8 shifts.")
+        'Taken Out' = bool { default = false  editable = live  indicator = "#555555"  indicatorLabel = "Wrecked" }
+        Repair = button { editable = live  description = "A day in the garage or hangar: clears every box."  onClick = sotcRepair (sotcVehicle) }
+    }
+    Improvements = list
+    {
+        description = "Improvements an engineer added: Armed, Armored, Craftsmanship (+1), Rugged (+2 boxes), Upgrade (+2 in one use), Futurization and so on."
+        tableLayout = layout { size = wide }
+        singular = "Improvement"
+        editable = character
+        valueType = nameAndDescription
+    }
+}
+
+sotcSkillNames = ["Any", "Academics", "Alertness", "Art", "Athletics", "Burglary", "Contacting", "Deceit", "Drive", "Empathy", "Endurance", "Engineering", "Fists", "Gambling", "Guns", "Intimidation", "Investigation", "Leadership", "Might", "Mysteries", "Pilot", "Rapport", "Resolve", "Resources", "Science", "Sleight of Hand", "Stealth", "Survival", "Weapons"]
+
+sotcStuntStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Group" prefix = "" filter = Stats.Group }, filter { name = "Costs" prefix = "" filter = Stats.Costs }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Skill = string { default = "Any"  keys = sotcSkillNames }
+        Group = string { default = "" }
+        Requires = string { default = ""  description = "Stunts or aspects the character needs first." }
+        Costs = string { default = "Free"  keys = ["Free", "Fate point"]  description = "Whether the stunt, or part of what it does, costs a fate point to use." }
+    }
+}
+
+sotcGadgetStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/artifact.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Gadget"  keys = ["Gadget", "Weapon", "Vehicle", "Tool", "Other"] }
+        Skill = string { default = "Any"  keys = sotcSkillNames  description = "The skill the gadget is used with." }
+        Cost = string { default = "Mediocre"  keys = ["Terrible", "Poor", "Mediocre", "Average", "Fair", "Good", "Great", "Superb", "Fantastic", "Epic", "Legendary"]  description = "The Resources difficulty to buy it." }
+        Improvements = string { multiline = true  default = ""  description = "What makes it more than the ordinary item: Additional Capability, Alternate Usage, Armed, Armored, Craftsmanship, Rugged, Upgrade and so on." }
+    }
+}
+
+sotcNameSetting = nameSetting
+{
+    name = "Pulp century"
+    characters = [generator { library = "Pulp adventure" variant = "Explorer" }, generator { library = "Pulp adventure" variant = "Adventuress" }]
+    creatures = [generator { library = "Pulp adventure" variant = "Villain" }, generator { library = "Pulp adventure" variant = "Explorer" }]
+    Location = [generator { library = "Pulp adventure" variant = "Lost place" }, generator { library = "Pulp adventure" variant = "Expedition" }]
+    Vehicles = generator { library = "Pulp adventure" variant = "Airship" }
+}
+
+'Spirit of the Century' = system
+{
+    hints = [
+        hint
+        {
+            title = "Make the heroes together"
+            topic = "Getting started"
+            text = ["Players make their Century Club heroes at the same table, in five phases: background, the Great War, their own pulp novel and two guest appearances in each other's novels. Each phase gives two aspects, so a hero has ten aspects, a skill pyramid of one Superb, two Great, three Good, four Fair and five Average skills, and five stunts from the library.", "The refresh rate is the number of aspects; press Refresh at the start of each session."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Roll 4dF plus the skill. The roll asks a Bonus (+2 for each invoked or tagged aspect, +1 for a spent fate point, stunts) and the Opposition on the ladder; Mediocre is the usual difficulty. Leave the Opposition at Not set when only the GM knows it.", "Meeting the opposition is a minimal success, beating it by 3 or more is a significant success that gives spin. After the roll, Invoke an aspect for a reroll spends a fate point and rolls again."]
+        },
+        hint
+        {
+            title = "Stress, consequences and minions"
+            topic = "Play"
+            text = ["A hit checks the Health (or Composure, for social attacks) box of its size and rolls up past checked boxes. When no box is left the hit becomes the next consequence: mild, moderate, then severe; after that the character is taken out.", "Minions come in groups with a quality and a head count; stress spills from one minion to the next."]
+        },
+        hint
+        {
+            title = "Alertness goes first"
+            topic = "Initiative"
+            text = ["In a physical conflict the highest Alertness acts first, ties to the higher Resolve; in a social conflict, Empathy. Roll the Initiative field to join the list."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = sotcChar
+    creatures = sotcNpc
+    Stunts = sotcStuntStats
+    Gadgets = sotcGadgetStats
+    Vehicles = sotcVehicle
+    secondaryTypes = ["Stunts", "Gadgets"]
+    itemTypes = ["Gadgets"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/sotc/vehicle-entity.svg", [])]
+    description = "Spirit of the Century: two-fisted pulp heroes of the Century Club in the 1920s, Fate 3.0 with a skill pyramid, ten aspects, stunts, Health and Composure stress and minions"
+    initiativeCompare (item1, item2) = compare (sotcInitRank (item1), sotcInitRank (item2))
+    quickdice = [4df, 1d6]
+    cssFiles = ["/systems/sotc/sotc.css"]
+    libraries = ["/systems/sotc/sotc.json", "/systems/names/pulp.json", "/systems/names/spies.json"]
+    nameSettings = [sotcNameSetting, spyThrillerNameSetting]
+}
