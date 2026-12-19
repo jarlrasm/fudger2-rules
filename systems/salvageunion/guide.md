@@ -36,7 +36,11 @@ Everything has a Tech Level from 1 to 6 and a Salvage Value. Scrap is counted by
 
 ## Downtime and the Union Crawler
 
-Back on the Crawler, a week of Downtime: tally salvage into Scrap, pay the Crawler's Upkeep (5 Scrap of its Tech Level, which also goes into the Upgrade Pool; at 30 it can grow a Tech Level), repair Mechs to full SP and EP with no Heat, heal Pilots' HP and AP, craft and refit, gain 1 Training Point, take one piece of Equipment from the Armoury and hear a rumour in the Cantina. Training Points buy Abilities: core 1, advanced or hybrid 2, legendary 3; Abilities in a tree are learnt in order. Failing to pay Upkeep means a roll on the Crawler Deterioration table.
+Back on the Crawler, a week of Downtime: tally salvage into Scrap, pay the Crawler's Upkeep (5 Scrap of its Tech Level, which also goes into the Upgrade Pool; at 30 it can grow a Tech Level), repair Mechs to full SP and EP with no Heat, heal Pilots' HP and AP, craft and refit, gain 1 Training Point, take one piece of Equipment from the Armoury and hear a rumour in the Cantina. Training Points buy Abilities: core 1, advanced or hybrid 2, legendary 3; Abilities in a tree are learnt in order. Advanced and Hybrid trees need 6 core Abilities and the whole core tree they build on, and a pilot follows only one; taking a Hybrid tree makes it the Pilot's Class. A Legendary Ability needs its whole Advanced or Hybrid tree, and a pilot takes only one. Salvagers never go past the core trees. Failing to pay Upkeep means a roll on the Crawler Deterioration table.
+
+## Wizards
+
+**Character (wizard)** makes a Pilot in the book's order: a core Class, one first-level Ability from its trees, two Tech 1 Pilot Equipment, then Callsign, Background, Motto and Keepsake. The Mech is made separately from a chassis. While a Pilot has Training Points for an Ability they may learn, a **Train** button above the sheet lists those Abilities and takes the Training Points.
 
 ## The sheets
 
