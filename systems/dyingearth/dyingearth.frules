@@ -39,15 +39,26 @@ deSets (spec, newPool) = if spec.Path == "" then [] else [{ Field = spec.Path  V
 
 deSettled (kind, r) = r >= 4 and (deIsSpell (kind) or kind == "health")
 
-deOrPay (owed) = if owed > 0 then "pay" else "none"
-
 deAction (spec, pool, owed, levy, r) =
     if spec.Kind == "single" then "none"
     else if r >= 6 and not (deIsSpell (spec.Kind)) then "boon"
     else if r <= 1 then (if pool > 0 then "levy" else "none")
-    else if deSettled (spec.Kind, r) then deOrPay (owed)
-    else if pool - owed >= 1 + levy then "reroll"
-    else deOrPay (owed)
+    else if owed > 0 and pool > 0 then "pay"
+    else if not (deSettled (spec.Kind, r)) and pool >= 1 + levy then "reroll"
+    else "none"
+
+dePaidCanReroll (spec, newPool, levy, r) = r > 1 and r < 6 and not (deSettled (spec.Kind, r)) and newPool >= 1 + levy
+
+'A levy or casting cost is paid even when the roll is kept' = test
+{
+    holds = deAction (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 5, 1, 1, 3) == "pay"
+        and deNextPool ("pay", 5, 1, 1) == 4
+        and dePaidCanReroll (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 4, 1, 3)
+        and deAction (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 5, 0, 0, 3) == "reroll"
+        and deAction (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 0, 1, 1, 3) == "none"
+        and not (dePaidCanReroll (deSpec ("root.Magic.Pool", "Magic", "Cast a spell", "spell", ""), 3, 0, 5))
+        and dePaidCanReroll (deSpec ("root.Magic.Pool", "Magic", "Cast a spell", "dabbler spell", ""), 3, 0, 2)
+}
 
 deNextPool (action, pool, owed, levy) =
     switch action
@@ -72,7 +83,7 @@ deNextPush (action, spec, pool, owed, levy, penalty, r) =
         case "reroll" then ([1d6], ((baseline, throws)->deResult (spec, pool - owed - 1 - levy, 0, levy, penalty, first (first (throws).rolls), true)))
         case "boon" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deSettledResult (spec, pool + 2 - owed, "Boon of 2 taken", r)))
         case "levy" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deLevyResult (spec, max (0, pool - 2 - owed), levy, penalty)))
-        case "pay" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deSettledResult (spec, max (0, pool - owed), "Paid " + toString (owed), r)))
+        case "pay" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->dePaidResult (spec, max (0, pool - owed), owed, levy, penalty, r)))
         else 0
 
 deSettledResult (spec, newPool, note, r) =
@@ -80,6 +91,16 @@ deSettledResult (spec, newPool, note, r) =
     Text = note + ": " + spec.Name + " pool " + toString (max (0, newPool))
     Value = r
     Outcome = deOutcome (spec.Kind, r)
+}
+
+dePaidResult (spec, newPool, owed, levy, penalty, r) =
+{
+    Text = "Paid " + toString (owed) + ": " + spec.Name + " pool " + toString (newPool) + (if dePaidCanReroll (spec, newPool, levy, r) then ". You may reroll for " + toString (1 + levy) else "")
+    Value = r
+    Outcome = deOutcome (spec.Kind, r)
+    Push = if dePaidCanReroll (spec, newPool, levy, r) then ([1d6], ((baseline, throws)->deResult (spec, newPool - 1 - levy, 0, levy, penalty, first (first (throws).rolls), true))) else 0
+    PushLabel = "Reroll for " + toString (1 + levy)
+    PushSets = if dePaidCanReroll (spec, newPool, levy, r) then deSets (spec, newPool - 1 - levy) else []
 }
 
 deLevyResult (spec, newPool, levy, penalty) =
@@ -409,8 +430,9 @@ deCantrapRoll (rating, pool, injuries) =
     if rating < 1 then deRoll (deSpec ("", "Magic", "Cantrap", "single", deDownNote (injuries)), 1, deHurt (injuries), 0)
     else deRoll (deSpec ("root.Magic.Pool", "Magic", "Cantrap", "cantrap", deDownNote (injuries)), pool, deHurt (injuries), 1)
 
-deResistRoll (key, pool, immune, injuries) =
+deResistRoll (key, rating, pool, immune, injuries) =
     if immune then deNoRoll ("Immune to " + key + ": no roll needed")
+    else if rating < 1 then deNoRoll ("No " + key + " rating: you give in to the temptation")
     else deRoll (deSpec ("root.Resistances." + key + ".Pool", "Resist " + key, "Resist " + key, "resist", deDownNote (injuries)), pool, deHurt (injuries), 0)
 
 combatOutcome (attack, defence) =
@@ -568,7 +590,7 @@ characterTable = ruleset
             Rating = integer { default = 0  minvalue = 0 }
             Pool = integer { default = Rating  minvalue = 0  editable = live }
             Immune = bool { description = "Immune to this temptation: never roll for it." default = false }
-            Resist = integer { value = Pool  valuedice = deResistRoll (Key, Pool, Immune, characterTable.Health.Injuries.realvalue)  editable = none }
+            Resist = integer { value = Pool  valuedice = deResistRoll (Key, Rating, Pool, Immune, characterTable.Health.Injuries.realvalue)  editable = none }
         }
     }
 

@@ -21,7 +21,7 @@ Name the ability, then roll **one die**:
 | 6 | Illustrious Success: a boon of 2 to the pool |
 
 - The first roll is free. **Reroll** by spending 1 from that ability's pool, as often as the pool allows. The roll window offers it ("Reroll for 1"), and on a 1 first offers "Take the levy of 2", then a reroll for 1 more; on a 6 it offers "Take the boon of 2".
-- **Levies** are points taken from the pool. The roll asks for a levy (1 when the ability only partly fits the task or the opponent's style trumps yours, 2 for an interrupted spell). A hurt character pays a levy of 2 on every action automatically. A levy is paid again on each reroll.
+- **Levies** are points taken from the pool. The roll asks for a levy (1 when the ability only partly fits the task or the opponent's style trumps yours, 2 for an interrupted spell). A hurt character pays a levy of 2 on every action automatically. A levy is paid again on each reroll. When a roll owes a levy or a casting cost, the window first offers "Pay", which takes it from the pool, and then the reroll.
 - **Penalties** come off the die. The roll asks for one (1 when no ability fits, 2 for something esoteric). An empty pool, or no rating, gives a penalty of 1 automatically, 2 if a levy also applies.
 - **Boons** add to a pool, even above the rating, until the next refresh. The GM hands them out.
 - Pools never go below 0.
@@ -61,7 +61,7 @@ Everyone acts in order of the pool in the ability they mean to use (Attack, Defe
 
 ## Resistances
 
-Six temptations: Arrogance, Avarice, Indolence, Gourmandism, Pettifoggery and Rakishness. When one comes up, roll its Resistance; with no rating the character simply gives in. One may be marked immune.
+Six temptations: Arrogance, Avarice, Indolence, Gourmandism, Pettifoggery and Rakishness. When one comes up, roll its Resistance; with no rating the character simply gives in (the sheet then rolls nothing). One may be marked immune.
 
 ## Taglines and improvement
 
