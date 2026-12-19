@@ -1,0 +1,719 @@
+#include "/systems/common.frules"
+#include "/systems/fitd/core.frules"
+
+gbmEffects = ["Zero", "Limited", "Standard", "Great", "Extreme"]
+
+gbmEffectStep (effect) = switch effect
+    case "Zero" then 0
+    case "Limited" then 1
+    case "Great" then 3
+    case "Extreme" then 4
+    else 2
+
+gbmEffectName (step) = item (max (0, min (4, step)), gbmEffects)
+
+gbmLesserHarm (char) = char.Harm.'Level 1 A' != "" or char.Harm.'Level 1 B' != ""
+
+gbmHarmPenalty (char) = if char.Harm.'Level 2 A' != "" or char.Harm.'Level 2 B' != "" then 1 else 0
+
+gbmEffectOf (char) = gbmEffectName (gbmEffectStep (char.Scene.Effect) - (if gbmLesserHarm (char) then 1 else 0))
+
+gbmRating (dots, stars, transcended) = if transcended then dots + stars else dots
+
+gbmMeaning (outcome, position) =
+    switch outcome
+        case "Critical" then "critical, you do it with increased effect"
+        case "Full success" then "you do it"
+        case "Partial success" then (if position == "Desperate" then "you do it, but suffer severe harm, a serious complication or reduced effect" else "you do it, but there is a consequence: harm, a complication, reduced effect or a desperate position")
+        else (if position == "Desperate" then "the worst outcome: severe harm, a serious complication or a lost opportunity" else "things go badly: harm, a complication, a desperate position or a lost opportunity")
+
+gbmNotes (attrName, position, transcended, needHelp) =
+    (if position == "Desperate" then ". Mark 1 " + attrName + " xp" else "") + (if transcended then ". Mark 1 transcendence" else "") + (if needHelp then ". Level 3 harm: you need help to act" else "")
+
+gbmResult (attrName, pool, faces, position, effect, transcended, needHelp) =
+{
+    Text = toString (bladesBest (pool, faces)) + ": " + gbmMeaning (bladesOutcome (pool, faces), position) + " (" + position + ", " + toLower (effect) + " effect)" + gbmNotes (attrName, position, transcended, needHelp)
+    Value = bladesBest (pool, faces)
+    Outcome = bladesOutcome (pool, faces)
+}
+
+gbmRoll (attrName, pool, position, effect, transcended, needHelp) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  color = if transcended then "blue" else if position == "Desperate" then "red" else if position == "Controlled" then "green" else ""  label = if transcended then "Transcendent" else "" }],
+    ((baseline, throws)->gbmResult (attrName, pool, first (throws).rolls, position, effect, transcended, needHelp)))
+
+gbmActionRoll (char, attrName, rating) =
+    ask ("Bonus dice", 0, (b)->gbmRoll (attrName, rating + b - gbmHarmPenalty (char), char.Scene.Position, gbmEffectOf (char), char.Transcendence.Transcended, char.Harm.'Level 3' != ""))
+
+gbmAction (attrName, what, attackKind) = custom
+{
+    Dots = integer { description = "Action dots, 0 to 2: " + what + "."  default = 0  minvalue = 0  maxvalue = 2 }
+    Stars = integer { description = "Transcendent dots, 0 to 2. They add to the rating only while you are transcended."  default = 0  minvalue = 0  maxvalue = 2 }
+    Dice = integer { description = "Asks for bonus dice (an assist, pushing yourself, a poisoned promise, a link), then rolls a d6 per dot and reads the highest. With no dice, roll two and take the lower."  value = gbmRating (Dots, Stars, characterTable.Transcendence.Transcended)  valuedice = gbmActionRoll (characterTable, attrName, gbmRating (Dots, Stars, characterTable.Transcendence.Transcended))  render = toString (gbmRating (Dots, Stars, characterTable.Transcendence.Transcended)) + "d"  editable = none  action = attackKind  range = 30 }
+}
+
+gbmLowest (char) = min (char.Sun.'Sun Resistance', min (char.Moon.'Moon Resistance', char.Stars.'Stars Resistance'))
+
+gbmLowestName (char) =
+    if char.Sun.'Sun Resistance' == gbmLowest (char) then "Sun"
+    else if char.Moon.'Moon Resistance' == gbmLowest (char) then "Moon"
+    else "Stars"
+
+gbmEclipseResult (attrName, pool, faces) =
+{
+    Text = toString (bladesBest (pool, faces)) + " on " + attrName + ": " + (
+        if bladesSixes (pool, faces) > 1 then "critical, you hold on to hope, erase 1 spent transcendence segment and recover 5 stress"
+        else if bladesBest (pool, faces) == 6 then "you hold on to hope and stay in the struggle; roll again the next time you take stress"
+        else if bladesBest (pool, faces) > 3 then "another protagonist can push themselves or spend a link to keep you from eclipse; if nobody does, you are in eclipse"
+        else "you are in eclipse")
+    Value = bladesBest (pool, faces)
+    Outcome = switch bladesOutcome (pool, faces)
+        case "Critical" then "Critical success"
+        case "Full success" then "Success"
+        case "Partial success" then "Partial success"
+        else "Failure"
+}
+
+gbmEclipseRoll (attrName, pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  color = "purple"  label = "Eclipse" }], ((baseline, throws)->gbmEclipseResult (attrName, pool, first (throws).rolls)))
+
+gbmObligationResult (attrName, pool, faces) =
+{
+    Text = toString (bladesBest (pool, faces)) + " on " + attrName + ": " + (if bladesSixes (pool, faces) > 1 then "critical, take no stress and gain an extra downtime action" else "take " + pluralOf (6 - bladesBest (pool, faces), "stress", "stress"))
+    Value = bladesBest (pool, faces)
+    Outcome = if bladesSixes (pool, faces) > 1 then "Critical" else ""
+}
+
+gbmObligationRoll (attrName, pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = "Obligation" }], ((baseline, throws)->gbmObligationResult (attrName, pool, first (throws).rolls)))
+
+gbmAddStress (char, n) =
+    if char.Stress.Stress.realvalue >= 9 then refused ("Stress is full: roll for eclipse instead")
+    else changes { (root.Stress.Stress.realvalue) = min (9, char.Stress.Stress.realvalue + n) }
+
+gbmMissionOver (char) =
+    if char.Stress.Stress.realvalue == 0 and char.Transcendence.Spent.realvalue == 0 and not (char.Transcendence.Transcended) then changes {}
+    else changes
+    {
+        (root.Stress.Stress.realvalue) = 0
+        (root.Transcendence.Spent.realvalue) = 0
+        (root.Transcendence.Transcended) = false
+    }
+
+gbmTranscend (char) =
+    if char.Transcendence.Transcended then refused ("Already transcended")
+    else if char.Transcendence.Spent.realvalue >= 4 then refused ("The transcendence track is spent until the mission ends")
+    else changes { (root.Transcendence.Transcended) = true }
+
+gbmTranscendentAction (char) =
+    if not (char.Transcendence.Transcended) then changes {}
+    else changes
+    {
+        (root.Transcendence.Spent.realvalue) = min (4, char.Transcendence.Spent.realvalue + 1)
+        (root.Transcendence.Transcended) = char.Transcendence.Spent.realvalue + 1 < 4
+    }
+
+gbmEscape (char) = if char.Stress.'In Eclipse' then changes { (root.Stress.'In Eclipse') = false } else changes {}
+
+gbmHarmFrom (char, level) =
+    if level < 1 then 0
+    else if level == 1 and (char.Harm.'Level 1 A' == "" or char.Harm.'Level 1 B' == "") then 1
+    else if level <= 2 and (char.Harm.'Level 2 A' == "" or char.Harm.'Level 2 B' == "") then 2
+    else if level <= 3 and char.Harm.'Level 3' == "" then 3
+    else 4
+
+gbmHarmTaken (char, amount) = gbmHarmFrom (char, min (amount, 4))
+
+gbmHarmName (level) = switch level
+    case 1 then "Shaken"
+    case 2 then "Hurt"
+    case 3 then "Broken"
+    else "Fatal harm"
+
+gbmHarmInA (char, amount, level, current) = if gbmHarmTaken (char, amount) == level and current == "" then gbmHarmName (level) else current
+
+gbmHarmInB (char, amount, level, other, current) = if gbmHarmTaken (char, amount) == level and other != "" then gbmHarmName (level) else current
+
+gbmHarmInThree (char, amount, current) = if gbmHarmTaken (char, amount) == 3 then gbmHarmName (3) else current
+
+gbmTakeHarm (char, amount) =
+    if char.Harm.'Level 4' then refused ("She has already suffered fatal harm")
+    else if amount < 1 then refused ("No harm to take")
+    else changes
+    {
+        (root.Harm.'Level 1 A') = gbmHarmInA (char, amount, 1, char.Harm.'Level 1 A')
+        (root.Harm.'Level 1 B') = gbmHarmInB (char, amount, 1, char.Harm.'Level 1 A', char.Harm.'Level 1 B')
+        (root.Harm.'Level 2 A') = gbmHarmInA (char, amount, 2, char.Harm.'Level 2 A')
+        (root.Harm.'Level 2 B') = gbmHarmInB (char, amount, 2, char.Harm.'Level 2 A', char.Harm.'Level 2 B')
+        (root.Harm.'Level 3') = gbmHarmInThree (char, amount, char.Harm.'Level 3')
+        (root.Harm.'Level 4') = gbmHarmTaken (char, amount) == 4
+    }
+
+gbmRecovered (char) =
+    if char.Harm.'Level 3' == "" and char.Harm.'Level 2 A' == "" and char.Harm.'Level 2 B' == "" and char.Harm.'Level 1 A' == "" and char.Harm.'Level 1 B' == "" then changes {}
+    else changes
+    {
+        (root.Harm.'Level 3') = ""
+        (root.Harm.'Level 2 A') = char.Harm.'Level 3'
+        (root.Harm.'Level 2 B') = ""
+        (root.Harm.'Level 1 A') = char.Harm.'Level 2 A'
+        (root.Harm.'Level 1 B') = char.Harm.'Level 2 B'
+        (root.Harm.Recovery.realvalue) = 0
+    }
+
+gbmResetArmour (char) =
+    if not (char.Harm.Armour) and not (char.Harm.Special) then changes {}
+    else changes
+    {
+        (root.Harm.Armour) = false
+        (root.Harm.Special) = false
+    }
+
+gbmIsCritical (outcome) = contains (toLower (outcome), "crit")
+
+gbmDamage (char, outcome) = if outcome == "Miss" then 0 else gbmEffectStep (gbmEffectOf (char)) + (if gbmIsCritical (outcome) then 1 else 0)
+
+gbmThreatOutcome (level, defence) =
+    if defence == "" then { Outcome = "Hit"  Text = "Not resisted: level " + toString (level) + " harm"  Degree = level }
+    else if level <= 1 then { Outcome = "Miss"  Text = "Resisted: no harm. Take the stress the resistance roll asks"  Degree = 0 }
+    else { Outcome = "Hit"  Text = "Resisted: the harm drops to level " + toString (level - 1) + ". Take the stress the resistance roll asks"  Degree = level - 1 }
+
+gbmAttackOutcome (attackOutcome) = switch attackOutcome
+    case "Critical" then { Outcome = "Critical hit"  Text = "Critical: it works with increased effect"  Degree = 1 }
+    case "Full success" then { Outcome = "Hit"  Text = "Full success: it works"  Degree = 0 }
+    case "Partial success" then { Outcome = "Hit"  Text = "Partial success: it works, with a consequence"  Degree = 0 }
+    else { Outcome = "Miss"  Text = "Bad outcome: no progress, and things go badly"  Degree = 0 }
+
+combatOutcome (attack, defence) =
+    if contains (attack.Text, "Threat") then gbmThreatOutcome (numberIn (attack.Text), defence)
+    else gbmAttackOutcome (attack.Outcome)
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stress, Transcendence, Harm, Sun, Moon, Stars]
+        kind = Protagonist.Playbook
+        automaticDamage = gbmDamage (characterTable, outcome)
+        takeDamage = gbmTakeHarm (characterTable, amount)
+    }
+
+    Protagonist = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Playbook = string { description = "Who you are in the story: Enigma, Stranger, Time Traveller, Harmony, Guardian, Outsider or Unlikely Hero."  keys = ["Enigma", "Stranger", "Time Traveller", "Harmony", "Guardian", "Outsider", "Unlikely Hero", "Custom"]  default = "Enigma" }
+        'True Name' = string { description = "The name of your transcendent self."  default = "" }
+        Role = string { description = "One or two roles from the series sheet, such as royal heir or loyal knight."  default = "" }
+        Pronouns = string { default = "" }
+        Background = string { description = "Where you come from and what your mundane life is like."  default = "" }
+        Obligation = string { description = "The mundane duty that pulls at you between missions: school, a job, family."  default = "" }
+        'Promise 1' = string { description = "A promise you made, of the kind your playbook names. Promises tie you to others and stir trouble."  default = "" }
+        'Promise 2' = string { description = "Your second promise."  default = "" }
+        Look = string { description = "How you look in your mundane life and when you transcend."  default = ""  multiline = true }
+    }
+
+    Scene = table
+    {
+        description = "Set these before an action roll. Level 1 harm lowers the effect by one step on its own."
+        tableLayout = layout { columns = 2  size = wide }
+        Position = selector
+        {
+            description = "How dangerous the action is: controlled, risky or desperate. A desperate roll marks 1 xp in its attribute."
+            options = ["Controlled", "Risky", "Desperate"]
+            labels = ["Controlled", "Risky", "Desperate"]
+            colors = ["green", "white", "red"]
+            default = "Risky"
+            editable = live
+            save = nosave
+        }
+        Effect = selector
+        {
+            description = "How much the action can achieve if it works: zero, limited, standard, great or extreme."
+            options = ["Zero", "Limited", "Standard", "Great", "Extreme"]
+            labels = ["Zero", "Limited", "Standard", "Great", "Extreme"]
+            colors = ["red", "red", "white", "green", "green"]
+            default = "Standard"
+            editable = live
+            save = nosave
+        }
+    }
+
+    Sun = table
+    {
+        description = "Sun: courage and heart. Resist consequences from violence and fear."
+        tableLayout = layout { columns = 1 }
+        'Sun Resistance' = integer { description = "Dice for resisting with Sun, one for each Sun action with a dot. Take 6 stress minus the highest die; a critical clears 1 stress."  value = dotted (Defy.Dots) + dotted (Empathize.Dots) + dotted (Express.Dots)  valuedice = resistanceRoll (dotted (Defy.Dots) + dotted (Empathize.Dots) + dotted (Express.Dots))  editable = none  defend = true }
+        XP = slots { description = "Sun xp. Mark it for each desperate roll with a Sun action, and at the end of a session."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Defy = gbmAction ("Sun", "muster your courage and face opposition head on, up to your mightiest attack", "ranged")
+        Empathize = gbmAction ("Sun", "understand a person intuitively and feel what they feel", "")
+        Express = gbmAction ("Sun", "use words with an agenda: teach, persuade, win over a rival", "")
+    }
+
+    Moon = table
+    {
+        description = "Moon: the inner world. Resist consequences from despair and heartbreak."
+        tableLayout = layout { columns = 1 }
+        'Moon Resistance' = integer { description = "Dice for resisting with Moon, one for each Moon action with a dot. Take 6 stress minus the highest die; a critical clears 1 stress."  value = dotted (Confess.Dots) + dotted (Forgive.Dots) + dotted (Perceive.Dots)  valuedice = resistanceRoll (dotted (Confess.Dots) + dotted (Forgive.Dots) + dotted (Perceive.Dots))  editable = none  defend = true }
+        XP = slots { description = "Moon xp. Mark it for each desperate roll with a Moon action, and at the end of a session."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Confess = gbmAction ("Moon", "show another your inner world of thoughts and feelings", "")
+        Forgive = gbmAction ("Moon", "show you care for someone despite what they did, even a monster", "")
+        Perceive = gbmAction ("Moon", "see the world as it is, without judgement", "")
+    }
+
+    Stars = table
+    {
+        description = "Stars: wit and grace. Resist consequences from panic and social pressure."
+        tableLayout = layout { columns = 1 }
+        'Stars Resistance' = integer { description = "Dice for resisting with Stars, one for each Stars action with a dot. Take 6 stress minus the highest die; a critical clears 1 stress."  value = dotted (Analyze.Dots) + dotted (Conceal.Dots) + dotted (Flow.Dots)  valuedice = resistanceRoll (dotted (Analyze.Dots) + dotted (Conceal.Dots) + dotted (Flow.Dots))  editable = none  defend = true }
+        XP = slots { description = "Stars xp. Mark it for each desperate roll with a Stars action, and at the end of a session."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Analyze = gbmAction ("Stars", "search beneath the surface and discover secrets", "")
+        Conceal = gbmAction ("Stars", "hide your intentions, your feelings or yourself", "")
+        Flow = gbmAction ("Stars", "move with grace and adapt to your circumstances", "")
+    }
+
+    Stress = table
+    {
+        description = "Stress pays for pushing, assists and resistance. At the limit of 9 you roll for eclipse with your lowest attribute."
+        tableLayout = layout { columns = 1 }
+        Stress = slots { description = "Nine boxes. When they are full, roll for eclipse; while full, more stress means another eclipse roll."  number = 9  editable = live  indicator = "#8e5cc4" }
+        'In Eclipse' = bool { description = "You have fallen into eclipse: you act as your playbook's eclipse says until someone does what your escape asks."  default = false  editable = live  indicator = "#555555"  indicatorLabel = "Eclipse" }
+        'Eclipse Roll' = integer { description = "Roll your lowest attribute when stress reaches its limit. 1-3: eclipse. 4/5: an ally can push or spend a link to hold you. 6: you hold on. A critical erases a transcendence segment and recovers 5 stress."  value = gbmLowest (characterTable)  valuedice = gbmEclipseRoll (gbmLowestName (characterTable), gbmLowest (characterTable))  editable = none }
+        'Obligation Roll' = integer { description = "Roll your lowest attribute when your obligation calls, and take 6 stress minus the highest die. A critical gives an extra downtime action."  value = gbmLowest (characterTable)  valuedice = gbmObligationRoll (gbmLowestName (characterTable), gbmLowest (characterTable))  editable = none }
+        'Push yourself' = button { description = "Take 2 stress for +1d or increased effect."  editable = live  onClick = gbmAddStress (characterTable, 2) }
+        Assist = button { description = "Take 1 stress to give a teammate +1d. Lead a group action: 1 stress for each 1-3 the group rolls."  editable = live  onClick = gbmAddStress (characterTable, 1) }
+        'Escape eclipse' = button { description = "Someone did what your playbook's escape asks: you are out of eclipse."  editable = live  onClick = gbmEscape (characterTable) }
+        'Mission over' = button { description = "The mission is done: clear all stress and the transcendence track."  editable = live  onClick = gbmMissionOver (characterTable) }
+    }
+
+    Transcendence = table
+    {
+        description = "Four segments. Each action roll made while transcended spends one; when the last is spent, the transformation ends."
+        tableLayout = layout { columns = 1 }
+        Transcended = bool { description = "You have transformed: transcendent dots add to your actions, and your special armour and transcendent abilities wake."  default = false  editable = live  indicator = "#3a7bd5" }
+        Spent = slots { description = "Segments spent this mission."  number = 4  editable = live }
+        Transcend = button { description = "Meet your series' condition and transform."  editable = live  onClick = gbmTranscend (characterTable) }
+        'Transcendent action' = button { description = "Mark a segment for an action roll made while transcended. The last one ends the transformation."  editable = live  onClick = gbmTranscendentAction (characterTable) }
+    }
+
+    Harm = table
+    {
+        description = "Level 1 harm lowers your effect, level 2 costs -1d, level 3 means you need help to act, level 4 is fatal."
+        tableLayout = layout { columns = 1 }
+        'Level 3' = string { default = ""  description = "Need help: you can't act on your own."  editable = live  indicator = "#d64545"  indicatorLabel = "Harm 3: need help" }
+        'Level 2 A' = string { default = ""  description = "-1d to action rolls; the sheet takes it off for you."  editable = live  indicator = "#e8913a"  indicatorLabel = "Harm 2: -1d" }
+        'Level 2 B' = string { default = ""  editable = live }
+        'Level 1 A' = string { default = ""  description = "Less effect: your action rolls drop one effect step."  editable = live  indicator = "#d4b106"  indicatorLabel = "Harm 1: less effect" }
+        'Level 1 B' = string { default = ""  editable = live }
+        'Level 4' = bool { description = "Fatal harm."  default = false  editable = live  indicator = "#555555"  indicatorLabel = "Fatal harm" }
+        Recovery = clock { description = "Fill it in downtime when a friend helps you recover. Full, every harm drops one level."  segments = 4  editable = live }
+        Armour = bool { description = "Used to reduce or avoid a consequence."  default = false  editable = live }
+        Special = bool { description = "Special armour from your playbook, used as it says."  default = false  editable = live }
+        Recovered = button { description = "The recovery clock is full: every harm moves one level down, level 1 harm goes away and the clock starts again."  editable = live  onClick = gbmRecovered (characterTable) }
+        'Reset armour' = button { description = "Armour and special armour are ready again."  editable = live  onClick = gbmResetArmour (characterTable) }
+    }
+
+    'Special Abilities' = list
+    {
+        description = "Your playbook's abilities: the first one, and more as you advance."
+        tableLayout = layout { size = wide }
+        source = secondary.Abilities
+        singular = "Ability"
+        editable = character
+    }
+
+    'Transcendent Abilities' = list
+    {
+        description = "Abilities that work only while you are transcended."
+        tableLayout = layout { size = wide }
+        source = secondary.'Transcendent Abilities'
+        singular = "Transcendent ability"
+        editable = character
+    }
+
+    Eclipse = table
+    {
+        tableLayout = layout { columns = 1 }
+        'When you eclipse' = string { description = "What your playbook makes of you in eclipse."  default = ""  multiline = true }
+        'You escape eclipse' = string { description = "What someone must do to bring you back."  default = ""  multiline = true }
+    }
+
+    Links = list
+    {
+        description = "Links with other protagonists. Spend one: you or the linked protagonist recover 2 stress, they ignore 1 harm tag, they get +1d, or you stop their eclipse on a 4/5."
+        singular = "Link"
+        editable = live
+        valueType = custom
+        {
+            Who = string { default = "" }
+            Links = integer { default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        }
+    }
+
+    XP = table
+    {
+        tableLayout = layout { columns = 1 }
+        'Playbook XP' = slots { description = "Playbook xp. When full, take a new special ability or a transcendent dot."  number = 8  editable = live  allowedchange = increaseAndClear }
+        'XP Triggers' = string { description = "Your playbook's own xp trigger, beside expressing your beliefs, struggling with promises or obligation, and embodying your eclipse."  default = ""  multiline = true }
+    }
+
+    'Gather Info' = table
+    {
+        tableLayout = layout { columns = 1 }
+        Questions = string { description = "Your playbook's questions. 1-3: one question. 4/5: one and a follow-up. 6: two and a follow-up."  default = ""  multiline = true }
+        Fortune = integer { description = "Dice for a fortune roll, when chance or an outside force decides."  default = 1  minvalue = 0  maxvalue = 6  valuedice = fortuneRoll (Fortune) }
+    }
+
+    Clocks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Clock"
+        editable = live
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Size = integer { default = 4  minvalue = 1  maxvalue = 12 }
+            Progress = clock { segments = Size  editable = live }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1  size = wide }
+        Notes = string { label = "Notes"  default = ""  multiline = true }
+    }
+}
+
+'A fresh protagonist rolls two dice and takes the lower everywhere' = test
+{
+    holds = characterTable.Sun.'Sun Resistance' == 0 and characterTable.Sun.Defy.Dice == 0 and characterTable.Stress.'Eclipse Roll' == 0 and gbmLowestName (characterTable) == "Sun" and gbmEffectOf (characterTable) == "Standard"
+}
+
+'Resistance counts actions with a dot' = test
+{
+    given = { Moon = { Confess = { Dots = 2 }  Perceive = { Dots = 1 } }  Sun = { Defy = { Dots = 1 }  Empathize = { Dots = 1 }  Express = { Dots = 2 } }  Stars = { Flow = { Dots = 1 } } }
+    holds = characterTable.Moon.'Moon Resistance' == 2 and characterTable.Sun.'Sun Resistance' == 3 and gbmLowest (characterTable) == 1 and gbmLowestName (characterTable) == "Stars" and characterTable.Stress.'Obligation Roll' == 1
+}
+
+'Transcendent dots count only while transcended' = test
+{
+    given = { Sun = { Defy = { Dots = 1  Stars = 2 } } }
+    holds = characterTable.Sun.Defy.Dice == 1 and (after (gbmTranscend (characterTable))).Sun.Defy.Dice == 3
+}
+
+'Level 1 harm lowers the effect and level 2 harm costs a die' = test
+{
+    given = { Harm = { 'Level 1 A' = "Bruised"  'Level 2 B' = "Sprained wrist" } }
+    holds = gbmEffectOf (characterTable) == "Limited" and gbmHarmPenalty (characterTable) == 1 and gbmEffectName (-1) == "Zero" and gbmEffectName (6) == "Extreme"
+}
+
+'Harm fills the lowest free box of its level or the next one up' = test
+{
+    given = { Harm = { 'Level 1 A' = "Bruised"  'Level 1 B' = "Scraped" } }
+    holds = (after (gbmTakeHarm (characterTable, 1))).Harm.'Level 2 A' == "Hurt" and (after (gbmTakeHarm (characterTable, 3))).Harm.'Level 3' == "Broken" and (after (gbmTakeHarm (characterTable, 5))).Harm.'Level 4'
+}
+
+'Level 3 harm on a full level 3 box is fatal' = test
+{
+    given = { Harm = { 'Level 3' = "Shattered heart" } }
+    holds = gbmHarmTaken (characterTable, 3) == 4 and (after (gbmTakeHarm (characterTable, 3))).Harm.'Level 3' == "Shattered heart" and (after (gbmTakeHarm (characterTable, 3))).Harm.'Level 4'
+}
+
+'Fatal harm refuses more harm' = test
+{
+    given = { Harm = { 'Level 4' = true } }
+    holds = count (filter ((c)->has (c.Refused), gbmTakeHarm (characterTable, 2))) == 1 and count (filter ((c)->has (c.Refused), gbmTakeHarm (characterTable, 0))) == 1
+}
+
+'Recovery moves harm down a level' = test
+{
+    given = { Harm = { 'Level 3' = "Broken"  'Level 2 A' = "Hurt"  'Level 1 A' = "Shaken"  Recovery = { realvalue = 4 } } }
+    holds = (after (gbmRecovered (characterTable))).Harm.'Level 3' == "" and (after (gbmRecovered (characterTable))).Harm.'Level 2 A' == "Broken" and (after (gbmRecovered (characterTable))).Harm.'Level 1 A' == "Hurt" and (after (gbmRecovered (characterTable))).Harm.Recovery.realvalue == 0
+}
+
+'Pushing and assisting take stress up to the limit' = test
+{
+    given = { Stress = { Stress = { realvalue = 8 } } }
+    holds = (after (gbmAddStress (characterTable, 2))).Stress.Stress.realvalue == 9 and (after (gbmAddStress (characterTable, 1))).Stress.Stress.realvalue == 9
+}
+
+'Full stress refuses more and asks for an eclipse roll' = test
+{
+    given = { Stress = { Stress = { realvalue = 9 } } }
+    holds = count (filter ((c)->has (c.Refused), gbmAddStress (characterTable, 2))) == 1
+}
+
+'Transcendent actions spend the track and the last one ends it' = test
+{
+    given = { Transcendence = { Transcended = true  Spent = { realvalue = 3 } } }
+    holds = (after (gbmTranscendentAction (characterTable))).Transcendence.Spent.realvalue == 4 and not ((after (gbmTranscendentAction (characterTable))).Transcendence.Transcended) and count (filter ((c)->has (c.Refused), gbmTranscend (characterTable))) == 1
+}
+
+'A transcendent action before the last keeps you transcended' = test
+{
+    given = { Transcendence = { Transcended = true  Spent = { realvalue = 1 } } }
+    holds = (after (gbmTranscendentAction (characterTable))).Transcendence.Spent.realvalue == 2 and (after (gbmTranscendentAction (characterTable))).Transcendence.Transcended
+}
+
+'A spent track refuses and without a transformation there is nothing to spend' = test
+{
+    given = { Transcendence = { Spent = { realvalue = 4 } } }
+    holds = count (filter ((c)->has (c.Refused), gbmTranscend (characterTable))) == 1 and count (gbmTranscendentAction (characterTable)) == 0
+}
+
+'The end of a mission clears stress and transcendence' = test
+{
+    given = { Stress = { Stress = { realvalue = 6 } }  Transcendence = { Transcended = true  Spent = { realvalue = 2 } } }
+    holds = (after (gbmMissionOver (characterTable))).Stress.Stress.realvalue == 0 and (after (gbmMissionOver (characterTable))).Transcendence.Spent.realvalue == 0 and not ((after (gbmMissionOver (characterTable))).Transcendence.Transcended)
+}
+
+'Escaping eclipse unticks it' = test
+{
+    given = { Stress = { 'In Eclipse' = true } }
+    holds = not ((after (gbmEscape (characterTable))).Stress.'In Eclipse') and count (gbmEscape (characterTable)) == 1
+}
+
+'Armour comes back' = test
+{
+    given = { Harm = { Armour = true  Special = true } }
+    holds = not ((after (gbmResetArmour (characterTable))).Harm.Armour) and not ((after (gbmResetArmour (characterTable))).Harm.Special)
+}
+
+'Damage on a hit is the effect in segments' = test
+{
+    holds = gbmDamage (characterTable, "Hit") == 2 and gbmDamage (characterTable, "Critical hit") == 3 and gbmDamage (characterTable, "Miss") == 0
+}
+
+'Threats are judged by resistance' = test
+{
+    holds = (combatOutcome ({ Text = "Threat: level 2 harm"  Outcome = "Hit" }, "")).Degree == 2 and (combatOutcome ({ Text = "Threat: level 3 harm"  Outcome = "Hit" }, { Outcome = "" })).Degree == 2 and (combatOutcome ({ Text = "Threat: level 1 harm"  Outcome = "Hit" }, { Outcome = "Critical" })).Outcome == "Miss" and (combatOutcome ({ Text = "6: you do it"  Outcome = "Full success" }, "")).Outcome == "Hit" and (combatOutcome ({ Text = "2: things go badly"  Outcome = "Bad outcome" }, "")).Outcome == "Miss"
+}
+
+gbmThreatRoll (level) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Threat: level " + toString (level) + " harm. Resist it with Sun, Moon or Stars"  Value = level  Outcome = "Hit" }))
+
+gbmDefeated (progress, size) = if progress >= size then "Defeated" else ""
+
+gbmDefeat (foe, amount) =
+    if foe.Adversary.Defeat.realvalue >= foe.Adversary.'Clock size' then refused ("Already defeated or redeemed")
+    else if amount < 1 then refused ("No progress to mark")
+    else changes { (root.Adversary.Defeat.realvalue) = min (foe.Adversary.'Clock size', foe.Adversary.Defeat.realvalue + amount) }
+
+gbmAdversary = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Adversary]
+        kind = Adversary.Kind
+        automaticDamage = degree
+        takeDamage = gbmDefeat (gbmAdversary, amount)
+        filters = [filter { name = "Tier" prefix = "Tier" filter = Adversary.Tier }, filter { name = "Kind" prefix = "" filter = Adversary.Kind }]
+        sortedBy = sort { prefix = "Tier" sort = Adversary.Tier }
+    }
+
+    Adversary = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "A monster, a harbinger of the adversary, a mundane antagonist, a Leviathan or a dream suspect."  default = "Monster" }
+        Tier = integer { description = "Tier I to IV. Higher tiers need more effect, or a transcended protagonist, to be touched at all."  default = 1  minvalue = 1  maxvalue = 4 }
+        'Harm level' = integer { description = "The harm it deals when a consequence lands: 1 lesser, 2 moderate, 3 severe, 4 fatal."  default = 2  minvalue = 1  maxvalue = 4 }
+        Ranged = bool { description = "It strikes from afar."  default = false }
+        Strike = integer { description = "It strikes: the protagonist resists with Sun, Moon or Stars to lower the harm by a level and takes stress for it."  value = 'Harm level'  valuedice = gbmThreatRoll ('Harm level')  render = "Level " + toString ('Harm level')  editable = none  action = if Ranged then "ranged" else "melee"  reach = 2  range = 30 }
+        'Clock size' = integer { description = "Segments in its clock: 4 for a simple foe, 6 or 8 for a strong one."  default = 4  minvalue = 1  maxvalue = 12 }
+        Defeat = clock { description = "Fill it to defeat, drive off or redeem it. Each hit marks the attacker's effect in segments."  segments = 'Clock size'  editable = live }
+        State = string { value = gbmDefeated (Defeat.realvalue, 'Clock size')  visible = none  indicator = "#555555" }
+    }
+
+    Heart = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        'Human heart' = string { description = "The emotion behind it that the protagonists can recognise, and its hope of redemption."  default = ""  multiline = true }
+        Agenda = string { description = "What it wants, and what it does when nobody stops it."  default = ""  multiline = true }
+        Powers = string { description = "What it can do."  default = ""  multiline = true }
+        Notes = string { label = "Notes"  default = ""  multiline = true }
+    }
+}
+
+'An adversary starts undefeated' = test
+{
+    sheet = "creatures"
+    holds = gbmAdversary.Adversary.State == "" and gbmAdversary.Adversary.Strike == 2
+}
+
+'Hits fill the adversary clock' = test
+{
+    sheet = "creatures"
+    given = { Adversary = { Defeat = { realvalue = 3 } } }
+    holds = (after (gbmDefeat (gbmAdversary, 2))).Adversary.Defeat.realvalue == 4 and (after (gbmDefeat (gbmAdversary, 2))).Adversary.State == "Defeated"
+}
+
+'A defeated adversary takes no more' = test
+{
+    sheet = "creatures"
+    given = { Adversary = { 'Clock size' = 6  Defeat = { realvalue = 6 } } }
+    holds = count (filter ((c)->has (c.Refused), gbmDefeat (gbmAdversary, 1))) == 1
+}
+
+gbmTier (marks) = min (3, 1 + marks / 6)
+
+gbmSeries = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/girlbymoonlight/series-entity.svg"
+        important = [Tracks]
+    }
+
+    Series = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Playset = string { description = "The series playset: what the protagonists face and how the series changes the rules."  keys = ["At the Brink of the Abyss", "Beneath a Rotting Sky", "On a Sea of Stars", "In a Maze of Dreams", "Custom"]  default = "At the Brink of the Abyss" }
+        'Series XP' = slots { description = "Series xp. When full, the series gains an advance."  number = 8  editable = live  allowedchange = increaseAndClear }
+        'Shared obligation' = string { description = "The mundane duty all protagonists share: school, a day job, the royal court."  default = "" }
+        'Ultimate destiny' = string { description = "What the protagonists strive for, and the calamity they would prevent."  default = ""  multiline = true }
+        'Transcendence feels like' = string { description = "What every transformation shares, and how each one differs."  default = ""  multiline = true }
+    }
+
+    Tracks = table
+    {
+        description = "Two tracks of three tiers, six segments each."
+        tableLayout = layout { columns = 2 }
+        Darkness = slots { label = "Adversary track"  description = "The Abyss, the Blight, the Leviathans or the Conspiracy: it advances in fallout and its tier sets the strength of what the protagonists face."  number = 18  editable = live }
+        'Adversary tier' = integer { value = gbmTier (Darkness.realvalue)  editable = none }
+        Investigation = slots { description = "What the protagonists have learned of the adversary (Readiness in On a Sea of Stars)."  number = 18  editable = live }
+        'Investigation tier' = integer { value = gbmTier (Investigation.realvalue)  editable = none }
+        'Engagement Roll' = integer { description = "Dice for the engagement roll that starts each mission: 1 die, more for a noble mission, a good plan or a friend's fate at stake."  default = 1  minvalue = 0  maxvalue = 6  valuedice = fortuneRoll ('Engagement Roll') }
+    }
+
+    Hideout = list
+    {
+        description = "Rooms and features of your hideout you have unlocked."
+        singular = "Room"
+        editable = character
+        valueType = string
+    }
+
+    'Series Abilities' = list
+    {
+        description = "The series abilities the protagonists share."
+        tableLayout = layout { size = wide }
+        source = secondary.Abilities
+        singular = "Series ability"
+        editable = character
+    }
+
+    Clocks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Clock"
+        editable = live
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Size = integer { default = 6  minvalue = 1  maxvalue = 12 }
+            Progress = clock { segments = Size  editable = live }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1  size = wide }
+        Notes = string { label = "Notes"  default = ""  multiline = true }
+    }
+}
+
+'Track tiers rise every six segments' = test
+{
+    sheet = "Series"
+    given = { Tracks = { Darkness = { realvalue = 7 }  Investigation = { realvalue = 18 } } }
+    holds = gbmSeries.Tracks.'Adversary tier' == 2 and gbmSeries.Tracks.'Investigation tier' == 3 and gbmTier (0) == 1 and gbmTier (5) == 1 and gbmTier (12) == 3
+}
+
+gbmAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        filters = [filter { name = "Playbook" prefix = "" filter = Stats.Playbook }]
+        sortedBy = sort { prefix = "" sort = Stats.Playbook }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Playbook = string { description = "The playbook or series the ability belongs to."  keys = ["Enigma", "Stranger", "Time Traveller", "Harmony", "Guardian", "Outsider", "Unlikely Hero", "At the Brink of the Abyss", "Beneath a Rotting Sky", "On a Sea of Stars", "In a Maze of Dreams", "Any"]  default = "Any" }
+        Armour = bool { description = "It uses your special armour."  default = false }
+    }
+}
+
+gbmTranscendentAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Playbook" prefix = "" filter = Stats.Playbook }]
+        sortedBy = sort { prefix = "" sort = Stats.Playbook }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Playbook = string { description = "The playbook or series the ability belongs to."  keys = ["Enigma", "Stranger", "Time Traveller", "Harmony", "Guardian", "Outsider", "Unlikely Hero", "At the Brink of the Abyss", "Beneath a Rotting Sky", "On a Sea of Stars", "In a Maze of Dreams", "Any"]  default = "Any" }
+        'Once per' = string { description = "How often it can be used, if it is limited."  keys = ["", "Transcendence", "Mission"]  default = "" }
+    }
+}
+
+gbmNameSetting = nameSetting
+{
+    name = "Moonlit city"
+    characters = [generator { library = "Girl by Moonlight" variant = "Mundane name" }, generator { library = "Girl by Moonlight" variant = "True name" }]
+    creatures = [generator { library = "Girl by Moonlight" variant = "Adversary" }, generator { library = "Girl by Moonlight" variant = "Mundane name" }]
+    Series = generator { library = "Girl by Moonlight" variant = "Series" }
+    Location = generator { library = "Girl by Moonlight" variant = "Hideout" }
+    'Transcendent Abilities' = generator { library = "Girl by Moonlight" variant = "Attack" }
+}
+
+'Girl by Moonlight' = system
+{
+    hints = [
+        hint
+        {
+            title = "The series"
+            topic = "Getting started"
+            text = ["Pick a series playset together (At the Brink of the Abyss, Beneath a Rotting Sky, On a Sea of Stars or In a Maze of Dreams) and add a Series for the group: its xp, the adversary and investigation tracks, the hideout and the engagement roll.", "Each player picks a playbook, sets action dots and transcendent dots, writes promises, eclipse and escape, and adds abilities from the library."]
+        },
+        hint
+        {
+            title = "Action rolls"
+            topic = "Play"
+            text = ["Set position and effect at the top of the sheet, then roll an action. It asks for bonus dice: +1 for an assist, for pushing yourself (2 stress) or for a poisoned promise. Read the highest die: 6 you do it, 4/5 with a consequence, 1-3 things go badly; two sixes is a critical. With no dice, roll two and take the lower.", "Level 2 harm takes a die off and level 1 harm lowers the effect on its own. A desperate roll reminds you to mark xp in the attribute."]
+        },
+        hint
+        {
+            title = "Stress, eclipse and transcendence"
+            topic = "Play"
+            text = ["Resist a consequence with Sun, Moon or Stars and take 6 stress minus the highest die. At 9 stress roll for eclipse with your lowest attribute.", "Transcend when your series' condition is met: transcendent dots then count, and each action spends a segment of the 4-segment track. Mission over clears stress and the track."]
+        },
+        hint
+        {
+            title = "Threats"
+            topic = "Combat"
+            text = ["An adversary's Strike on the battlemap deals its harm level; the protagonist may resist with an attribute to lower it by a level. A protagonist's hit marks her effect in segments on the adversary's clock."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["There is no turn order. The director frames the danger and the spotlight moves with the fiction; use the encounter list only to share it."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = gbmAdversary
+    Series = gbmSeries
+    Abilities = gbmAbility
+    'Transcendent Abilities' = gbmTranscendentAbility
+    secondaryTypes = ["Abilities", "Transcendent Abilities"]
+    extraEntityTypes = [entityTypeDescription ("Series", "series", false, "/systems/girlbymoonlight/series-entity.svg", ["Abilities"])]
+    entityTypeNames = [entityTypeName ("Character", "Protagonist", "Protagonists"), entityTypeName ("Creature", "Adversary", "Adversaries")]
+    description = "Girl by Moonlight: magical girls in a Forged in the Dark game of hope, stress and eclipse, with d6 pools read by the highest die, transcendence and links"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d6, 2d6, 3d6, 4d6, 5d6]
+    cssFiles = ["/systems/girlbymoonlight/girlbymoonlight.css"]
+    libraries = ["/systems/names/girlbymoonlight.json"]
+    nameSettings = [gbmNameSetting]
+}

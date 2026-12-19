@@ -1,0 +1,815 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+tsDigit (die) = mod (die, 10)
+
+tsValue (tens, ones) = if tens == 0 and ones == 0 then 100 else tens * 10 + ones
+
+tsTensOf (tens, ones) = if tens == 0 and ones == 0 then 10 else tens
+
+tsSucceeds (skill, roll, ones, pips) =
+    if pips > 0 and ones >= 1 and ones <= pips then true
+    else if pips < 0 and ones >= 1 and ones <= 0 - pips then false
+    else roll <= skill
+
+tsPipsText (pips, ones) =
+    if pips > 0 and ones >= 1 and ones <= pips then " at {withSign (pips)} pips, Ones {ones} succeeds"
+    else if pips < 0 and ones >= 1 and ones <= 0 - pips then " at {withSign (pips)} pips, Ones {ones} fails"
+    else if pips != 0 then " at {withSign (pips)} pips"
+    else ""
+
+tsOutcome (ok, karma) =
+    if ok and karma then "Success, Good Karma"
+    else if karma then "Failure, Bad Karma"
+    else if ok then "Success"
+    else "Failure"
+
+tsKarmaText (ok, karma) =
+    if ok and karma then ". +1 Story Point and something good happens"
+    else if karma then ". +1 Story Point, but something bad happens"
+    else ""
+
+tsReloadText (ones, reloadAt) =
+    if reloadAt > 0 and (ones == 0 or ones >= reloadAt) then ". Weapon empty: reload"
+    else ""
+
+tsRead (label, skill, tens, ones, pips) =
+{
+    Text = label + "{tsValue (tens, ones)} vs {skill}" + tsPipsText (pips, ones) + ": " + tsOutcome (tsSucceeds (skill, tsValue (tens, ones), ones, pips), tens == ones) + tsKarmaText (tsSucceeds (skill, tsValue (tens, ones), ones, pips), tens == ones)
+    Value = tsValue (tens, ones)
+    Outcome = tsOutcome (tsSucceeds (skill, tsValue (tens, ones), ones, pips), tens == ones)
+}
+
+tsCanFlip (skill, tens, ones, pips) = tens != ones and not (tsSucceeds (skill, tsValue (tens, ones), ones, pips))
+
+tsFreeFlip (char, attack) = attack and char.Conditions.'Mortal Peril'
+
+tsFlipCost (char, attack) =
+    if tsFreeFlip (char, attack) then changes { (root.'Story Points'.Current) = char.'Story Points'.Current }
+    else if char.'Story Points'.Current < 2 then refused ("Flipping costs 2 Story Points, and you have {char.'Story Points'.Current}")
+    else changes { (root.'Story Points'.Current) = char.'Story Points'.Current - 2 }
+
+tsFlipLabel (char, attack) = if tsFreeFlip (char, attack) then "Flip (free in Mortal Peril)" else "Flip (2 Story Points)"
+
+tsFlipped (label, skill, tens, ones, pips, reloadAt) = ([dice { number = 0  sides = 10 }],
+    ((baseline, throws)->tsFlippedResult (label, skill, tens, ones, pips, reloadAt)))
+
+tsFlippedResult (label, skill, tens, ones, pips, reloadAt) =
+{
+    Text = "Flipped " + (tsRead (label, skill, ones, tens, pips)).Text + tsReloadText (tens, reloadAt)
+    Value = tsValue (ones, tens)
+    Outcome = (tsRead (label, skill, ones, tens, pips)).Outcome
+}
+
+tsResult (char, label, attack, reloadAt, skill, tens, ones, pips) =
+{
+    Text = (tsRead (label, skill, tens, ones, pips)).Text + tsReloadText (ones, reloadAt)
+    Value = tsValue (tens, ones)
+    Outcome = (tsRead (label, skill, tens, ones, pips)).Outcome
+    Push = if tsCanFlip (skill, tens, ones, pips) then tsFlipped (label, skill, tens, ones, pips, reloadAt) else 0
+    PushLabel = tsFlipLabel (char, attack)
+    PushSets = tsFlipCost (char, attack)
+}
+
+tsDice (n) = [dice { number = n  sides = 10  label = "Tens" }, dice { number = n  sides = 10  label = "Ones" }]
+
+tsRoll (char, label, attack, reloadAt) = (tsDice (1),
+    ((baseline, throws)->tsResult (char, label, attack, reloadAt, baseline, tsDigit (first (first (throws).rolls)), tsDigit (first (item (1, throws).rolls)), asked)))
+
+tsPipChoices = [-5, -2, 2, 5]
+
+tsCheck (char) = ask ("Modifier in pips", tsPipChoices, tsConditionPips (char, false), tsRoll (char, "", false, 0))
+
+tsAttackCheck (char, reloadAt) = ask ("Modifier in pips", tsPipChoices, tsConditionPips (char, true), tsRoll (char, "", true, reloadAt))
+
+tsPlainRoll (label, reloadAt) = (tsDice (1),
+    ((baseline, throws)->tsPlainResult (label, reloadAt, baseline, tsDigit (first (first (throws).rolls)), tsDigit (first (item (1, throws).rolls)), asked)))
+
+tsPlainResult (label, reloadAt, skill, tens, ones, pips) =
+{
+    Text = (tsRead (label, skill, tens, ones, pips)).Text + tsReloadText (ones, reloadAt)
+    Value = tsValue (tens, ones)
+    Outcome = (tsRead (label, skill, tens, ones, pips)).Outcome
+}
+
+tsNpcCheck (label) = ask ("Modifier in pips", tsPipChoices, 0, tsPlainRoll (label, 0))
+
+tsNpcAttack (reloadAt) = ask ("Modifier in pips", tsPipChoices, 0, tsPlainRoll ("", reloadAt))
+
+tsSkillAt (label, skill) = (tsDice (1),
+    ((baseline, throws)->tsPlainResult (label, 0, skill, tsDigit (first (first (throws).rolls)), tsDigit (first (item (1, throws).rolls)), asked)))
+
+tsOperatorCheck (who, start, pips) = ask (who, start, (skill)->ask ("Modifier in pips", tsPipChoices, pips, tsSkillAt ("", skill)))
+
+tsIntoxicatedPips (n) = 2 * max (0, n)
+
+tsConditionPips (char, attack) =
+    max (-9, 0 - tsIntoxicatedPips (char.Conditions.Intoxicated)
+        - (if char.Conditions.Terrified then 2 else 0)
+        - (if char.Conditions.Stunned then (if attack then 5 else 2) else 0)
+        - (if char.Conditions.Wounded and not (char.Conditions.'Ignore wound') then 2 else 0)
+        - (if attack and char.Conditions.Frightened then 2 else 0)
+        - (if attack and char.Conditions.Overburdened then 2 else 0)
+        - (if attack and char.Conditions.Blinded then 5 else 0))
+
+'Condition penalties add up for task checks and more for attacks' = test
+{
+    given = { Conditions = { Intoxicated = 1  Stunned = true  Frightened = true } }
+    holds = tsConditionPips (characterTable, false) == -4 and tsConditionPips (characterTable, true) == -9
+}
+
+'A Wounded character is at minus 2 pips until the wound is ignored' = test
+{
+    given = { Conditions = { Wounded = true } }
+    holds = tsConditionPips (characterTable, false) == -2 and tsConditionPips (characterTable with { Conditions = { 'Ignore wound' = true } }, false) == 0
+}
+
+'Up pips succeed on a low Ones and down pips fail on it' = test
+{
+    holds = tsSucceeds (45, 81, 1, 2) and not (tsSucceeds (45, 32, 2, -2)) and tsSucceeds (45, 30, 0, -5) and not (tsSucceeds (45, 50, 0, 5)) and tsValue (0, 0) == 100 and tsValue (0, 7) == 7
+}
+
+tsInitiativeValue (skill, tens, ones) =
+    if tens == ones and tsValue (tens, ones) > skill then 0
+    else if tsValue (tens, ones) > skill then ones
+    else if tens == ones then 10 + tsTensOf (tens, ones) + ones
+    else tsTensOf (tens, ones) + ones
+
+tsInitiativeResult (skill, tens, ones) =
+{
+    Text = "{tsInitiativeValue (skill, tens, ones)} (" + (tsRead ("", skill, tens, ones, 0)).Text + ")"
+    Value = tsInitiativeValue (skill, tens, ones)
+}
+
+tsInitiative = (tsDice (1),
+    ((baseline, throws)->tsInitiativeResult (baseline, tsDigit (first (first (throws).rolls)), tsDigit (first (item (1, throws).rolls)))))
+
+tsPresetInitiative (preset) = (tsDice (1),
+    ((baseline, throws)->if preset > 0 then { Text = "{preset} (preset)"  Value = preset } else tsInitiativeResult (baseline, tsDigit (first (first (throws).rolls)), tsDigit (first (item (1, throws).rolls)))))
+
+'Initiative is Tens plus Ones on a success and Ones on a failure with Karma changing it' = test
+{
+    holds = tsInitiativeValue (45, 3, 9) == 12 and tsInitiativeValue (45, 7, 3) == 3 and tsInitiativeValue (45, 7, 7) == 0 and tsInitiativeValue (45, 2, 2) == 14 and tsInitiativeValue (100, 0, 0) == 20
+}
+
+tsHits (rolls) = count (filter ((r)->r >= 4, rolls))
+
+tsDamageDice (n) = ([dice { number = max (0, n)  sides = 6  explode = 6  label = "dX" }],
+    ((baseline, throws)->{ Text = "{tsHits (first (throws).rolls)} Vitality loss"  Value = tsHits (first (throws).rolls) }))
+
+tsDamage (n) = ask ("Extra dX", 0, (extra)->tsDamageDice (n + extra))
+
+tsSoak (n) = ([dice { number = max (0, n)  sides = 6  label = "dP" }],
+    ((baseline, throws)->{ Text = "Soak {tsHits (first (throws).rolls)}: take that much less Vitality loss"  Value = tsHits (first (throws).rolls) }))
+
+tsRecovered (got) = ([dice { number = 0  sides = 6 }],
+    ((baseline, throws)->"Recovered {got} Vitality"))
+
+tsRecoveryResult (char, got) =
+{
+    Text = "Recover {got} Vitality"
+    Value = got
+    Push = if got > 0 then tsRecovered (got) else 0
+    PushLabel = "Recover"
+    PushSets = changes { (root.Vitality.Current) = min (tsEffectiveMax (char.Vitality.Max, char.Conditions.Exhausted), char.Vitality.Current + got) }
+}
+
+tsRecovery (char, n) = ([dice { number = n  sides = 6  label = "dP" }],
+    ((baseline, throws)->tsRecoveryResult (char, tsHits (first (throws).rolls))))
+
+tsExperienceResult (skill, tens, ones, gain) =
+    if tsValue (tens, ones) >= skill then { Text = "{tsValue (tens, ones)} vs {skill}: the skill improves by {gain} to {skill + gain}"  Value = gain  Outcome = "Success" }
+    else { Text = "{tsValue (tens, ones)} vs {skill}: no improvement"  Value = 0  Outcome = "Failure" }
+
+tsExperience = ask ("Skill value", ([dice { number = 1  sides = 10  label = "Tens" }, dice { number = 1  sides = 10  label = "Ones" }, dice { number = 1  sides = 6  label = "Gain" }],
+    ((baseline, throws)->tsExperienceResult (asked, tsDigit (first (first (throws).rolls)), tsDigit (first (item (1, throws).rolls)), first (item (2, throws).rolls)))))
+
+tsBaseVitality (agility, combat) =
+    if agility >= 65 and combat >= 65 then 7
+    else if max (agility, combat) >= 65 then 6
+    else if max (agility, combat) >= 45 then 5
+    else 4
+
+tsEffectiveMax (vitality, exhausted) =
+    switch max (0, exhausted)
+        case 0 then vitality
+        case 1 then max (1, vitality / 2)
+        case 2 then max (1, vitality / 4)
+        else max (1, vitality / 8)
+
+'Vitality comes from Agility and the best combat skill' = test
+{
+    given = { Skills = { Agility = { Value = 65 }  Melee = { Value = 45 } } }
+    holds = characterTable.Vitality.Max == 6 and tsBaseVitality (15, 45) == 5 and tsBaseVitality (65, 75) == 7 and tsBaseVitality (15, 15) == 4 and tsEffectiveMax (6, 1) == 3
+}
+
+tsKind (skillName) = if skillName == "Melee" then "melee" else "ranged"
+
+tsRange (skillName, shortRange) =
+    if skillName == "Melee" then 0
+    else if shortRange > 0 then (shortRange + 1) * 10
+    else 1000
+
+tsAttackRow (name, skillName, target, damageDice, reloadAt, shortRange, tags) = custom
+{
+    Name = name
+    Skill = string { value = skillName }
+    Attack = integer { value = target  valuedice = tsAttackCheck (characterTable, reloadAt)  action = tsKind (skillName)  reach = 2  range = tsRange (skillName, shortRange) }
+    Damage = integer { value = damageDice  valuedice = tsDamage (damageDice)  render = "{damageDice}dX" }
+    Tags = string { value = tags }
+}
+
+tsCombatSkill (char, skillName) = if skillName == "Melee" then char.Skills.Melee.Value else char.Skills.'Ranged Combat'.Value
+
+tsKitStat (kit, field, fallback) = valueAt (kit.data, "tsGearStats.Stats." + field, fallback)
+
+tsKitAttack (char, kit) = tsAttackRow (kit.Name, tsKitStat (kit, "Skill", "Ranged Combat"), tsCombatSkill (char, tsKitStat (kit, "Skill", "Ranged Combat")), tsKitStat (kit, "Damage", 0), tsKitStat (kit, "Reload", 0), tsKitStat (kit, "Range", 0), tsKitStat (kit, "Tags", ""))
+
+tsIsWeapon (kit) = tsKitStat (kit, "Damage", 0) > 0
+
+'A gear kit with no stored weapon stats is no weapon' = test
+{
+    holds = not (tsIsWeapon ({ Name = "Camera"  data = { tsGearStats = { Stats = { Unset = 0 } } } })) and tsKitStat ({ Name = "Camera"  data = { Unset = 0 } }, "Skill", "Ranged Combat") == "Ranged Combat"
+}
+
+'Short range counts zones beyond your own as 10 metres each' = test
+{
+    holds = tsRange ("Ranged Combat", 3) == 40 and tsRange ("Ranged Combat", 0) == 1000 and tsRange ("Melee", 2) == 0
+}
+
+'Unarmed attacks roll Melee for 2dX' = test
+{
+    given = { Skills = { Melee = { Value = 45 } } }
+    holds = (first (characterTable.Attacks)).Attack == 45 and (first (characterTable.Attacks)).Damage == 2
+}
+
+tsSkill (what) = custom
+{
+    Value = integer { description = what  default = 15  minvalue = 0  maxvalue = 100  valuedice = tsCheck (characterTable) }
+    XP = bool { description = "Experience tick: the skill was used in a way that moved the story on this session. Spend it in the debriefing."  default = false  editable = live }
+}
+
+tsMeleeSkill (what) = custom
+{
+    Value = integer { description = what  default = 15  minvalue = 0  maxvalue = 100  valuedice = tsCheck (characterTable)  defend = true }
+    XP = bool { description = "Experience tick: the skill was used in a way that moved the story on this session. Spend it in the debriefing."  default = false  editable = live }
+}
+
+tsAgilitySkill (what) = custom
+{
+    Value = integer { description = what  default = 15  minvalue = 0  maxvalue = 100  valuedice = tsCheck (characterTable)  defend = kind != "melee" }
+    XP = bool { description = "Experience tick: the skill was used in a way that moved the story on this session. Spend it in the debriefing."  default = false  editable = live }
+}
+
+tsEndOfFight (char) = changes
+{
+    (root.Vitality.Current) = tsEffectiveMax (char.Vitality.Max, char.Conditions.Exhausted)
+    (root.Conditions.'Mortal Peril') = false
+    (root.Conditions.'Flat footed') = false
+    (root.Conditions.Prone) = false
+}
+
+tsRecuperate (char) = changes
+{
+    (root.Conditions.Wounded) = false
+    (root.Conditions.'Ignore wound') = false
+}
+
+tsNewSession (char) = changes
+{
+    (root.'Story Points'.Current) = 4
+}
+
+tsGainStoryPoints (char, n) = changes
+{
+    (root.'Story Points'.Current) = min (12, char.'Story Points'.Current + n)
+}
+
+'The end of a fight restores Vitality and drops Mortal Peril' = test
+{
+    given = { Vitality = { Current = 1 }  Conditions = { 'Mortal Peril' = true } }
+    holds = (after (tsEndOfFight (characterTable))).Vitality.Current == 4 and not ((after (tsEndOfFight (characterTable))).Conditions.'Mortal Peril')
+}
+
+'Recuperating drops the Wounded condition' = test
+{
+    given = { Conditions = { Wounded = true } }
+    holds = not ((after (tsRecuperate (characterTable))).Conditions.Wounded)
+}
+
+'Story Points start each session at 4 and stop at 12' = test
+{
+    given = { 'Story Points' = { Current = 7 } }
+    holds = (after (tsNewSession (characterTable))).'Story Points'.Current == 4 and (after (tsGainStoryPoints (characterTable, 9))).'Story Points'.Current == 12 and (after (tsGainStoryPoints (characterTable, 1))).'Story Points'.Current == 8
+}
+
+tsCharacterDamage (char, loss) =
+    if char.Conditions.Dead then refused ("The character is dead")
+    else if char.Vitality.Current <= 0 or char.Conditions.'Out Cold' then refused ("Already Out Cold: the hit does nothing more")
+    else changes
+    {
+        (root.Vitality.Current) = max (0, char.Vitality.Current - loss)
+        (root.Conditions.'Out Cold') = char.Vitality.Current - loss <= 0
+        (root.Conditions.Dead) = char.Conditions.'Mortal Peril' and char.Vitality.Current - loss <= 0
+    }
+
+'Damage takes Vitality and at zero leaves the character Out Cold' = test
+{
+    holds = (after (tsCharacterDamage (characterTable, 2))).Vitality.Current == 2 and (after (tsCharacterDamage (characterTable, 6))).Conditions.'Out Cold' and not ((after (tsCharacterDamage (characterTable, 6))).Conditions.Dead)
+}
+
+'In Mortal Peril running out of Vitality kills' = test
+{
+    given = { Conditions = { 'Mortal Peril' = true } }
+    holds = (after (tsCharacterDamage (characterTable, 4))).Conditions.Dead
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Vitality, 'Story Points', Conditions, Fight, Attacks]
+        takeDamage = tsCharacterDamage (characterTable, amount)
+    }
+
+    Passport = table
+    {
+        description = "Who the character is, as the passport tells it."
+        tableLayout = layout { columns = 4  size = wide }
+        Nationality = string { default = "" }
+        Occupation = string { default = "" }
+        Age = integer { default = 30  minvalue = 8 }
+        Born = string { description = "Place of birth." default = "" }
+        Home = string { description = "Where the character lives now." default = "" }
+        'Plot hook' = string { description = "What drags the character into adventures, such as Looking for a Case or Arch enemy."  default = "" }
+        Player = string { default = "" }
+    }
+
+    Skills = table
+    {
+        description = "Every skill starts at 15%. Roll d% at or under it. Up pips make a low Ones succeed, down pips make it fail. Tick XP when a skill moves the story on."
+        tableLayout = layout { columns = 4  size = wide }
+        Agility = tsAgilitySkill ("Balance, running, climbing, dodging. Also the defence against ranged attacks from another zone while in cover.")
+        Alertness = tsSkill ("Noticing things in time, and initiative in a fight.")
+        Charm = tsSkill ("Winning people over with manners, wit and looks.")
+        Contacts = tsSkill ("Knowing someone who can help, and getting in touch.")
+        Credit = tsSkill ("Money, credit and buying things, legally or not.")
+        Electronics = tsSkill ("Building, repairing and tinkering with radios, alarms and computers.")
+        Endurance = tsSkill ("Stamina, holding one's breath, resisting poison and fatigue.")
+        Engineering = tsSkill ("Designing and repairing mechanical things, structures and engines.")
+        Entertainment = tsSkill ("Performing: music, acting, dancing, telling stories.")
+        Humanities = tsSkill ("History, art, literature and culture.")
+        Investigation = tsSkill ("Research, deduction and following leads.")
+        Languages = tsSkill ("Getting by in languages you are not fluent in, and learning new ones.")
+        Machinery = tsSkill ("Operating cranes, ships' engines and other heavy machines.")
+        Medicine = tsSkill ("First aid, treating wounds and waking those who are Out Cold.")
+        Melee = tsMeleeSkill ("Fighting hand to hand, armed or not. Also the defence against melee attacks and shots from the same zone.")
+        Prestidigitation = tsSkill ("Sleight of hand, pickpocketing, card tricks and fine work.")
+        'Ranged Combat' = tsSkill ("Shooting and throwing weapons.")
+        'Red Tape' = tsSkill ("Laws, bureaucracy and getting the papers through.")
+        Science = tsSkill ("Chemistry, physics, biology and mathematics.")
+        Search = tsSkill ("Searching a room, a person or a place thoroughly.")
+        Security = tsSkill ("Locks, safes, alarms and guards: assessing and getting past them.")
+        Sneak = tsSkill ("Moving unseen and unheard.")
+        Status = tsSkill ("Fame, rank and standing, and what they open up.")
+        Strength = tsSkill ("Lifting, pushing, breaking and holding on.")
+        Subterfuge = tsSkill ("Lying, bluffing, disguise and gambling.")
+        Survival = tsSkill ("Living off the land, finding the way and making camp.")
+        Vehicles = tsSkill ("Driving, riding, sailing and flying.")
+        Willpower = tsSkill ("Courage, nerve and resisting fear or persuasion.")
+    }
+
+    Vitality = table
+    {
+        description = "How much a fight can take out of you before you are Out Cold. It comes back in full when the fight is over."
+        tableLayout = layout { columns = 2 }
+        Max = integer { description = "4, 5 with Agility or a combat skill at 45%, 6 at 65%, 7 when Agility and a combat skill are both 65% or more."  value = tsBaseVitality (Skills.Agility.Value, max (Skills.Melee.Value, Skills.'Ranged Combat'.Value))  editable = none }
+        Current = integer { description = "Vitality left. At 0 you are Out Cold."  default = Max  minvalue = 0  editable = live }
+        'End of fight' = button { description = "Vitality back to its maximum (halved for each Exhausted), and Mortal Peril, Flat footed and Prone dropped."  editable = live  onClick = tsEndOfFight (characterTable) }
+        Recuperate = button { description = "Two days of rest with a doctor, a hospital or a successful Medicine, Credit or Contacts check: drop the Wounded condition."  editable = live  onClick = tsRecuperate (characterTable) }
+    }
+
+    'Story Points' = table
+    {
+        description = "Spend them to flip checks, fuel abilities, get clues and add to the scene. Gain them from Karma, complications, entertaining the table and getting captured."
+        tableLayout = layout { columns = 2 }
+        Current = integer { description = "Story Points in your pool, at most 12."  default = 4  minvalue = 0  maxvalue = 12  editable = live }
+        'New session' = button { description = "Start the session with 4 Story Points."  editable = live  onClick = tsNewSession (characterTable) }
+        Karma = button { description = "A Karma roll (doubles) gives 1 Story Point."  editable = live  onClick = tsGainStoryPoints (characterTable, 1) }
+        Captured = button { description = "Getting captured by the villains gives 9 Story Points."  editable = live  onClick = tsGainStoryPoints (characterTable, 9) }
+    }
+
+    Fight = table
+    {
+        description = "Initiative, armour and catching your breath."
+        tableLayout = layout { columns = 2 }
+        Initiative = integer { description = "An Alertness check: Tens plus Ones on a success, only the Ones on a failure, 0 on Bad Karma, 10 more on Good Karma."  value = Skills.Alertness.Value  valuedice = tsInitiative  editable = none }
+        Protection = integer { description = "Soak dice from armour or thick clothing. Each 4 to 6 takes 1 off the Vitality loss."  default = 0  minvalue = 0  editable = live }
+        Soak = integer { description = "Roll the Protection dice when hit, and 1d6 more for each Intoxicated."  value = Protection + max (0, Conditions.Intoxicated)  valuedice = tsSoak (Protection + max (0, Conditions.Intoxicated))  editable = none }
+        'Catch your breath' = integer { description = "A main action: 2dP Recovery, each 4 to 6 gives back 1 Vitality."  value = 2  valuedice = tsRecovery (characterTable, 2)  editable = none }
+    }
+
+    Conditions = table
+    {
+        description = "Most conditions are on or off. Their pips are filled in as the modifier when you roll."
+        tableLayout = layout { columns = 3 }
+        Wounded = bool { description = "Taken instead of Vitality loss. After the fight, all checks are at -2 pips until it heals."  default = false  editable = live  indicator = "#d64545" }
+        'Ignore wound' = bool { description = "Tick while the fight goes on, or for the scene after someone patches you up with Medicine: the Wounded pips are left out."  default = false  editable = live }
+        'Mortal Peril' = bool { description = "Taken instead of Vitality loss. Flip attack checks for free, but running out of Vitality kills."  default = false  editable = live  indicator = "#d64545" }
+        'Out Cold' = bool { description = "Out of the fight. Someone's Medicine check wakes you next scene, or you miss a scene."  default = false  editable = live  indicator = "#555555" }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+        Prone = bool { description = "No Move actions. Ranged attacks from another zone are at -2 pips, your defence at -2 pips."  default = false  editable = live  indicator = "#e8913a" }
+        Restrained = bool { description = "No Move or Sprint actions until you break free."  default = false  editable = live  indicator = "#e8913a" }
+        'Flat footed' = bool { description = "Caught unprepared: only a free action this turn."  default = false  editable = live  indicator = "#e8913a" }
+        Stunned = bool { description = "Attack checks at -5 pips, other checks at -2 pips."  default = false  editable = live  indicator = "#d4b106" }
+        Frightened = bool { description = "Attack checks at -2 pips, and you can't enter the zone of what frightens you."  default = false  editable = live  indicator = "#8e5cc4" }
+        Terrified = bool { description = "All checks at -2 pips, attacks on what terrifies you at -5 pips."  default = false  editable = live  indicator = "#8e5cc4" }
+        Blinded = bool { description = "Sight checks fail, attacks and searches at -5 pips."  default = false  editable = live  indicator = "#555555" }
+        Deaf = bool { default = false  editable = live  indicator = "#555555" }
+        'On Fire' = bool { description = "Take 1dX Damage at the start of your turn. An Agility check puts it out."  default = false  editable = live  indicator = "#d64545" }
+        Overburdened = bool { description = "Movement and attack checks at -2 pips."  default = false  editable = live }
+        Paralysed = bool { description = "No actions. An Endurance check at the end of your turn unlocks one kind of action."  default = false  editable = live  indicator = "#d4b106" }
+        Intoxicated = integer { description = "Each is -2 pips on all checks and 1d6 Protection; no defence checks. A fourth one and you pass out."  default = 0  minvalue = 0  maxvalue = 3  editable = live  indicator = "#3fa34d" }
+        Exhausted = integer { description = "Each halves your maximum Vitality until you eat, drink and sleep."  default = 0  minvalue = 0  maxvalue = 3  editable = live  indicator = "#d4b106" }
+    }
+
+    Attacks = list
+    {
+        description = "Unarmed and every weapon among the gear kits. Roll the attack, then Damage on a hit. The prompt asks for extra dX for an aimed shot or emptying the weapon."
+        source = concat ([tsAttackRow ("Unarmed", "Melee", Skills.Melee.Value, 2, 0, 0, "Whump: throw or grapple")], map ((kit)->tsKitAttack (characterTable, kit), filter ((kit)->tsIsWeapon (kit), characterTable.'Gear kits')))
+        singular = "Attack"
+        editable = none
+        valueType = tsAttackRow
+    }
+
+    Abilities = list
+    {
+        description = "Special knacks, most of them fuelled by Story Points."
+        source = secondary.Abilities
+        singular = "Ability"
+        editable = character
+    }
+
+    Complications = list
+    {
+        description = "Weak spots that earn Story Points when they get you into trouble."
+        source = secondary.Complications
+        singular = "Complication"
+        editable = character
+    }
+
+    Languages = list
+    {
+        description = "Native and fluent languages. A language being learnt gets a tick per successful Learn Language check; five ticks make it fluent."
+        singular = "Language"
+        editable = character
+        valueType = custom
+        {
+            Language = string { default = "" }
+            Fluency = string { keys = ["Native", "Fluent", "Learning"]  default = "Fluent" }
+            Ticks = integer { description = "Learn Language ticks, +1 pip each on checks to understand it."  default = 0  minvalue = 0  maxvalue = 5 }
+        }
+    }
+
+    'Gear kits' = list
+    {
+        description = "Five gear kits to start with. A kit gives its bonus pips to the checks it fits."
+        source = secondary.'Gear kits'
+        singular = "Gear kit"
+        editable = character
+    }
+
+    Debriefing = table
+    {
+        description = "After the session, spend each XP tick and free improvement tick on an Experience check: roll d% at or over the skill to raise it by 1d6."
+        tableLayout = layout { columns = 2 }
+        'Free ticks' = integer { description = "Free improvement ticks this debriefing: 1 for being there, and more for meeting the Director's characters, playing together and catching villains without bloodshed."  default = 0  minvalue = 0  editable = live }
+        'Experience check' = integer { description = "Asks for the skill value. Roll at or over it to improve the skill by the Gain die."  value = 0  valuedice = tsExperience  render = "Roll"  editable = none }
+    }
+
+    Background = table
+    {
+        tableLayout = layout { size = wide }
+        Story = string { description = "Where the character comes from and what they want."  multiline = true  default = "" }
+    }
+}
+
+tsNpcDamage (npc, loss, attackText) =
+    if npc.Status.Dead then refused ("Already dead")
+    else if npc.Status.Vitality <= 0 or npc.Status.'Out Cold' then refused ("Already Out Cold: the hit does nothing more")
+    else if contains (attackText, "Good Karma") and (npc.Status.Rank == "Mook" or npc.Status.Rank == "Underling") then changes
+    {
+        (root.Status.Vitality) = 0
+        (root.Status.'Out Cold') = true
+    }
+    else changes
+    {
+        (root.Status.Vitality) = max (0, npc.Status.Vitality - loss)
+        (root.Status.'Out Cold') = npc.Status.Vitality - loss <= 0
+        (root.Status.Dead) = npc.Status.'Mortal Peril' and npc.Status.Vitality - loss <= 0
+    }
+
+'A Good Karma attack knocks Mooks Out Cold' = test
+{
+    sheet = "creatures"
+    holds = (after (tsNpcDamage (tsDirector, 1, "23 vs 45: Success, Good Karma"))).Status.'Out Cold' and (after (tsNpcDamage (tsDirector, 1, "23 vs 45: Success"))).Status.Vitality == 2
+}
+
+'A Good Karma attack is a plain hit on a Boss' = test
+{
+    sheet = "creatures"
+    given = { Status = { Rank = "Boss"  'Max Vitality' = 6  Vitality = 6 } }
+    holds = (after (tsNpcDamage (tsDirector, 2, "22 vs 45: Success, Good Karma"))).Status.Vitality == 4
+}
+
+tsDirector = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Status, Attacks]
+        kind = Status.Rank
+        takeDamage = tsNpcDamage (tsDirector, amount, attack)
+    }
+
+    Status = table
+    {
+        description = "A Director character: Mooks and Underlings go down fast, Lieutenants can take Wounded, Bosses Mortal Peril too."
+        tableLayout = layout { columns = 4  size = wide }
+        Rank = string { keys = ["Mook", "Underling", "Lieutenant", "Boss"]  default = "Mook" }
+        Basic = integer { description = "The skill value for everything the character has no listed skill for."  default = 25  minvalue = 0  maxvalue = 100  valuedice = tsNpcCheck ("") }
+        'Defence score' = integer { description = "The Defence check value, 0 for none. Mooks and Underlings usually have none."  default = 0  minvalue = 0  maxvalue = 100 }
+        Defence = integer { value = 'Defence score'  valuedice = tsNpcCheck ("Defence ")  defend = 'Defence score' > 0  editable = none }
+        'Max Vitality' = integer { default = 3  minvalue = 1 }
+        Vitality = integer { description = "At 0 the character is Out Cold."  default = 'Max Vitality'  minvalue = 0  editable = live }
+        Protection = integer { description = "Soak dice from armour."  default = 0  minvalue = 0 }
+        Soak = integer { value = Protection  valuedice = tsSoak (Protection)  editable = none }
+        'Preset initiative' = integer { description = "Many Director characters act on a set number. 0 rolls Basic instead."  default = 0  minvalue = 0 }
+        Initiative = integer { value = Basic  valuedice = tsPresetInitiative ('Preset initiative')  editable = none }
+        'Out Cold' = bool { default = false  editable = live  indicator = "#555555" }
+        Wounded = bool { description = "Lieutenants and Bosses only."  default = false  editable = live  indicator = "#d64545" }
+        'Mortal Peril' = bool { description = "Bosses only: running out of Vitality kills."  default = false  editable = live  indicator = "#d64545" }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        'End of fight' = button { description = "Vitality back to its maximum, Mortal Peril dropped."  editable = live  onClick = changes { (root.Status.Vitality) = 'Max Vitality'
+            (root.Status.'Mortal Peril') = false } }
+    }
+
+    Skills = list
+    {
+        description = "Skills the character is better or worse at than Basic."
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Skill = string { default = "" }
+            Value = integer { default = 45  minvalue = 0  maxvalue = 100  valuedice = tsNpcCheck ("") }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Attack value, Damage in dX and the weapon's tags."
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = integer { default = 45  minvalue = 0  maxvalue = 100  valuedice = tsNpcAttack (Reload)  action = if Kind == "Melee" then "melee" else "ranged"  reach = 2  range = tsRange (Kind, Zones) }
+            Kind = string { keys = ["Melee", "Ranged"]  default = "Melee" }
+            Zones = integer { description = "Short Range in zones beyond its own, 0 for no limit."  default = 0  minvalue = 0 }
+            Dice = integer { description = "Damage dice (dX)."  default = 3  minvalue = 0 }
+            Damage = integer { value = Dice  valuedice = tsDamage (Dice)  render = "{Dice}dX"  editable = none }
+            Reload = integer { description = "The lowest Ones that empties the weapon (0 for none, 10 for only a 0)."  default = 0  minvalue = 0  maxvalue = 10 }
+            Tags = string { default = "" }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+'A Director character with no Defence score has no defence roll' = test
+{
+    sheet = "creatures"
+    holds = tsDirector.Status.Defence == 0 and tsDirector.Status.Vitality == 3
+}
+
+tsVehicleDamage (car, loss) =
+    if car.Condition.Structure <= 0 then refused ("Already wrecked")
+    else changes
+    {
+        (root.Condition.Structure) = max (0, car.Condition.Structure - loss)
+        (root.Condition.Wrecked) = car.Condition.Structure - loss <= 0
+    }
+
+'A vehicle at 0 Structure is wrecked' = test
+{
+    sheet = "Vehicles"
+    holds = (after (tsVehicleDamage (tsVehicle, 2))).Condition.Structure == 4 and (after (tsVehicleDamage (tsVehicle, 9))).Condition.Wrecked
+}
+
+tsVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/troubleshooters/vehicle-entity.svg"
+        important = [Vehicle, Condition, Weapons]
+        kind = Vehicle.Type
+        takeDamage = tsVehicleDamage (tsVehicle, amount)
+    }
+
+    Vehicle = table
+    {
+        description = "A car, boat or plane. The driver rolls Vehicles with the vehicle's pips."
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { keys = ["Car", "Motorcycle", "Truck", "Boat", "Aircraft", "Other"]  default = "Car" }
+        Seats = integer { default = 2  minvalue = 0 }
+        Pips = integer { description = "Up or down pips the vehicle gives its driver in chases, races and stunts."  default = 0  minvalue = -5  maxvalue = 5 }
+        Trunk = string { description = "How much luggage it holds."  default = "" }
+        'Driving check' = integer { description = "Asks for the driver's Vehicles skill, then the pips."  value = 0  valuedice = tsOperatorCheck ("Driver's Vehicles skill", 45, Pips)  render = "Roll"  editable = none }
+        Tags = string { description = "Such as Off road, Fast, Armoured."  default = "" }
+    }
+
+    Condition = table
+    {
+        description = "How much the vehicle takes before it stops working."
+        tableLayout = layout { columns = 4 }
+        'Max Structure' = integer { default = 6  minvalue = 1 }
+        Structure = integer { default = 'Max Structure'  minvalue = 0  editable = live }
+        Protection = integer { description = "Soak dice from the vehicle's body."  default = 1  minvalue = 0 }
+        Soak = integer { value = Protection  valuedice = tsSoak (Protection)  editable = none }
+        Wrecked = bool { default = false  editable = live  indicator = "#555555" }
+        Repair = button { description = "A day in a garage with a successful Engineering or Machinery check."  editable = live  onClick = tsRepair (tsVehicle) }
+    }
+
+    Weapons = list
+    {
+        description = "Mounted weapons. The gunner's Ranged Combat is asked when firing."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Fire = integer { value = 0  valuedice = tsOperatorCheck ("Gunner's Ranged Combat", 45, 0)  render = "Fire"  action = "ranged"  range = 1000  editable = none }
+            Dice = integer { description = "Damage dice (dX)."  default = 6  minvalue = 0 }
+            Damage = integer { value = Dice  valuedice = tsDamage (Dice)  render = "{Dice}dX"  editable = none }
+            Tags = string { default = "" }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+tsRepair (car) = changes
+{
+    (root.Condition.Structure) = car.Condition.'Max Structure'
+    (root.Condition.Wrecked) = false
+}
+
+'Repairs bring a wrecked vehicle back' = test
+{
+    sheet = "Vehicles"
+    given = { Condition = { Structure = 0  Wrecked = true } }
+    holds = (after (tsRepair (tsVehicle))).Condition.Structure == 6 and not ((after (tsRepair (tsVehicle))).Condition.Wrecked)
+}
+
+tsGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Size" prefix = "Size" filter = Stats.Size }]
+        sortedBy = sort { prefix = "Size" sort = Stats.Size }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Size = integer { description = "How much of the character's load it takes, usually 1 or 2."  default = 1  minvalue = 0 }
+        Signature = bool { description = "The character's signature kit."  default = false }
+        Bonus = string { description = "What it helps with, such as Picking locks: +2 pips."  default = "" }
+        Contents = string { description = "What is in the kit."  default = "" }
+        Skill = string { description = "For weapons: the combat skill it uses."  keys = ["", "Melee", "Ranged Combat"]  default = "" }
+        Damage = integer { description = "For weapons: Damage in dX. 0 for gear that is no weapon."  default = 0  minvalue = 0 }
+        Range = integer { description = "Short Range in zones beyond your own, 0 for no limit."  default = 0  minvalue = 0 }
+        Reload = integer { description = "Reload: the lowest Ones of the attack check that empties the weapon. 9 for 9 to 0, 10 for only a 0, 0 for none."  default = 0  minvalue = 0  maxvalue = 10 }
+        Tags = string { description = "Such as Loud, Single Shot, Thrown, Concealable, Precise."  default = "" }
+    }
+}
+
+tsAbilityStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Cost" prefix = "Cost" filter = Stats.Cost }]
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Cost = integer { description = "Learn Ability ticks needed to learn it."  default = 3  minvalue = 0 }
+        Skills = string { description = "The skills whose checks can learn it."  default = "" }
+        Requires = string { description = "Skill levels or other abilities needed first."  default = "" }
+    }
+}
+
+tsComplicationStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/flaw.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { keys = ["Complication", "Plot hook"]  default = "Complication" }
+        'Story Points' = string { description = "What it gives, such as 3 for taking -2 pips in a scene, 6 for missing a scene."  default = "" }
+    }
+}
+
+troubleshootersNameSetting = nameSetting
+{
+    name = "Sixties Europe"
+    characters = [generator { library = "Sixties Europe" variant = "Hero" }, generator { library = "Sixties Europe" variant = "Heroine" }]
+    creatures = [generator { library = "Sixties Europe" variant = "Villain" }, generator { library = "Sixties Europe" variant = "Henchman" }]
+    Vehicles = generator { library = "Sixties Europe" variant = "Vehicle" }
+    Location = [generator { library = "Sixties Europe" variant = "Place" }, generator { library = "Spy thriller" variant = "Safehouse" }]
+    Factions = generator { library = "Sixties Europe" variant = "Organisation" }
+}
+
+combatOutcome (attack, defence) =
+    if not (contains (attack.Outcome, "Success")) then { Outcome = "Miss"  Text = attack.Text }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text }
+    else if contains (defence.Outcome, "Success") and defence.Value >= attack.Value then { Outcome = "Defended"  Text = defence.Text + ": the defence wins" }
+    else { Outcome = "Hit"  Text = attack.Text }
+
+'Intoxication adds a soak die each' = test
+{
+    given = { Fight = { Protection = 1 }  Conditions = { Intoxicated = 2 } }
+    holds = characterTable.Fight.Soak == 3
+}
+
+'The higher success wins and ties go to the defender' = test
+{
+    holds = combatOutcome ({ Text = "37 vs 45: Success"  Value = 37  Outcome = "Success" }, { Text = "Defence 20 vs 35: Success"  Value = 20  Outcome = "Success" }).Outcome == "Hit" and combatOutcome ({ Text = "37 vs 45: Success"  Value = 37  Outcome = "Success" }, { Text = "Defence 37 vs 45: Success"  Value = 37  Outcome = "Success" }).Outcome == "Defended" and combatOutcome ({ Text = "37 vs 45: Success"  Value = 37  Outcome = "Success" }, { Text = "Defence 60 vs 35: Failure"  Value = 60  Outcome = "Failure" }).Outcome == "Hit" and combatOutcome ({ Text = "77 vs 45: Failure, Bad Karma"  Value = 77  Outcome = "Failure, Bad Karma" }, "").Outcome == "Miss"
+}
+
+'The Troubleshooters' = system
+{
+    hints = [
+        hint
+        {
+            title = "Task checks"
+            topic = "Play"
+            text = ["Roll d% at or under the skill. Every skill starts at 15%. Up pips make the check succeed when the Ones die is 1 to the pips, down pips make it fail then; a Ones of 0 is never touched. Very easy +5, easy +2, hard -2, very hard -5 pips. The roll asks for the pips and fills in those of your conditions.", "Doubles are Karma: 1 Story Point, and Good Karma on a success or Bad Karma on a failure. A failed check can be flipped, Tens and Ones swapped, for 2 Story Points with the roll's Flip button."]
+        },
+        hint
+        {
+            title = "Story Points"
+            topic = "Play"
+            text = ["Everyone starts a session with 4 and holds at most 12. Gain them from Karma, from complications, by entertaining the table and by getting captured (9). Spend them on abilities, flips, clues and adding things to the scene."]
+        },
+        hint
+        {
+            title = "Fights"
+            topic = "Combat"
+            text = ["Initiative is an Alertness check: Tens plus Ones on a success, Ones on a failure. An attack is a Melee or Ranged Combat check; the target may defend with Melee, or Agility from cover, and the higher success wins, ties to the defender. Damage dice (dX) explode on 6s and each 4 to 6 costs 1 Vitality. At 0 you are Out Cold; Vitality comes back after the fight."]
+        },
+        hint
+        {
+            title = "Director characters"
+            topic = "Getting started"
+            text = ["Mooks and Underlings have a Basic skill, an attack value and low Vitality, and usually no defence; Good Karma on an attack knocks them Out Cold. Lieutenants can take Wounded, Bosses also Mortal Peril. Add Vehicles for the cars, boats and planes of the chase."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = tsDirector
+    Vehicles = tsVehicle
+    'Gear kits' = tsGearStats
+    Abilities = tsAbilityStats
+    Complications = tsComplicationStats
+    secondaryTypes = ["Gear kits", "Abilities", "Complications"]
+    itemTypes = ["Gear kits"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/troubleshooters/vehicle-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Director character", "Director characters")]
+    description = "The Troubleshooters: 1960s Euro-comic adventure with d100 skills, pips, Karma doubles, flips and Story Points"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    lowRollsAreLucky = [10]
+    quickdice = [1d100, 1d10, 1d6, 2d6, 3d6]
+    cssFiles = ["/systems/troubleshooters/troubleshooters.css"]
+    libraries = ["/systems/names/troubleshooters.json", "/systems/names/spies.json"]
+    nameSettings = [troubleshootersNameSetting]
+}
