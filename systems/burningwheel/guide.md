@@ -17,8 +17,11 @@ Roll **d6s equal to the exponent** of the stat or skill.
 - **Deeds**: double the base dice, or reroll every failure (Saving Grace): the roll offers a button that rerolls the traitors and lowers Deeds.
 Artha is earned at the end of a session for playing Beliefs, Instincts and Traits, even against the character's interest.
 
+## Burning a character
+The creation wizard (Character (wizard) in the add menu) burns a character step by step: stock, a born lifepath, then lifepaths that follow the leads (a lead to another setting adds a year), stats from the age table plus the lifepaths' bonuses, skill points (one point opens a skill at half its root stat), trait points, resource points and the attributes, then three Beliefs and three Instincts. The gamemaster sets how many lifepaths in the campaign settings (four by default). The wizard knows a short set of lifepaths for men in its own words; other lifepaths, and other stocks, go in the library as Lifepaths.
+
 ## Advancement
-Log each test as **routine**, **difficult** or **challenging** against the exponent (the Tests column). Enough of the right kinds raise the exponent.
+Log each test as **routine**, **difficult** or **challenging** against the exponent (the Tests column). Enough of the right kinds raise the exponent. The sheet keeps the log as text, so there is no advancement wizard.
 
 ## Conflict
 Big conflicts use **Duel of Wits** (arguments), **Range and Cover** (shooting and chases) or **Fight!** (melee). In Fight! each side scripts three actions a volley; **Reflexes** decides how many actions a fighter gets. Hits deal the weapon's **Incidental, Mark or Superb** damage by margin; armor dice can stop it. **Steel** tests check nerve: failing loses actions to Hesitation.

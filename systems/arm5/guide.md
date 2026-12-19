@@ -23,5 +23,8 @@ A roll is **characteristic + ability + die** against an **ease factor** (6 is ea
 - In a session, attacks and defences roll without a level: the gamemaster can let the target roll its **Defense**, and the attack advantage (the attack total less the Defense total, or the whole attack total when it doesn't defend) fills in the damage roll. Applying it takes off soak and adds the wound of that size (a creature's Wounds text gets it written in).
 - Fatigue goes from Fresh through Winded, Weary (-1), Tired (-3) and Dazed (-5) to Unconscious; a rest restores it (the *Rest* button). Wounds heal through recovery rolls over days and weeks.
 
+## Making a character
+The **Create character** wizard follows the book: kind (magus, companion or grog), House for a magus, virtues and flaws (up to 10 points of flaws balanced by as many points of virtues, a grog 3 and only minor ones; major 3, minor 1, free 0), characteristics (7 points: +1/+2/+3 cost 1/3/6, negatives give points back), age, abilities (native language 5, 45 experience of childhood, 15 a year of later life; a score costs 5, 15, 30, 50, 75 in all), and for a magus the apprenticeship's 240 experience for abilities and Arts (an Art costs 1, 3, 6, ... in all), 120 levels of spells within the lab total, and 30 points a year since the Gauntlet. Advancement is written straight into each ability's or Art's Experience as it is earned, so there is no advancement wizard.
+
 ## Library
 The built-in library holds the 357 spells of the core rulebook, released by Atlas Games under CC BY-SA 4.0.

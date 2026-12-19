@@ -24,3 +24,7 @@ Seven health levels: -0, -1, -1, -2, -2, -4, Incapacitated. Ox-Body Technique an
 
 ## The Great Curse
 Solars carry a **Limit** track. Their limit trigger adds to it; at 10 they suffer a **Limit Break**, acting out their flaw.
+
+## Wizards
+- **Create Solar** follows the book: caste, concept, attributes (8, 6 and 4 dots over the three groups), 10 caste and favored abilities (at least 5 from the caste's list, Brawl and Martial Arts as one), the supernal ability, 28 ability dots (none above 3), four specialties, 10 merit dots, 15 Charms (from the campaign library when it has them), intimacies and the Limit trigger, then 15 bonus points.
+- **Spend experience** shows while the character can afford something. It buys one attribute, ability, merit dot, Willpower or library Charm per run, takes Solar experience first for anything but Charms, and lowers *Experience* and *Solar experience*: they hold unspent experience. New merits and specialties are written on the sheet by hand.
