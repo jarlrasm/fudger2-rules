@@ -1,0 +1,484 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+oteLevelNames = ["Sub-par", "Competent", "Expert", "Elite", "World class", "Superhuman", "Godlike", "Mind-blowing"]
+
+oteLevelChoices = [0, 1, 2, 3, 4, 5, 6, 7]
+
+oteLevelName (level) = if level <= 0 then "Sub-par" else if level >= 7 then "Mind-blowing" else item (level, oteLevelNames)
+
+oteDefaultAbility (level) = if level <= 1 then 0 else if level <= 3 then level - 1 else level - 2
+
+oteTarget (mode) = if mode == "Reacting" then 8 else 7
+
+oteDefaultDifficulty (level) = max (0, level - 1)
+
+oteState (mode, level, difficulty, karma) =
+{
+    Mode = mode
+    Level = level
+    Difficulty = difficulty
+    Player = max (0, level - difficulty)
+    Gm = max (0, difficulty - level)
+    Karma = karma
+    Note = ""
+}
+
+oteAfter (st, player, gm, karma, note) =
+{
+    Mode = st.Mode
+    Level = st.Level
+    Difficulty = st.Difficulty
+    Player = player
+    Gm = gm
+    Karma = karma
+    Note = note
+}
+
+oteCount (rolls, face) = count (filter ((r)->r == face, rolls))
+
+oteTwist (rolls) =
+    let threes = oteCount (rolls, 3)
+        fours = oteCount (rolls, 4)
+    in
+    if threes >= 2 then " Lightning bolt: a doubly bad twist (or two bad twists)."
+    else if fours >= 2 then " Crazy eight: a doubly good twist (or two good twists)."
+    else if threes == 1 and fours == 1 then " Twist tie: a good twist and a bad twist."
+    else if fours == 1 then " Good twist."
+    else if threes == 1 then " Bad twist."
+    else ""
+
+oteDoubles (rolls, karma) =
+    if count (rolls) == 2 and first (rolls) == item (1, rolls) then
+        (if karma then " Doubles (the party already has karma)." else " Doubles: the party gains karma.")
+    else ""
+
+oteDegree (advantage, success) =
+    if advantage > 0 then (if success then "definitive" else "marginal")
+    else if advantage < 0 then (if success then "marginal" else "definitive")
+    else "significant"
+
+oteSucceeds (total, st) =
+    let advantage = st.Level - st.Difficulty
+    in
+    if advantage >= 3 then true
+    else if advantage <= -3 then false
+    else total >= oteTarget (st.Mode)
+
+oteAutomatic (st) =
+    let advantage = st.Level - st.Difficulty
+    in
+    if advantage >= 3 then "automatic success, three levels ahead"
+    else if advantage <= -3 then "automatic failure, three levels behind"
+    else ""
+
+oteRerollsLeft (st, success) =
+    if oteAutomatic (st) != "" then ""
+    else if not (success) and st.Player > 0 then " " + pluralOf (st.Player, "reroll", "rerolls") + " left."
+    else if success and st.Gm > 0 then " The GM may force " + pluralOf (st.Gm, "reroll", "rerolls") + "."
+    else ""
+
+oteLow (rolls) = min (first (rolls), item (1, rolls))
+
+oteHigh (rolls) = max (first (rolls), item (1, rolls))
+
+otePlayerReroll (rolls, st) = ([1d6], ((baseline, throws)->oteResult ([oteHigh (rolls), first (first (throws).rolls)], oteAfter (st, st.Player - 1, st.Gm, st.Karma, "Rerolled the " + toString (oteLow (rolls)) + ". "))))
+
+oteGmReroll (rolls, st) = ([1d6], ((baseline, throws)->oteResult ([oteLow (rolls), first (first (throws).rolls)], oteAfter (st, st.Player, st.Gm - 1, st.Karma, "The GM rerolled the " + toString (oteHigh (rolls)) + ". "))))
+
+oteKarmaReroll (rolls, st) = ([1d6], ((baseline, throws)->oteResult ([oteHigh (rolls), first (first (throws).rolls)], oteAfter (st, 0, st.Gm, false, "Karma rerolled the " + toString (oteLow (rolls)) + ". "))))
+
+oteSpendKarma = changes { (root.Lots.Karma) = false }
+
+oteBase (rolls, st) =
+    let total = sum (rolls)
+        success = oteSucceeds (total, st)
+        automatic = oteAutomatic (st)
+        word = if success then "Success" else "Failure"
+    in
+    {
+        Text = st.Note + toString (first (rolls)) + " + " + toString (item (1, rolls)) + " = " + toString (total) + " vs " + toString (oteTarget (st.Mode)) + "+, level " + toString (st.Level) + " against " + toString (st.Difficulty) + ": " + word + " (" + (if automatic != "" then automatic + ", " else "") + oteDegree (st.Level - st.Difficulty, success) + ")." + oteTwist (rolls) + oteDoubles (rolls, st.Karma) + oteRerollsLeft (st, success)
+        Value = total
+        Outcome = word
+        Success = success
+    }
+
+oteResult (rolls, st) =
+    let base = oteBase (rolls, st)
+        automatic = oteAutomatic (st) != ""
+    in
+    if not (automatic) and not (base.Success) and st.Player > 0 then
+        { Text = base.Text  Value = base.Value  Outcome = base.Outcome  Push = otePlayerReroll (rolls, st)  PushLabel = "Reroll the lower die" }
+    else if not (automatic) and base.Success and st.Gm > 0 then
+        { Text = base.Text  Value = base.Value  Outcome = base.Outcome  Push = oteGmReroll (rolls, st)  PushLabel = "GM forces a reroll of the higher die" }
+    else if not (automatic) and not (base.Success) and st.Karma then
+        { Text = base.Text  Value = base.Value  Outcome = base.Outcome  Push = oteKarmaReroll (rolls, st)  PushLabel = "Spend karma to reroll the lower die"  PushSets = oteSpendKarma }
+    else
+        { Text = base.Text  Value = base.Value  Outcome = base.Outcome }
+
+oteDice (mode, level, karma) = ([2d6], ((baseline, throws)->oteResult (first (throws).rolls, oteState (mode, level, if answered then asked else oteDefaultDifficulty (level), karma))))
+
+oteCast (mode, level, karma) = ask ("Level bonus or penalty", 0, (n)->ask ("Opposition level", oteLevelChoices, oteDice (mode, level + n, karma)))
+
+oteGmcCast (level) = oteCast ("Acting", level, false)
+
+oteKarmaResult (rolls) =
+    if first (rolls) == item (1, rolls) then { Text = toString (first (rolls)) + " and " + toString (item (1, rolls)) + ": doubles, the party gains karma."  Value = sum (rolls)  Outcome = "Success" }
+    else { Text = toString (first (rolls)) + " and " + toString (item (1, rolls)) + ": no doubles, no karma from this throw."  Value = sum (rolls)  Outcome = "Failure" }
+
+oteKarmaThrow = ([2d6], ((baseline, throws)->oteKarmaResult (first (throws).rolls)))
+
+oteStrikeState (n) = if n >= 3 then "Out of the action" else ""
+
+oteHeal (c) =
+    let taken = max (0, c.Strikes.Taken.realvalue)
+    in
+    if taken <= 0 then changes {}
+    else if taken == 1 then changes
+        {
+        (root.Strikes.Taken.realvalue) = 0
+        (root.Strikes.First) = ""
+        }
+    else if taken == 2 then changes
+        {
+        (root.Strikes.Taken.realvalue) = 1
+        (root.Strikes.Second) = ""
+        }
+    else changes
+        {
+        (root.Strikes.Taken.realvalue) = 2
+        (root.Strikes.Third) = ""
+        }
+
+oteTakeStrikes (c, amount) =
+    let taken = max (0, c.Strikes.Taken.realvalue)
+    in
+    if amount <= 0 then changes {}
+    else if taken >= 3 then refused ("Already out of the action with three strikes")
+    else changes { (root.Strikes.Taken.realvalue) = min (3, taken + amount) }
+
+oteGmcTake (g, amount) =
+    if amount <= 0 then changes {}
+    else if g.Gmc.Defeated then refused ("Already defeated")
+    else if g.Gmc.'Saves left' > 0 then changes { (root.Gmc.'Saves left') = g.Gmc.'Saves left' - 1 }
+    else changes { (root.Gmc.Defeated) = true }
+
+oteOutcome (attack) =
+    if attack.Outcome == "Success" then { Outcome = "Hit"  Text = attack.Text  Degree = 1 }
+    else if attack.Outcome == "Failure" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Value >= 7 then { Outcome = "Hit"  Text = toString (attack.Value) + " reaches 7: hit"  Degree = 1 }
+    else { Outcome = "Miss"  Text = toString (attack.Value) + " doesn't reach 7: miss"  Degree = 0 }
+
+combatOutcome (attack, defence) = oteOutcome (attack)
+
+'Default abilities follow the capability table' = test
+{
+    holds = oteDefaultAbility (1) == 0 and oteDefaultAbility (2) == 1 and oteDefaultAbility (3) == 2 and oteDefaultAbility (4) == 2 and oteDefaultAbility (5) == 3 and oteDefaultAbility (7) == 5 and oteLevelName (2) == "Expert" and oteLevelName (4) == "World class" and oteLevelName (0) == "Sub-par"
+}
+
+'Acting succeeds on 7 and reacting on 8' = test
+{
+    holds = oteBase ([3, 4], oteState ("Acting", 2, 2, false)).Outcome == "Success" and oteBase ([3, 4], oteState ("Reacting", 2, 2, false)).Outcome == "Failure" and oteBase ([4, 4], oteState ("Reacting", 2, 2, false)).Outcome == "Success"
+}
+
+'Three levels decide the cast' = test
+{
+    holds = oteBase ([1, 1], oteState ("Acting", 4, 1, false)).Outcome == "Success" and oteBase ([6, 6], oteState ("Acting", 1, 4, false)).Outcome == "Failure" and oteBase ([1, 1], oteState ("Acting", 3, 1, false)).Outcome == "Failure"
+}
+
+'Level difference gives rerolls to the player or the GM' = test
+{
+    holds = oteState ("Acting", 3, 1, false).Player == 2 and oteState ("Acting", 3, 1, false).Gm == 0 and oteState ("Acting", 1, 2, false).Gm == 1 and oteState ("Acting", 1, 2, false).Player == 0
+}
+
+'Threes and fours make twists' = test
+{
+    holds = oteTwist ([3, 3]) == " Lightning bolt: a doubly bad twist (or two bad twists)." and oteTwist ([4, 4]) == " Crazy eight: a doubly good twist (or two good twists)." and oteTwist ([3, 4]) == " Twist tie: a good twist and a bad twist." and oteTwist ([4, 6]) == " Good twist." and oteTwist ([2, 6]) == ""
+}
+
+'A fresh character is an expert with default abilities' = test
+{
+    holds = characterTable.Capabilities.Rank == "Expert" and characterTable.Capabilities.Fight == 1 and characterTable.Capabilities.Sway == 1 and characterTable.Capabilities.Weird == 0 and characterTable.Capabilities.'Default ability' == 1
+}
+
+'A higher level raises the defaults' = test
+{
+    given = { Capabilities = { Level = 4 } }
+    holds = characterTable.Capabilities.Fight == 2 and characterTable.Capabilities.'Default ability' == 2 and characterTable.Capabilities.Rank == "World class"
+}
+
+'Healing removes the last strike and its note' = test
+{
+    given = { Strikes = { Taken = { realvalue = 2 }  First = "Black eye"  Second = "Cracked rib" } }
+    holds = (after (oteHeal (characterTable))).Strikes.Taken.realvalue == 1 and (after (oteHeal (characterTable))).Strikes.Second == "" and (after (oteHeal (characterTable))).Strikes.First == "Black eye"
+}
+
+'Healing with no strikes changes nothing' = test
+{
+    holds = count (oteHeal (characterTable)) == 0
+}
+
+'Strikes add up to three and mark the character out' = test
+{
+    given = { Strikes = { Taken = { realvalue = 2 } } }
+    holds = (after (oteTakeStrikes (characterTable, 1))).Strikes.State == "Out of the action" and (after (oteTakeStrikes (characterTable, 5))).Strikes.Taken.realvalue == 3 and characterTable.Strikes.State == ""
+}
+
+'A third strike can not be taken twice' = test
+{
+    given = { Strikes = { Taken = { realvalue = 3 } } }
+    holds = count (oteTakeStrikes (characterTable, 1)) == 1 and count (oteTakeStrikes (characterTable, 0)) == 0
+}
+
+'A gamemaster character spends saves before it is defeated' = test
+{
+    sheet = "creatures"
+    given = { Gmc = { Saves = 1 } }
+    holds = (after (oteGmcTake (oteGmc, 1))).Gmc.'Saves left' == 0 and (after (oteGmcTake (oteGmc, 1))).Gmc.Defeated == false
+}
+
+'A gamemaster character without saves is defeated' = test
+{
+    sheet = "creatures"
+    holds = (after (oteGmcTake (oteGmc, 1))).Gmc.Defeated == true and oteGmc.Gmc.Fight == 1 and oteGmc.Gmc.Rank == "Expert"
+}
+
+'Specialties cast one level higher' = test
+{
+    holds = oteSpecialtyLevel (characterTable, "Fight") == 2 and oteSpecialtyLevel (characterTable, "Level") == 3 and oteSpecialtyLevel (characterTable, "Weird") == 1
+}
+
+oteSpecialtyLevel (c, capability) = 1 + (switch capability
+    case "Fight" then c.Capabilities.Fight
+    case "Sway" then c.Capabilities.Sway
+    case "Weird" then c.Capabilities.Weird
+    else c.Capabilities.Level)
+
+oteCapabilities = ["Level", "Fight", "Sway", "Weird"]
+
+oteGearKinds = ["Weapon", "Armour", "Tool", "Vehicle", "Grub", "Paranormal", "Other"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Capabilities, Strikes, Lots]
+        defence = Capabilities.Fight
+        automaticDamage = 1
+        takeDamage = oteTakeStrikes (characterTable, amount)
+    }
+
+    Character = table
+    {
+        description = "A human newcomer to Al Amarja, ordinary on the outside and strange underneath."
+        tableLayout = layout { columns = 2  size = wide }
+        Player = string { default = "" }
+        Concept = string { description = "Who the character is in a few words, with a weird twist on a familiar type." default = "" }
+        XP = integer { description = "Experience points: the GM hands them out (or takes them away) for how you play. They buy nothing." default = 0  editable = live }
+    }
+
+    'Question mark' = table
+    {
+        description = "Something your character usually is, written with a question mark, such as Brave-?. It is true for now, but play may prove it false."
+        tableLayout = layout { size = wide }
+        Description = string { default = "" }
+        Tell = string { description = "Something others can see that goes with it." default = "" }
+    }
+
+    'Main trait' = table
+    {
+        description = "What your character is or does, in your own words. It is read broadly: everything that kind of person can do."
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+        Tell = string { description = "Something others can see that goes with it." default = "" }
+    }
+
+    'Side trait' = table
+    {
+        description = "An extra knack, in your own words. It is read narrowly: just what it says."
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+        Tell = string { description = "Something others can see that goes with it." default = "" }
+    }
+
+    Capabilities = table
+    {
+        description = "Cast your lots at your level for what your traits cover, or at the capability that fits. The GM names the opposition's level."
+        tableLayout = layout { columns = 5  size = wide }
+        Level = integer { description = "Your general level: 1 competent, 2 expert, 3 elite, 4 world class. New characters are usually level 2. Cast at your level for anything your traits cover." default = 2  minvalue = 0  maxvalue = 5  valuedice = oteCast (Lots.'Who acts', Level, Lots.Karma) }
+        Fight = integer { description = "Your ability to fight, one way or another: your level with a fighting trait, otherwise your default ability." default = oteDefaultAbility (Level)  minvalue = 0  maxvalue = 7  valuedice = oteCast (Lots.'Who acts', Fight, Lots.Karma)  action = ranged }
+        Sway = integer { description = "Your ability to influence people and groups: your level with a persuasive trait, otherwise your default ability." default = oteDefaultAbility (Level)  minvalue = 0  maxvalue = 7  valuedice = oteCast (Lots.'Who acts', Sway, Lots.Karma) }
+        Weird = integer { description = "Your ability to get things done with paranormal power: your level with a trait that gives a useful power, otherwise 0." default = 0  minvalue = 0  maxvalue = 7  valuedice = oteCast (Lots.'Who acts', Weird, Lots.Karma) }
+        'Default ability' = integer { description = "What you cast with when no trait or capability fits: one level below yours (two below from level 4)." value = oteDefaultAbility (Level)  editable = none  valuedice = oteCast (Lots.'Who acts', oteDefaultAbility (Level), Lots.Karma) }
+        Rank = string { description = "What your level means." value = oteLevelName (Level)  editable = none }
+    }
+
+    Trouble = table
+    {
+        description = "What lures your character into unwise but exciting action, such as bragging or a hunger for secrets."
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+        Tell = string { description = "Something others can see that goes with it." default = "" }
+    }
+
+    Specialties = list
+    {
+        description = "Narrow fields where you are one level better, gained when the character returns for a new story arc."
+        singular = "Specialty"
+        editable = character
+        valueType = custom
+        {
+            Specialty = string { default = "" }
+            Capability = string { description = "What the specialty adds to." keys = oteCapabilities  default = "Level" }
+            Cast = integer { description = "One level above the capability." value = oteSpecialtyLevel (characterTable, Capability)  editable = none  valuedice = oteCast (characterTable.Lots.'Who acts', oteSpecialtyLevel (characterTable, Capability), characterTable.Lots.Karma) }
+        }
+    }
+
+    Gear = list { description = "What the character carries. Gear rarely changes a level; it changes what the character can try." source = secondary.Gear  singular = "Gear"  editable = character }
+
+    Lots = table
+    {
+        description = "Your two dice. Succeed on 7 or more when you take the initiative, on 8 or more when someone acts against you."
+        tableLayout = layout { columns = 3  size = wide }
+        'Who acts' = selector
+        {
+            description = "Acting: you have the initiative and need 7+. Reacting: someone acts against you and you need 8+. Hold Ctrl to react."
+            options = ["Acting", "Reacting"]
+            labels = ["Acting 7+", "Reacting 8+"]
+            colors = ["white", "red"]
+            hold = ["", "Ctrl"]
+            default = "Acting"
+            editable = live
+            save = nosave
+        }
+        Karma = bool { description = "The party's shared karma: spend it to reroll a die. It comes back when anyone throws doubles. Tick it on every player's sheet." default = false  editable = live }
+        'Karma throw' = integer { description = "At the start of a story arc every player throws: doubles give the party karma." value = 0  render = "Throw"  editable = none  valuedice = oteKarmaThrow }
+    }
+
+    'Details and notes' = table
+    {
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Notes = string { multiline = true  default = "" }
+    }
+
+    Strikes = table
+    {
+        description = "Damage comes in strikes: a beating, a bullet, a spun chakra. Three strikes and you are out of the action, maybe dead."
+        tableLayout = layout { columns = 2  size = wide }
+        Taken = slots { description = "Strikes taken. The third takes the character out of the action." number = 3  labels = ["1", "2", "3"]  allowedchange = increaseAndClear  editable = live  indicator = "#d64545"  indicatorLabel = "Strikes" }
+        'Heal a strike' = button { description = "Removes the last strike, when the GM says it has healed. Most strikes last at least a session." editable = live  onClick = oteHeal (characterTable) }
+        First = string { description = "What the first strike was." default = ""  editable = live }
+        Second = string { description = "What the second strike was." default = ""  editable = live }
+        Third = string { description = "What took the character out." default = ""  editable = live }
+        State = string { value = oteStrikeState (max (0, Taken.realvalue))  visible = none  indicator = "#555555" }
+    }
+}
+
+oteGmc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Gmc]
+        defence = Gmc.Fight
+        automaticDamage = 1
+        takeDamage = oteGmcTake (oteGmc, amount)
+    }
+
+    Gmc = table
+    {
+        label = "Gamemaster character"
+        description = "Anyone who is not a player-character, from an extra to a nemesis. Only players cast lots; these casts are the GM's mirror of a player's 8+ cast, for when the GM wants to roll."
+        tableLayout = layout { columns = 3  size = wide }
+        Level = integer { description = "How dangerous or capable they are: 0 a bystander, 1 a barroom tough, 2 a gang enforcer, 3 special ops, 4 a shadow assassin." default = 2  minvalue = 0  maxvalue = 7  valuedice = oteGmcCast (Level) }
+        Fight = integer { description = "Their fighting level; player-characters cast against it." default = oteDefaultAbility (Level)  minvalue = 0  maxvalue = 7  valuedice = oteGmcCast (Fight)  action = ranged }
+        Sway = integer { description = "Their level at influencing people." default = oteDefaultAbility (Level)  minvalue = 0  maxvalue = 7  valuedice = oteGmcCast (Sway) }
+        Weird = integer { description = "Their level with paranormal power, 0 without any." default = 0  minvalue = 0  maxvalue = 7  valuedice = oteGmcCast (Weird) }
+        Rank = string { value = oteLevelName (Level)  editable = none }
+        Saves = integer { description = "Exceptional characters have saves: each lets them shrug off one defeat, such as a strike or capture." default = 0  minvalue = 0 }
+        'Saves left' = integer { default = Saves  minvalue = 0  editable = live }
+        Defeated = bool { description = "Beaten, captured, driven off or dead." default = false  editable = live  indicator = "#555555" }
+        Traits = string { description = "What they are and do, in a few words." multiline = true  default = "" }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+oteGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "Level" sort = Gear.Level }
+        filters = [
+            filter { name = "Kind" prefix = "" filter = Gear.Kind },
+            filter { name = "Level" prefix = "Level" filter = Gear.Level }
+        ]
+    }
+    Gear = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { keys = oteGearKinds  default = "Other" }
+        Level = integer { description = "For security, paranormal or exceptional things: the level a character has to beat to get past or use it." default = 0  minvalue = 0  maxvalue = 7 }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+oteNameSetting = nameSetting
+{
+    name = "Al Amarja"
+    characters = [generator { library = "Al Amarjan" variant = "Newcomer" }, generator { library = "Al Amarjan" variant = "Word name" }, generator { library = "Al Amarjan" variant = "Letter name" }]
+    creatures = [generator { library = "Al Amarjan" variant = "Word name" }, generator { library = "Al Amarjan" variant = "Letter name" }, generator { library = "Al Amarjan" variant = "Newcomer" }]
+    Location = [generator { library = "Al Amarjan" variant = "Haunt" }, generator { library = "Al Amarjan" variant = "Street" }]
+    Factions = [generator { library = "Al Amarjan" variant = "Org" }]
+    Gear = generator { library = "Al Amarjan" variant = "Grub" }
+}
+
+'Over the Edge 3e' = system
+{
+    hints = [
+        hint
+        {
+            title = "Characters"
+            topic = "Getting started"
+            text = ["Each player writes a question mark (Brave-?), a main trait, a side trait and a trouble, each with a tell, then sets Fight, Sway and Weird: equal to the level where a trait covers it, otherwise the default ability (Weird 0). New characters are level 2.", "Finish with group questions: every player asks another player one question about their character."]
+        },
+        hint
+        {
+            title = "Casting lots"
+            topic = "Play"
+            text = ["Name the character's level and the opposition's level, then the player casts 2d6: 7+ succeeds when they act, 8+ when someone acts against them (hold Ctrl or set Reacting).", "Each level ahead gives the player a reroll of a die, each level behind lets the GM force one; three levels apart is automatic. A 3 is a bad twist and a 4 a good twist. Leave the opposition blank for the default: one level below the character."]
+        },
+        hint
+        {
+            title = "Karma"
+            topic = "Play"
+            text = ["The party shares one karma: tick it on every sheet. Spend it from the roll window to reroll a die. Doubles bring it back, and everyone throws for it at the start of a story arc."]
+        },
+        hint
+        {
+            title = "Strikes"
+            topic = "Combat"
+            text = ["A lost fight or a bad twist can cost a strike. Write down what it was. Three strikes and the character is out of the action. Gamemaster characters with saves shrug off a defeat per save."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative order. Whoever starts the action has the initiative and succeeds on 7; whoever reacts needs 8."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 1
+    characters = characterTable
+    creatures = oteGmc
+    Gear = oteGear
+    secondaryTypes = ["Gear"]
+    itemTypes = ["Gear"]
+    description = "Over the Edge 3rd edition: free-form traits, levels and casting lots with rerolls and twists on the island of Al Amarja"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [2d6, 1d6]
+    cssFiles = ["/systems/overtheedge/overtheedge.css"]
+    libraries = ["/systems/names/alamarja.json", "/systems/names/nightworld.json", "/systems/names/spies.json", "/systems/names/cosmic.json", "/systems/tables/modern.json"]
+    nameSettings = [oteNameSetting, nightWorldNameSetting, spyThrillerNameSetting, cosmicHorrorNameSetting]
+}
