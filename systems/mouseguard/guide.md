@@ -3,7 +3,10 @@
 ## Tests
 A test rolls a skill or ability in d6s. Every 4, 5 or 6 is a success (a sword); 1 to 3 are failures (a snake). The GM sets an **Obstacle**; meet it to pass. On a failure the GM chooses: the mouse gets what they wanted but takes a condition, or a **twist** makes the situation worse. Help from other mice, gear, wises and traits add dice. Without the skill a mouse uses **Beginner's Luck**: half their Will (mental) or Health (physical) in dice. Using **Nature** instead of a skill risks taxing it. Versus tests compare successes.
 
-Successes and failures are logged as passes and fails toward advancement.
+Successes and failures are logged as passes and fails toward advancement. An ability or skill advances when it has as many passes as its rating and one fewer fail; then an Advance button shows above the sheet, which raises it by 1 and clears its tally.
+
+## Recruiting a mouse
+The creation wizard (Character (wizard) in the add menu) follows the book's recruitment: guard rank (age, Will and Health, Resources, how many skills and wises), hometown skill and trait, parents' trade, how you convince others, senior artisan, mentor, experience skills, specialty and talent (a new skill opens at 2, a known one rises by 1), wises, the three Nature questions, the Circles questions, a born trait, then Belief, Goal and Instinct, the mouse's details and gear. Mice start with 1 Fate and 1 Persona.
 
 ## Fate, Persona and checks
 After the roll, spending **Fate** for luck rerolls each 6 for a new die, open-ended, and new successes add. With a wise, Fate also buys Deeper Understanding (reroll one failed die), and **Persona** buys Of Course! (reroll all the failed dice). The roll offers the Fate reroll when it has 6s, then Of Course! when dice failed, and takes the point off. Persona also adds a die before the roll, or taps Nature to add Nature's rating. Both are earned at the end of a session by playing the mouse's Belief, Goal and Instinct. **Checks** come from using traits against yourself and buy actions in the players' turn.

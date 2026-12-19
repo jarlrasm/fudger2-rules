@@ -36,5 +36,11 @@ In a session, an attack on a token asks only for a bonus and is judged against t
 ## Experience
 Travelers gain experience for the hardest terrain target crossed in a session (5-7: 100, 8-10: 200, 11-13: 300, 14+: 500), ten times the level of the strongest monster beaten, and 50 each time the Ryuujin uses a benediction.
 
+Levels come at 100, 600, 1200, 2000, 3000, 4200, 5800, 7500 and 10000 EXP. Each level gives 3 points to share between max HP and MP and 1 carrying capacity; a stat goes up one die size at levels 2, 4, 6, 8 and 10; a favored terrain or weather (+2) at 3 and 7; a status immunity at 4; a second class at 5; a second type at 6; a season's dragon protection at 9.
+
+## Wizards
+- **Create traveler**: class, type, stat dice spread (6/6/6/6, 8/6/6/4 or 8/8/4/4), mastered weapon (two for the Attack type), two incantation spells for the Magic type, equipment from 1000 gold (the wizard adds up the prices and keeps the rest as Gold), and the personal item.
+- **Level up** opens above the sheet once EXP reaches Next level, and walks through that level's gains.
+
 ## The Ryuujin
 The Ryuujin's colour sets the campaign's mood: green (travel and wonder), blue (friendship and love), red (battle and rivalry) or black (betrayal and tragedy). It spends **life points** on benedictions that quietly help its travelers, and grows a level as it gathers stories. Use it sparingly; the travelers are the heroes.
