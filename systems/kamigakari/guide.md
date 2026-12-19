@@ -28,7 +28,7 @@ Modern Japan hides a war. Rampaging gods (Aramitama) and the monsters they spawn
 
 - **Initiative:** each round, act in order of Init, highest first. Init is a fixed number with no roll, and the order is checked again every round.
 - **Moving:** a combat move is a third of the full move (Init + 5 metres). Melee needs an Engagement with the target.
-- **Attacks:** physical attacks roll Accuracy and the target rolls Evasion. Magical attacks roll Invocation and the target rolls Resist. The attack hits only if it is higher, so a tie goes to the defender.
+- **Attacks:** physical attacks roll Accuracy and the target rolls Evasion. Magical attacks roll Invocation and the target rolls Resist. The attack hits only if it is higher, so a tie goes to the defender. The sheet's Evasion and Resist rolls say which they are, and the suggested outcome ignores Evasion against a magical attack and Resist against a physical one.
 - **Gamemaster's enemies:** a Mononoke may use a fixed value instead of rolling (the Fixed column on its sheet).
 - **Damage:** there is no damage roll. Damage = the attack's highest die × the attack's Rank (1 unless a talent raises it) + PD for physical or MD for magical + the weapon's or talent's bonus. The target takes off its Guard (physical) or Ward (magical), then any damage reduction. A hit using a Mononoke's Weakness deals more; add it by hand.
 - **Downed and dead:**

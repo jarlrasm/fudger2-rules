@@ -15,7 +15,7 @@ Vast Grimm is sci-fi horror on the MÖRK BORG rules. Most of humanity has been t
 - Each round roll **Which Side**: 1-3 the enemies act first, 4-6 the Legion. Inside a side, each rolls d6 plus Agility.
 - Melee attacks test Strength, ranged attacks Presence, both DR12 unless the threat is harder to hit (its Hit DR). A crit doubles the damage and drops the target's armor a tier; a fumble drops or breaks the weapon.
 - Ranges: Near 30 ft, Far 60 ft, thrown 30 ft.
-- **Threats do not roll to hit.** The Legionnaire tests **Defense** (Agility DR12). On a failure they take the threat's damage, minus the armor die (tier 1 d2, tier 2 d4, tier 3 d6) and 1 for a riot helmet. A Defense crit gives a free attack back; a fumble doubles the damage and drops the armor a tier.
+- **Threats do not roll to hit.** The Legionnaire tests **Defense** (Agility DR12). On a failure they take the threat's damage, minus the armor die (tier 1 d2, tier 2 d4, tier 3 d6) and 1 for a riot helmet. The sheet's Defense rolls the armor die with the d20, and the damage it suggests after a failure already has the die taken off. A Defense crit gives a free attack back; a fumble doubles the damage and drops the armor a tier.
 - Threats test **Morale** (2d6 over their Morale) when their leader falls or half of them are down: on a d6, 1-3 they flee, 4-6 they surrender.
 
 ## Damage, Broken and healing
