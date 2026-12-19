@@ -7,7 +7,7 @@ This sheet follows the Quality Games English edition (2020). Where the corebook 
 ## Dice points
 
 - Every score (Virtus, Peritia, speciality, weapon damage, armour Protection) is a number of dice points. The player rolls one to three dice whose sizes add up to the score and adds them. The dice are d3, d4, d5, d6, d8, d10, d12 and d20 (a d3 and d5 are a d6 and d10 halved).
-- The sheet uses a standard split for each score (7 is d4+d3, 10 is d10, 12 is 2d6, 16 is d10+d6, 18 is 3d6). A player may write their own split in a score's Dice box, such as d12+d4 or 2d8: at most three dice and no more points than the score. A split that doesn't fit is ignored. Fewer dice swing more; more dice are steadier.
+- The sheet uses a standard split for each score (7 is d4+d3, 10 is d10, 12 is 2d6, 16 is d10+d6, 18 is 3d6). A player may write their own split in a score's Dice box, such as d12+d4 or 2d8: at most three dice and no more points than the score. Points above the split (a smaller split, a speciality or a bonus) are rolled as one more die when that keeps it at three dice; otherwise, or when penalties or fatigue leave fewer points than the split, the standard split is rolled. Fewer dice swing more; more dice are steadier.
 - The roll asks for bonus or penalty points first (the Demiurge's modifiers), then the Difficulty Threshold: 3 easy, 6 normal, 9 challenging, 12 hard, 15 very hard, 18 extreme. For an opposed roll, use the other side's roll as the threshold.
 - The total must be higher than the threshold; a tie fails. The margin gives the Degree of Success: 1 to 3 marginal (DoS I), 4 to 6 regular (DoS II), 7 or more extraordinary (DoS III).
 - **Fate roll.** When every die shows its maximum and the Custos still has Pietas, roll the same dice again and add them, as often as it happens. The roll window offers it as a button. Creatures get it only with the Fate roll power.
@@ -33,13 +33,13 @@ This sheet follows the Quality Games English edition (2020). Where the corebook 
 ## Healing
 
 - **Natural healing:** after rest, roll De Corpore against 6 and heal the margin. The roll window's Heal button takes it off the damage.
-- **First aid:** once per wound, right after it, roll De Scientia (plus Medicine) against 6 and heal the margin; it marks the wounds Treated. Another healer can roll their own De Scientia and enter the healing by hand.
+- **First aid:** once per wound, right after it, roll De Scientia (plus Medicine) against 6 and heal the margin; it marks the wounds Treated, and a new wound clears the mark. Another healer can roll their own De Scientia and enter the healing by hand.
 
 ## The gods
 
 - **Invocations (Indigitamenta):** each Custos knows the invocation of their Office god, who answers without a roll. Other gods need a Virtus roll whose Difficulty rises with the distance from Rome. Each costs Pietas, paid with the button in the roll window, and can't be used again until the Custos prays at the god's temple.
 - **Divination rituals** (clairvoyance, retrocognition, precognition, the favour of the gods, omens, dreams) roll De Magia plus the ritual's speciality against its Difficulty, take at least an hour and cost Pietas.
-- Pietas comes back at the end of an adventure (the Restore Pietas button). Sacrilege costs it; a Custos with no Pietas loses the Fate roll.
+- Pietas comes back at the end of an adventure (the Restore Pietas button). Sacrilege costs it, and a Sacrilegious Custos regains none until atoned; a Custos with no Pietas loses the Fate roll.
 
 ## Advancement
 

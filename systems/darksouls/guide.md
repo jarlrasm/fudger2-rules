@@ -45,7 +45,7 @@ Dark Souls: The Roleplaying Game (Steamforged Games, 2022) runs the 5e rules in 
 ## Combat
 
 - **Initiative** is fast or slow: each enemy group has an initiative DC. A character whose initiative check meets it acts before the enemies, otherwise after them. The tracker puts a character with the same number as the DC first. Bosses may simply act first.
-- On a turn: move and one action (Attack, Dash, Disengage, Dodge, Help, Hide, Ready, cast a spell, use an object). Bonus actions only come from abilities that grant them. One reaction a round; a parry spends it for +2 AC against a melee attack (tick Parrying).
+- On a turn: move and one action (Attack, Dash, Disengage, Dodge, Help, Hide, Ready, cast a spell, use an object). Bonus actions only come from abilities that grant them. One reaction a round; a parry spends it for +2 AC against a melee attack (tick Parrying; End fight unticks it).
 - Weapon attacks are listed under Attacks. Damage asks whether it was a critical and how much Position to add.
 - Enemies have Position too, and an initiative DC instead of an initiative roll. At half Position they are bloodied: bosses change phase or gain new attacks.
 
