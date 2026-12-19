@@ -1,0 +1,785 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+dgSuccessText (n) = pluralOf (n, "success", "successes")
+
+dgTriggerText (n) = pluralOf (n, "trigger", "triggers")
+
+dgNeeded (goal, given) = if given and goal > 0 then goal else 1
+
+dgCountAtLeast (faces, low) = count (filter ((x)->x >= low, faces))
+
+dgCountOf (faces, face) = count (filter ((x)->x == face, faces))
+
+dgWord (ok, botch, mode) =
+    if mode == "attack" then (if ok then "Hit" else if botch then "Botch" else "Miss")
+    else if ok then "Success"
+    else if botch then "Botch"
+    else "Failure"
+
+dgAgainstText (goal, given, mode) =
+    if not (given) then ""
+    else if mode == "attack" then " vs Passive Defense " + toString (goal)
+    else " vs Difficulty " + toString (goal)
+
+dgAutoText (auto) = if auto > 0 then " (" + toString (auto) + " automatic)" else ""
+
+dgTriggersShown (ok, sixes) = if ok then sixes else 0
+
+dgResultOf (hits, sixes, ones, auto, needed, given, mode) =
+{
+    Text = if mode == "defence" then dgSuccessText (hits) + dgAutoText (auto) + ", " + dgTriggerText (dgTriggersShown (hits >= 1, sixes)) + (if hits >= 1 and sixes >= 3 then ": three triggers wound the attacker" else "")
+        else dgSuccessText (hits) + dgAutoText (auto) + ", " + dgTriggerText (dgTriggersShown (hits >= needed, sixes)) + dgAgainstText (needed, given, mode) + ": " + dgWord (hits >= needed, hits < needed and ones > hits, mode)
+    Value = hits
+    Outcome = if mode == "defence" then (if hits >= 1 then "Defence" else "Failure") else dgWord (hits >= needed, hits < needed and ones > hits, mode)
+}
+
+dgResult (faces, auto, goal, given, mode) =
+    dgResultOf (dgCountAtLeast (faces, 4) + auto, dgCountOf (faces, 6), dgCountOf (faces, 1), auto, dgNeeded (goal, given), given, mode)
+
+dgDiceCount (pool) = min (12, max (0, pool))
+
+dgAutoSuccesses (pool) = max (0, pool - 12)
+
+dgDice (pool, mode) = ([dice { number = dgDiceCount (pool)  sides = 6 }],
+    ((baseline, throws)->dgResult (first (throws).rolls, dgAutoSuccesses (pool), asked, answered, mode)))
+
+dgPlainDice (pool, mode) = ([dice { number = dgDiceCount (pool)  sides = 6 }],
+    ((baseline, throws)->dgResult (first (throws).rolls, dgAutoSuccesses (pool), 0, false, mode)))
+
+dgRoll (pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", [1, 2, 3, 4, 5, 6], dgDice (pool + n, "check")))
+
+dgAttackRoll (pool) = ask ("Bonus or penalty dice", 0, (n)->ask ("Passive Defense", [1, 2, 3, 4, 5], dgDice (pool + n, "attack")))
+
+dgDefenceRoll (pool) = ask ("Bonus or penalty dice", 0, (n)->dgPlainDice (pool + n, "defence"))
+
+dgActions (hits, sixes) = if hits >= 1 then 1 + sixes / 2 else 1
+
+dgInitiativeOf (hits, sixes, auto) =
+{
+    Text = dgSuccessText (hits) + ", " + dgTriggerText (dgTriggersShown (hits >= 1, sixes)) + ": " + pluralOf (dgActions (hits, sixes), "action", "actions")
+    Value = hits
+}
+
+dgInitiativeDice (pool) = ([dice { number = dgDiceCount (pool)  sides = 6  label = "Initiative" }],
+    ((baseline, throws)->dgInitiativeOf (dgCountAtLeast (first (throws).rolls, 4) + dgAutoSuccesses (pool), dgCountOf (first (throws).rolls, 6), dgAutoSuccesses (pool))))
+
+dgInitiativeParts (text) = split (", ", toString (text))
+
+dgInitiativeSuccesses (text) = orElse (numberIn (first (dgInitiativeParts (text))), 0)
+
+dgInitiativeTriggers (text) = orElse (numberIn (orElse (item (1, dgInitiativeParts (text)), "0")), 0)
+
+dgInitiativeCompare (a, b) =
+    if dgInitiativeSuccesses (a) != dgInitiativeSuccesses (b) then compare (dgInitiativeSuccesses (a), dgInitiativeSuccesses (b))
+    else compare (dgInitiativeTriggers (a), dgInitiativeTriggers (b))
+
+dgTypeText (damageType) = switch damageType
+    case "Fatal" then " (Fatal: Trauma)"
+    case "Dazed" then " (Dazed: Ego)"
+    else ""
+
+dgDamageRoll (base, damageType) = ask ("Triggers", 0, ([dice { number = 0  sides = 6 }],
+    ((baseline, throws)->{ Text = toString (max (0, base + asked)) + " damage" + (if asked > 0 then ", " + dgTriggerText (asked) + " added" else "") + dgTypeText (damageType)  Value = max (0, base + asked) })))
+
+dgTriggersOf (text) = orElse (numberIn (orElse (item (1, split (", ", toString (text))), "0")), 0)
+
+dgAgainst (attack) = max (1, orElse (numberIn (toString (orElse (attack.Against, ""))), 1))
+
+dgAttackHits (attack) =
+    if orElse (attack.Outcome, "") == "" then attack.Value >= dgAgainst (attack)
+    else contains (attack.Outcome, "Hit")
+
+dgDefended (attack, defence) =
+    defence.Value > attack.Value
+    or (defence.Value == attack.Value and dgTriggersOf (defence.Text) >= dgTriggersOf (attack.Text))
+
+combatOutcome (attack, defence) =
+    if not (dgAttackHits (attack)) then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text  Degree = dgTriggersOf (attack.Text) }
+    else if dgDefended (attack, defence) then { Outcome = "Defended"  Text = "The defender matches or beats the attack's successes"  Degree = 0 }
+    else { Outcome = "Hit"  Text = "The attack beats the defence by " + dgSuccessText (attack.Value - defence.Value)  Degree = dgTriggersOf (attack.Text) }
+
+dgPenaltyOf (trauma, moving, overload) = 0 - max (0, trauma) - (if moving then 2 else 0) - max (0, overload)
+
+dgWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "dgWeaponStats.Stats." + field, fallback)
+
+dgArmourStat (armour, field, fallback) = valueAt (armour.data, "dgArmourStats.Stats." + field, fallback)
+
+dgGearStat (item, field, fallback) = valueAt (item.data, "dgGearStats.Stats." + field, fallback)
+
+dgWornArmour (c) = filter ((a)->dgArmourStat (a, "Worn", true), c.Armor)
+
+dgArmourOf (c) = max (0, max (map ((a)->dgArmourStat (a, "Armor", 1), dgWornArmour (c))))
+
+dgCarried (c) = sum (map ((w)->dgWeaponStat (w, "Encumbrance", 1), c.Weapons)) + sum (map ((a)->dgArmourStat (a, "Encumbrance", 2), c.Armor)) + sum (map ((g)->dgGearStat (g, "Encumbrance", 1), c.Equipment))
+
+dgCapacity (c) = c.Body.BOD + c.Body.Force.Rating
+
+dgOverload (c) = max (0, dgCarried (c) - dgCapacity (c))
+
+dgPenalty (c) = c.Combat.'Action Penalty'
+
+dgForce (c) = c.Body.BOD + c.Body.Force.Rating
+
+dgForceBonus (force, bonus) = switch bonus
+    case "F" then force
+    case "F/2" then (force + 1) / 2
+    case "F/3" then (force + 2) / 3
+    case "F/4" then (force + 3) / 4
+    else 0
+
+dgSkillPoolFor (c, group) = switch group
+    case "Brawl" then c.Body.BOD + c.Body.Brawl.Rating
+    case "Armed Melee" then c.Body.BOD + c.Body.Melee.Rating
+    case "Sonic" then c.Intellect.INT + c.Intellect.Engineering.Rating
+    else c.Agility.AGI + c.Agility.Projectiles.Rating
+
+dgSkillNameFor (group) = switch group
+    case "Brawl" then "BOD+Brawl"
+    case "Armed Melee" then "BOD+Melee"
+    case "Sonic" then "INT+Engineering"
+    else "AGI+Projectiles"
+
+dgIsMelee (group) = group == "Brawl" or group == "Armed Melee"
+
+dgRangeOf (short, far) = if far > 0 then far else if short > 0 then short else 1000
+
+dgAttack (name, skillName, pool, damage, damageType, kindName, distance) = custom
+{
+    Name = name
+    Skill = skillName
+    Pool = integer { description = "Dice for this attack: attribute plus skill plus the weapon's handling, less the action penalty. Needs as many successes as the target's Passive Defense."  value = pool  valuedice = dgAttackRoll (pool)  action = kindName  reach = 2  range = distance  editable = none }
+    Damage = integer { description = "Weapon damage. Each trigger of the attack adds one."  value = damage  render = toString (damage) + dgTypeText (damageType)  valuedice = dgDamageRoll (damage, damageType)  editable = none }
+}
+
+dgAttackFor (c, weapon) =
+    dgAttack (weapon.Name,
+        dgSkillNameFor (dgWeaponStat (weapon, "Group", "Armed Melee")),
+        dgSkillPoolFor (c, dgWeaponStat (weapon, "Group", "Armed Melee")) + dgWeaponStat (weapon, "Handling", 0) + dgPenalty (c),
+        dgWeaponStat (weapon, "Damage", 2) + dgForceBonus (dgForce (c), dgWeaponStat (weapon, "Damage Bonus", "None")),
+        dgWeaponStat (weapon, "Damage Type", "Flesh"),
+        if dgIsMelee (dgWeaponStat (weapon, "Group", "Armed Melee")) then "melee" else "ranged",
+        if dgIsMelee (dgWeaponStat (weapon, "Group", "Armed Melee")) then 2 else dgRangeOf (dgWeaponStat (weapon, "Short Range", 0), dgWeaponStat (weapon, "Far Range", 0)))
+
+dgAttacks (c) = concat ([dgAttack ("Unarmed", "BOD+Brawl", dgSkillPoolFor (c, "Brawl") + dgPenalty (c), dgForceBonus (dgForce (c), "F/3"), "Flesh", "melee", 2)], map ((weapon)->dgAttackFor (c, weapon), c.Weapons))
+
+dgSkill (attribute, what) = custom
+{
+    Rating = integer { description = "Skill rating from 0 to 6, added to the attribute's dice for " + what + "."  default = 0  minvalue = 0  maxvalue = 6 }
+    Pool = integer { description = "Dice for " + what + ": attribute plus skill, less the action penalty. Each 4, 5 or 6 is a success, each 6 also a trigger."  value = attribute + Rating + dgPenalty (dgCharacter)  valuedice = dgRoll (attribute + Rating + dgPenalty (dgCharacter))  editable = none }
+}
+
+dgAttribute (what) = integer { description = what  default = 1  minvalue = 1  maxvalue = 6 }
+
+dgEgoMax (c) = 2 * max (c.Intellect.INT + c.Intellect.Focus.Rating, c.Instinct.INS + c.Instinct.Primal.Rating)
+
+dgSporeMax (c) = 2 * (c.Psyche.PSY + max (c.Psyche.Faith.Rating, c.Psyche.Willpower.Rating))
+
+dgState (ego, egoMax, flesh, fleshMax, trauma, traumaMax) =
+    if traumaMax > 0 and trauma >= traumaMax then "Dying"
+    else if egoMax > 0 and ego >= egoMax then "Unconscious"
+    else if fleshMax > 0 and flesh >= fleshMax then "Bleeding"
+    else ""
+
+dgHurtFlesh (c, hurt) =
+    if c.Condition.'Flesh Wounds' >= c.Condition.'Max Flesh Wounds' and c.Condition.Trauma >= c.Condition.'Max Trauma' then refused ("Flesh Wounds and Trauma are full: the target is already dying")
+    else changes
+    {
+        (root.Condition.'Flesh Wounds') = min (c.Condition.'Max Flesh Wounds', c.Condition.'Flesh Wounds' + hurt)
+        (root.Condition.Trauma) = min (c.Condition.'Max Trauma', c.Condition.Trauma + max (0, hurt - max (0, c.Condition.'Max Flesh Wounds' - c.Condition.'Flesh Wounds')))
+    }
+
+dgHurtTrauma (c, hurt) =
+    if c.Condition.Trauma >= c.Condition.'Max Trauma' then refused ("Trauma is full: the target is already dying")
+    else changes { (root.Condition.Trauma) = min (c.Condition.'Max Trauma', c.Condition.Trauma + hurt) }
+
+dgHurtEgo (c, hurt) =
+    if c.Condition.'Ego Spent' >= c.Condition.'Max Ego' then refused ("No Ego left: the target is already unconscious")
+    else changes { (root.Condition.'Ego Spent') = min (c.Condition.'Max Ego', c.Condition.'Ego Spent' + hurt) }
+
+dgArmourAgainst (c, fatal) = if fatal then 0 else max (0, c.Combat.'Armor Rating')
+
+dgHurtBy (c, amount, damageText) =
+    if contains (damageText, "Fatal") then dgHurtTrauma (c, amount)
+    else if contains (damageText, "Dazed") then dgHurtEgo (c, max (0, amount - dgArmourAgainst (c, false)))
+    else dgHurtFlesh (c, max (0, amount - dgArmourAgainst (c, false)))
+
+dgHurt (c, amount, damageText) =
+    if amount <= 0 then changes {}
+    else if not (contains (damageText, "Fatal")) and amount <= dgArmourAgainst (c, false) then refused ("Armor " + toString (dgArmourAgainst (c, false)) + " stops all " + toString (amount) + " damage")
+    else dgHurtBy (c, amount, damageText)
+
+dgNightRest (c) =
+    if c.Condition.Trauma >= c.Condition.'Max Trauma' then refused ("Dying: the wounds need a medic before rest helps")
+    else if c.Condition.'Ego Spent' <= 0 and c.Condition.'Flesh Wounds' <= 0 then changes {}
+    else changes
+    {
+        (root.Condition.'Ego Spent') = 0
+        (root.Condition.'Flesh Wounds') = max (0, c.Condition.'Flesh Wounds' - c.Body.BOD)
+    }
+
+dgWeekOfCare (c) = if c.Condition.Trauma <= 0 then changes {} else changes { (root.Condition.Trauma) = c.Condition.Trauma - 1 }
+
+dgPayBid (c) =
+    if c.Condition.'Ego Bid' <= 0 then changes {}
+    else if c.Condition.'Ego Spent' + c.Condition.'Ego Bid' > c.Condition.'Max Ego' then refused ("Not enough Ego left for that bid")
+    else changes
+    {
+        (root.Condition.'Ego Spent') = c.Condition.'Ego Spent' + c.Condition.'Ego Bid'
+        (root.Condition.'Ego Bid') = 0
+    }
+
+dgCultures = ["Borca", "Franka", "Purgare", "Pollen", "Africa", "Balkhan", "Hybrispania"]
+
+dgCults = ["Spitalians", "Chroniclers", "Hellvetics", "Judges", "Clanners", "Scrappers", "Neolibyans", "Scourgers", "Anubians", "Jehammedans", "Apocalyptics", "Anabaptists", "Palers"]
+
+dgCharacter = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Condition, Combat, Attacks]
+        kind = Character.Cult
+        defence = Combat.'Passive Defense'
+        takeDamage = dgHurt (dgCharacter, amount, toString (orElse (damage, "")))
+        movement = Combat.Movement
+    }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Culture = string { description = "The region you grew up in. It raises two attributes and some skills."  keys = ["Borca", "Franka", "Purgare", "Pollen", "Africa", "Balkhan", "Hybrispania"]  default = "Borca" }
+        Concept = string { description = "Your character's archetype and drive. It raises an attribute and two skills."  keys = ["Adventurer", "Creator", "Mentor", "Martyr", "Ruler", "Seeker", "Healer", "Traditionalist", "Mediator", "Hermit", "Heretic", "Conqueror", "Abomination", "Destroyer", "Chosen", "Defiler", "Protector", "Visionary", "Zealot", "Disciple", "Righteous", "Traveler"]  default = "Adventurer" }
+        Cult = string { description = "The faction you serve. It raises skills and opens its Potentials and ranks."  keys = ["Spitalians", "Chroniclers", "Hellvetics", "Judges", "Clanners", "Scrappers", "Neolibyans", "Scourgers", "Anubians", "Jehammedans", "Apocalyptics", "Anabaptists", "Palers"]  default = "Spitalians" }
+        Rank = string { description = "Your rank in the cult's hierarchy."  default = "" }
+        Age = integer { default = 25  minvalue = 0 }
+        Sex = string { default = "" }
+        Height = string { default = "" }
+        Weight = string { default = "" }
+        Experience = integer { description = "Experience points to spend on attributes, skills and Potentials."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Body = table
+    {
+        description = "Strength, health and endurance, with its six skills."
+        BOD = dgAttribute ("Body: strength, health and endurance.")
+        Athletics = dgSkill (BOD, "running, climbing, jumping and swimming")
+        Brawl = dgSkill (BOD, "fighting with fists, feet and teeth")
+        Force = dgSkill (BOD, "lifting, pushing and breaking things")
+        Melee = dgSkill (BOD, "fighting with blades, clubs and spears")
+        Stamina = dgSkill (BOD, "enduring hunger, thirst, cold and exertion")
+        Toughness = dgSkill (BOD, "shrugging off pain, poison and disease")
+    }
+
+    Agility = table
+    {
+        description = "Speed, balance and a steady hand, with its six skills."
+        AGI = dgAttribute ("Agility: speed, balance and a steady hand.")
+        Crafting = dgSkill (AGI, "building and repairing")
+        Dexterity = dgSkill (AGI, "fine handwork, locks and sleight of hand")
+        Navigation = dgSkill (AGI, "steering vehicles and riding")
+        Mobility = dgSkill (AGI, "dodging, tumbling and staying on your feet")
+        Projectiles = dgSkill (AGI, "shooting and throwing")
+        Stealth = dgSkill (AGI, "sneaking and hiding")
+    }
+
+    Charisma = table
+    {
+        description = "Presence and charm, with its six skills."
+        CHA = dgAttribute ("Charisma: presence, charm and authority.")
+        Arts = dgSkill (CHA, "music, painting and performance")
+        Conduct = dgSkill (CHA, "manners and the customs of cults and clans")
+        Expression = dgSkill (CHA, "speaking and writing persuasively")
+        Leadership = dgSkill (CHA, "commanding and inspiring")
+        Negotiation = dgSkill (CHA, "trading and bargaining")
+        Seduction = dgSkill (CHA, "attraction and flirting")
+    }
+
+    Intellect = table
+    {
+        description = "Knowledge and reasoning, with its six skills."
+        INT = dgAttribute ("Intellect: knowledge, logic and memory.")
+        'Artifact Lore' = dgSkill (INT, "understanding the technology of the old world")
+        Engineering = dgSkill (INT, "designing machines and electronics, and firing sonic weapons")
+        Focus = dgSkill (INT, "concentration and rational thought; feeds Ego instead of Primal")
+        Legends = dgSkill (INT, "myths, history and lore of the cults")
+        Medicine = dgSkill (INT, "treating wounds, disease and spore infestation")
+        Science = dgSkill (INT, "chemistry, biology and mathematics")
+    }
+
+    Psyche = table
+    {
+        description = "Will and wits, with its six skills."
+        PSY = dgAttribute ("Psyche: will, cunning and quick reactions.")
+        Cunning = dgSkill (PSY, "tricks, traps and outwitting others")
+        Deception = dgSkill (PSY, "lying and disguise")
+        Domination = dgSkill (PSY, "intimidation and breaking wills")
+        Faith = dgSkill (PSY, "belief that shields the mind; excludes Willpower")
+        Reaction = dgSkill (PSY, "quick reflexes; rolled for initiative")
+        Willpower = dgSkill (PSY, "self-control that shields the mind; excludes Faith")
+    }
+
+    Instinct = table
+    {
+        description = "Senses and gut feeling, with its six skills."
+        INS = dgAttribute ("Instinct: senses, gut feeling and the wild.")
+        Empathy = dgSkill (INS, "reading people")
+        Orienteering = dgSkill (INS, "finding the way")
+        Perception = dgSkill (INS, "noticing things")
+        Primal = dgSkill (INS, "the animal in you; feeds Ego instead of Focus")
+        Survival = dgSkill (INS, "living off the land")
+        Taming = dgSkill (INS, "handling animals")
+    }
+
+    Condition = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Ego Spent' = integer { description = "Ego points used: spent on bids and lost to mental attacks and stun. When it reaches the maximum you pass out."  default = 0  minvalue = 0  editable = live  checks = [ check { holds = 'Ego Spent' <= 'Max Ego'  message = "Ego spent can't be above the maximum" } ] }
+        'Max Ego' = integer { description = "Twice INT plus Focus, or twice INS plus Primal."  value = dgEgoMax (dgCharacter)  editable = none  checks = [ check { holds = Intellect.Focus.Rating == 0 or Instinct.Primal.Rating == 0  message = "Focus and Primal exclude each other: only one of them may be above 0" } ] }
+        'Ego Bid' = integer { description = "Up to 3 Ego bid before the initiative roll. Each point adds a die to initiative and to your first action; pay it when you act."  default = 0  minvalue = 0  maxvalue = 3  editable = live  checks = [ check { holds = 'Ego Spent' + 'Ego Bid' <= 'Max Ego'  message = "The bid can't be more than the Ego you have left" } ] }
+        'Pay Ego Bid' = button { description = "Mark the bid as spent Ego."  editable = live  onClick = dgPayBid (dgCharacter) }
+        'Flesh Wounds' = integer { description = "Damage taken. When they are full, more damage becomes Trauma."  default = 0  minvalue = 0  editable = live  checks = [ check { holds = 'Flesh Wounds' <= 'Max Flesh Wounds'  message = "Flesh Wounds can't be above the maximum" } ] }
+        'Max Flesh Wounds' = integer { description = "Twice BOD plus Toughness."  value = 2 * (Body.BOD + Body.Toughness.Rating)  editable = none }
+        Trauma = integer { description = "Serious injuries. Each point takes a die off every action. Full Trauma means dying."  default = 0  minvalue = 0  editable = live  checks = [ check { holds = Trauma <= 'Max Trauma'  message = "Trauma can't be above the maximum" } ] }
+        'Max Trauma' = integer { description = "BOD plus PSY."  value = Body.BOD + Psyche.PSY  editable = none }
+        'Spore Infestation' = integer { description = "Spores in the body, from Burn, the Primer and the Eschaton. Full infestation consumes you."  default = 0  minvalue = 0  editable = live  checks = [ check { holds = 'Spore Infestation' <= 'Max Spores'  message = "Spore Infestation can't be above the maximum" } ] }
+        'Max Spores' = integer { description = "Twice PSY plus Faith or Willpower."  value = dgSporeMax (dgCharacter)  editable = none  checks = [ check { holds = Psyche.Faith.Rating == 0 or Psyche.Willpower.Rating == 0  message = "Faith and Willpower exclude each other: only one of them may be above 0" } ] }
+        'Permanent Spores' = integer { description = "The part of the infestation that never goes away."  default = 0  minvalue = 0  editable = live  checks = [ check { holds = 'Permanent Spores' <= 'Spore Infestation'  message = "Permanent spores are part of the infestation" } ] }
+        State = string { value = dgState ('Ego Spent', 'Max Ego', 'Flesh Wounds', 'Max Flesh Wounds', Trauma, 'Max Trauma')  visible = none  indicator = "#d64545" }
+        Infested = string { value = if 'Max Spores' > 0 and 'Spore Infestation' >= 'Max Spores' then "Consumed by spores" else ""  visible = none  indicator = "#3fa34d" }
+        'Night of Rest' = button { description = "Sleep restores all Ego and heals as many Flesh Wounds as your BOD."  editable = live  onClick = dgNightRest (dgCharacter) }
+        'Week of Care' = button { description = "A week of medical care heals one Trauma."  editable = live  onClick = dgWeekOfCare (dgCharacter) }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Action Penalty' = integer { description = "Dice lost from every action: one per Trauma, two while in motion, one per point carried over your capacity."  value = dgPenaltyOf (Condition.Trauma, 'In Motion', dgOverload (dgCharacter))  editable = none }
+        Initiative = integer { description = "PSY plus Reaction, plus your Ego bid. Most successes act first; every two triggers give an extra action."  value = Psyche.PSY + Psyche.Reaction.Rating + 'Action Penalty' + Condition.'Ego Bid'  valuedice = dgInitiativeDice (Psyche.PSY + Psyche.Reaction.Rating + 'Action Penalty' + Condition.'Ego Bid')  editable = none }
+        Dodge = integer { description = "Active defence: AGI plus Mobility. Costs an action; beat the attack's successes."  value = Agility.AGI + Agility.Mobility.Rating + 'Action Penalty'  valuedice = dgDefenceRoll (Agility.AGI + Agility.Mobility.Rating + 'Action Penalty')  editable = none  defend = true }
+        Parry = integer { description = "Active defence in close combat: BOD plus Melee or Brawl, whichever is better."  value = Body.BOD + max (Body.Melee.Rating, Body.Brawl.Rating) + 'Action Penalty'  valuedice = dgDefenceRoll (Body.BOD + max (Body.Melee.Rating, Body.Brawl.Rating) + 'Action Penalty')  editable = none  defend = kind != "ranged" }
+        'Mental Defense' = integer { description = "PSY plus Faith or Willpower, against fear, persuasion and spores."  value = Psyche.PSY + max (Psyche.Faith.Rating, Psyche.Willpower.Rating) + 'Action Penalty'  valuedice = dgRoll (Psyche.PSY + max (Psyche.Faith.Rating, Psyche.Willpower.Rating) + 'Action Penalty')  editable = none }
+        'Passive Defense' = integer { description = "Successes an attack needs to hit you: 1, plus 1 while active and on your feet, plus 1 in motion, plus cover."  value = 1 + Cover + (if Active then 1 else 0) + (if 'In Motion' then 1 else 0)  editable = none }
+        Active = bool { description = "Aware and on your feet: adds 1 to Passive Defense."  default = true  editable = live }
+        'In Motion' = bool { description = "Moving this round: Passive Defense +1, but every action -2 dice."  default = false  editable = live  indicator = "#e8913a" }
+        Cover = integer { description = "Cover adds 1 to 3 to Passive Defense."  default = 0  minvalue = 0  maxvalue = 3  editable = live }
+        'Armor Rating' = integer { description = "Armor rating of the armor you wear. It is taken off each hit's damage."  value = dgArmourOf (dgCharacter)  editable = none }
+        Movement = integer { description = "BOD plus Athletics: metres you cover in a movement action."  value = Body.BOD + Body.Athletics.Rating  editable = none }
+        'Carry Capacity' = integer { description = "BOD plus Force. Every point carried above it costs a die."  value = Body.BOD + Body.Force.Rating  editable = none }
+        Carried = integer { description = "Encumbrance of your weapons, armor and equipment."  value = dgCarried (dgCharacter)  editable = none }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = dgAttacks (dgCharacter)
+        singular = "Attack"
+        editable = none
+        valueType = dgAttack
+    }
+
+    Backgrounds = table
+    {
+        tableLayout = layout { columns = 3 }
+        Allies = integer { description = "Friends who come to help."  default = 0  minvalue = 0  maxvalue = 6 }
+        Authority = integer { description = "Standing and power in your cult."  default = 0  minvalue = 0  maxvalue = 6 }
+        Network = integer { description = "Contacts who hear things."  default = 0  minvalue = 0  maxvalue = 6 }
+        Renown = integer { description = "How well known you are."  default = 0  minvalue = 0  maxvalue = 6 }
+        Resources = integer { description = "Wealth and property."  default = 0  minvalue = 0  maxvalue = 6 }
+        Secrets = integer { description = "What you know that others don't."  default = 0  minvalue = 0  maxvalue = 6 }
+    }
+
+    Potentials = list
+    {
+        description = "Special abilities from your cult or open to all, each with a level."
+        source = secondary.Potentials
+        singular = "Potential"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Possessions = table
+    {
+        Dinars = integer { description = "Money: dinars of the Anabaptist-backed currency, or barter."  default = 0  minvalue = 0  editable = live }
+        Complications = string { description = "Lasting complications: disorientation, fear, addictions, scars."  default = ""  multiline = true  editable = live }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+dgAttrOf (c, key) = switch key
+    case "BOD" then c.Attributes.BOD
+    case "AGI" then c.Attributes.AGI
+    case "CHA" then c.Attributes.CHA
+    case "INT" then c.Attributes.INT
+    case "PSY" then c.Attributes.PSY
+    else c.Attributes.INS
+
+dgCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Combat, Condition, Attacks]
+        kind = Profile.Kind
+        defence = Combat.'Passive Defense'
+        takeDamage = dgHurt (dgCreature, amount, toString (orElse (damage, "")))
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "A human, an Aberrant changed by the spores, or a creature of the wastes."  keys = ["Human", "Aberrant", "Creature"]  default = "Human" }
+        Cult = string { default = "" }
+        Rapture = string { description = "Aberrants: the spore rapture that changed them."  default = ""  visible = visibleIf (Kind == "Aberrant") }
+        Description = string { default = ""  multiline = true }
+    }
+
+    Attributes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        BOD = integer { description = "Body."  default = 2  minvalue = 0  maxvalue = 12 }
+        AGI = integer { description = "Agility."  default = 2  minvalue = 0  maxvalue = 12 }
+        CHA = integer { description = "Charisma."  default = 2  minvalue = 0  maxvalue = 12 }
+        INT = integer { description = "Intellect."  default = 2  minvalue = 0  maxvalue = 12 }
+        PSY = integer { description = "Psyche."  default = 2  minvalue = 0  maxvalue = 12 }
+        INS = integer { description = "Instinct."  default = 2  minvalue = 0  maxvalue = 12 }
+    }
+
+    Skills = list
+    {
+        description = "Only the skills that matter: attribute plus rating, less Trauma."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attribute = string { keys = ["BOD", "AGI", "CHA", "INT", "PSY", "INS"]  default = "BOD" }
+            Rating = integer { default = 2  minvalue = 0  maxvalue = 12 }
+            Pool = integer { value = dgAttrOf (dgCreature, Attribute) + Rating + dgCreature.Combat.'Action Penalty'  valuedice = dgRoll (dgAttrOf (dgCreature, Attribute) + Rating + dgCreature.Combat.'Action Penalty')  editable = none }
+        }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Action Penalty' = integer { description = "One die less per Trauma."  value = dgPenaltyOf (Condition.Trauma, false, 0)  editable = none }
+        Initiative = integer { description = "Initiative dice before the penalty, usually PSY plus Reaction."  default = 4  minvalue = 0  valuedice = dgInitiativeDice (Initiative + 'Action Penalty') }
+        Dodge = integer { description = "Dodge dice before the penalty, usually AGI plus Mobility."  default = 4  minvalue = 0  valuedice = dgDefenceRoll (Dodge + 'Action Penalty')  defend = true }
+        Parry = integer { description = "Parry dice before the penalty, usually BOD plus Melee or Brawl."  default = 4  minvalue = 0  valuedice = dgDefenceRoll (Parry + 'Action Penalty')  defend = kind != "ranged" }
+        'Mental Defense' = integer { default = 4  minvalue = 0  valuedice = dgRoll ('Mental Defense' + 'Action Penalty') }
+        'Passive Defense' = integer { description = "Successes an attack needs to hit: usually 2, 3 when moving."  default = 2  minvalue = 1  editable = live }
+        'Armor Rating' = integer { description = "Taken off each hit's damage."  default = 0  minvalue = 0 }
+    }
+
+    Condition = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Flesh Wounds' = integer { default = 0  minvalue = 0  editable = live  checks = [ check { holds = 'Flesh Wounds' <= 'Max Flesh Wounds'  message = "Flesh Wounds can't be above the maximum" } ] }
+        'Max Flesh Wounds' = integer { description = "Usually twice BOD plus Toughness."  default = 8  minvalue = 0 }
+        Trauma = integer { default = 0  minvalue = 0  editable = live  checks = [ check { holds = Trauma <= 'Max Trauma'  message = "Trauma can't be above the maximum" } ] }
+        'Max Trauma' = integer { description = "Usually BOD plus PSY."  default = 4  minvalue = 1 }
+        'Ego Spent' = integer { default = 0  minvalue = 0  editable = live  checks = [ check { holds = 'Ego Spent' <= 'Max Ego'  message = "Ego spent can't be above the maximum" } ] }
+        'Max Ego' = integer { default = 6  minvalue = 0 }
+        State = string { value = dgState ('Ego Spent', 'Max Ego', 'Flesh Wounds', 'Max Flesh Wounds', Trauma, 'Max Trauma')  visible = none  indicator = "#d64545" }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Unarmed" }
+            Reach = string { keys = ["Melee", "Ranged"]  default = "Melee" }
+            Dice = integer { description = "The whole attack pool before the penalty."  default = 6  minvalue = 0 }
+            Range = integer { description = "Far range in metres for ranged attacks."  default = 0  minvalue = 0 }
+            Attack = integer { value = Dice + dgCreature.Combat.'Action Penalty'  valuedice = dgAttackRoll (Dice + dgCreature.Combat.'Action Penalty')  action = if Reach == "Melee" then "melee" else "ranged"  reach = 2  range = dgRangeOf (0, Range)  editable = none }
+            Damage = integer { default = 4  minvalue = 0  valuedice = dgDamageRoll (Damage, 'Damage Type') }
+            'Damage Type' = string { keys = ["Flesh", "Fatal", "Dazed"]  default = "Flesh" }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Tactics = string { default = ""  multiline = true }
+    }
+}
+
+dgWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Group }
+        filters = [filter { name = "Group" prefix = "" filter = Stats.Group }, filter { name = "Tech" prefix = "Tech" filter = Stats.Tech }]
+    }
+    Stats = table
+    {
+        Group = string { description = "Brawl and Armed Melee are close combat; Sonic uses INT plus Engineering; the rest AGI plus Projectiles."  keys = ["Armed Melee", "Brawl", "Thrown", "Projectiles", "Handguns", "Rifles", "Heavy Weapons", "Explosives", "Sonic"]  default = "Armed Melee" }
+        Handling = integer { description = "Dice added to or taken from the attack."  default = 0 }
+        Damage = integer { description = "Base damage before the Force bonus and triggers."  default = 2  minvalue = 0 }
+        'Damage Bonus' = string { description = "Melee weapons add part of F, which is BOD plus Force, rounded up."  keys = ["None", "F", "F/2", "F/3", "F/4"]  default = "None" }
+        'Damage Type' = string { description = "Flesh Wounds as usual, Fatal straight to Trauma, Dazed to Ego."  keys = ["Flesh", "Fatal", "Dazed"]  default = "Flesh" }
+        'Short Range' = integer { description = "Metres."  default = 0  minvalue = 0 }
+        'Far Range' = integer { description = "Metres."  default = 0  minvalue = 0 }
+        Magazine = integer { default = 0  minvalue = 0 }
+        Encumbrance = integer { default = 1  minvalue = 0 }
+        Tech = integer { description = "Tech level 1 to 6."  default = 2  minvalue = 1  maxvalue = 6 }
+        Value = integer { description = "Price in dinars."  default = 0  minvalue = 0 }
+        Qualities = string { default = "" }
+    }
+}
+
+dgArmourStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Armor" sort = Stats.Armor }
+    }
+    Stats = table
+    {
+        Armor = integer { description = "Armor rating, taken off each hit's damage. Only the best armor worn counts."  default = 1  minvalue = 0 }
+        Worn = bool { default = true }
+        Encumbrance = integer { default = 2  minvalue = 0 }
+        Tech = integer { default = 2  minvalue = 1  maxvalue = 6 }
+        Value = integer { default = 0  minvalue = 0 }
+        Qualities = string { default = "" }
+    }
+}
+
+dgGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Group }
+        filters = [filter { name = "Group" prefix = "" filter = Stats.Group }]
+    }
+    Stats = table
+    {
+        Group = string { default = "Other" }
+        Encumbrance = integer { default = 1  minvalue = 0 }
+        Tech = integer { default = 2  minvalue = 1  maxvalue = 6 }
+        Value = integer { default = 0  minvalue = 0 }
+        Effect = string { default = "" }
+    }
+}
+
+dgPotentialStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Origin }
+        filters = [filter { name = "Origin" prefix = "" filter = Stats.Origin }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        Origin = string { description = "General Potentials are open to all; the others belong to one cult."  keys = ["General", "Spitalians", "Chroniclers", "Hellvetics", "Judges", "Clanners", "Scrappers", "Neolibyans", "Scourgers", "Anubians", "Jehammedans", "Apocalyptics", "Anabaptists", "Palers"]  default = "General" }
+        Level = integer { description = "1 to 3; a higher level makes the Potential stronger."  default = 1  minvalue = 1  maxvalue = 3 }
+        Prerequisite = string { default = "" }
+    }
+}
+
+dgNameSetting = nameSetting
+{
+    name = "Primal punk"
+    characters = [generator { library = "Primal punk" variant = Character.Culture }, generator { library = "Primal punk" variant = "Clanner" }]
+    creatures = [generator { library = "Primal punk" variant = "Clanner" }, generator { library = "Primal punk" variant = "Borca" }, generator { library = "Primal punk" variant = "Africa" }]
+    Location = [generator { library = "Primal punk" variant = "Settlement" }, generator { library = "Primal punk" variant = "Ruin" }]
+    Factions = generator { library = "Primal punk" variant = "Clan" }
+}
+
+'Degenesis Rebirth' = system
+{
+    hints = [
+        hint
+        {
+            title = "Action rolls"
+            topic = "Play"
+            text = ["Roll attribute plus skill in d6s, at most 12; each die beyond 12 is an automatic success. Every 4, 5 or 6 is a success, and each 6 on a successful roll is also a trigger, spent for extra damage, actions or effects. A failed roll with more 1s than successes is a botch.", "Set the Difficulty as the successes needed: 1 is easy, 2 normal, 4 hard and 6 nearly impossible."]
+        },
+        hint
+        {
+            title = "Initiative and Ego"
+            topic = "Initiative"
+            text = ["Before initiative each round, a character may bid up to 3 Ego for as many extra dice on initiative and their first action. Initiative rolls PSY plus Reaction: most successes act first, ties go to the most triggers, and every two triggers give an extra action. Press Pay Ego Bid when the bid is spent."]
+        },
+        hint
+        {
+            title = "Wounds"
+            topic = "Combat"
+            text = ["An attack needs as many successes as the target's Passive Defense. The target may spend an action to dodge or parry and must match the attack's successes. Damage is the weapon's damage plus the attack's triggers, less armor, and fills Flesh Wounds, then Trauma. Every point of Trauma costs a die on every action."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = dgCharacter
+    creatures = dgCreature
+    Weapons = dgWeaponStats
+    Armor = dgArmourStats
+    Equipment = dgGearStats
+    Potentials = dgPotentialStats
+    secondaryTypes = ["Weapons", "Armor", "Equipment", "Potentials"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
+    entityTypeNames = [entityTypeName ("Creature", "NPC", "NPCs")]
+    description = "Degenesis: Rebirth, primal punk in a ruined Europe: d6 pools of attribute plus skill, triggers on sixes, Ego bids, Flesh Wounds, Trauma and spore infestation"
+    initiativeCompare (item1, item2) = dgInitiativeCompare (item1, item2)
+    quickdice = [1d6, 4d6, 6d6, 8d6]
+    cssFiles = ["/systems/degenesis/degenesis.css"]
+    libraries = ["/systems/names/degenesis.json"]
+    nameSettings = [dgNameSetting]
+}
+
+'Skill pools add attribute and rating' = test
+{
+    given = { Body = { BOD = 3  Melee = { Rating = 2 }  Toughness = { Rating = 1 } }  Psyche = { PSY = 2  Reaction = { Rating = 1 } } }
+    holds = dgCharacter.Body.Melee.Pool == 5 and dgCharacter.Body.Athletics.Pool == 3 and dgCharacter.Combat.Initiative == 3 and dgCharacter.Condition.'Max Flesh Wounds' == 8 and dgCharacter.Condition.'Max Trauma' == 5
+}
+
+'Ego and spores come from the chosen skills' = test
+{
+    given = { Intellect = { INT = 3  Focus = { Rating = 2 } }  Instinct = { INS = 2 }  Psyche = { PSY = 3  Faith = { Rating = 2 } } }
+    holds = dgCharacter.Condition.'Max Ego' == 10 and dgCharacter.Condition.'Max Spores' == 10 and dgCharacter.Combat.'Mental Defense' == 5
+}
+
+'Trauma motion and load cost dice' = test
+{
+    given = { Body = { BOD = 2  Melee = { Rating = 2 } }  Condition = { Trauma = 1 }  Combat = { 'In Motion' = true } }
+    holds = dgCharacter.Combat.'Action Penalty' == -3 and dgCharacter.Body.Melee.Pool == 1 and dgCharacter.Combat.'Passive Defense' == 3 and dgPenaltyOf (0, false, 2) == -2
+}
+
+'Passive defense starts at two' = test
+{
+    holds = dgCharacter.Combat.'Passive Defense' == 2 and dgCharacter.Combat.'Armor Rating' == 0 and dgCharacter.Condition.State == "" and dgCharacter.Combat.Carried == 0
+}
+
+'Force bonus rounds up' = test
+{
+    holds = dgForceBonus (5, "F/2") == 3 and dgForceBonus (5, "F/3") == 2 and dgForceBonus (4, "F/4") == 1 and dgForceBonus (4, "F") == 4 and dgForceBonus (4, "None") == 0
+}
+
+'Weapons with nothing stored are melee doing two' = test
+{
+    given = { Body = { BOD = 3  Melee = { Rating = 2 }  Force = { Rating = 1 } }  Agility = { AGI = 2  Projectiles = { Rating = 3 } } }
+    holds = dgAttackFor (dgCharacter, { Name = "Machete"  data = { Unset = 0 } }).Damage == 2
+        and dgAttackFor (dgCharacter, { Name = "Machete"  data = { Unset = 0 } }).Pool == 5
+        and dgAttackFor (dgCharacter, { Name = "Knife"  data = { dgWeaponStats = { Stats = { Damage = 2  'Damage Bonus' = "F/3"  Handling = 1 } } } }).Damage == 4
+        and dgAttackFor (dgCharacter, { Name = "Pistol"  data = { dgWeaponStats = { Stats = { Group = "Handguns"  Damage = 9 } } } }).Pool == 5
+        and dgRangeOf (10, 40) == 40 and dgRangeOf (0, 0) == 1000
+}
+
+'Armor with nothing stored is worn rating one' = test
+{
+    holds = dgArmourOf ({ Armor = [{ Name = "Coat"  data = { Unset = 0 } }] }) == 1
+        and dgArmourOf ({ Armor = [{ Name = "Mail"  data = { dgArmourStats = { Stats = { Armor = 4 } } } }, { Name = "Plate"  data = { dgArmourStats = { Stats = { Armor = 6  Worn = false } } } }] }) == 4
+        and dgCarried ({ Weapons = [{ Name = "Club"  data = { Unset = 0 } }]  Armor = [{ Name = "Coat"  data = { Unset = 0 } }]  Equipment = [{ Name = "Rope"  data = { Unset = 0 } }] }) == 4
+}
+
+'Damage fills flesh wounds then trauma' = test
+{
+    given = { Body = { BOD = 2  Toughness = { Rating = 1 } }  Psyche = { PSY = 2 }  Condition = { 'Flesh Wounds' = 4 } }
+    holds = (after (dgHurt (dgCharacter, 3, "3 damage"))).Condition.'Flesh Wounds' == 6
+        and (after (dgHurt (dgCharacter, 3, "3 damage"))).Condition.Trauma == 1
+        and (after (dgHurt (dgCharacter, 20, "20 damage"))).Condition.Trauma == 4
+        and (after (dgHurt (dgCharacter, 2, "2 damage (Fatal: Trauma)"))).Condition.Trauma == 2
+        and (after (dgHurt (dgCharacter, 2, "2 damage (Dazed: Ego)"))).Condition.'Ego Spent' == 2
+        and count (dgHurt (dgCharacter, 0, "")) == 0
+}
+
+'A dying character takes no more damage and does not rest' = test
+{
+    given = { Body = { BOD = 1 }  Psyche = { PSY = 1 }  Condition = { 'Flesh Wounds' = 2  Trauma = 2 } }
+    holds = first (dgHurt (dgCharacter, 3, "3 damage")).Refused == "Flesh Wounds and Trauma are full: the target is already dying"
+        and first (dgNightRest (dgCharacter)).Refused == "Dying: the wounds need a medic before rest helps"
+        and dgCharacter.Condition.State == "Dying"
+}
+
+'A night of rest restores Ego and heals BOD flesh wounds' = test
+{
+    given = { Body = { BOD = 3 }  Condition = { 'Ego Spent' = 4  'Flesh Wounds' = 5  Trauma = 1 } }
+    holds = (after (dgNightRest (dgCharacter))).Condition.'Ego Spent' == 0
+        and (after (dgNightRest (dgCharacter))).Condition.'Flesh Wounds' == 2
+        and (after (dgWeekOfCare (dgCharacter))).Condition.Trauma == 0
+}
+
+'Nothing to heal on a fresh sheet' = test
+{
+    holds = count (dgNightRest (dgCharacter)) == 0 and count (dgWeekOfCare (dgCharacter)) == 0 and count (dgPayBid (dgCharacter)) == 0
+}
+
+'Paying the bid moves it to spent Ego' = test
+{
+    given = { Intellect = { INT = 2  Focus = { Rating = 1 } }  Condition = { 'Ego Spent' = 1  'Ego Bid' = 3 } }
+    holds = (after (dgPayBid (dgCharacter))).Condition.'Ego Spent' == 4 and (after (dgPayBid (dgCharacter))).Condition.'Ego Bid' == 0 and dgCharacter.Combat.Initiative == 4
+}
+
+'Armor stops weak hits' = test
+{
+    holds = first (dgHurt ({ Combat = { 'Armor Rating' = 4 }  Condition = { 'Flesh Wounds' = 0  'Max Flesh Wounds' = 8  Trauma = 0  'Max Trauma' = 4  'Ego Spent' = 0  'Max Ego' = 6 } }, 3, "3 damage")).Refused == "Armor 4 stops all 3 damage"
+}
+
+'Initiative sorts by successes then triggers' = test
+{
+    holds = dgInitiativeCompare ("3 successes, 1 trigger: 1 action", "2 successes, 4 triggers: 3 actions") == -1
+        and dgInitiativeCompare ("2 successes, 1 trigger: 1 action", "2 successes, 2 triggers: 2 actions") == 1
+        and dgInitiativeCompare ("2 successes, 2 triggers: 2 actions", "2 successes, 2 triggers: 2 actions") == 0
+        and dgActions (3, 4) == 3 and dgActions (0, 0) == 1
+}
+
+'Attacks beat defences on successes then triggers' = test
+{
+    holds = combatOutcome ({ Text = "3 successes, 2 triggers vs Passive Defense 2: Hit"  Value = 3  Outcome = "Hit" }, "").Degree == 2
+        and combatOutcome ({ Text = "1 success, 0 triggers vs Passive Defense 2: Miss"  Value = 1  Outcome = "Miss" }, "").Outcome == "Miss"
+        and combatOutcome ({ Text = "3 successes, 1 trigger vs Passive Defense 2: Hit"  Value = 3  Outcome = "Hit" }, { Text = "3 successes, 1 trigger"  Value = 3  Outcome = "Defence" }).Outcome == "Defended"
+        and combatOutcome ({ Text = "3 successes, 2 triggers vs Passive Defense 2: Hit"  Value = 3  Outcome = "Hit" }, { Text = "3 successes, 1 trigger"  Value = 3  Outcome = "Defence" }).Outcome == "Hit"
+        and combatOutcome ({ Text = "4 successes, 0 triggers vs Passive Defense 2: Hit"  Value = 4  Outcome = "Hit" }, { Text = "2 successes, 1 trigger"  Value = 2  Outcome = "Defence" }).Outcome == "Hit"
+        and combatOutcome ({ Text = "2"  Value = 2 }, "").Outcome == "Hit"
+}
+
+'Creatures take damage on their own tracks' = test
+{
+    sheet = "creatures"
+    given = { Condition = { 'Flesh Wounds' = 7  Trauma = 1 }  Combat = { 'Armor Rating' = 1 } }
+    holds = (after (dgHurt (dgCreature, 4, "4 damage"))).Condition.'Flesh Wounds' == 8
+        and (after (dgHurt (dgCreature, 4, "4 damage"))).Condition.Trauma == 3
+        and dgCreature.Combat.'Action Penalty' == -1
+        and dgCreature.Condition.State == ""
+}
+
+'Creature skills read their attribute' = test
+{
+    sheet = "creatures"
+    given = { Attributes = { AGI = 4 } }
+    holds = dgAttrOf (dgCreature, "AGI") == 4 and dgAttrOf (dgCreature, "INS") == 2
+}
