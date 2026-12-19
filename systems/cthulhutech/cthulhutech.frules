@@ -1,0 +1,888 @@
+#include "/systems/common.frules"
+
+ctFaces = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+ctDifficulties = [8, 12, 16, 22, 28, 34]
+
+ctAttrChoices = ["Usual", "Agility", "Intellect", "Perception", "Presence", "Strength", "Tenacity"]
+
+ctSkillNames = ["Animal Handling", "Arcanotech", "Archery", "Armed Fighting", "Athletics", "Business", "Computers", "Covert", "Demolitions", "Dodge", "Drive", "Education", "Engineering", "Fighting", "First Aid", "Hacking", "Heavy Weapons", "Intimidation", "Investigation", "Language", "Larceny", "Marksman", "Mecha Gunnery", "Mecha Pilot", "Medicine", "Observation", "Occult", "Performance", "Persuasion", "Pilot", "Research", "Science", "Seduction", "Stealth", "Streetwise", "Survival", "Tactics", "Tech", "Throwing"]
+
+ctUsualAttr (skill) =
+    switch skill
+        case "Archery", "Armed Fighting", "Covert", "Dodge", "Drive", "Fighting", "Larceny", "Marksman", "Mecha Pilot", "Pilot", "Stealth", "Throwing" then "Agility"
+        case "Heavy Weapons", "Investigation", "Mecha Gunnery", "Observation" then "Perception"
+        case "Intimidation", "Performance", "Persuasion", "Seduction", "Streetwise" then "Presence"
+        case "Athletics" then "Strength"
+        case "Survival" then "Tenacity"
+        else "Intellect"
+
+ctAttrOf (skill, choice) = if choice == "Usual" or choice == "" then ctUsualAttr (skill) else choice
+
+ctAttrValue (char, name) =
+    switch name
+        case "Agility" then char.Attributes.Agility.Rating
+        case "Intellect" then char.Attributes.Intellect.Rating
+        case "Perception" then char.Attributes.Perception.Rating
+        case "Presence" then char.Attributes.Presence.Rating
+        case "Strength" then char.Attributes.Strength.Rating
+        case "Tenacity" then char.Attributes.Tenacity.Rating
+        else 0
+
+ctHas (rolls, v) = any ((d)->d == v, rolls)
+
+ctCountOf (rolls, v) = count (filter ((d)->d == v, rolls))
+
+ctRunFrom (rolls, s) = count (filter ((v)->v >= s and all ((w)->ctHas (rolls, w), filter ((w)->w >= s and w <= v, ctFaces)), ctFaces))
+
+ctStraight (rolls, s) =
+    let n = ctRunFrom (rolls, s)
+    in if n >= 3 then { Sum = n * s + n * (n - 1) / 2  How = "straight {s} to {s + n - 1}" } else { Sum = 0  How = "" }
+
+ctSetName (v, c) = if c == 2 then "pair of {v}s" else "{c} {v}s"
+
+ctSet (rolls, v) =
+    let c = ctCountOf (rolls, v)
+    in if c >= 2 then { Sum = c * v  How = ctSetName (v, c) } else { Sum = 0  How = "" }
+
+ctSingle (rolls) = { Sum = max (rolls)  How = "highest die {max (rolls)}" }
+
+ctBest (rolls) = fold (ctSingle (rolls), (best, r)->if r.Sum > best.Sum then r else best, concat (map ((v)->ctSet (rolls, v), ctFaces), map ((s)->ctStraight (rolls, s), ctFaces)))
+
+ctBotch (rolls) = count (rolls) > 0 and ctCountOf (rolls, 1) * 2 > count (rolls)
+
+ctTotal (rolls, base) = if ctBotch (rolls) then 0 else base + ctBest (rolls).Sum
+
+ctBotchText (rolls) = "Critical failure: {ctCountOf (rolls, 1)} of {count (rolls)} dice show 1"
+
+ctDegree (total, d) =
+    if total >= d + 10 then "Critical success"
+    else if total >= d then "Success"
+    else "Failure"
+
+ctTestText (rolls, base, d, isSet) =
+    if ctBotch (rolls) then ctBotchText (rolls)
+    else if not (isSet) then "{ctTotal (rolls, base)} ({ctBest (rolls).How})"
+    else if ctTotal (rolls, base) >= d then "{ctTotal (rolls, base)} vs {d}: {ctDegree (ctTotal (rolls, base), d)}, margin {ctTotal (rolls, base) - d} ({ctBest (rolls).How})"
+    else "{ctTotal (rolls, base)} vs {d}: Failure, short by {d - ctTotal (rolls, base)} ({ctBest (rolls).How})"
+
+ctTestOutcome (rolls, base, d, isSet) =
+    if ctBotch (rolls) then "Critical failure"
+    else if not (isSet) then ""
+    else ctDegree (ctTotal (rolls, base), d)
+
+ctSpendDrama (dramaNow) =
+    if dramaNow < 1 then refused ("No Drama Points left")
+    else changes { (root.'Secondary Attributes'.'Drama Points') = dramaNow - 1 }
+
+ctPushable (outcome, dramaNow) = dramaNow > 0 and outcome != "Success" and outcome != "Critical success" and outcome != "Hit"
+
+ctTestResult (rolls, base, d, isSet, dramaNow) =
+{
+    Text = ctTestText (rolls, base, d, isSet)
+    Value = ctTotal (rolls, base)
+    Outcome = ctTestOutcome (rolls, base, d, isSet)
+    Push = if ctPushable (ctTestOutcome (rolls, base, d, isSet), dramaNow) then ctTestPush (rolls, base, d, isSet, dramaNow) else 0
+    PushLabel = "Spend a Drama Point: add a die"
+    PushSets = ctSpendDrama (dramaNow)
+}
+
+ctTestPush (rolls, base, d, isSet, dramaNow) = ([dice { number = 1  sides = 10  label = "Drama"  color = "purple" }],
+    ((baseline, throws)->ctTestResult (concat (rolls, first (throws).rolls), base, d, isSet, dramaNow - 1)))
+
+ctPool (n) = max (1, n)
+
+ctTestDice (n, dramaNow) = ([dice { number = ctPool (n)  sides = 10 }],
+    ((baseline, throws)->ctTestResult (first (throws).rolls, baseline, asked, answered, dramaNow)))
+
+ctTest (n, dramaNow) = ask ("Dice bonus or penalty", 0, (m)->ask ("Difficulty", ctDifficulties, ctTestDice (n + m, dramaNow)))
+
+ctAttackText (rolls, base, d, isSet) =
+    if ctBotch (rolls) then ctBotchText (rolls) + ", the attack misses"
+    else if not (isSet) then "Attack {ctTotal (rolls, base)} ({ctBest (rolls).How})"
+    else if ctTotal (rolls, base) > d then "{ctTotal (rolls, base)} vs Defense {d}: Hit, margin {ctTotal (rolls, base) - d}"
+    else if ctTotal (rolls, base) == d then "{ctTotal (rolls, base)} vs Defense {d}: Miss, a tie goes to the defender"
+    else "{ctTotal (rolls, base)} vs Defense {d}: Miss"
+
+ctAttackOutcome (rolls, base, d, isSet) =
+    if ctBotch (rolls) then "Critical failure"
+    else if not (isSet) then ""
+    else if ctTotal (rolls, base) > d then "Hit"
+    else "Miss"
+
+ctAttackResult (rolls, base, d, isSet, dramaNow) =
+{
+    Text = ctAttackText (rolls, base, d, isSet)
+    Value = ctTotal (rolls, base)
+    Outcome = ctAttackOutcome (rolls, base, d, isSet)
+    Push = if ctPushable (ctAttackOutcome (rolls, base, d, isSet), dramaNow) then ctAttackPush (rolls, base, d, isSet, dramaNow) else 0
+    PushLabel = "Spend a Drama Point: add a die"
+    PushSets = ctSpendDrama (dramaNow)
+}
+
+ctAttackPush (rolls, base, d, isSet, dramaNow) = ([dice { number = 1  sides = 10  label = "Drama"  color = "purple" }],
+    ((baseline, throws)->ctAttackResult (concat (rolls, first (throws).rolls), base, d, isSet, dramaNow - 1)))
+
+ctAttackDice (n, dramaNow) = ([dice { number = ctPool (n)  sides = 10 }],
+    ((baseline, throws)->ctAttackResult (first (throws).rolls, baseline, asked, answered, dramaNow)))
+
+ctAttack (n, dramaNow) = ask ("Dice bonus or penalty", 0, (m)->ask ("Defense roll", ctAttackDice (n + m, dramaNow)))
+
+ctDefenseResult (rolls, base) =
+{
+    Text = if ctBotch (rolls) then ctBotchText (rolls) + ", the defense fails" else "Defense {ctTotal (rolls, base)} ({ctBest (rolls).How})"
+    Value = ctTotal (rolls, base)
+    Outcome = if ctBotch (rolls) then "Critical failure" else ""
+}
+
+ctDefenseDice (n) = ([dice { number = ctPool (n)  sides = 10 }],
+    ((baseline, throws)->ctDefenseResult (first (throws).rolls, baseline)))
+
+ctDefense (n) = ask ("Dice bonus or penalty", 0, (m)->ctDefenseDice (n + m))
+
+ctInitDice (n) = ([dice { number = n  sides = 10 }],
+    ((baseline, throws)->{ Text = toString (baseline + firstOr (first (throws).rolls, 0))  Value = baseline + firstOr (first (throws).rolls, 0) }))
+
+ctInitKey (text) = toInt (text)
+
+ctScaleNote (mecha) = if mecha then ", Integrity scale" else ""
+
+ctDamageDice (n, plus, mecha) = ([dice { number = max (0, n)  sides = 10 }],
+    ((baseline, throws)->{ Text = "{max (0, sum (first (throws).rolls) + plus)} damage{ctScaleNote (mecha)}"  Value = max (0, sum (first (throws).rolls) + plus) }))
+
+ctDamageRender (n, plus) = if plus > 0 then "{n}d10+{plus}" else if plus < 0 then "{n}d10{plus}" else "{n}d10"
+
+ctUndefended = 12
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if attack.Outcome == "Hit" then { Outcome = "Hit"  Text = attack.Text  Degree = 1 }
+         else if attack.Outcome == "" and attack.Value >= ctUndefended then { Outcome = "Hit"  Text = attack.Text + ": no defense, hits against Average {ctUndefended}"  Degree = 1 }
+         else if attack.Outcome == "" then { Outcome = "Miss"  Text = attack.Text + ": no defense, misses against Average {ctUndefended}"  Degree = 0 }
+         else { Outcome = "Miss"  Text = attack.Text  Degree = 0 })
+    else if attack.Outcome == "Critical failure" then { Outcome = "Miss"  Text = "The attack is a critical failure"  Degree = 0 }
+    else if defence.Outcome == "Critical failure" then { Outcome = "Hit"  Text = "The defense is a critical failure"  Degree = 1 }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = "The attack wins, {attack.Value} against {defence.Value}"  Degree = 1 }
+    else { Outcome = "Miss"  Text = "The defense holds, {defence.Value} against {attack.Value}"  Degree = 0 }
+
+ctSkillOf (char, name) = find ((s)->s.Skill == name, char.Skills)
+
+ctSkillLevel (char, name) = if has (ctSkillOf (char, name)) then orElse (ctSkillOf (char, name).Expertise, 1) else 0
+
+ctSkillAttr (char, name) = if has (ctSkillOf (char, name)) then ctAttrOf (name, orElse (ctSkillOf (char, name).Attr, "Usual")) else ctUsualAttr (name)
+
+ctSkillBase (char, name) =
+    if ctSkillLevel (char, name) > 0 then ctAttrValue (char, ctSkillAttr (char, name))
+    else ctAttrValue (char, ctSkillAttr (char, name)) / 2
+
+ctLevel (dmg, v) = if dmg <= 0 then 0 else (dmg - 1) / max (1, v) + 1
+
+ctLevelName (lvl) =
+    switch lvl
+        case 0 then "Unhurt"
+        case 1 then "Flesh"
+        case 2 then "Light"
+        case 3 then "Moderate"
+        case 4 then "Serious"
+        case 5 then "Death's Door"
+        else "Dead"
+
+ctPenalty (lvl) =
+    switch lvl
+        case 0, 1 then 0
+        case 2 then -1
+        case 3 then -3
+        else -6
+
+ctLevelEffect (lvl) =
+    switch lvl
+        case 0, 1 then "No penalty"
+        case 2 then "-1 to tests"
+        case 3 then "-3 to tests, half movement, at most 2 actions, armor halved"
+        case 4 then "-6 to tests, crawl only, 1 action, armor lost, make an Insanity Test"
+        case 5 then "Unconscious and dying"
+        else "Dead"
+
+ctState (lvl) = if lvl <= 1 then "" else ctLevelName (lvl)
+
+ctArmorNow (protection, lvl) = if lvl >= 4 then 0 else if lvl == 3 then protection / 2 else protection
+
+ctVitality (str, ten) = (str + ten) / 2 + 5
+
+ctReflex (agi, per) = (agi + per) / 2
+
+ctActions (reflex) = 1 + reflex / 4
+
+ctOrgone (int, ten) = (int + ten) / 2
+
+ctStrBonus (str) = str / 3
+
+ctPersonalScale (amount, damage) = if contains (damage, "Integrity scale") then amount * 50 else amount
+
+ctHurt (dmg, v, protection, amount, damage) =
+    if ctLevel (dmg, v) >= 6 then refused ("Already dead")
+    else changes { (root.Wounds.Damage) = dmg + max (0, ctPersonalScale (amount, damage) - ctArmorNow (protection, ctLevel (dmg, v))) }
+
+ctTakeDamage (c, amount, damage) = ctHurt (c.Wounds.Damage, c.Wounds.Vitality, c.Wounds.Protection, amount, damage)
+
+ctDayOfRest (c) =
+    if ctLevel (c.Wounds.Damage, c.Wounds.Vitality) >= 6 then changes {}
+    else if c.Wounds.Damage <= 0 and c.'Secondary Attributes'.'Orgone Spent' <= 0 then changes {}
+    else changes
+    {
+        (root.Wounds.Damage) = max (0, c.Wounds.Damage - c.Attributes.Tenacity.Rating)
+        (root.'Secondary Attributes'.'Orgone Spent') = 0
+    }
+
+ctAttribute (penalty, dramaNow, wording) = custom
+{
+    description = wording
+    Rating = integer { default = 5  minvalue = 1  maxvalue = 10 }
+    Feat = integer { value = Rating * 2 + penalty  valuedice = ctTest (1, dramaNow)  editable = none }
+}
+
+ctAttackRow (rowName, skillName, n, base, dramaNow, actionKind, rangeM, dmgDice, dmgPlus, rangeText) = custom
+{
+    Name = rowName
+    Skill = skillName
+    Attack = integer { value = base  valuedice = ctAttack (n, dramaNow)  action = actionKind  reach = 2  range = rangeM  editable = none }
+    Damage = integer { value = dmgDice  render = ctDamageRender (dmgDice, dmgPlus)  valuedice = ctDamageDice (dmgDice, dmgPlus, false)  editable = none }
+    Range = rangeText
+}
+
+ctW (w, field, fallback) = valueAt (w.data, "ctWeapon.Stats." + field, fallback)
+
+ctIsMelee (skill) = skill == "Armed Fighting" or skill == "Fighting"
+
+ctWeaponRow (char, w) =
+    ctAttackRow (
+        w.Name,
+        ctW (w, "Skill", "Marksman"),
+        ctSkillLevel (char, ctW (w, "Skill", "Marksman")),
+        ctSkillBase (char, ctW (w, "Skill", "Marksman")) + ctW (w, "Accuracy", 0) + char.Wounds.Penalty,
+        char.'Secondary Attributes'.'Drama Points',
+        if ctIsMelee (ctW (w, "Skill", "Marksman")) then "melee" else "ranged",
+        if ctIsMelee (ctW (w, "Skill", "Marksman")) then 2 else ctW (w, "Range", 50),
+        ctW (w, "Damage", 3),
+        ctW (w, "Bonus", 0) + (if ctIsMelee (ctW (w, "Skill", "Marksman")) then ctStrBonus (char.Attributes.Strength.Rating) else 0),
+        if ctIsMelee (ctW (w, "Skill", "Marksman")) then "Melee" else "{ctW (w, "Range", 50)} m")
+
+ctUnarmed (char) =
+    ctAttackRow (
+        "Unarmed",
+        "Fighting",
+        ctSkillLevel (char, "Fighting"),
+        ctSkillBase (char, "Fighting") + char.Wounds.Penalty,
+        char.'Secondary Attributes'.'Drama Points',
+        "melee",
+        2,
+        1,
+        ctStrBonus (char.Attributes.Strength.Rating),
+        "Melee")
+
+ctAttackList (char, weapons) = concat ([ctUnarmed (char)], map ((w)->ctWeaponRow (char, w), weapons))
+
+ctCharacter = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Secondary Attributes', Wounds, Combat, Attacks, Insanity]
+        movement = 'Secondary Attributes'.Movement
+        dash = 'Secondary Attributes'.Movement * 2
+        takeDamage = ctTakeDamage (ctCharacter, amount, damage)
+        kind = Concept.Race
+    }
+
+    Concept = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Callsign = string { default = "" }
+        Player = string { default = "" }
+        Race = string { description = "Human, or Nazzadi: the engineered race that turned against its Migou makers."  default = "Human"  keys = ["Human", "Nazzadi"] }
+        Allegiance = string { description = "Who you answer to: the Engel Corps, the Eldritch Society, the Office of Strategic Intelligence, a corporation..."  default = "" }
+        Profession = string { description = "Engel pilot, investigator, soldier, arcanotech engineer, sorcerer, tager..."  default = "" }
+        Virtue = string { description = "The best of your character, the defining merit."  default = "" }
+        Flaw = string { description = "The worst of your character, the defining weakness."  default = "" }
+        Age = integer { default = 25  minvalue = 0 }
+    }
+
+    Attributes = table
+    {
+        description = "Rated 1 to 10; 5 is average. A Feat test rolls one die and adds the Feat level, twice the attribute, minus the wound penalty."
+        tableLayout = layout { columns = 3  size = wide }
+        Agility = ctAttribute (Wounds.Penalty, 'Secondary Attributes'.'Drama Points', "Coordination, speed and reflexes. The base for fighting, shooting, piloting and dodging.")
+        Intellect = ctAttribute (Wounds.Penalty, 'Secondary Attributes'.'Drama Points', "Reason, memory and learning. The base for technical, scholarly and occult skills.")
+        Perception = ctAttribute (Wounds.Penalty, 'Secondary Attributes'.'Drama Points', "Awareness of the world around you. The base for observation and heavy weapons.")
+        Presence = ctAttribute (Wounds.Penalty, 'Secondary Attributes'.'Drama Points', "Force of personality and charm. The base for social skills.")
+        Strength = ctAttribute (Wounds.Penalty, 'Secondary Attributes'.'Drama Points', "Raw physical power. Adds to Vitality and to melee damage.")
+        Tenacity = ctAttribute (Wounds.Penalty, 'Secondary Attributes'.'Drama Points', "Endurance and strength of will. Adds to Vitality and Orgone, and resists fear and madness.")
+    }
+
+    'Secondary Attributes' = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Reflex = integer { description = "The average of Agility and Perception, rounded down."  value = ctReflex (Attributes.Agility.Rating, Attributes.Perception.Rating)  editable = none }
+        Actions = integer { description = "Actions in a combat round: 1, plus 1 for each 4 points of Reflex."  value = ctActions (ctReflex (Attributes.Agility.Rating, Attributes.Perception.Rating))  editable = none }
+        Movement = integer { description = "Metres moved with one action: Agility plus Strength."  value = Attributes.Agility.Rating + Attributes.Strength.Rating  render = "{Attributes.Agility.Rating + Attributes.Strength.Rating} m"  editable = none }
+        Vitality = integer { description = "The average of Strength and Tenacity, rounded down, plus 5. Each wound level holds this many points."  value = ctVitality (Attributes.Strength.Rating, Attributes.Tenacity.Rating)  editable = none }
+        Orgone = integer { description = "Life energy for sorcery: the average of Intellect and Tenacity, rounded down."  value = ctOrgone (Attributes.Intellect.Rating, Attributes.Tenacity.Rating)  editable = none }
+        'Orgone Spent' = integer { description = "Orgone used on spells. It comes back with rest."  default = 0  minvalue = 0  editable = live }
+        'Drama Points' = integer { description = "Spend one after a roll to roll one more die and read the dice again. The roll window offers it."  default = 3  minvalue = 0  editable = live }
+        'Total XP' = integer { default = 0  minvalue = 0 }
+        'Unspent XP' = integer { default = 0  minvalue = 0  editable = live }
+    }
+
+    Skills = list
+    {
+        description = "Roll as many d10s as the expertise and read them the best way: the highest die, a set of matching dice added up, or a straight of three or more in a row added up. Add the attribute (Usual is the skill's normal one) and the wound penalty. Untrained rolls one die on half the attribute. A specialization adds a die: give it in the dice bonus. More than half the dice showing 1 is a critical failure."
+        singular = "Skill"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Skill = string { default = "Observation"  keys = ctSkillNames }
+            Expertise = integer { description = "Dice rolled, 1 to 5."  default = 1  minvalue = 0  maxvalue = 5 }
+            Attr = string { description = "The attribute added. Usual uses the one the skill normally goes with; the Storyguide may call for another."  default = "Usual"  keys = ctAttrChoices }
+            Specialization = string { default = "" }
+            Roll = modifier { value = (if Expertise > 0 then ctAttrValue (ctCharacter, ctAttrOf (Skill, Attr)) else ctAttrValue (ctCharacter, ctAttrOf (Skill, Attr)) / 2) + ctCharacter.Wounds.Penalty  valuedice = ctTest (Expertise, ctCharacter.'Secondary Attributes'.'Drama Points')  editable = none }
+        }
+    }
+
+    Wounds = table
+    {
+        description = "Five wound levels, each holding as many points as Vitality: Flesh, Light (-1), Moderate (-3, half move, armor halved), Serious (-6, crawl, armor lost) and Death's Door. Damage past the fifth level kills. Armor protection is taken off each hit."
+        tableLayout = layout { columns = 3  size = wide }
+        Vitality = integer { value = ctVitality (Attributes.Strength.Rating, Attributes.Tenacity.Rating)  editable = none }
+        Damage = integer { description = "Points of damage taken."  default = 0  minvalue = 0  editable = live }
+        Level = string { value = ctLevelName (ctLevel (Damage, Vitality))  editable = none }
+        Penalty = modifier { description = "The wound penalty, already in every roll on this sheet."  value = ctPenalty (ctLevel (Damage, Vitality))  editable = none }
+        Effect = string { value = ctLevelEffect (ctLevel (Damage, Vitality))  editable = none }
+        Protection = integer { description = "Protection of the armor worn, taken off every hit. Copy it from the armor."  default = 0  minvalue = 0  editable = live }
+        'Armor Now' = integer { description = "Halved at Moderate wounds and lost at Serious."  value = ctArmorNow (Protection, ctLevel (Damage, Vitality))  editable = none }
+        State = string { value = ctState (ctLevel (Damage, Vitality))  visible = none  indicator = "#d64545" }
+        'Day of Rest' = button { description = "A day of rest heals as many points as Tenacity and restores spent Orgone."  editable = live  onClick = ctDayOfRest (ctCharacter) }
+    }
+
+    Insanity = table
+    {
+        description = "Facing horrors calls for an Insanity Test, a Tenacity Feat test against the horror's Fear. A failure gives insanity points; the Storyguide turns them into disorders."
+        tableLayout = layout { columns = 2  size = wide }
+        'Insanity Test' = integer { value = Attributes.Tenacity.Rating * 2 + Wounds.Penalty  valuedice = ctTest (1, 'Secondary Attributes'.'Drama Points')  editable = none }
+        'Insanity Points' = integer { default = 0  minvalue = 0  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Insanity" }
+        Disorders = string { description = "Phobias, compulsions and worse."  multiline = true  default = ""  editable = live }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Reflex plus one die and the wound penalty; highest acts first."  value = ctReflex (Attributes.Agility.Rating, Attributes.Perception.Rating) + Wounds.Penalty  valuedice = ctInitDice (1)  editable = none }
+        Dodge = integer { description = "Agility with the Dodge skill, rolled against each attack. The attack must beat it; ties go to the defender."  value = ctSkillBase (ctCharacter, "Dodge") + Wounds.Penalty  valuedice = ctDefense (ctSkillLevel (ctCharacter, "Dodge"))  defend = true  editable = none }
+        Observation = integer { description = "Perception with Observation, to spot danger."  value = ctSkillBase (ctCharacter, "Observation") + Wounds.Penalty  valuedice = ctTest (ctSkillLevel (ctCharacter, "Observation"), 'Secondary Attributes'.'Drama Points')  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "Skill dice with the attribute, accuracy and wound penalty, against the target's Dodge roll; the attack must beat it. Damage is the weapon's d10s added up, plus a third of Strength for melee. Armor protection is taken off."
+        tableLayout = layout { size = wide }
+        source = ctAttackList (ctCharacter, ctCharacter.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = ctAttackRow
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    'Armor Worn' = list
+    {
+        description = "Armor you own. Copy the protection of what you wear into Wounds."
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    'Assets and Drawbacks' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.'Assets and Drawbacks'
+        singular = "Asset or drawback"
+        editable = character
+    }
+
+    Spells = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    'Para Psychic Powers' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.'Para Psychic Powers'
+        singular = "Power"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    History = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true  default = "" }
+        Appearance = string { multiline = true  default = "" }
+    }
+}
+
+ctNpcPool (n) = max (0, n)
+
+ctNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Profile, Wounds, 'NPC Combat', 'NPC Attacks']
+        movement = 'NPC Combat'.Movement
+        dash = 'NPC Combat'.Movement * 2
+        takeDamage = ctTakeDamage (ctNpc, amount, damage)
+        kind = Profile.Kind
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Human"  keys = ["Human", "Nazzadi", "Dhohanoid", "Migou", "Tager", "Horror", "Other"] }
+        Allegiance = string { description = "Chrysalis Corporation, a cult, the Migou, the New Earth Government..."  default = "" }
+        Fear = integer { description = "Difficulty of the Insanity Test for those who see it; 0 for ordinary people."  default = 0  minvalue = 0 }
+    }
+
+    Attributes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Agility = integer { default = 5  minvalue = 1 }
+        Intellect = integer { default = 5  minvalue = 1 }
+        Perception = integer { default = 5  minvalue = 1 }
+        Presence = integer { default = 5  minvalue = 1 }
+        Strength = integer { default = 5  minvalue = 1 }
+        Tenacity = integer { default = 5  minvalue = 1 }
+    }
+
+    Wounds = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Extra Vitality' = integer { description = "Added for big or unnatural things."  default = 0 }
+        Vitality = integer { value = max (1, ctVitality (Attributes.Strength, Attributes.Tenacity) + 'Extra Vitality')  editable = none }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Level = string { value = ctLevelName (ctLevel (Damage, Vitality))  editable = none }
+        Penalty = modifier { value = ctPenalty (ctLevel (Damage, Vitality))  editable = none }
+        Protection = integer { default = 0  minvalue = 0  editable = live }
+        State = string { value = ctState (ctLevel (Damage, Vitality))  visible = none  indicator = "#d64545" }
+    }
+
+    'NPC Combat' = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Reflex plus one die."  value = ctReflex (Attributes.Agility, Attributes.Perception) + Wounds.Penalty  valuedice = ctInitDice (1)  editable = none }
+        'Dodge Dice' = integer { default = 2  minvalue = 0  maxvalue = 8 }
+        Dodge = integer { description = "Agility with the Dodge dice."  value = Attributes.Agility + Wounds.Penalty  valuedice = ctDefense ('Dodge Dice')  defend = true  editable = none }
+        Movement = integer { value = Attributes.Agility + Attributes.Strength  render = "{Attributes.Agility + Attributes.Strength} m"  editable = none }
+        Actions = integer { value = ctActions (ctReflex (Attributes.Agility, Attributes.Perception))  editable = none }
+    }
+
+    'NPC Attacks' = list
+    {
+        description = "Dice is the skill's dice, Base the attribute plus accuracy. Damage is the d10s rolled, Plus added to them. Range in metres."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Claws" }
+            Dice = integer { default = 3  minvalue = 0  maxvalue = 8 }
+            Base = integer { default = 5 }
+            Hurt = integer { description = "Damage dice."  default = 3  minvalue = 0 }
+            Plus = integer { default = 0 }
+            Range = integer { default = 0  minvalue = 0 }
+            Melee = bool { default = true }
+            Attack = integer { value = Base + ctNpc.Wounds.Penalty  valuedice = ctAttack (ctNpcPool (Dice), 0)  action = if Melee then "melee" else "ranged"  reach = 2  range = if Melee then 2 else Range  editable = none }
+            Damage = integer { value = Hurt  render = ctDamageRender (Hurt, Plus)  valuedice = ctDamageDice (Hurt, Plus, false)  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Abilities = string { multiline = true  default = "" }
+        Tactics = string { multiline = true  default = "" }
+    }
+}
+
+ctMechaLevelName (lvl) =
+    switch lvl
+        case 0 then "Intact"
+        case 1 then "Surface"
+        case 2 then "Light"
+        case 3 then "Moderate"
+        case 4 then "Serious"
+        case 5 then "Critical"
+        else "Destroyed"
+
+ctMechaState (lvl) = if lvl <= 1 then "" else ctMechaLevelName (lvl)
+
+ctMechaScale (amount, damage) = if contains (damage, "damage") and not (contains (damage, "Integrity scale")) then amount / 50 else amount
+
+ctMechaHurt (m, amount, damage) =
+    if ctLevel (m.Integrity.Damage, m.Integrity.'Per Level') >= 6 then refused ("Already destroyed")
+    else changes { (root.Integrity.Damage) = m.Integrity.Damage + max (0, ctMechaScale (amount, damage) - ctArmorNow (m.Integrity.Armor, ctLevel (m.Integrity.Damage, m.Integrity.'Per Level'))) }
+
+ctMechaRepair (m) =
+    if m.Integrity.Damage <= 0 or ctLevel (m.Integrity.Damage, m.Integrity.'Per Level') >= 6 then changes {}
+    else changes { (root.Integrity.Damage) = 0 }
+
+ctMecha = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/cthulhutech/mecha-entity.svg"
+        important = ['Mecha Data', Pilot, Integrity, 'Mecha Weapons']
+        movement = 'Mecha Data'.Speed
+        dash = 'Mecha Data'.Speed * 2
+        tokenSize = max (1, min (4, 'Mecha Data'.Size))
+        takeDamage = ctMechaHurt (ctMecha, amount, damage)
+        kind = 'Mecha Data'.Model
+    }
+
+    'Mecha Data' = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { description = "Engel or mecha model, such as a scout, line or heavy frame."  default = "" }
+        Type = string { description = "An Engel is a living war machine bound to its pilot; mecha are machines; power armor is worn."  default = "Mecha"  keys = ["Engel", "Mecha", "Power Armor", "Migou Bioweapon", "Vehicle"] }
+        Size = integer { description = "Squares wide on the map, 1 to 4."  default = 2  minvalue = 1  maxvalue = 4 }
+        Speed = integer { description = "Metres moved with one action."  default = 30  minvalue = 0 }
+        Flight = bool { default = false }
+        Maneuver = modifier { description = "Added to piloting and defense."  default = 0 }
+        Sensors = modifier { description = "Added to Observation through the mecha's senses."  default = 0 }
+        Owner = string { default = "" }
+    }
+
+    Pilot = table
+    {
+        description = "The pilot's attributes and skills, copied from the character sheet."
+        tableLayout = layout { columns = 4  size = wide }
+        Name = string { default = "" }
+        Agility = integer { default = 5  minvalue = 1  maxvalue = 10 }
+        Perception = integer { default = 5  minvalue = 1  maxvalue = 10 }
+        'Mecha Pilot' = integer { description = "Expertise: dice for defense and manoeuvres."  default = 2  minvalue = 0  maxvalue = 5 }
+        'Mecha Gunnery' = integer { description = "Expertise: dice for ranged weapons."  default = 2  minvalue = 0  maxvalue = 5 }
+        Initiative = integer { value = ctReflex (Agility, Perception) + Integrity.Penalty  valuedice = ctInitDice (1)  editable = none }
+        Defense = integer { description = "Agility, Maneuver and the damage penalty with the Mecha Pilot dice, against each attack."  value = Agility + 'Mecha Data'.Maneuver + Integrity.Penalty  valuedice = ctDefense ('Mecha Pilot')  defend = true  editable = none }
+        Piloting = integer { description = "For stunts, terrain and chases."  value = Agility + 'Mecha Data'.Maneuver + Integrity.Penalty  valuedice = ctTest ('Mecha Pilot', 0)  editable = none }
+    }
+
+    Integrity = table
+    {
+        description = "Integrity is Vitality at mecha scale: five levels of this many points each, Surface, Light (-1), Moderate (-3, armor halved), Serious (-6, armor lost) and Critical; past them the machine is destroyed. Personal weapons do a fiftieth of their damage to it."
+        tableLayout = layout { columns = 4  size = wide }
+        'Per Level' = integer { default = 12  minvalue = 1 }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Level = string { value = ctMechaLevelName (ctLevel (Damage, 'Per Level'))  editable = none }
+        Penalty = modifier { value = ctPenalty (ctLevel (Damage, 'Per Level'))  editable = none }
+        Armor = integer { default = 4  minvalue = 0 }
+        State = string { value = ctMechaState (ctLevel (Damage, 'Per Level'))  visible = none  indicator = "#d64545" }
+        'Full Repair' = button { description = "A hangar and its crew restore the machine; a destroyed one is lost."  editable = live  onClick = ctMechaRepair (ctMecha) }
+    }
+
+    'Mecha Weapons' = list
+    {
+        description = "Gunnery dice with Perception and accuracy (melee: Mecha Pilot with Agility), against the target's Defense roll. Damage is at Integrity scale: fifty times as much to a person."
+        singular = "Weapon"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Name = string { default = "Autocannon" }
+            Acc = modifier { description = "Accuracy."  default = 0 }
+            Hurt = integer { description = "Damage dice."  default = 4  minvalue = 0 }
+            Plus = integer { default = 0 }
+            Range = integer { description = "Range in metres."  default = 800  minvalue = 0 }
+            Ammo = integer { default = 0  minvalue = 0  editable = live }
+            Melee = bool { default = false }
+            Attack = integer { value = (if Melee then ctMecha.Pilot.Agility else ctMecha.Pilot.Perception) + Acc + ctMecha.Integrity.Penalty  valuedice = ctAttack (if Melee then ctMecha.Pilot.'Mecha Pilot' else ctMecha.Pilot.'Mecha Gunnery', 0)  action = if Melee then "melee" else "ranged"  reach = 6  range = if Melee then 6 else Range  editable = none }
+            Damage = integer { value = Hurt  render = ctDamageRender (Hurt, Plus)  valuedice = ctDamageDice (Hurt, Plus, true)  editable = none }
+        }
+    }
+
+    Systems = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Equipment = string { description = "Shields, jump jets, arcane wards, sensor suites..."  multiline = true  default = "" }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+ctWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The skill used to attack with it."  default = "Marksman"  keys = ["Marksman", "Heavy Weapons", "Archery", "Throwing", "Armed Fighting", "Fighting"] }
+        Accuracy = modifier { description = "Added to the attack roll."  default = 0 }
+        Damage = integer { description = "Damage dice: d10s added up."  default = 3  minvalue = 0 }
+        Bonus = integer { description = "Added to the damage."  default = 0 }
+        Range = integer { description = "Range in metres; 0 for melee weapons."  default = 50  minvalue = 0 }
+        Shots = integer { default = 0  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+ctArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Protection }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Protection = integer { description = "Taken off each hit."  default = 4  minvalue = 0 }
+        Kind = string { default = "Light"  keys = ["Light", "Medium", "Heavy", "Power Armor"] }
+        Cost = string { default = "" }
+    }
+}
+
+ctEquipment = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Category = string { default = "Other"  keys = ["Arcanotech", "Communications", "Computers", "Medical", "Tools", "Vehicles", "Other"] }
+        Cost = string { default = "" }
+    }
+}
+
+ctQuality = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Asset"  keys = ["Asset", "Drawback"] }
+        Points = integer { description = "What an asset costs or a drawback gives back."  default = 1 }
+    }
+}
+
+ctSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/ritual.svg"
+        sortedBy = sort { prefix = "Order" sort = Stats.Order }
+        filters = [filter { name = "Order" prefix = "Order" filter = Stats.Order }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Order = integer { description = "First, second or third order."  default = 1  minvalue = 1  maxvalue = 3 }
+        Type = string { default = "Ritual"  keys = ["Ritual", "Incantation", "Invocation", "Enchantment"] }
+        Orgone = integer { description = "Orgone spent to cast it."  default = 1  minvalue = 0 }
+        Difficulty = integer { description = "Difficulty of the Occult test to cast it."  default = 12  minvalue = 0 }
+    }
+}
+
+ctPower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/psychic.svg"
+        sortedBy = sort { prefix = "Order" sort = Stats.Order }
+        filters = [filter { name = "Order" prefix = "Order" filter = Stats.Order }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Order = integer { default = 1  minvalue = 1  maxvalue = 3 }
+        Load = integer { description = "Strain on the mind when used."  default = 1  minvalue = 0 }
+        Difficulty = integer { default = 12  minvalue = 0 }
+    }
+}
+
+ctNameSetting = nameSetting
+{
+    name = "Aeon War"
+    characters = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Exec" }]
+    creatures = [generator { library = "Cosmic horror" variant = "Entity" }, generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Gang" }]
+    Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Club" }, generator { library = "Neon streets" variant = "Corporation" }]
+    Factions = [generator { library = "Cosmic horror" variant = "Cult" }, generator { library = "Neon streets" variant = "Corporation" }]
+    Mecha = generator { library = "Mecha frontier" variant = "Mecha" }
+    Spells = generator { library = "Cosmic horror" variant = "Tome" }
+}
+
+CthulhuTech = system
+{
+    hints = [
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll as many d10s as the skill's expertise and read them the best way: the highest die, a set of matching dice added up, or a straight of three or more in a row added up. Add the attribute and beat the Difficulty: Easy 8, Average 12, Challenging 16, Hard 22, Incredible 28, Legendary 34. A tie succeeds; 10 or more over is a critical success.", "More than half the dice showing 1 is a critical failure. After a roll, a Drama Point adds one more die and the dice are read again. A Feat test, an attribute alone, rolls one die and adds twice the attribute."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Initiative is Reflex plus a die. Attacks are contests: the attacker's total against the defender's Dodge roll, and the attack must beat it. A target that can't defend is hit on Average 12. Damage is the weapon's d10s added up, minus the target's armor.", "Each wound level holds Vitality points: Flesh, Light -1, Moderate -3, Serious -6 and Death's Door. Engels and mecha use Integrity, fifty times the scale of Vitality."]
+        },
+        hint
+        {
+            title = "Horror"
+            topic = "Play"
+            text = ["Horrors have a Fear rating. Seeing one calls for an Insanity Test, a Tenacity Feat test against it; a failure gives insanity points, which the Storyguide turns into disorders."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 2
+    characters = ctCharacter
+    creatures = ctNpc
+    Mecha = ctMecha
+    Weapons = ctWeapon
+    Armor = ctArmor
+    Equipment = ctEquipment
+    'Assets and Drawbacks' = ctQuality
+    Spells = ctSpell
+    'Para Psychic Powers' = ctPower
+    secondaryTypes = ["Weapons", "Armor", "Equipment", "Assets and Drawbacks", "Spells", "Para Psychic Powers"]
+    itemTypes = ["Weapons", "Armor", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Mecha", "Mecha", true, "/systems/cthulhutech/mecha-entity.svg", [])]
+    description = "CthulhuTech, Wildfire's Framewerk game of the Aeon War in 2085: d10 pools read as the highest die, a set or a straight, plus the attribute, Drama Points, five wound levels of Vitality, insanity, and Engels and mecha at Integrity scale"
+    initiativeCompare (item1, item2) = compare (ctInitKey (item1), ctInitKey (item2))
+    quickdice = [1d10, 2d10, 3d10, 4d10, 5d10]
+    cssFiles = ["/systems/cthulhutech/cthulhutech.css"]
+    libraries = ["/systems/names/cyberpunk.json", "/systems/names/cosmic.json", "/systems/names/mekton.json"]
+    nameSettings = [ctNameSetting]
+}
+
+'Dice are read as the highest die a set or a straight' = test
+{
+    holds = ctBest ([2, 9, 4]).Sum == 9 and ctBest ([4, 4, 9]).Sum == 9 and ctBest ([7, 7, 3]).Sum == 14 and ctBest ([3, 4, 5, 9]).Sum == 12 and ctBest ([3, 4, 5, 6]).Sum == 18 and ctBest ([6, 6, 6, 2]).Sum == 18 and ctBest ([2, 3, 2, 3]).Sum == 6 and ctBest ([]).Sum == 0 and ctBest ([3, 4, 5]).How == "straight 3 to 5" and ctBest ([8, 8]).How == "pair of 8s" and ctBest ([5, 5, 5]).How == "3 5s" and ctBest ([2, 9]).How == "highest die 9"
+}
+
+'More than half the dice showing 1 is a critical failure' = test
+{
+    holds = ctBotch ([1]) and ctBotch ([1, 1, 4]) and not (ctBotch ([1, 4])) and not (ctBotch ([1, 1, 4, 5])) and not (ctBotch ([])) and ctTotal ([1, 1, 4], 6) == 0 and ctTotal ([1, 4], 6) == 10
+}
+
+'Tests succeed on a tie and crit at ten over' = test
+{
+    holds = ctTestResult ([6, 2], 6, 12, true, 0).Outcome == "Success" and ctTestResult ([6, 2], 6, 12, true, 0).Text == "12 vs 12: Success, margin 0 (highest die 6)" and ctTestResult ([5, 2], 6, 12, true, 0).Outcome == "Failure" and ctTestResult ([9, 9], 6, 12, true, 0).Outcome == "Critical success" and ctTestResult ([9, 9], 6, 12, false, 0).Outcome == "" and ctTestResult ([1], 6, 8, true, 0).Outcome == "Critical failure"
+}
+
+'A Drama Point is offered after a failure and spent from the sheet' = test
+{
+    given = { 'Secondary Attributes' = { 'Drama Points' = 2 } }
+    holds = has (ctTestResult ([3], 4, 12, true, 2).Push) and ctTestResult ([9], 4, 12, true, 2).Push == 0 and ctTestResult ([3], 4, 12, true, 0).Push == 0 and (after (ctSpendDrama (2))).'Secondary Attributes'.'Drama Points' == 1 and count (ctSpendDrama (0)) == 1
+}
+
+'Secondary attributes follow the attributes' = test
+{
+    given = { Attributes = { Agility = { Rating = 7 }  Perception = { Rating = 6 }  Strength = { Rating = 4 }  Tenacity = { Rating = 7 }  Intellect = { Rating = 8 } } }
+    holds = ctCharacter.'Secondary Attributes'.Reflex == 6 and ctCharacter.'Secondary Attributes'.Actions == 2 and ctCharacter.'Secondary Attributes'.Movement == 11 and ctCharacter.'Secondary Attributes'.Vitality == 10 and ctCharacter.'Secondary Attributes'.Orgone == 7 and ctCharacter.Wounds.Vitality == 10 and ctCharacter.Attributes.Agility.Feat == 14 and ctCharacter.Combat.Initiative == 6
+}
+
+'A fresh character is unhurt with average attributes' = test
+{
+    holds = ctCharacter.Wounds.Vitality == 10 and ctCharacter.Wounds.Level == "Unhurt" and ctCharacter.Wounds.Penalty == 0 and ctCharacter.Wounds.State == "" and ctCharacter.'Secondary Attributes'.'Drama Points' == 3 and ctCharacter.Attributes.Tenacity.Feat == 10 and ctCharacter.Insanity.'Insanity Test' == 10 and ctCharacter.Combat.Dodge == 2 and count (ctCharacter.Attacks) == 1
+}
+
+'Skills add their expertise and attribute and untrained uses half' = test
+{
+    given = { Attributes = { Agility = { Rating = 7 }  Intellect = { Rating = 6 } } }
+    holds = ctSkillLevel (ctCharacter with { Skills = [{ Skill = "Marksman"  Expertise = 3  Attr = "Usual"  Specialization = "" }] }, "Marksman") == 3 and ctSkillBase (ctCharacter with { Skills = [{ Skill = "Marksman"  Expertise = 3  Attr = "Usual"  Specialization = "" }] }, "Marksman") == 7 and ctSkillBase (ctCharacter with { Skills = [{ Skill = "Marksman"  Expertise = 2  Attr = "Intellect"  Specialization = "" }] }, "Marksman") == 6 and ctSkillLevel (ctCharacter, "Hacking") == 0 and ctSkillBase (ctCharacter, "Hacking") == 3 and ctUsualAttr ("Mecha Gunnery") == "Perception"
+}
+
+'Wound levels hold Vitality points each' = test
+{
+    given = { Wounds = { Damage = 25  Protection = 6 } }
+    holds = ctCharacter.Wounds.Level == "Moderate" and ctCharacter.Wounds.Penalty == -3 and ctCharacter.Wounds.'Armor Now' == 3 and ctCharacter.Wounds.State == "Moderate" and ctLevel (10, 10) == 1 and ctLevel (11, 10) == 2 and ctLevel (50, 10) == 5 and ctLevel (51, 10) == 6 and ctLevelName (6) == "Dead" and ctPenalty (4) == -6 and ctArmorNow (6, 4) == 0
+}
+
+'Damage loses the armor and kills past the fifth level' = test
+{
+    given = { Wounds = { Damage = 5  Protection = 4 } }
+    holds = (after (ctTakeDamage (ctCharacter, 10, "10 damage"))).Wounds.Damage == 11 and (after (ctTakeDamage (ctCharacter, 3, "3 damage"))).Wounds.Damage == 5 and (after (ctTakeDamage (ctCharacter, 1, "1 damage, Integrity scale"))).Wounds.Damage == 51 and (after (ctTakeDamage (ctCharacter, 1000, "1000"))).Wounds.Level == "Dead" and first (ctHurt (51, 10, 0, 5, "5 damage")).Refused == "Already dead"
+}
+
+'A day of rest heals Tenacity and restores Orgone but not the dead' = test
+{
+    given = { Wounds = { Damage = 12 }  'Secondary Attributes' = { 'Orgone Spent' = 3 }  Attributes = { Tenacity = { Rating = 6 } } }
+    holds = (after (ctDayOfRest (ctCharacter))).Wounds.Damage == 6 and (after (ctDayOfRest (ctCharacter))).'Secondary Attributes'.'Orgone Spent' == 0 and count (ctDayOfRest (ctCharacter with { Wounds = { Damage = 0 }  'Secondary Attributes' = { 'Orgone Spent' = 0 } })) == 0 and count (ctDayOfRest (ctCharacter with { Wounds = { Damage = 99 } })) == 0
+}
+
+'Attacks must beat the defense and ties go to the defender' = test
+{
+    holds = ctAttackResult ([7], 6, 12, true, 0).Outcome == "Hit" and ctAttackResult ([6], 6, 12, true, 0).Outcome == "Miss" and ctAttackResult ([6], 6, 12, true, 0).Text == "12 vs Defense 12: Miss, a tie goes to the defender" and ctAttackResult ([1], 6, 2, true, 0).Outcome == "Critical failure" and combatOutcome ({ Outcome = ""  Value = 13  Text = "Attack 13" }, "").Outcome == "Hit" and combatOutcome ({ Outcome = ""  Value = 11  Text = "Attack 11" }, "").Outcome == "Miss" and combatOutcome ({ Outcome = ""  Value = 9  Text = "Attack 9" }, { Outcome = ""  Value = 9  Text = "Defense 9" }).Outcome == "Miss" and combatOutcome ({ Outcome = ""  Value = 10  Text = "Attack 10" }, { Outcome = "Critical failure"  Value = 0  Text = "" }).Outcome == "Hit"
+}
+
+'Weapons become attack rows with the skill and Strength for melee' = test
+{
+    given = { Attributes = { Agility = { Rating = 7 }  Strength = { Rating = 6 } } }
+    holds = ctWeaponRow (ctCharacter, { Name = "Katana"  data = { ctWeapon = { Stats = { Skill = "Armed Fighting"  Damage = 3  Bonus = 1 } } } }).Damage == 3 and ctDamageRender (3, 3) == "3d10+3" and ctDamageRender (2, 0) == "2d10" and ctWeaponRow (ctCharacter, { Name = "Pistol"  data = {} }).Range == "50 m" and ctWeaponRow (ctCharacter, { Name = "Pistol"  data = {} }).Attack == 3 and ctUnarmed (ctCharacter).Attack == 3
+}
+
+'Initiative sorts by the total' = test
+{
+    holds = compare (ctInitKey ("14"), ctInitKey ("9")) == -1 and compare (ctInitKey ("3"), ctInitKey ("8")) == 1
+}
+
+'NPCs take wounds like characters' = test
+{
+    sheet = "creatures"
+    given = { Attributes = { Strength = 8  Tenacity = 8 }  Wounds = { 'Extra Vitality' = 2  Protection = 2 } }
+    holds = ctNpc.Wounds.Vitality == 15 and (after (ctTakeDamage (ctNpc, 20, "20 damage"))).Wounds.Damage == 18 and (after (ctTakeDamage (ctNpc, 20, "20 damage"))).Wounds.Level == "Light" and ctNpc.'NPC Combat'.Dodge == 5 and ctNpc.'NPC Combat'.Movement == 13
+}
+
+'Mecha take damage at Integrity scale' = test
+{
+    sheet = "Mecha"
+    given = { Integrity = { 'Per Level' = 10  Armor = 4 } }
+    holds = (after (ctMechaHurt (ctMecha, 9, "9 damage, Integrity scale"))).Integrity.Damage == 5 and (after (ctMechaHurt (ctMecha, 500, "500 damage"))).Integrity.Damage == 6 and (after (ctMechaHurt (ctMecha, 100, "100 damage"))).Integrity.Damage == 0 and (after (ctMechaHurt (ctMecha, 1000, "1000"))).Integrity.Level == "Destroyed" and ctMecha.Pilot.Defense == 5 and ctMecha.Integrity.Level == "Intact"
+}
+
+'A repair restores a damaged mecha but not a destroyed one' = test
+{
+    sheet = "Mecha"
+    given = { Integrity = { 'Per Level' = 10  Damage = 23 } }
+    holds = (after (ctMechaRepair (ctMecha))).Integrity.Damage == 0 and ctMecha.Integrity.Penalty == -3 and ctMecha.Pilot.Initiative == 2 and count (ctMechaRepair (ctMecha with { Integrity = { Damage = 61 } })) == 0 and count (ctMechaRepair (ctMecha with { Integrity = { Damage = 0 } })) == 0
+}
