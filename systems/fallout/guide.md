@@ -30,3 +30,7 @@ Creatures use **Body** (for STR, END, AGI) and **Mind** (for PER, CHA, INT) with
 ## Other sheets
 - **Power Armor**: each piece has its own resistances and HP; damage to a location takes the piece's HP first, and a piece at 0 breaks. The fusion core's charge runs it. The wearer's Strength while powered is on the frame.
 - **Settlements**: people, happiness, food, water, power, beds, defense and caps, and the structures built there.
+
+## Wizards
+- **Create character**: origin, S.P.E.C.I.A.L. (each 5, plus 5 points, 4 to 10; super mutants 44 in all with STR and END up to 12 and INT and CHA at most 6), tag skills (three, plus the origin's), skill ranks (9 + INT on top of the tags' rank 2, at most 3 each), one perk, gear and details.
+- **Level up** shows above the sheet when XP reaches *Next level* (100, 300, 600, 1000 ...): level +1, HP +1, one skill +1 rank (up to 6) and a new perk of that level or lower.
