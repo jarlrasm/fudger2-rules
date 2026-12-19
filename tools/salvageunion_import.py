@@ -11,6 +11,10 @@ Workshop Manual (the core book) or one of the adventure modules the licence
 names (We Were Here First!, False Flag, Rainmaker) are kept; Starter Set items
 are left out because the licence does not name the Starter Set. No art.
 
+Each Ability also gets its tree's kind (Core, Advanced, Hybrid, Legendary or
+Generic), the trees that open it (any one of them, all its Abilities learnt)
+and its Training Point cost (1, 2, 2, 3, none), for the Train wizard.
+
 Download the data files into a folder of their own, then run:
     python3 -I tools/salvageunion_import.py <folder with the SU-SRD data/*.json>
 """
@@ -193,7 +197,22 @@ def level_of(level):
     return {"L": "Legendary", "G": "Generic"}.get(str(level), str(level))
 
 
-def ability_items(rows, actions):
+TP_COSTS = {"Core": 1, "Advanced": 2, "Hybrid": 2, "Legendary": 3, "Generic": 0}
+
+
+def tree_types(folder):
+    """Each Ability tree's kind and the trees that open it, from the classes and ability-tree-requirements files."""
+    hybrids = {c.get("advancedTree") for c in load(folder, "classes") if c.get("hybrid")}
+    kinds, requires = {}, {}
+    for r in load(folder, "ability-tree-requirements"):
+        name = r["name"]
+        kinds[name] = "Legendary" if name.startswith("Legendary") else "Hybrid" if name in hybrids else "Advanced"
+        requires[name] = ", ".join(r.get("requirement") or [])
+    return kinds, requires
+
+
+def ability_items(rows, actions, folder):
+    kinds, requires = tree_types(folder)
     out = []
     for p in rows:
         if not allowed(p):
@@ -201,9 +220,14 @@ def ability_items(rows, actions):
         acts = [a for a in (actions.get(n, "abilities") for n in p.get("actions", [])) if a]
         main = main_action(acts)
         desc = "\n\n".join(x for x in (f"*{p.get('description', '')}*" if p.get("description") else "", blocks(p.get("content")), describe_actions(acts, "AP", single_name=p["name"]), where(p)) if x)
+        tree = p.get("tree", "")
+        kind = "Generic" if str(p.get("level")) == "G" else kinds.get(tree, "Core")
         out.append(item("Abilities", p["name"], desc, "abilityStats", {"Stats": {
-            "Tree": p.get("tree", ""),
+            "Tree": tree,
             "Level": level_of(p.get("level", 1)),
+            "Tree Type": kind,
+            "Requires": requires.get(tree, ""),
+            "TP Cost": TP_COSTS[kind],
             "Action": action_type(main) if main else "Passive",
             "Range": range_of(main),
             "Damage": damage_of(main),
@@ -408,7 +432,7 @@ def main():
     entities += chassis_items(load(folder, "chassis"), actions)
     entities += part_items("Systems", systems, actions, "systems")
     entities += part_items("Modules", load(folder, "modules"), actions, "modules")
-    entities += ability_items(load(folder, "abilities"), actions)
+    entities += ability_items(load(folder, "abilities"), actions, folder)
     entities += equipment_items(load(folder, "equipment"), actions)
     entities += crawler_items(folder, actions)
     entities += class_items(folder)

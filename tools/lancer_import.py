@@ -3,7 +3,8 @@
 lancer-data (https://github.com/massif-press/lancer-data) is Massif Press's
 JSON data for the LANCER Core Book, the data COMP/CON uses, published under
 the GPL-3.0-or-later licence. This takes the mech weapons, systems, weapon
-mods and frames.
+mods and frames, and for the pilot wizards the backgrounds, talents, core
+bonuses and pilot gear.
 
     python3 tools/lancer_import.py <lancer-data/lib> systems/lancer/lancer.json
 """
@@ -205,13 +206,68 @@ def frames():
     return result
 
 
+SKILLS = {skill["id"]: skill["name"] for skill in load("skills")}
+ROMAN = ["I", "II", "III"]
+
+
+def backgrounds():
+    return [
+        entity(
+            "Backgrounds",
+            b["name"],
+            text(b.get("description", "")),
+            {"backgroundStats": {"Background": {"Triggers": ", ".join(SKILLS.get(s, s) for s in b.get("skills", []))}}},
+        )
+        for b in load("backgrounds")
+    ]
+
+
+def talents():
+    result = []
+    for t in load("talents"):
+        ranks = t.get("ranks", [])
+        parts = [f"*{text(t.get('terse', ''))}*" if t.get("terse") else ""]
+        parts += [f"**Rank {ROMAN[i]}: {r['name']}.** {text(r.get('description', ''))}" for i, r in enumerate(ranks[:3])]
+        parts.append(text(t.get("description", "")))
+        names = [r["name"] for r in ranks] + ["", "", ""]
+        result.append(entity("Talents", t["name"], "\n\n".join(p for p in parts if p), {"talentStats": {"Ranks": {"Rank 1": names[0], "Rank 2": names[1], "Rank 3": names[2]}}}))
+    return result
+
+
+def core_bonuses():
+    return [
+        entity(
+            "Core Bonuses",
+            c["name"],
+            "\n\n".join(p for p in [text(c.get("effect", "")), f"*{text(c.get('description', ''))}*" if c.get("description") else ""] if p),
+            {"coreBonusStats": {"Core Bonus": {"Manufacturer": c.get("source", "GMS")}}},
+        )
+        for c in load("core_bonuses")
+    ]
+
+
+ARMOR_BONUSES = {"pilot_hp": "HP Bonus", "pilot_armor": "Armor", "pilot_evasion": "Evasion", "pilot_edef": "E Defense", "pilot_speed": "Speed"}
+
+
+def pilot_gear():
+    result = []
+    for g in load("pilot_gear"):
+        stats = {"Type": g.get("type", "Gear"), "Range": ranges(g.get("range")), "Damage": damage(g.get("damage")).replace("variable", "Kinetic, Energy or Explosive"), "Tags": tags(g.get("tags"))}
+        for bonus in g.get("bonuses", []):
+            if bonus.get("id") in ARMOR_BONUSES:
+                stats[ARMOR_BONUSES[bonus["id"]]] = bonus["val"]
+        parts = [text(g.get("effect", "")), *actions(g), f"*{text(g.get('description', ''))}*" if g.get("description") else ""]
+        result.append(entity("Pilot Gear", g["name"], "\n\n".join(p for p in parts if p), {"pilotGearStats": {"Stats": stats}}))
+    return result
+
+
 library = {
     "name": "LANCER Core",
-    "description": "Mech frames, weapons, systems and weapon mods from the LANCER Core Book, converted from Massif Press's lancer-data (https://github.com/massif-press/lancer-data), published under the GPL-3.0-or-later licence. LANCER is copyright Massif Press. This is not an official LANCER product; it is published via the LANCER Third Party License.",
+    "description": "Mech frames, weapons, systems and weapon mods, pilot backgrounds, talents, core bonuses and pilot gear from the LANCER Core Book, converted from Massif Press's lancer-data (https://github.com/massif-press/lancer-data), published under the GPL-3.0-or-later licence. LANCER is copyright Massif Press. This is not an official LANCER product; it is published via the LANCER Third Party License.",
     "url": URL,
     "gamemaster": "",
-    "entities": frames() + weapons() + systems(),
+    "entities": frames() + weapons() + systems() + backgrounds() + talents() + core_bonuses() + pilot_gear(),
 }
 
 json.dump(library, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-print(len(library["entities"]), "entities:", {t: sum(1 for e in library["entities"] if e["type"] == t) for t in ["Mechs", "Mech Weapons", "Mech Systems"]})
+print(len(library["entities"]), "entities:", {t: sum(1 for e in library["entities"] if e["type"] == t) for t in ["Mechs", "Mech Weapons", "Mech Systems", "Backgrounds", "Talents", "Core Bonuses", "Pilot Gear"]})
