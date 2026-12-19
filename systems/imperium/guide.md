@@ -48,3 +48,9 @@ The players are agents of a Patron, an Imperial servant with plans of their own,
 - Armour by location, worked out from the Protection worn.
 - Attacks (one per weapon, with damage) and Power uses (with Warp Rating).
 - Conditions: Minor is 1, Major is 2.
+
+## Making and advancing characters
+
+Characteristics are 2d10 + 20 each, rolled in order. Keeping them in order earns 50 XP, swapping two 25 XP; rolling again or sharing out 90 points (4 to 18 each over 20) earns none. The Origin raises one characteristic by 5 and a second of the player's choice by 5. The Faction does the same, gives 5 skill advances among its skills, a talent, +1 Influence with it, gear and solars. The Role gives 3 skill advances, two specialisations at 1 advance and two talents. A new character has at most 2 advances in a skill and 1 in a specialisation. Rolling the origin earns 25 XP, rolling the faction 75, and a role picked by the patron 50; that XP is spent at once. The Create character wizard walks through this.
+
+Experience buys characteristic advances (+1 each, costing 20 XP per point up to 25, then 25, 30, 40, 60, 80, 110 and 140 up to 60, which a human can't pass), skill and specialisation advances (50, 100, 150, 200; at most 4 each), talents (100 XP) and psychic powers (60 minor, 100 discipline). The Spend experience wizard opens above the sheet while the unspent XP buys at least one point, and records what was spent.
