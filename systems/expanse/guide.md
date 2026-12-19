@@ -27,3 +27,6 @@ Ships have a **Hull** soak die, **Crew Competence** for tests without a named cr
 
 ## Money
 **Income** is rolled like an ability against an item's cost. Buying something whose cost is above the Income can lower it.
+
+## Making and advancing characters
+The **Create character** wizard walks a player through origin, abilities, social class, background (+1 ability, a focus and a talent), profession (a focus and a talent), drive, Income and gear, and sets Fortune to 15. You choose in the campaign settings whether abilities are rolled in order, taken from a standard array or bought with points. Grant a level by ticking **Level Up** on the sheet: the **Level up** wizard raises an ability, rolls 1d6 more Fortune, and asks for a focus (odd levels) or a talent (even levels).
