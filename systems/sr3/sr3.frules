@@ -94,15 +94,23 @@ sr3WoundText (w) = if w > 0 then "+" + toString (w) + " TN, -" + toString (w) + 
 
 sr3WoundOf (char) = char.'Condition Monitor'.'Wound Modifier'
 
+sr3TnMod (char) = sr3WoundOf (char) + 2 * max (0, char.Magic.'Sustained Spells')
+
+'Wounds and sustained spells both raise target numbers' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 3 } }  Magic = { 'Sustained Spells' = 2 } }
+    holds = sr3TnMod (sr3Char) == 6 and sr3WoundOf (sr3Char) == 2
+}
+
 sr3KarmaLeft (char) = char.'Dice Pools'.'Karma Pool Left'
 
 sr3KarmaSpend (char) = if sr3KarmaLeft (char) > 0 then changes { (root.'Dice Pools'.'Karma Pool Left') = sr3KarmaLeft (char) - 1 } else changes {}
 
-sr3CharTest (char, pool, extra) = sr3Test (pool, extra + sr3WoundOf (char), "", sr3KarmaLeft (char), sr3KarmaSpend (char))
+sr3CharTest (char, pool, extra) = sr3Test (pool, extra + sr3TnMod (char), "", sr3KarmaLeft (char), sr3KarmaSpend (char))
 
-sr3CharAttack (char, pool, extra, damage) = sr3AttackTest (pool, extra + sr3WoundOf (char), damage, sr3KarmaLeft (char), sr3KarmaSpend (char))
+sr3CharAttack (char, pool, extra, damage) = sr3AttackTest (pool, extra + sr3TnMod (char), damage, sr3KarmaLeft (char), sr3KarmaSpend (char))
 
-sr3CharDefense (char, pool, extra) = sr3DefenseTest (pool, extra + sr3WoundOf (char), sr3KarmaLeft (char), sr3KarmaSpend (char))
+sr3CharDefense (char, pool, extra) = sr3DefenseTest (pool, extra + sr3TnMod (char), sr3KarmaLeft (char), sr3KarmaSpend (char))
 
 sr3ResistText (totals, asked, tnGiven, armor) =
     if count (totals) == 0 then "No dice"
@@ -251,6 +259,14 @@ sr3NoSkill = { Rating = 0 }
 sr3Rating (char, name) = valueOr (valueOr (char.Skills, name, sr3NoSkill), "Rating", 0)
 
 sr3DiceFor (char, name) = sr3SkillDice (char, name, sr3Rating (char, name))
+
+sr3KnowledgeDice (char, rating) = if rating > 0 then rating else char.Attributes.Intelligence
+
+'A knowledge skill without a rating defaults to Intelligence' = test
+{
+    given = { Attributes = { Intelligence = 5 } }
+    holds = sr3KnowledgeDice (sr3Char, 0) == 5 and sr3KnowledgeDice (sr3Char, 3) == 3 and sr3DefaultMod (0) == 4
+}
 
 sr3DiceText (n, rating) = if rating > 0 then toString (n) else toString (n) + " (TN +4)"
 
@@ -531,7 +547,7 @@ sr3Char = ruleset
             Name = string {}
             Kind = string { default = "Street"  keys = ["Street", "Academic", "Sixth World", "Background", "Interest", "Language"] }
             Rating = integer { default = 1  minvalue = 0  maxvalue = 12 }
-            Dice = integer { value = Rating  valuedice = sr3CharTest (sr3Char, Rating, 0)  editable = none }
+            Dice = integer { value = sr3KnowledgeDice (sr3Char, Rating)  valuedice = sr3CharTest (sr3Char, sr3KnowledgeDice (sr3Char, Rating), sr3DefaultMod (Rating))  render = sr3DiceText (sr3KnowledgeDice (sr3Char, Rating), Rating)  editable = none }
         }
     }
 
@@ -862,9 +878,28 @@ sr3Vehicle = ruleset
 sr3SpiritTypes = ["Air Elemental", "Earth Elemental", "Fire Elemental", "Water Elemental", "City Spirit", "Hearth Spirit", "Field Spirit", "Forest Spirit", "Mountain Spirit", "Desert Spirit", "Prairie Spirit", "Lake Spirit", "River Spirit", "Sea Spirit", "Swamp Spirit", "Storm Spirit", "Other"]
 
 sr3SpiritDamage (spirit, amount, attack) =
-    if max (0, spirit.'Condition Monitor'.Physical.realvalue) >= 10 then refused ("Already disrupted")
-    else if contains (attack, "Stun") then changes { (root.'Condition Monitor'.Stun.realvalue) = min (10, max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount) }
+    if max (0, spirit.'Condition Monitor'.Physical.realvalue) >= 10 or max (0, spirit.'Condition Monitor'.Stun.realvalue) >= 10 then refused ("Already disrupted")
+    else if contains (attack, "Stun") and max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount > 10 then changes
+        {
+            (root.'Condition Monitor'.Stun.realvalue) = 10
+            (root.'Condition Monitor'.Physical.realvalue) = min (10, max (0, spirit.'Condition Monitor'.Physical.realvalue) + max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount - 10)
+        }
+    else if contains (attack, "Stun") then changes { (root.'Condition Monitor'.Stun.realvalue) = max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount }
     else changes { (root.'Condition Monitor'.Physical.realvalue) = min (10, max (0, spirit.'Condition Monitor'.Physical.realvalue) + amount) }
+
+'Stun past ten spirit boxes spills into Physical' = test
+{
+    sheet = "Spirits"
+    given = { 'Condition Monitor' = { Stun = { realvalue = 9 } } }
+    holds = (after (sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))).'Condition Monitor'.Stun.realvalue == 10 and (after (sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))).'Condition Monitor'.Physical.realvalue == 2
+}
+
+'A disrupted spirit refuses more damage' = test
+{
+    sheet = "Spirits"
+    given = { 'Condition Monitor' = { Stun = { realvalue = 10 } } }
+    holds = count (filter ((c)->has (c.Refused), sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))) == 1 and count (filter ((c)->has (c.Refused), sr3SpiritDamage (sr3Spirit, 3, "Damage 6M"))) == 1
+}
 
 'A spirit takes damage on its tracks' = test
 {
@@ -1051,7 +1086,7 @@ ShadowrunThird = system
         {
             title = "Target numbers"
             topic = "Play"
-            text = ["Roll the skill's rating in d6 against a target number: 2 Simple, 4 Average, 6 Difficult, 8 Extreme. Each die that meets it is a success. A 6 is rolled again and added (Rule of Six), so a target of 7 or more is possible. All ones is the Rule of One: the test fails.", "Every roll asks pool dice to add, then the target number; leave the target blank and the roll shows the dice for the GM to judge. Wounds and defaulting (+4 when you have no rating) are added for you."]
+            text = ["Roll the skill's rating in d6 against a target number: 2 Simple, 4 Average, 6 Difficult, 8 Extreme. Each die that meets it is a success. A 6 is rolled again and added (Rule of Six), so a target of 7 or more is possible. All ones is the Rule of One: the test fails.", "Every roll asks pool dice to add, then the target number; leave the target blank and the roll shows the dice for the GM to judge. Wounds, sustained spells (+2 each) and defaulting (+4 when you have no rating) are added for you."]
         },
         hint
         {

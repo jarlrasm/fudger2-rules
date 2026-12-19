@@ -36,7 +36,7 @@ Reaction + 1D6, more dice from wired reflexes or adept powers (5D6 at most), les
 - Two tracks of ten boxes: **Stun** and **Physical**. Stun beyond 10 spills into Physical. Ten Stun boxes knock you out. Ten Physical boxes leave you unconscious and dying; boxes past that go into **Overflow**, and overflow greater than Body is death.
 - Unarmed attacks do (STR)M Stun. Stun weapons and spells say Stun in their code.
 - **Stun Recovered** clears the Stun track after rest; **Fully Healed** clears everything once rest, first aid (Biotech) or magic has healed it.
-- Each sustained spell adds +2 to all TNs; note them in Magic.
+- Each sustained spell adds +2 to all TNs: set Sustained Spells in Magic and the sheet adds it to every test.
 
 ## Magic
 
