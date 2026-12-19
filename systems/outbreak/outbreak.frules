@@ -1,0 +1,843 @@
+#include "/systems/common.frules"
+
+ouCounting = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+
+ouFace (r) = if r >= 6 then 5 else r
+
+ouFaces (rolls) = map ((r)->ouFace (r), rolls)
+
+ouFiveSum (rolls) = sum (ouFaces (rolls))
+
+ouBonus (score) = max (0, score) / 10
+
+ouDegrees (margin) = min (5, max (1, margin / 10))
+
+ouDegreeWord (n, word) = pluralOf (n, "Degree of " + word, "Degrees of " + word)
+
+ouDiceNote (natural, hard, gestalt) =
+    if hard == 0 and gestalt == 0 then toString (natural)
+    else toString (natural) + (if hard > 0 then " + " + toString (hard) + " difficulty" else "") + (if gestalt > 0 then " - " + toString (gestalt) + " Gestalt" else "") + " = " + toString (natural + hard - gestalt)
+
+ouResultFor (target, natural, hard, gestalt, attack) =
+    let total = natural + hard - gestalt
+        made = total <= target
+        degrees = ouDegrees (abs (target - total))
+    in {
+        Text = ouDiceNote (natural, hard, gestalt) + " vs " + toString (target) + "%: " + (if made then ouDegreeWord (degrees, "Success") else ouDegreeWord (degrees, "Failure")) + (if attack then (if made then ", Hit" else ", Miss") else "")
+        Value = if made then degrees else 0 - degrees
+        Outcome = if attack then (if made then "Hit" else "Miss") else (if made then "Success" else "Failure")
+    }
+
+ouPool (n) = [
+    dice { number = 1  sides = 100 },
+    dice { number = max (0, n)  sides = 6  explode = 6  color = "black"  label = "Difficulty" },
+    dice { number = max (0, 0 - n)  sides = 6  explode = 6  color = "green"  label = "Gestalt" }
+]
+
+ouRoll (n, attack) = (ouPool (n), ((baseline, throws)->
+    ouResultFor (baseline + asked, firstOr (first (throws).rolls, 0), ouFiveSum (item (1, throws).rolls), ouFiveSum (item (2, throws).rolls), attack)))
+
+ouCheck (pain) = ask ("Difficulty dice, minus for Gestalt dice", 0, (n)->ask ("Modifier %", ouRoll (n + pain, false)))
+
+ouAttackCheck (pain) = ask ("Difficulty dice, minus for Gestalt dice", 0, (n)->ask ("Modifier %", ouRoll (n + pain, true)))
+
+'A roll under the check gives a Degree of Success for each full 10' = test { holds = (ouResultFor (50, 23, 0, 0, false)).Value == 2 and (ouResultFor (50, 50, 0, 0, false)).Value == 1 and (ouResultFor (50, 51, 0, 0, false)).Value == -1 and (ouResultFor (90, 1, 0, 0, false)).Value == 5 }
+
+'Difficulty dice add to the roll and Gestalt dice take from it' = test { holds = (ouResultFor (40, 35, 10, 0, false)).Outcome == "Failure" and (ouResultFor (40, 45, 0, 8, false)).Outcome == "Success" }
+
+ouSpeedRoll (n) = ([dice { number = max (1, n)  sides = 6  explode = 6  color = "blue"  label = "Speed" }], ((baseline, throws)->
+    let total = ouFiveSum (first (throws).rolls)
+    in { Text = if total > 24 then toString (total) + ": the turn is lost" else toString (total)  Value = total }))
+
+ouDepletionRoll (cap) = ask ("Depletion dice", 1, (n)->([dice { number = max (1, n)  sides = 6  explode = 6  color = "white"  label = "Depletion" }], ((baseline, throws)->
+    let total = ouFiveSum (first (throws).rolls)
+    in {
+        Text = toString (total) + " vs Capacity " + toString (cap) + (if total >= cap then ": used up" else ": still usable")
+        Value = total
+        Outcome = if total >= cap then "Used up" else "Still usable"
+        Color = if total >= cap then "red" else "green"
+    })))
+
+ouDamageDice (n, damageType) = ([dice { number = max (0, n)  sides = 6  explode = 6  color = "red"  label = "Damage" }], ((baseline, throws)->
+    let faces = ouFaces (first (throws).rolls)
+    in {
+        Text = toString (sum (faces)) + " " + damageType + " damage: " + join (" ", map ((f)->toString (f), faces))
+        Value = sum (faces)
+    }))
+
+ouDamage (perHit, damageType) = ask ("Hits", 1, (h)->ouDamageDice (max (0, h) * perHit, damageType))
+
+'Damage dice count a six as five' = test { holds = sum (ouFaces ([6, 3, 6, 1])) == 14 }
+
+ouRepeat (face, n) = map ((i)->face, filter ((i)->i <= n, ouCounting))
+
+ouFivesOf (amount) = concat (ouRepeat (5, max (0, amount) / 5), if mod (max (0, amount), 5) > 0 then [mod (max (0, amount), 5)] else [])
+
+ouDiceText (damageText) = if count (split (": ", damageText)) > 1 then item (1, split (": ", damageText)) else ""
+
+ouParsedDice (damageText) = filter ((d)->d > 0, map ((t)->toInt (t), split (" ", ouDiceText (damageText))))
+
+ouDiceIn (amount, damageText) =
+    if count (ouParsedDice (damageText)) > 0 and sum (ouParsedDice (damageText)) == amount and all ((d)->d <= 5, ouParsedDice (damageText)) then ouParsedDice (damageText)
+    else ouFivesOf (amount)
+
+ouDamageTypeOf (damageText) = if count (split (" ", damageText)) > 1 then item (1, split (" ", damageText)) else ""
+
+ouDefenseTypes (text) = map ((t)->toLower (t), split (",", replace (" ", "", text)))
+
+ouDefenseApplies (against, damageText) =
+    if replace (" ", "", against) == "" then true
+    else any ((t)->t == toLower (ouDamageTypeOf (damageText)), ouDefenseTypes (against))
+
+ouDropHighest (k, diceList) = (fold ({ Skipped = 0  Kept = [] }, (s, d)->if s.Skipped < k then { Skipped = s.Skipped + 1  Kept = s.Kept } else { Skipped = s.Skipped  Kept = concat (s.Kept, [d]) }, reverse (sort (diceList)))).Kept
+
+ouHeldDice (c) = concat (concat (concat (concat (ouRepeat (1, c.'Damage Taken'.Ones), ouRepeat (2, c.'Damage Taken'.Twos)), ouRepeat (3, c.'Damage Taken'.Threes)), ouRepeat (4, c.'Damage Taken'.Fours)), ouRepeat (5, c.'Damage Taken'.Fives))
+
+ouHeldTotal (c) = c.'Damage Taken'.Ones + 2 * c.'Damage Taken'.Twos + 3 * c.'Damage Taken'.Threes + 4 * c.'Damage Taken'.Fours + 5 * c.'Damage Taken'.Fives
+
+ouCountOf (face, diceList) = count (filter ((d)->d == face, diceList))
+
+ouAggravated (excess, diceList) = (fold ({ Moved = 0  Dice = [] }, (s, d)->if s.Moved >= excess then s else { Moved = s.Moved + d  Dice = concat (s.Dice, [d]) }, sort (diceList))).Dice
+
+ouWithout (moved, diceList) = (fold ({ Moved = moved  Kept = [] }, (s, d)->if any ((m)->m == d, s.Moved) then { Moved = ouDropOne (d, s.Moved)  Kept = s.Kept } else { Moved = s.Moved  Kept = concat (s.Kept, [d]) }, diceList)).Kept
+
+ouDropOne (face, diceList) = (fold ({ Done = false  Kept = [] }, (s, d)->if not (s.Done) and d == face then { Done = true  Kept = s.Kept } else { Done = s.Done  Kept = concat (s.Kept, [d]) }, diceList)).Kept
+
+ouThreshold (c) = c.Vitality.'Damage Threshold'
+
+ouSetDice (diceList, injury, c) = changes
+{
+    (root.'Damage Taken'.Ones) = ouCountOf (1, diceList)
+    (root.'Damage Taken'.Twos) = ouCountOf (2, diceList)
+    (root.'Damage Taken'.Threes) = ouCountOf (3, diceList)
+    (root.'Damage Taken'.Fours) = ouCountOf (4, diceList)
+    (root.'Damage Taken'.Fives) = ouCountOf (5, diceList)
+    (root.Vitality.Injuries) = c.Vitality.Injuries + injury
+    (root.Vitality.Health) = max (0, c.Vitality.Health - injury)
+}
+
+ouApplyDice (c, newDice) =
+    let held = concat (ouHeldDice (c), newDice)
+        excess = sum (held) - ouThreshold (c)
+        moved = if excess > 0 then ouAggravated (excess, held) else []
+    in ouSetDice (ouWithout (moved, held), sum (moved), c)
+
+ouTakeDamage (c, amount, damageText) =
+    if c.Vitality.Health <= 0 then refused ("Already dead")
+    else if amount <= 0 then changes {}
+    else ouApplyDice (c, if ouDefenseApplies (c.Vitality.'Defense Against', damageText) then ouDropHighest (c.Vitality.Defense, ouDiceIn (amount, damageText)) else ouDiceIn (amount, damageText))
+
+ouShortRestFace (c) = firstOr (filter ((f)->f <= ouBonus (c.Attributes.Strength) and ouCountOf (f, ouHeldDice (c)) > 0, [5, 4, 3, 2, 1]), 0)
+
+ouHighestFace (c) = firstOr (filter ((f)->ouCountOf (f, ouHeldDice (c)) > 0, [5, 4, 3, 2, 1]), 0)
+
+ouRemoveFace (c, face) = if face == 0 then changes {} else ouSetDice (ouDropOne (face, ouHeldDice (c)), 0, c)
+
+ouRemoveUpTo (c, limit) =
+    if all ((d)->d > limit, ouHeldDice (c)) then changes {}
+    else ouSetDice (filter ((d)->d > limit, ouHeldDice (c)), 0, c)
+
+ouAlive (c, healing) = if c.Vitality.Health <= 0 then refused ("The dead don't heal") else healing
+
+ouShortRest (c) = ouAlive (c, ouRemoveFace (c, ouShortRestFace (c)))
+
+ouLongRest (c) = ouAlive (c, ouRemoveUpTo (c, ouBonus (c.Attributes.Strength)))
+
+ouLongRestWorst (c) = ouAlive (c, ouRemoveFace (c, ouHighestFace (c)))
+
+ouRecovered (c) =
+    if c.Vitality.Health <= 0 then refused ("The dead don't heal")
+    else if c.Vitality.Injuries == 0 and c.Vitality.'Pain Dice' == 0 and c.Vitality.Health >= c.Vitality.'Max Health' then changes {}
+    else changes
+    {
+        (root.Vitality.Injuries) = 0
+        (root.Vitality.'Pain Dice') = 0
+        (root.Vitality.Health) = c.Vitality.'Max Health'
+    }
+
+ouEndOfRound (c) = ouAlive (c, ouRemoveUpTo (c, c.Vitality.Resilience))
+
+ouState (health, injuries, held, threshold) =
+    if health <= 0 then "Dead"
+    else if injuries > 0 then "Injured"
+    else if held > 0 and held >= threshold then "At threshold"
+    else ""
+
+'Damage under the threshold is kept as dice' = test
+{
+    given = { Attributes = { Strength = 37 } }
+    holds = (after (ouTakeDamage (ouCharacter, 6, "6 Slashing damage: 4 1 1"))).'Damage Taken'.Fours == 1 and (after (ouTakeDamage (ouCharacter, 6, "6 Slashing damage: 4 1 1"))).'Damage Taken'.Ones == 2 and (after (ouTakeDamage (ouCharacter, 6, "6 Slashing damage: 4 1 1"))).Vitality.Injuries == 0
+}
+
+'Damage over the threshold aggravates the smallest dice to an injury' = test
+{
+    given = { Attributes = { Strength = 37 }  'Damage Taken' = { Fours = 1  Ones = 2 } }
+    holds = (after (ouTakeDamage (ouCharacter, 2, "2 Slashing damage: 2"))).Vitality.Injuries == 2 and (after (ouTakeDamage (ouCharacter, 2, "2 Slashing damage: 2"))).'Damage Taken'.Twos == 1 and (after (ouTakeDamage (ouCharacter, 2, "2 Slashing damage: 2"))).Vitality.Health == 3
+}
+
+'Typed damage without dice is split into fives' = test
+{
+    given = { Attributes = { Strength = 37 } }
+    holds = (after (ouTakeDamage (ouCharacter, 7, "7"))).Vitality.Injuries == 2 and (after (ouTakeDamage (ouCharacter, 7, "7"))).'Damage Taken'.Fives == 1 and (after (ouTakeDamage (ouCharacter, 7, "7"))).Vitality.Health == 3
+}
+
+'Defense stops the highest dice of the types it names' = test
+{
+    given = { Vitality = { Defense = 1  'Defense Against' = "Bludgeoning, Thermal" } }
+    holds = (after (ouTakeDamage (ouCreature, 7, "7 Bludgeoning damage: 5 2"))).'Damage Taken'.Twos == 1 and (after (ouTakeDamage (ouCreature, 7, "7 Bludgeoning damage: 5 2"))).'Damage Taken'.Fives == 0 and (after (ouTakeDamage (ouCreature, 7, "7 Slashing damage: 5 2"))).'Damage Taken'.Fives == 1
+    sheet = "creatures"
+}
+
+'A short rest removes the highest die up to the Strength bonus' = test
+{
+    given = { Attributes = { Strength = 37 }  'Damage Taken' = { Fours = 1  Twos = 1  Ones = 2 } }
+    holds = (after (ouShortRest (ouCharacter))).'Damage Taken'.Twos == 0 and (after (ouShortRest (ouCharacter))).'Damage Taken'.Fours == 1 and (after (ouShortRest (ouCharacter))).'Damage Taken'.Ones == 2
+}
+
+'A long rest removes every die up to the Strength bonus' = test
+{
+    given = { Attributes = { Strength = 37 }  'Damage Taken' = { Fours = 1  Twos = 1  Ones = 2 } }
+    holds = (after (ouLongRest (ouCharacter))).'Damage Taken'.Ones == 0 and (after (ouLongRest (ouCharacter))).'Damage Taken'.Twos == 0 and (after (ouLongRest (ouCharacter))).'Damage Taken'.Fours == 1 and (after (ouLongRestWorst (ouCharacter))).'Damage Taken'.Fours == 0
+}
+
+'The dead do not heal' = test
+{
+    given = { Vitality = { Health = 0 }  'Damage Taken' = { Ones = 2 } }
+    holds = count (ouShortRest (ouCharacter)) == 1 and count (ouRecovered (ouCharacter)) == 1
+}
+
+'Recovering from injuries restores health' = test
+{
+    given = { Vitality = { Health = 2  Injuries = 3  'Pain Dice' = 2 } }
+    holds = (after (ouRecovered (ouCharacter))).Vitality.Health == 5 and (after (ouRecovered (ouCharacter))).Vitality.Injuries == 0 and (after (ouRecovered (ouCharacter))).Vitality.'Pain Dice' == 0
+}
+
+'Resilience clears small dice at the end of the round' = test
+{
+    given = { Vitality = { Resilience = 2 }  'Damage Taken' = { Twos = 2  Fours = 1 } }
+    holds = (after (ouEndOfRound (ouCreature))).'Damage Taken'.Twos == 0 and (after (ouEndOfRound (ouCreature))).'Damage Taken'.Fours == 1
+    sheet = "creatures"
+}
+
+combatOutcome (attack, defence) =
+    if attack.Value <= 0 then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text  Degree = attack.Value }
+    else if attack.Value - max (0, defence.Value) <= 0 then { Outcome = "Defended"  Text = "The defence cancels every Degree of Success"  Degree = 0 }
+    else { Outcome = "Hit"  Text = "Hit with " + pluralOf (attack.Value - max (0, defence.Value) + max (0, 0 - defence.Value), "Degree of Success", "Degrees of Success") + " left to resolve"  Degree = attack.Value - max (0, defence.Value) + max (0, 0 - defence.Value) }
+
+ouAttributeNames = ["Strength", "Perception", "Empathy", "Willpower"]
+
+ouAttr (c, name) =
+    switch name
+        case "Strength" then c.Attributes.Strength
+        case "Perception" then c.Attributes.Perception
+        case "Empathy" then c.Attributes.Empathy
+        else c.Attributes.Willpower
+
+ouSkillAttribute (name) =
+    switch name
+        case "Athletics", "Balance", "Brawl", "Grapple", "Martial Arts", "Melee Bludgeoning", "Melee Slashing", "Toughness" then "Strength"
+        case "Archery", "Dodge", "Driving", "Firearms Pistol", "Firearms Rifle", "Firearms Shotgun", "Navigation", "Search", "Spot and Listen", "Stealth", "Throwing" then "Perception"
+        case "Animal Handling", "First Aid", "Insight", "Persuasion" then "Empathy"
+        else "Willpower"
+
+ouSkill (attributeName, what, char) = custom
+{
+    description = what
+    Bonus = integer { description = "Points of training added to the attribute."  default = 0  minvalue = -50  maxvalue = 90 }
+    Check = integer { description = "The attribute plus the training, in percent."  value = ouAttr (char, attributeName) + Bonus  valuedice = ouCheck (char.Vitality.'Pain Dice')  editable = none }
+}
+
+ouSkillCheck (c, name) =
+    switch name
+        case "Brawl" then c.Skills.Brawl.Check
+        case "Grapple" then c.Skills.Grapple.Check
+        case "Martial Arts" then c.Skills.'Martial Arts'.Check
+        case "Melee Bludgeoning" then c.Skills.'Melee Bludgeoning'.Check
+        case "Melee Slashing" then c.Skills.'Melee Slashing'.Check
+        case "Archery" then c.Skills.Archery.Check
+        case "Firearms Pistol" then c.Skills.'Firearms Pistol'.Check
+        case "Firearms Rifle" then c.Skills.'Firearms Rifle'.Check
+        case "Firearms Shotgun" then c.Skills.'Firearms Shotgun'.Check
+        case "Throwing" then c.Skills.Throwing.Check
+        else c.Skills.Brawl.Check
+
+ouTraining (c, category) =
+    switch category
+        case "Slashing" then c.'Training Values'.Slashing
+        case "Bludgeoning" then c.'Training Values'.Bludgeoning
+        case "Piercing" then c.'Training Values'.Piercing
+        case "Pistol" then c.'Training Values'.Pistol
+        case "Rifle" then c.'Training Values'.Rifle
+        case "Shotgun" then c.'Training Values'.Shotgun
+        case "Archery" then c.'Training Values'.Archery
+        case "Thrown" then c.'Training Values'.Thrown
+        else 0
+
+ouTrainingValue (c, skillName, category) = ouBonus (ouAttr (c, ouSkillAttribute (skillName))) + ouTraining (c, category)
+
+ouWeaponSkills = ["Brawl", "Grapple", "Martial Arts", "Melee Bludgeoning", "Melee Slashing", "Archery", "Firearms Pistol", "Firearms Rifle", "Firearms Shotgun", "Throwing"]
+
+ouTrainingCategories = ["None", "Slashing", "Bludgeoning", "Piercing", "Pistol", "Rifle", "Shotgun", "Archery", "Thrown"]
+
+ouDamageTypes = ["Slashing", "Bludgeoning", "Piercing", "Ballistic", "Thermal", "Electrical", "Other"]
+
+ouWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "ouWeapon.Stats." + field, fallback)
+
+ouAttack (attackName, target, pain, attackKind, rangeFeet, perHit, damageType, gearBonus) = custom
+{
+    Name = attackName
+    Check = integer { description = "The skill check plus the gear bonus, in percent."  value = target  valuedice = ouAttackCheck (pain)  action = attackKind  reach = 5  range = rangeFeet  editable = none }
+    'Gear Bonus' = integer { value = gearBonus  editable = none }
+    'Dice per Hit' = integer { value = perHit  editable = none }
+    Damage = integer { description = "Damage dice for the Hits spent: each Hit rolls this many dice."  value = perHit  valuedice = ouDamage (perHit, damageType)  render = toString (perHit) + " per Hit, " + damageType  editable = none }
+}
+
+ouWeaponKind (weapon) = if ouWeaponStat (weapon, "Kind", "Melee") == "Melee" then "melee" else "ranged"
+
+ouBandAttack (c, weapon, band, bandRange, multiplier) =
+    ouAttack (weapon.Name + (if band == "" then "" else " (" + band + ")"),
+        ouSkillCheck (c, ouWeaponStat (weapon, "Skill", "Melee Bludgeoning")) + multiplier * ouTrainingValue (c, ouWeaponStat (weapon, "Skill", "Melee Bludgeoning"), ouWeaponStat (weapon, "Training", "None")),
+        c.Vitality.'Pain Dice',
+        ouWeaponKind (weapon),
+        bandRange,
+        ouWeaponStat (weapon, "Dice per Hit", 1),
+        ouWeaponStat (weapon, "Damage Type", "Bludgeoning"),
+        multiplier * ouTrainingValue (c, ouWeaponStat (weapon, "Skill", "Melee Bludgeoning"), ouWeaponStat (weapon, "Training", "None")))
+
+ouWeaponAttacks (c, weapon) =
+    if ouWeaponKind (weapon) == "melee" then [ouBandAttack (c, weapon, "", 0, ouWeaponStat (weapon, "Close Multiplier", 1))]
+    else filter ((row)->has (row), [
+        ouBandAttack (c, weapon, "close", ouWeaponStat (weapon, "Close Range", 30), ouWeaponStat (weapon, "Close Multiplier", 1)),
+        if ouWeaponStat (weapon, "Medium Range", 100) > 0 then ouBandAttack (c, weapon, "medium", ouWeaponStat (weapon, "Medium Range", 100), ouWeaponStat (weapon, "Medium Multiplier", 1)) else nothing,
+        if ouWeaponStat (weapon, "Long Range", 0) > 0 then ouBandAttack (c, weapon, "long", ouWeaponStat (weapon, "Long Range", 0), ouWeaponStat (weapon, "Long Multiplier", 0)) else nothing
+    ])
+
+ouAttackRows (c) = concat ([ouAttack ("Unarmed", c.Skills.Brawl.Check, c.Vitality.'Pain Dice', "melee", 0, 1, "Bludgeoning", 0)], fold ([], (rows, weapon)->concat (rows, ouWeaponAttacks (c, weapon)), c.Weapons))
+
+ouGearStat (item, field, fallback) = valueAt (item.data, "ouGear.Stats." + field, fallback)
+
+ouDepletionRow (rowName, cap) = custom
+{
+    Name = rowName
+    Capacity = integer { value = cap  editable = none }
+    Depletion = integer { description = "Roll Depletion dice: equal to or over the Capacity and it is used up."  value = cap  valuedice = ouDepletionRoll (cap)  editable = none }
+}
+
+ouDepletionRows (c) = concat (
+    map ((w)->ouDepletionRow (w.Name, ouWeaponStat (w, "Capacity", 0)), filter ((w)->ouWeaponStat (w, "Capacity", 0) > 0, c.Weapons)),
+    map ((g)->ouDepletionRow (g.Name, ouGearStat (g, "Capacity", 0)), filter ((g)->ouGearStat (g, "Capacity", 0) > 0, c.Gear)))
+
+'A pistol gets the training value times its multiplier' = test
+{
+    given = { Attributes = { Perception = 35 }  'Training Values' = { Pistol = 4 } }
+    holds = (first (ouWeaponAttacks (ouCharacter, { Name = "Handgun"  data = { ouWeapon = { Stats = { Kind = "Ranged"  Skill = "Firearms Pistol"  Training = "Pistol"  'Close Multiplier' = 2 } } } }))).Check == 49 and count (ouWeaponAttacks (ouCharacter, { Name = "Handgun"  data = { ouWeapon = { Stats = { Kind = "Ranged" } } } })) == 2
+}
+
+'A weapon that stores nothing uses the defaults' = test
+{
+    holds = count (ouAttackRows (ouCharacter with { Weapons = [{ Name = "Club"  data = { Unset = 0 } }] })) == 2 and (item (1, ouAttackRows (ouCharacter with { Weapons = [{ Name = "Club"  data = { Unset = 0 } }] }))).Check == 33 and count (ouDepletionRows (ouCharacter with { Weapons = [{ Name = "Club"  data = { Unset = 0 } }]  Gear = [{ Name = "Rope"  data = { Unset = 0 } }] })) == 0
+}
+
+'Health and threshold' = test
+{
+    given = { Attributes = { Strength = 37 }  Vitality = { Injuries = 2 } }
+    holds = ouCharacter.Vitality.'Damage Threshold' == 6 and ouCharacter.Vitality.Health == 5 and ouCharacter.'Damage Taken'.Total == 0
+}
+
+'Attribute bonuses are the tens' = test
+{
+    given = { Attributes = { Strength = 37  Perception = 31  Empathy = 9 } }
+    holds = ouCharacter.Attributes.Sb == 3 and ouCharacter.Attributes.Pb == 3 and ouCharacter.Attributes.Eb == 0 and ouCharacter.Skills.Navigation.Check == 31 and ouCharacter.Skills.'Spot and Listen'.Check == 31 and ouCharacter.Morale.'Max Morale' == 3
+}
+
+ouAttribute (what, pain) = integer { description = what  default = 30  minvalue = 0  maxvalue = 100  valuedice = ouCheck (pain) }
+
+ouCharacter = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Vitality, 'Damage Taken', Combat, Attacks, Morale]
+        takeDamage = ouTakeDamage (ouCharacter, amount, damage)
+        movement = 1 ft * Combat.Movement
+    }
+
+    Survivor = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Background = string { description = "Who the survivor was before the dead rose."  default = "" }
+        Occupation = string { description = "The job that taught the survivor what they know."  default = "" }
+        Age = integer { default = 30  minvalue = 0 }
+        Mode = string { description = "The difficulty mode the group plays in, from light Arcade play to grinding Survivalist."  keys = ["Arcade", "Normal", "Survivalist"]  default = "Normal" }
+    }
+
+    Attributes = table
+    {
+        description = "SPEW: Strength, Perception, Empathy and Willpower, in percent. The tens digit is the attribute's bonus."
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = ouAttribute ("Strength: physical power, endurance and fighting hand to hand.", Vitality.'Pain Dice')
+        Perception = ouAttribute ("Perception: the senses, aim and awareness of the surroundings.", Vitality.'Pain Dice')
+        Empathy = ouAttribute ("Empathy: reading and dealing with people and animals.", Vitality.'Pain Dice')
+        Willpower = ouAttribute ("Willpower: resolve, composure and keeping it together.", Vitality.'Pain Dice')
+        Sb = integer { description = "Strength bonus, the tens of Strength. Sets how large a damage die rest can heal."  value = ouBonus (Strength)  editable = none }
+        Pb = integer { description = "Perception bonus."  value = ouBonus (Perception)  editable = none }
+        Eb = integer { description = "Empathy bonus."  value = ouBonus (Empathy)  editable = none }
+        Wb = integer { description = "Willpower bonus."  value = ouBonus (Willpower)  editable = none }
+    }
+
+    Vitality = table
+    {
+        description = "Damage is kept as the dice rolled against the survivor. While their total is over the Damage Threshold, dice are moved to an Injury, which takes Health."
+        tableLayout = layout { columns = 2 }
+        'Max Health' = integer { description = "Health Points. Each point of injury magnitude takes one; at 0 the survivor dies."  default = 5  minvalue = 1 }
+        Health = integer { description = "Health left."  default = 'Max Health'  minvalue = 0  editable = live }
+        'Damage Threshold' = integer { description = "The damage total the survivor can carry without an injury. Twice the Strength bonus unless the book gives another number; lower it while flesh wounds are untreated."  default = 2 * ouBonus (Attributes.Strength)  minvalue = 0  editable = live }
+        Injuries = integer { description = "The damage dice moved to injuries, their total magnitude. 5 in one wound is death."  default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        'Pain Dice' = integer { description = "Difficulty dice added to every check by injuries that cause pain."  default = 0  minvalue = 0  editable = live  indicator = "#d4b106" }
+        Defense = integer { description = "Damage dice that armour or toughness stops: the highest dice of a hit are taken off."  default = 0  minvalue = 0 }
+        'Defense Against' = string { description = "The damage types the Defense works against, such as Bludgeoning, Thermal. Empty means all."  default = "" }
+        'Viral Load' = integer { description = "Viral exposure from bites and scratches of the infected."  default = 0  minvalue = 0  editable = live  indicator = "#3fa34d" }
+        State = string { value = ouState (Health, Injuries, 'Damage Taken'.Total, 'Damage Threshold')  visible = none  indicator = "#d64545" }
+        Recovered = button { description = "Injuries treated and healed: injuries and pain gone, Health back to its maximum."  editable = live  onClick = ouRecovered (ouCharacter) }
+    }
+
+    'Damage Taken' = table
+    {
+        description = "How many damage dice of each result the survivor carries. Higher results are harder to heal."
+        tableLayout = layout { columns = 2 }
+        Ones = integer { default = 0  minvalue = 0  editable = live }
+        Twos = integer { default = 0  minvalue = 0  editable = live }
+        Threes = integer { default = 0  minvalue = 0  editable = live }
+        Fours = integer { default = 0  minvalue = 0  editable = live }
+        Fives = integer { default = 0  minvalue = 0  editable = live }
+        Total = integer { description = "The total of the damage dice. Over the Damage Threshold, dice must be moved to an injury."  value = Ones + 2 * Twos + 3 * Threes + 4 * Fours + 5 * Fives  editable = none }
+        'Short Rest' = button { description = "A short rest: remove one damage die with a result of the Strength bonus or lower."  editable = live  onClick = ouShortRest (ouCharacter) }
+        'Long Rest' = button { description = "A long rest: remove every damage die with a result of the Strength bonus or lower."  editable = live  onClick = ouLongRest (ouCharacter) }
+        'Long Rest Worst Die' = button { description = "A long rest spent on the worst wound: remove one damage die of any result."  editable = live  onClick = ouLongRestWorst (ouCharacter) }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Speed Dice' = integer { description = "Speed dice rolled for turn order, usually 2; more for slow or complex actions."  default = 2  minvalue = 1  maxvalue = 10 }
+        Initiative = integer { description = "Roll the Speed dice: turns go from the lowest total to the highest. Over 24 loses the turn."  value = 'Speed Dice'  valuedice = ouSpeedRoll ('Speed Dice')  editable = none }
+        Movement = integer { description = "Feet moved in a round."  default = 30  minvalue = 0  render = toString (Movement) + " ft" }
+        Dodge = integer { description = "The Dodge check, rolled to cancel an attacker's Degrees of Success."  value = Skills.Dodge.Check  valuedice = ouCheck (Vitality.'Pain Dice')  defend = true  editable = none }
+        Toughness = integer { description = "The Toughness check, a save against many injuries."  value = Skills.Toughness.Check  valuedice = ouCheck (Vitality.'Pain Dice')  editable = none }
+        Composure = integer { description = "The Composure check against horror. A failure costs Morale."  value = Skills.Composure.Check  valuedice = ouCheck (Vitality.'Pain Dice')  editable = none }
+    }
+
+    Morale = table
+    {
+        description = "Morale wears down with stressors. A survivor with none left must flee to safety or give up the mission."
+        tableLayout = layout { columns = 2 }
+        'Max Morale' = integer { description = "The Willpower bonus unless the book gives another number."  default = ouBonus (Attributes.Willpower)  minvalue = 0 }
+        Current = integer { description = "Morale left."  default = 'Max Morale'  minvalue = 0  editable = live }
+        Broken = string { value = if Current <= 0 and 'Max Morale' > 0 then "Morale broken" else ""  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Resources = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Survival Points' = integer { description = "Spent on gear while scavenging and on Gestalt Levels. The most important resource."  default = 0  minvalue = 0  editable = live }
+        'Competence Points' = integer { description = "Spent for a narrative success between encounters or a Degree of Success in one. They do not carry over; unused ones give Survival Points."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Skills = table
+    {
+        description = "Skill checks in percent: the primary attribute plus training. Roll d% equal to or under it; difficulty dice add to the roll and Gestalt dice take from it."
+        tableLayout = layout { columns = 3  size = wide }
+        Athletics = ouSkill ("Strength", "Running, climbing, jumping and swimming. Strength.", ouCharacter)
+        Balance = ouSkill ("Strength", "Keeping footing. Strength.", ouCharacter)
+        Brawl = ouSkill ("Strength", "Fighting with fists and feet. Strength.", ouCharacter)
+        Grapple = ouSkill ("Strength", "Holding and wrestling. Strength.", ouCharacter)
+        'Martial Arts' = ouSkill ("Strength", "Trained unarmed fighting. Strength.", ouCharacter)
+        'Melee Bludgeoning' = ouSkill ("Strength", "Clubs, bats and hammers. Strength.", ouCharacter)
+        'Melee Slashing' = ouSkill ("Strength", "Knives, machetes and axes. Strength.", ouCharacter)
+        Toughness = ouSkill ("Strength", "Resisting injury, sickness and exhaustion. Strength.", ouCharacter)
+        Archery = ouSkill ("Perception", "Bows and crossbows. Perception.", ouCharacter)
+        Dodge = ouSkill ("Perception", "Getting out of the way of attacks. Perception.", ouCharacter)
+        Driving = ouSkill ("Perception", "Cars, trucks and motorcycles. Perception.", ouCharacter)
+        'Firearms Pistol' = ouSkill ("Perception", "Handguns. Perception.", ouCharacter)
+        'Firearms Rifle' = ouSkill ("Perception", "Rifles and carbines. Perception.", ouCharacter)
+        'Firearms Shotgun' = ouSkill ("Perception", "Shotguns. Perception.", ouCharacter)
+        Navigation = ouSkill ("Perception", "Finding the way. Perception.", ouCharacter)
+        Search = ouSkill ("Perception", "Searching a place for supplies and clues. Perception.", ouCharacter)
+        'Spot and Listen' = ouSkill ("Perception", "Noticing danger by sight and sound. Perception.", ouCharacter)
+        Stealth = ouSkill ("Perception", "Moving unseen and unheard. Perception.", ouCharacter)
+        Throwing = ouSkill ("Perception", "Thrown weapons and objects. Perception.", ouCharacter)
+        'Animal Handling' = ouSkill ("Empathy", "Calming, riding and training animals. Empathy.", ouCharacter)
+        'First Aid' = ouSkill ("Empathy", "Patching up wounds with a kit. Empathy.", ouCharacter)
+        Insight = ouSkill ("Empathy", "Reading people and their intentions. Empathy.", ouCharacter)
+        Persuasion = ouSkill ("Empathy", "Talking people round. Empathy.", ouCharacter)
+        'Advanced Medicine' = ouSkill ("Willpower", "Surgery and serious treatment. Willpower.", ouCharacter)
+        Composure = ouSkill ("Willpower", "Keeping calm in the face of horror. Willpower.", ouCharacter)
+        Repair = ouSkill ("Willpower", "Fixing and building things. Willpower.", ouCharacter)
+        Survival = ouSkill ("Willpower", "Living off the land, shelter and fire. Willpower.", ouCharacter)
+    }
+
+    'Training Values' = table
+    {
+        description = "Training Value Bonus per category of gear. The Training Value is the skill's attribute bonus plus this, and gear multiplies it into its Gear Bonus."
+        tableLayout = layout { columns = 4  size = wide }
+        Slashing = integer { default = 0  minvalue = 0 }
+        Bludgeoning = integer { default = 0  minvalue = 0 }
+        Piercing = integer { default = 0  minvalue = 0 }
+        Pistol = integer { default = 0  minvalue = 0 }
+        Rifle = integer { default = 0  minvalue = 0 }
+        Shotgun = integer { default = 0  minvalue = 0 }
+        Archery = integer { default = 0  minvalue = 0 }
+        Thrown = integer { default = 0  minvalue = 0 }
+    }
+
+    Attacks = list
+    {
+        description = "Each weapon's check with its Gear Bonus. Degrees of Success are spent on the weapon's Hit to roll its damage dice."
+        tableLayout = layout { size = wide }
+        source = ouAttackRows (ouCharacter)
+        singular = "Attack"
+        editable = none
+        valueType = ouAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    'Depletion Rolls' = list
+    {
+        description = "Gear and weapons with a Capacity. Roll after use: equal to or over the Capacity and it is spent."
+        tableLayout = layout { size = wide }
+        source = ouDepletionRows (ouCharacter)
+        singular = "Item"
+        editable = none
+        valueType = ouDepletionRow
+    }
+
+    'Gestalt Levels' = list
+    {
+        description = "Real experience outside the skill list. Each level is a Gestalt die that takes from a roll it fits."
+        tableLayout = layout { size = wide }
+        singular = "Gestalt"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Level = integer { default = 1  minvalue = 1  maxvalue = 5 }
+            Covers = string { default = "" }
+        }
+    }
+
+    'Traits and Formations' = list
+    {
+        description = "Advantages, disadvantages, abilities and the formations the survivor knows."
+        tableLayout = layout { size = wide }
+        source = secondary.Traits
+        singular = "Trait"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Story = string { multiline = true  default = "" }
+        'Survival Plan' = string { multiline = true  default = "" }
+    }
+}
+
+ouCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/outbreak/infected.svg"
+        important = [Opponent, Vitality, 'Damage Taken', Attacks]
+        takeDamage = ouTakeDamage (ouCreature, amount, damage)
+        movement = 1 ft * Opponent.Movement
+    }
+
+    Opponent = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { keys = ["Infected", "Undead", "Human", "Animal", "Other"]  default = "Infected" }
+        Undead = bool { description = "Empathy and Willpower 0, but passes every Willpower check and counts its Willpower bonus as 10."  default = true }
+        Strength = integer { default = 30  minvalue = 0  maxvalue = 100 }
+        Perception = integer { default = 20  minvalue = 0  maxvalue = 100 }
+        Empathy = integer { default = 0  minvalue = 0  maxvalue = 100 }
+        Willpower = integer { default = 0  minvalue = 0  maxvalue = 100 }
+        Movement = integer { description = "Feet moved in a round."  default = 10  minvalue = 0  render = toString (Movement) + " ft" }
+        'Speed Dice' = integer { default = 2  minvalue = 1  maxvalue = 10 }
+        Initiative = integer { description = "Speed dice; lowest acts first."  value = 'Speed Dice'  valuedice = ouSpeedRoll ('Speed Dice')  editable = none }
+        Dodge = integer { description = "The Dodge check."  default = 25  minvalue = 0  maxvalue = 100  valuedice = ouCheck (0)  defend = true }
+        Viral = integer { description = "Viral load a bite or scratch passes on."  default = 0  minvalue = 0 }
+        Deployment = string { description = "How many appear, such as d3 per Degree of Success."  default = "" }
+    }
+
+    Vitality = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max Health' = integer { default = 1  minvalue = 1 }
+        Health = integer { default = 'Max Health'  minvalue = 0  editable = live }
+        'Damage Threshold' = integer { default = 10  minvalue = 0 }
+        Injuries = integer { default = 0  minvalue = 0  editable = live }
+        Defense = integer { description = "Damage dice stopped: the highest dice of a hit are taken off."  default = 0  minvalue = 0 }
+        'Defense Against' = string { description = "Damage types the Defense works against, comma separated. Empty means all."  default = "" }
+        Resilience = integer { description = "At the end of the round, damage dice of this result or lower are removed if no Health was lost."  default = 0  minvalue = 0  maxvalue = 5 }
+        State = string { value = ouState (Health, Injuries, 'Damage Taken'.Total, 'Damage Threshold')  visible = none  indicator = "#d64545" }
+        'End of Round' = button { description = "Resilience: remove the damage dice of the Resilience result or lower."  editable = live  onClick = ouEndOfRound (ouCreature) }
+        Restore = button { description = "Back to full Health with no damage."  editable = live  onClick = changes {
+            (root.Vitality.Health) = 'Max Health'
+            (root.Vitality.Injuries) = 0
+            (root.'Damage Taken'.Ones) = 0
+            (root.'Damage Taken'.Twos) = 0
+            (root.'Damage Taken'.Threes) = 0
+            (root.'Damage Taken'.Fours) = 0
+            (root.'Damage Taken'.Fives) = 0
+        } }
+    }
+
+    'Damage Taken' = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Ones = integer { default = 0  minvalue = 0  editable = live }
+        Twos = integer { default = 0  minvalue = 0  editable = live }
+        Threes = integer { default = 0  minvalue = 0  editable = live }
+        Fours = integer { default = 0  minvalue = 0  editable = live }
+        Fives = integer { default = 0  minvalue = 0  editable = live }
+        Total = integer { value = Ones + 2 * Twos + 3 * Threes + 4 * Fours + 5 * Fives  editable = none }
+    }
+
+    'Skill Checks' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Skill check"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Spot and Listen" }
+            Check = integer { default = 30  minvalue = 0  maxvalue = 100  valuedice = ouCheck (0) }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Cost is the Degrees the attack needs: + for Success, d for Difference (the target's Failures)."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Slam" }
+            Check = integer { description = "The check that makes the attack, such as Brawl or Grapple."  default = 30  minvalue = 0  maxvalue = 100  valuedice = ouAttackCheck (0)  action = melee  reach = 5 }
+            Cost = string { default = "+" }
+            'Dice per Hit' = integer { default = 1  minvalue = 0 }
+            Type = string { keys = ouDamageTypes  default = "Bludgeoning" }
+            Damage = integer { value = 'Dice per Hit'  valuedice = ouDamage ('Dice per Hit', Type)  render = toString ('Dice per Hit') + " per Hit, " + Type  editable = none }
+        }
+    }
+
+    Special = list
+    {
+        description = "Special rules such as Shamble, Moan or immunities."
+        tableLayout = layout { size = wide }
+        singular = "Special rule"
+        editable = character
+        valueType = nameAndDescription
+    }
+}
+
+ouShelter = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/outbreak/shelter-entity.svg"
+        important = [Shelter, Supplies]
+    }
+
+    Shelter = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { keys = ["House", "Apartment", "Store", "Warehouse", "Farm", "Compound", "Camp", "Other"]  default = "House" }
+        Location = string { default = "" }
+        Occupants = integer { default = 0  minvalue = 0  editable = live }
+        Security = integer { description = "How hard the shelter is to break into, as a penalty in difficulty dice for whoever tries."  default = 0  minvalue = 0  editable = live }
+        Noise = integer { description = "How much attention the shelter draws."  default = 0  minvalue = 0  editable = live }
+        Breached = bool { default = false  editable = live  indicator = "#d64545" }
+    }
+
+    Supplies = table
+    {
+        description = "Days of each supply for everyone living here."
+        tableLayout = layout { columns = 5  size = wide }
+        Food = integer { default = 0  minvalue = 0  editable = live }
+        Water = integer { default = 0  minvalue = 0  editable = live }
+        Fuel = integer { default = 0  minvalue = 0  editable = live }
+        Medicine = integer { default = 0  minvalue = 0  editable = live }
+        Ammunition = integer { default = 0  minvalue = 0  editable = live }
+        'A Day Passes' = button { description = "Everyone eats and drinks: one day of food and water used."  editable = live  onClick = ouShelterDay (ouShelter) }
+    }
+
+    Fortifications = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Fortification"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Notes = string { default = "" }
+        }
+    }
+
+    Projects = list
+    {
+        description = "Work in progress, in periods of Time."
+        tableLayout = layout { size = wide }
+        singular = "Project"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            'Time Needed' = integer { default = 1  minvalue = 0 }
+            Done = integer { default = 0  minvalue = 0  editable = live }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+ouShelterDay (s) =
+    if s.Supplies.Food == 0 and s.Supplies.Water == 0 then changes {}
+    else changes
+    {
+        (root.Supplies.Food) = max (0, s.Supplies.Food - 1)
+        (root.Supplies.Water) = max (0, s.Supplies.Water - 1)
+    }
+
+'A day at the shelter uses food and water' = test
+{
+    given = { Supplies = { Food = 3  Water = 0 } }
+    holds = (after (ouShelterDay (ouShelter))).Supplies.Food == 2 and (after (ouShelterDay (ouShelter))).Supplies.Water == 0
+    sheet = "Shelters"
+}
+
+ouWeapon = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/sword.svg"  sortedBy = sort { prefix = "" sort = Stats.Skill }  filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Damage" prefix = "" filter = Stats.'Damage Type' }] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Melee", "Ranged", "Thrown"]  default = "Melee" }
+        Skill = string { keys = ouWeaponSkills  default = "Melee Bludgeoning" }
+        Training = string { description = "The Training Value category it uses."  keys = ouTrainingCategories  default = "None" }
+        'Dice per Hit' = integer { description = "Damage dice its Hit rolls for each Degree of Success spent."  default = 1  minvalue = 0 }
+        'Damage Type' = string { keys = ouDamageTypes  default = "Bludgeoning" }
+        Accuracy = bool { description = "Any number of Degrees can be spent on Hit in one turn."  default = false }
+        'Close Range' = integer { description = "Feet."  default = 30  minvalue = 0 }
+        'Medium Range' = integer { description = "Feet; 0 for none."  default = 100  minvalue = 0 }
+        'Long Range' = integer { description = "Feet; 0 for none."  default = 0  minvalue = 0 }
+        'Close Multiplier' = integer { description = "Times the Training Value added as Gear Bonus at close range or in melee."  default = 1  minvalue = 0 }
+        'Medium Multiplier' = integer { default = 1  minvalue = 0 }
+        'Long Multiplier' = integer { default = 0  minvalue = 0 }
+        Capacity = integer { description = "Depletion dice at or over this and the ammunition or the weapon is spent; 0 for none."  default = 0  minvalue = 0 }
+        Effects = string { description = "Triggered Effects it offers, with their costs."  multiline = true  default = "" }
+    }
+}
+
+ouGear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg"  sortedBy = sort { prefix = "" sort = Stats.Category }  filters = [filter { name = "Category" prefix = "" filter = Stats.Category }] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Category = string { keys = ["Medical", "Survival", "Tools", "Food and Water", "Clothing", "Armor", "Other"]  default = "Other" }
+        Capacity = integer { description = "Depletion dice at or over this and it is used up; 0 for none."  default = 0  minvalue = 0 }
+        Multiplier = integer { description = "Times the Training Value it adds to a check."  default = 1  minvalue = 0 }
+        Effects = string { description = "Triggered Effects, such as Heal 3."  multiline = true  default = "" }
+    }
+}
+
+ouTrait = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/talent.svg"  sortedBy = sort { prefix = "" sort = Stats.Kind }  filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }] }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { keys = ["Advantage", "Disadvantage", "Ability", "Formation"]  default = "Advantage" }
+        Effect = string { multiline = true  default = "" }
+    }
+}
+
+ouNameSetting = nameSetting
+{
+    name = "Zombie survival"
+    characters = [generator { library = "Deadworld" variant = "Survivor" }]
+    creatures = [generator { library = "Deadworld" variant = "Zombie" }, generator { library = "Deadworld" variant = "Survivor" }]
+    Location = [generator { library = "Deadworld" variant = "Town" }, generator { library = "Deadworld" variant = "Safehouse" }]
+    Factions = generator { library = "Deadworld" variant = "Group" }
+    Shelters = generator { library = "Deadworld" variant = "Safehouse" }
+}
+
+'Outbreak Undead' = system
+{
+    distanceUnit = "ft"
+    characters = ouCharacter
+    creatures = ouCreature
+    entityTypeNames = [entityTypeName ("Character", "Survivor", "Survivors"), entityTypeName ("Creature", "Opponent", "Opponents")]
+    extraEntityTypes = [entityTypeDescription ("Shelters", "shelter", false, "/systems/outbreak/shelter-entity.svg", [])]
+    Shelters = ouShelter
+    Weapons = ouWeapon
+    Gear = ouGear
+    Traits = ouTrait
+    secondaryTypes = ["Weapons", "Gear", "Traits"]
+    itemTypes = ["Weapons", "Gear"]
+    description = "Outbreak: Undead 2nd edition: percentile zombie survival simulation"
+    initiativeCompare (item1, item2) = compare (numberIn (item2), numberIn (item1))
+    quickdice = [1d100, 1d6, 2d6, 1d10]
+    lowRollsAreLucky = [100]
+    cssFiles = ["/systems/outbreak/outbreak.css"]
+    libraries = ["/systems/names/deadworld.json"]
+    nameSettings = [ouNameSetting]
+    hints = [
+        hint
+        {
+            title = "Skill checks"
+            topic = "Play"
+            text = ["Roll d% equal to or under the skill check. Each full 10 under it is a Degree of Success (at least one on any success), each full 10 over a Degree of Failure, up to five.", "Every roll first asks for difficulty dice (black d6s added to the roll) or, as a minus number, Gestalt dice (green d6s taken off it), then a modifier in percent. A 6 on these dice counts as 5 and rolls another die."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Play"
+            text = ["Each round has three phases: Intent, Check and Resolution. Everyone rolls Speed dice; the lowest total acts first and over 24 loses the turn.", "Attacks roll the weapon's check plus its Gear Bonus. Degrees of Success are spent on Triggered Effects such as Hit, which rolls the weapon's damage dice; a Dodge cancels Degrees of Success, and an opponent's Degrees of Failure can be spent in your favour."]
+        },
+        hint
+        {
+            title = "Damage and healing"
+            topic = "Play"
+            text = ["Damage is kept as the dice rolled. While their total is over the Damage Threshold, dice move to an injury, which costs Health; five in one injury is death.", "A short rest removes one die up to the Strength bonus, a long rest every die up to it, or one die of any result."]
+        },
+        hint
+        {
+            title = "Shelters"
+            topic = "Survival"
+            text = ["Shelters hold the group's supplies, fortifications and projects. Press A Day Passes to use a day of food and water."]
+        }
+    ]
+}
