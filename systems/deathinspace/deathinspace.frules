@@ -1,0 +1,772 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+disOrigins = ["Carbon", "Chrome", "Punk", "SolPod", "Velocity Cursed", "Void"]
+
+disZero = dice { number = 0  sides = 20 }
+
+disD20 (adv) = dice { number = if adv == 0 then 1 else 2  sides = 20 }
+
+disNatural (rolls, adv) = if adv > 0 then max (rolls) else if adv < 0 then min (rolls) else firstOr (rolls, 0)
+
+disModeText (adv, spends) =
+    if spends and adv > 0 then " (void point, advantage)"
+    else if spends then " (void point)"
+    else if adv > 0 then " (advantage)"
+    else if adv < 0 then " (disadvantage)"
+    else ""
+
+disSpendsOf (sheet) = sheet.Abilities.'Roll Mode' == "Void point" and sheet.Void.'Void Points' > 0
+
+disAdvOf (sheet, isDex) =
+    (if sheet.Abilities.'Roll Mode' == "Advantage" or disSpendsOf (sheet) then 1 else 0)
+    - (if sheet.Abilities.'Roll Mode' == "Disadvantage" or sheet.Belongings.Encumbered or (isDex and sheet.Vitals.'Zero G') then 1 else 0)
+
+disGainVp (vp) = changes { (root.Void.'Void Points') = min (4, vp + 1) }
+
+disPayVp (vp) = changes { (root.Void.'Void Points') = max (0, vp - 1) }
+
+disCorruptionResult (d, vpAfter) =
+    if d <= vpAfter then { Text = "d6 " + toString (d) + " vs " + pluralOf (vpAfter, "void point", "void points") + ": Void Corruption, roll on the table"  Value = d  Outcome = "Failure" }
+    else { Text = "d6 " + toString (d) + " vs " + pluralOf (vpAfter, "void point", "void points") + ": no corruption"  Value = d  Outcome = "Success" }
+
+disCorruption (vpAfter) = ([1d6], ((baseline, throws)->disCorruptionResult (firstOr (first (throws).rolls, 0), vpAfter)))
+
+disPaid = ([disZero], ((baseline, throws)->{ Text = "Void point paid" }))
+
+disTaken (vp) = ([disZero], ((baseline, throws)->{ Text = "Void points now " + toString (min (4, vp + 1)) }))
+
+disPushOf (failed, spends, vp, track) =
+    if not (track) then 0
+    else if spends then (if failed then disCorruption (vp - 1) else disPaid)
+    else if failed and vp < 4 then disTaken (vp)
+    else 0
+
+disPushLabel (failed, spends) =
+    if spends and failed then "Pay the void point and roll for corruption"
+    else if spends then "Pay the void point"
+    else "Take a void point"
+
+disPushSets (spends, vp) = if spends then disPayVp (vp) else disGainVp (vp)
+
+disDrText (dr, hasDr) = if hasDr then " vs DR" + toString (dr) else ""
+
+disCheckWord (total, dr, hasDr, winText, loseText) =
+    if not (hasDr) then ": opposed, the highest result wins"
+    else if total >= dr then ": success" + winText
+    else ": failure" + loseText
+
+disCheckResult (natural, mod, dr, hasDr, adv, spends, vp, track, winText, loseText) =
+    {
+        Text = toString (natural + mod) + disDrText (dr, hasDr) + disModeText (adv, spends) + disCheckWord (natural + mod, dr, hasDr, winText, loseText)
+        Value = natural + mod
+        Outcome = if not (hasDr) then "" else if natural + mod >= dr then "Success" else "Failure"
+        Push = disPushOf (hasDr and natural + mod < dr, spends, vp, track)
+        PushLabel = disPushLabel (hasDr and natural + mod < dr, spends)
+        PushSets = disPushSets (spends, vp)
+    }
+
+disCheckRoll (mod, adv, spends, vp, track, winText, loseText) = ([disD20 (adv)], ((baseline, throws)->disCheckResult (disNatural (first (throws).rolls, adv), mod, asked, asked > 0, adv, spends, vp, track, winText, loseText)))
+
+disCheckDice (mod, adv, spends, vp, track, winText, loseText) = ask ("DR (0 for an opposed check)", 12, disCheckRoll (mod, adv, spends, vp, track, winText, loseText))
+
+disC (sheet, mod, isDex) = disCheckDice (mod, disAdvOf (sheet, isDex), disSpendsOf (sheet), sheet.Void.'Void Points', true, "", "")
+
+disDying (sheet) = disCheckDice (sheet.Abilities.Body, disAdvOf (sheet, false), disSpendsOf (sheet), sheet.Void.'Void Points', true, ", stabilised but unconscious until a rest", ", dead: roll on the Death in Space table")
+
+disAttackWord (natural, total, dr, hasDr, risky) =
+    if natural == 20 then ": critical hit, an extra damage die" + (if risky then ", and the risky attack adds another" else "")
+    else if not (hasDr) then (if risky then " (risky attack)" else "")
+    else if total >= dr then ": hit" + (if risky then ", the risky attack adds a damage die" else "")
+    else ": miss" + (if risky then ", the target counterattacks at once and picks who acts next" else "")
+
+disAttackOutcome (natural, total, dr, hasDr) =
+    if natural == 20 then "Critical hit"
+    else if not (hasDr) then ""
+    else if total >= dr then "Hit"
+    else "Miss"
+
+disAttackResult (natural, mod, dr, hasDr, adv, spends, vp, track, risky) =
+    {
+        Text = toString (natural + mod) + disDrText (dr, hasDr) + disModeText (adv, spends) + disAttackWord (natural, natural + mod, dr, hasDr, risky)
+        Value = natural + mod
+        Outcome = disAttackOutcome (natural, natural + mod, dr, hasDr)
+        Push = disPushOf (disAttackOutcome (natural, natural + mod, dr, hasDr) == "Miss", spends, vp, track)
+        PushLabel = disPushLabel (disAttackOutcome (natural, natural + mod, dr, hasDr) == "Miss", spends)
+        PushSets = disPushSets (spends, vp)
+    }
+
+disAttackRoll (mod, adv, spends, vp, track, risky) = ([disD20 (adv)], ((baseline, throws)->disAttackResult (disNatural (first (throws).rolls, adv), mod, asked, asked > 0, adv, spends, vp, track, risky > 0)))
+
+disAttackDice (mod, adv, spends, vp, track) = ask ("Risky attack, 1 for yes", 0, (risky)->ask ("Defender's DR", [10, 11, 12, 13, 14, 15, 16], disAttackRoll (mod, adv, spends, vp, track, risky)))
+
+disDegree (attack) = 1 + (if attack.Outcome == "Critical hit" then 1 else 0) + (if contains (attack.Text, "risky") then 1 else 0)
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Critical hit" or attack.Outcome == "Hit" then { Outcome = attack.Outcome  Text = attack.Text  Degree = disDegree (attack) }
+    else if attack.Outcome == "Miss" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Against == "" then { Outcome = "Hit"  Text = attack.Text + ": the gamemaster judges it"  Degree = disDegree (attack) }
+    else if attack.Value >= attack.Against then { Outcome = "Hit"  Text = toString (attack.Value) + " vs DR" + toString (attack.Against) + ": hit"  Degree = disDegree (attack) }
+    else { Outcome = "Miss"  Text = toString (attack.Value) + " vs DR" + toString (attack.Against) + ": miss"  Degree = 0 }
+
+disDiceCount (text) = max (1, bonusWithValue ([[text]], "^([0-9]+)d"))
+
+disDieSides (text) = max (2, bonusWithValue ([[text]], "d([0-9]+)"))
+
+disDieAdd (text) = bonusWithValue ([[text]], "\+([0-9]+)") - bonusWithValue ([[text]], "d[0-9]+\s*-\s*([0-9]+)")
+
+disMaxText (rolls, n, sides) = if n > 0 and sum (rolls) == n * sides then ", maximum damage: one of the defender's items loses 1 condition" else ""
+
+disDamageResult (rolls, n, sides, add) =
+    {
+        Text = toString (max (0, sum (rolls) + add)) + " damage" + disMaxText (rolls, n, sides)
+        Value = max (0, sum (rolls) + add)
+    }
+
+disDamageRoll (text, m) = ([dice { number = max (1, m) * disDiceCount (text)  sides = disDieSides (text) }], ((baseline, throws)->disDamageResult (first (throws).rolls, max (1, m) * disDiceCount (text), disDieSides (text), disDieAdd (text))))
+
+disDamage (text) = ask ("Damage dice, 1 plus 1 for a critical hit and 1 for a risky hit", 1, (m)->disDamageRoll (text, m))
+
+disShipDamageResult (rolls, n, sides) =
+    {
+        Text = toString (10 * sum (rolls)) + "% frame integrity" + (if n > 0 and sum (rolls) == n * sides then ", maximum damage: the target loses 1 condition" else "")
+        Value = 10 * sum (rolls)
+    }
+
+disShipDamageRoll (text, m) = ([dice { number = max (1, m) * disDiceCount (text)  sides = disDieSides (text) }], ((baseline, throws)->disShipDamageResult (first (throws).rolls, max (1, m) * disDiceCount (text), disDieSides (text))))
+
+disShipDamage (text) = ask ("Damage dice, 1 plus 1 for a critical hit and 1 for a risky hit", 1, (m)->disShipDamageRoll (text, m))
+
+disConditionTest = ([1d6], ((baseline, throws)->
+    if firstOr (first (throws).rolls, 0) == 1 then { Text = "1: the object loses 1 condition, at 0 it is broken"  Value = 1  Outcome = "Failure" }
+    else { Text = toString (firstOr (first (throws).rolls, 0)) + ": it holds"  Value = firstOr (first (throws).rolls, 0)  Outcome = "Success" }))
+
+disHealed = ([disZero], ((baseline, throws)->{ Text = "Healed" }))
+
+disRestHeal (d, body) = max (0, d + body)
+
+disRestResult (d, body, hp, maxHp) =
+    {
+        Text = "d8 " + toString (d) + " " + withSign (body) + " BDY: " + toString (disRestHeal (d, body)) + " HP back, up to " + toString (maxHp)
+        Value = disRestHeal (d, body)
+        Push = disHealed
+        PushLabel = "Heal"
+        PushSets = changes { (root.Vitals.HP) = min (maxHp, max (0, hp) + disRestHeal (d, body)) }
+    }
+
+disRest (body, hp, maxHp) = ([1d8], ((baseline, throws)->disRestResult (firstOr (first (throws).rolls, 0), body, hp, maxHp)))
+
+disMorale = ([2d6], ((baseline, throws)->
+    if sum (first (throws).rolls) > baseline then { Text = toString (sum (first (throws).rolls)) + " vs morale " + toString (baseline) + ": tries to parley or flee"  Value = sum (first (throws).rolls)  Outcome = "Failure" }
+    else { Text = toString (sum (first (throws).rolls)) + " vs morale " + toString (baseline) + ": stands firm"  Value = sum (first (throws).rolls)  Outcome = "Success" }))
+
+disReactionWord (n) =
+    if n <= 2 then "hostile"
+    else if n <= 5 then "unfriendly"
+    else if n <= 8 then "uncertain"
+    else if n <= 11 then "talkative"
+    else "helpful"
+
+disReaction = ([2d6], ((baseline, throws)->{ Text = toString (sum (first (throws).rolls)) + ": " + disReactionWord (sum (first (throws).rolls))  Value = sum (first (throws).rolls) }))
+
+disAbilityOf (sheet, name) =
+    switch name
+        case "Body" then sheet.Abilities.Body
+        case "Dexterity" then sheet.Abilities.Dexterity
+        case "Savvy" then sheet.Abilities.Savvy
+        else sheet.Abilities.Tech
+
+disWeaponValue (weapon, field, fallback) = valueAt (weapon.data, "disWeaponStats.Stats." + field, fallback)
+
+disWeaponAbility (weapon) =
+    if disWeaponValue (weapon, "Ability", "By kind") != "By kind" then disWeaponValue (weapon, "Ability", "By kind")
+    else if disWeaponValue (weapon, "Kind", "Melee") == "Ranged" then "Tech"
+    else "Body"
+
+disShort (name) =
+    switch name
+        case "Body" then "BDY"
+        case "Dexterity" then "DEX"
+        case "Savvy" then "SVY"
+        else "TEC"
+
+disAttackRow (rowName, mod, damageText, attackKind, distance, adv, spends, vp, track, note) = custom
+{
+    Name = rowName
+    Attack = modifier { value = mod  valuedice = disAttackDice (mod, adv, spends, vp, track)  action = attackKind  reach = 2  range = distance  editable = none }
+    Damage = integer { value = 0  valuedice = disDamage (damageText)  render = damageText  editable = none }
+    Details = note
+}
+
+disWeaponNote (weapon) =
+    disShort (disWeaponAbility (weapon))
+    + (if disWeaponValue (weapon, "Ammo", 0) > 0 then ", ammo " + toString (disWeaponValue (weapon, "Ammo", 0)) else "")
+    + ", condition " + toString (disWeaponValue (weapon, "Condition", 3))
+    + (if disWeaponValue (weapon, "Notes", "") == "" then "" else ". " + disWeaponValue (weapon, "Notes", ""))
+
+disWeaponRange (weapon) = if disWeaponValue (weapon, "Range", 0) > 0 then disWeaponValue (weapon, "Range", 0) else 100
+
+disWeaponRow (sheet, weapon) =
+    disAttackRow (
+        weapon.Name,
+        disAbilityOf (sheet, disWeaponAbility (weapon)),
+        disWeaponValue (weapon, "Damage", "d6"),
+        if disWeaponValue (weapon, "Kind", "Melee") == "Ranged" then "ranged" else "melee",
+        disWeaponRange (weapon),
+        disAdvOf (sheet, disWeaponAbility (weapon) == "Dexterity"),
+        disSpendsOf (sheet),
+        sheet.Void.'Void Points',
+        true,
+        disWeaponNote (weapon))
+
+disUnarmed (sheet) = disAttackRow ("Unarmed", sheet.Abilities.Body, "d4", "melee", 2, disAdvOf (sheet, false), disSpendsOf (sheet), sheet.Void.'Void Points', true, "BDY")
+
+disAttacks (sheet) = concat ([disUnarmed (sheet)], map ((weapon)->disWeaponRow (sheet, weapon), sheet.Weapons))
+
+disArmorBonus (armor) = valueAt (armor.data, "disArmorStats.Stats.Defense", 1)
+
+disSlotsOf (item, path) = valueAt (item.data, path, 1)
+
+disSlotsUsed (sheet) =
+    sum (map ((w)->disSlotsOf (w, "disWeaponStats.Stats.Slots"), sheet.Weapons))
+    + sum (map ((a)->disSlotsOf (a, "disArmorStats.Stats.Slots"), sheet.Armor))
+    + sum (map ((r)->orElse (r.Slots, 1), sheet.Equipment))
+
+disHurt (sheet, amount) =
+    if sheet.Vitals.HP <= 0 then refused ("Already at 0 HP: roll the Dying Check (BDY) to see if they live")
+    else combine (
+        changes { (root.Vitals.HP) = max (0, sheet.Vitals.HP - amount) },
+        if sheet.Vitals.'In EVA Suit' and sheet.Vitals.'Life Support' > 0 and amount > 0 then changes { (root.Vitals.'Life Support') = sheet.Vitals.'Life Support' - 1 } else changes {})
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Abilities, Vitals, Void, Attacks]
+        kind = Personal.Origin
+        defence = Vitals.'Defense Rating'
+        takeDamage = disHurt (characterTable, amount)
+    }
+    Personal = table
+    {
+        description = "Who you were before the void, and what drives you now."
+        tableLayout = layout { columns = 3  size = wide }
+        Origin = string { keys = disOrigins  default = "Carbon"  description = "Where you come from: Carbon and Chrome are artificial, Punk, SolPod, Velocity Cursed and Void are human. Each origin offers two benefits; you start with one." }
+        'Origin Benefit' = string { default = ""  description = "The benefit of your origin you took." }
+        'Past Allegiance' = string { default = ""  description = "The side you served in the Gem War, and what it left you with." }
+        Background = string { default = ""  description = "What you did for a living." }
+        Trait = string { default = ""  description = "A trait others notice about you." }
+        Drive = string { default = ""  description = "What keeps you going." }
+        Looks = string { default = ""  description = "How you look." }
+        XP = integer { default = 0  minvalue = 0  editable = live  description = "Experience from the questions answered after a session. Spend it on hit points, an ability, a cosmic mutation or your origin's other benefit." }
+    }
+    Abilities = table
+    {
+        description = "Roll d20 plus the ability. 12 or more succeeds."
+        tableLayout = layout { columns = 5  size = wide }
+        Body = modifier { default = 0  minvalue = -3  maxvalue = 6  valuedice = disC (characterTable, Body, false)  description = "BDY: strength, endurance and close combat. Item slots are 12 plus Body." }
+        Dexterity = modifier { default = 0  minvalue = -3  maxvalue = 6  valuedice = disC (characterTable, Dexterity, true)  description = "DEX: agility, reflexes and quick hands. Your Defense Rating is 12 plus Dexterity plus armour." }
+        Savvy = modifier { default = 0  minvalue = -3  maxvalue = 6  valuedice = disC (characterTable, Savvy, false)  description = "SVY: perception, wits, people and piloting." }
+        Tech = modifier { default = 0  minvalue = -3  maxvalue = 6  valuedice = disC (characterTable, Tech, false)  description = "TEC: machines, computers, repairs and ranged weapons." }
+        'Roll Mode' = selector { options = ["Disadvantage", "Normal", "Advantage", "Void point"]  labels = ["Dis", "Normal", "Adv", "Void"]  colors = ["red", "white", "green", "blue"]  hold = ["Ctrl", "", "Shift", "Alt"]  default = "Normal"  editable = live  save = nosave  description = "How the next checks and attacks roll. Void point spends one void point for advantage: the roll then offers to pay it, and a failure risks void corruption." }
+    }
+    Vitals = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Defense Rating' = integer { value = 12 + Abilities.Dexterity + sum (map ((a)->disArmorBonus (a), characterTable.Armor))  editable = none  description = "What an attack roll must reach to hit you: 12 plus Dexterity plus armour." }
+        'Max HP' = integer { default = 4  minvalue = 1  maxvalue = 60  description = "You start with d8 hit points; experience can raise them." }
+        HP = integer { default = 'Max HP'  maxvalue = 60  editable = live  description = "Current hit points. At 0 or less you are dying: roll the Dying Check." }
+        Dying = string { value = if HP <= 0 then "Dying" else ""  visible = none  indicator = "#d64545" }
+        'Dying Check' = modifier { value = Abilities.Body  valuedice = disDying (characterTable)  editable = none  description = "A BDY check at 0 HP or less: a success stabilises you, unconscious until you rest; a failure kills you." }
+        Rest = integer { default = 0  valuedice = disRest (Abilities.Body, HP, 'Max HP')  editable = none  description = "A full night's rest gives back d8 plus Body hit points." }
+        'Safe Haven' = button { editable = live  onClick = changes { (root.Vitals.HP) = 'Max HP' }  description = "Resting at a safe haven gives back all hit points." }
+        'Life Support' = integer { default = 7  minvalue = 0  maxvalue = 7  editable = live  description = "Steps of air left in your EVA suit, 7 when full. Each hit you take in a suit costs a step. Out of air you stay conscious d6 minutes in a suit, one round without." }
+        'In EVA Suit' = bool { default = false  editable = live  description = "Wearing an EVA suit: damage then costs a step of life support." }
+        'Zero G' = bool { default = false  editable = live  indicator = "#3a7bd5"  description = "In zero gravity every DEX check and DEX attack has disadvantage." }
+    }
+    Void = table
+    {
+        description = "The void gives and takes."
+        tableLayout = layout { columns = 1  size = wide }
+        'Void Points' = integer { default = 0  minvalue = 0  maxvalue = 4  editable = live  indicator = "#8e5cc4"  description = "A failed check or attack gives a void point, up to 4. Spend one for advantage on a check or attack, or to activate a cosmic mutation. Failing a roll you spent one on gives no point: roll d6, and at or under your void points you suffer void corruption." }
+        'Void Corruption' = string { default = ""  multiline = true  editable = live  description = "What the void has done to you." }
+    }
+    'Cosmic Mutations' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.'Cosmic Mutations'
+        singular = "Cosmic mutation"
+        editable = character
+    }
+    Attacks = list
+    {
+        description = "d20 plus BDY in melee or TEC at range against the target's Defense Rating. A natural 20 is a critical hit with an extra damage die. A risky attack adds a die on a hit; on a miss the target counterattacks and picks who acts next."
+        tableLayout = layout { size = wide }
+        source = disAttacks (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = disAttackRow
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+    Armor = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+    Belongings = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Holos = integer { default = 0  minvalue = 0  editable = live  description = "Holos, the money of the Tenebris system." }
+        Debt = integer { default = 0  minvalue = 0  editable = live  description = "What you owe, and to whom you will have to pay it." }
+        'Item Slots' = integer { value = 12 + Abilities.Body  editable = none  description = "You carry 12 plus Body items. More gives disadvantage on every ability check." }
+        'Slots Used' = integer { value = disSlotsUsed (characterTable)  editable = none  description = "Weapons, armour and equipment carried." }
+        Encumbered = bool { value = 'Slots Used' > 'Item Slots'  editable = none  indicator = "#e8913a"  description = "Over your item slots: disadvantage on all ability checks." }
+        'Condition Test' = integer { default = 0  valuedice = disConditionTest  editable = none  description = "Roll d6 when you use an object in a stressful situation, and after combat for each weapon or item used: on a 1 it loses a condition." }
+        'Gear State' = string { default = ""  multiline = true  editable = live  description = "Ammo left and condition lost on your weapons, armour and gear." }
+    }
+    Equipment = list
+    {
+        description = "Other things you carry. Most take one slot."
+        tableLayout = layout { size = wide }
+        singular = "Item"
+        editable = live
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Condition = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Slots = integer { default = 1  minvalue = 0  maxvalue = 6 }
+            Notes = string { default = "" }
+        }
+    }
+    'Origin Benefits' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.'Origin Benefits'
+        singular = "Origin benefit"
+        editable = character
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Personal Trinket' = string { default = "" }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+disNpcHurt (sheet, amount) =
+    if sheet.Npc.HP <= 0 then refused ("Already down at 0 HP")
+    else changes { (root.Npc.HP) = max (0, sheet.Npc.HP - amount) }
+
+disNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Npc, Attacks]
+        defence = Npc.'Defense Rating'
+        takeDamage = disNpcHurt (disNpc, amount)
+    }
+    Npc = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Body = modifier { default = 0  minvalue = -5  maxvalue = 10  valuedice = disCheckDice (Body, 0, false, 0, false, "", "") }
+        Dexterity = modifier { default = 0  minvalue = -5  maxvalue = 10  valuedice = disCheckDice (Dexterity, 0, false, 0, false, "", "") }
+        Savvy = modifier { default = 0  minvalue = -5  maxvalue = 10  valuedice = disCheckDice (Savvy, 0, false, 0, false, "", "") }
+        Tech = modifier { default = 0  minvalue = -5  maxvalue = 10  valuedice = disCheckDice (Tech, 0, false, 0, false, "", "") }
+        'Defense Rating' = integer { default = 12  minvalue = 0  maxvalue = 30  description = "What an attack roll must reach to hit." }
+        'Max HP' = integer { default = 4  minvalue = 1  maxvalue = 200 }
+        HP = integer { default = 'Max HP'  minvalue = 0  maxvalue = 200  editable = live }
+        Down = string { value = if HP <= 0 then "Down" else ""  visible = none  indicator = "#d64545" }
+        Morale = integer { default = 7  minvalue = 0  maxvalue = 12  valuedice = disMorale  description = "Roll 2d6 when the fight turns: above morale, they try to parley or flee." }
+        Reaction = integer { default = 0  valuedice = disReaction  editable = none  description = "2d6 for how they meet the crew: 2 hostile, up to 5 unfriendly, 8 uncertain, 11 talkative, 12 helpful." }
+    }
+    Attacks = list
+    {
+        description = "The attack bonus is usually BDY in melee or TEC at range. A range of 0 is melee."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = modifier { default = 0  minvalue = -5  maxvalue = 15  valuedice = disAttackDice (Attack, 0, false, 0, false)  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range }
+            Damage = string { default = "d6" }
+            'Damage Roll' = integer { value = 0  valuedice = disDamage (Damage)  render = Damage  editable = none }
+            Range = integer { default = 0  minvalue = 0  maxvalue = 1000 }
+        }
+    }
+    Details = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Looks = string { default = "" }
+        'First Impressions' = string { default = "" }
+        Background = string { default = "" }
+        Special = string { default = ""  multiline = true }
+        Gear = string { default = ""  multiline = true }
+    }
+}
+
+disShipHit (ship, amount, damageText) =
+    if ship.Hull.'Frame Integrity' <= 0 then refused ("The frame is already at 0%: the hub is disabled")
+    else combine (
+        changes { (root.Hull.'Frame Integrity') = max (0, ship.Hull.'Frame Integrity' - amount) },
+        if contains (toString (orElse (damageText, "")), "maximum damage") and ship.Hull.Condition > 0 then changes { (root.Hull.Condition) = ship.Hull.Condition - 1 } else changes {})
+
+disShipState (frame, condition) =
+    if frame <= 0 then "Disabled"
+    else if condition <= 0 then "Condition 0"
+    else if frame < 50 then "Mishap"
+    else ""
+
+disRepaired = ([disZero], ((baseline, throws)->{ Text = "Frame repaired" }))
+
+disFrameRecovery (frame) = ([1d6], ((baseline, throws)->{
+    Text = "d6 " + toString (firstOr (first (throws).rolls, 0)) + ": " + toString (10 * firstOr (first (throws).rolls, 0)) + "% frame integrity back"
+    Value = 10 * firstOr (first (throws).rolls, 0)
+    Push = disRepaired
+    PushLabel = "Repair"
+    PushSets = changes { (root.Hull.'Frame Integrity') = min (100, frame + 10 * firstOr (first (throws).rolls, 0)) }
+}))
+
+disLostCondition = ([disZero], ((baseline, throws)->{ Text = "Condition lost" }))
+
+disShipConditionResult (d, condition) =
+    if d == 1 or d == 6 then { Text = toString (d) + ": the ship loses 1 condition"  Value = d  Outcome = "Failure"  Push = disLostCondition  PushLabel = "Lose 1 condition"  PushSets = changes { (root.Hull.Condition) = max (0, condition - 1) } }
+    else { Text = toString (d) + ": it holds"  Value = d  Outcome = "Success" }
+
+disShipCondition (condition) = ([1d6], ((baseline, throws)->disShipConditionResult (firstOr (first (throws).rolls, 0), condition)))
+
+disHub = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/deathinspace/hub-entity.svg"
+        important = [Hull, Power, Weaponry]
+        defence = Hull.'Defense Rating'
+        takeDamage = disShipHit (disHub, amount, damage)
+    }
+    Hub = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Hub Type' = string { keys = ["Spacecraft", "Station"]  default = "Spacecraft"  description = "A small spacecraft, or a module or outpost on a station." }
+        Owner = string { default = "" }
+        Frame = string { default = ""  description = "The frame sets the hub's defense rating, condition, fuel depot and module slots." }
+        Background = string { default = "" }
+        Appearance = string { default = "" }
+        Quirks = string { default = "" }
+    }
+    Hull = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Frame Integrity' = integer { default = 100  minvalue = 0  maxvalue = 100  step = 10  editable = live  description = "How whole the frame is, in percent. Below 50% the GM rolls a mishap; at 0% the hub is disabled." }
+        State = string { value = disShipState ('Frame Integrity', Condition)  visible = none  indicator = "#d64545" }
+        'Defense Rating' = integer { default = 11  minvalue = 0  maxvalue = 30  description = "What an attack roll must reach to hit the hub, from its frame." }
+        Condition = integer { default = 'Max Condition'  minvalue = 0  maxvalue = 20  editable = live  description = "Wear on the hub's systems. At 0 roll on the disasters table." }
+        'Max Condition' = integer { default = 5  minvalue = 1  maxvalue = 20 }
+        Fuel = integer { default = 'Fuel Depot'  minvalue = 0  maxvalue = 20  editable = live  description = "A failed risky maneuver costs one fuel." }
+        'Fuel Depot' = integer { default = 4  minvalue = 0  maxvalue = 20 }
+        'Frame Recovery' = integer { default = 0  valuedice = disFrameRecovery ('Frame Integrity')  editable = none  description = "When all is calm the hub regains d6 times 10% frame integrity." }
+        'Safe Port' = button { editable = live  onClick = changes { (root.Hull.'Frame Integrity') = 100 }  description = "A night in a safe port repairs all frame damage." }
+        'Condition Test' = integer { default = 0  valuedice = disShipCondition (Condition)  editable = none  description = "After a confrontation, roll d6 for each crew member who used a module or tried a risky maneuver: on a 1 or 6 the ship loses one condition." }
+    }
+    Crew = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Pilot = string { default = "" }
+        'Pilot SVY' = modifier { default = 0  minvalue = -3  maxvalue = 6  valuedice = disCheckDice ('Pilot SVY', 0, false, 0, false, "", ", the ship loses 1 fuel")  description = "The pilot's Savvy, for risky maneuvers and fleeing. A failed risky maneuver costs one fuel." }
+        Crew = string { default = ""  multiline = true }
+    }
+    Power = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Power Source' = string { default = "" }
+        'Output Power' = integer { default = 3  minvalue = 0  maxvalue = 30  description = "The power the source gives. The modules' power cost must not go over it." }
+        'Power Used' = integer { value = sum (map ((m)->orElse (m.'Power Cost', 1), disHub.Modules))  editable = none  checks = [ check { holds = 'Power Used' <= 'Output Power'  message = "The modules need more power than the source gives" } ] }
+    }
+    Modules = list
+    {
+        description = "Every hub has a command center, crew quarters, life support and a mess."
+        tableLayout = layout { size = wide }
+        singular = "Module"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            'Power Cost' = integer { default = 1  minvalue = 0  maxvalue = 10 }
+            Notes = string { default = "" }
+        }
+    }
+    Weaponry = list
+    {
+        description = "Firing is a TEC check of the gunner against the target's Defense Rating. Damage dice are tens of percent of frame integrity."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Gunner = modifier { default = 0  minvalue = -3  maxvalue = 6  valuedice = disAttackDice (Gunner, 0, false, 0, false)  action = "ranged"  range = 10000 }
+            Damage = string { default = "d6" }
+            'Damage Roll' = integer { value = 0  valuedice = disShipDamage (Damage)  render = Damage + " x10%"  editable = none }
+        }
+    }
+    Cargo = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Cargo = string { default = ""  multiline = true }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+disWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Melee", "Ranged"]  default = "Melee" }
+        Ability = string { keys = ["By kind", "Body", "Dexterity", "Savvy", "Tech"]  default = "By kind"  description = "By kind is BDY for melee and TEC for ranged weapons." }
+        Damage = string { default = "d6" }
+        Range = integer { default = 0  minvalue = 0  maxvalue = 10000  description = "Metres; 0 is unlimited for a ranged weapon." }
+        Ammo = integer { default = 0  minvalue = 0  maxvalue = 100 }
+        Condition = integer { default = 3  minvalue = 0  maxvalue = 10 }
+        Slots = integer { default = 1  minvalue = 0  maxvalue = 6 }
+        Cost = integer { default = 0  minvalue = 0  description = "Holos." }
+        Notes = string { default = "" }
+    }
+}
+
+disArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "DR +" sort = Stats.Defense }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Defense = integer { label = "DR Bonus"  default = 1  minvalue = 0  maxvalue = 10  description = "Added to the wearer's Defense Rating." }
+        Condition = integer { default = 3  minvalue = 0  maxvalue = 10 }
+        Slots = integer { default = 1  minvalue = 0  maxvalue = 6 }
+        Protects = string { label = "Protects Against"  default = "" }
+        Cost = integer { default = 0  minvalue = 0  description = "Holos." }
+    }
+}
+
+disMutationStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/mutation.svg"
+    }
+    Stats = table
+    {
+        Activation = string { default = "One void point" }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+disBenefitStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/heritage.svg"
+        filters = [filter { name = "Origin" prefix = "" filter = Stats.Origin }]
+        sortedBy = sort { prefix = "" sort = Stats.Origin }
+    }
+    Stats = table
+    {
+        Origin = string { keys = disOrigins  default = "Carbon" }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+disNameSetting = nameSetting
+{
+    name = "Tenebris"
+    characters = [generator { library = "Blue-collar space" variant = "Crew" }, generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Callsign" }]
+    creatures = [generator { library = "Blue-collar space" variant = "Crew" }, generator { library = "Galaxy people" variant = "Gang" }]
+    Location = [generator { library = "Blue-collar space" variant = "Outpost" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "Moon" }]
+    Spaceships = [generator { library = "Blue-collar space" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Freighter" }]
+    Factions = generator { library = "Blue-collar space" variant = "Company" }
+}
+
+'Death in Space' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Roll d4 minus d4 for each ability: Body, Dexterity, Savvy and Tech, from -3 to +3. Pick an origin and one of its two benefits, roll d8 hit points and 3d10 holos, and roll or pick background, trait, drive, looks, past allegiance and starting gear.", "A character whose abilities add up to less than 0 gets a starting bonus from the book's table."]
+        },
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["Roll d20 plus the ability: 12 or more succeeds. Advantage and disadvantage roll two d20 and keep the better or worse. Pick the mode with Roll Mode on the sheet; carrying more than 12 plus Body items gives disadvantage, and so does zero gravity for DEX.", "An opposed check: everyone rolls and the highest wins. Enter 0 as the DR."]
+        },
+        hint
+        {
+            title = "Void points"
+            topic = "Play"
+            text = ["A failed check or attack gives a void point, up to 4: the roll's button takes it. Set Roll Mode to Void point to spend one for advantage, then press the roll's button to pay it.", "Failing a roll you spent a void point on gives no new point: roll d6, and at or under your void points you suffer void corruption."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Attack with d20 plus BDY in melee or TEC at range against the target's Defense Rating, 12 plus DEX plus armour. A natural 20 adds a damage die. A risky attack adds a damage die on a hit, but a miss gives the target a free counterattack. Maximum damage costs one of the defender's items a condition.", "At 0 HP roll a BDY check: a success stabilises you, a failure kills you. A night's rest gives back d8 plus Body HP, a safe haven all of them."]
+        },
+        hint
+        {
+            title = "Turn order"
+            topic = "Initiative"
+            text = ["Whoever starts the hostilities acts first and then picks who acts next; the last to act in a round picks who starts the next. There is no initiative roll."]
+        },
+        hint
+        {
+            title = "Hubs"
+            topic = "Getting started"
+            text = ["Add a Spaceships entry for the crew's hub: a spacecraft or a station module with a frame, condition, fuel, a power source and modules. Firing is a TEC check against the target's Defense Rating, risky maneuvers and fleeing are SVY checks."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = disNpc
+    Spaceships = disHub
+    Weapons = disWeaponStats
+    Armor = disArmorStats
+    'Cosmic Mutations' = disMutationStats
+    'Origin Benefits' = disBenefitStats
+    secondaryTypes = ["Weapons", "Armor", "Cosmic Mutations", "Origin Benefits"]
+    itemTypes = ["Weapons", "Armor"]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "hub", true, "/systems/deathinspace/hub-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "NPC", "NPCs")]
+    description = "Death in Space: scrappy crews scraping a living in the dying Tenebris system, with d20 plus ability against 12, void points, void corruption, item condition and a shared hub"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d20, 1d4, 1d6, 1d8, 1d10, 1d12, 2d6, 3d10]
+    cssFiles = ["/systems/deathinspace/deathinspace.css"]
+    libraries = ["/systems/names/bluecollar.json", "/systems/names/scifi.json"]
+    nameSettings = [disNameSetting]
+}
+
+'A fresh character' = test
+{
+    holds = characterTable.Vitals.'Defense Rating' == 12 and characterTable.Belongings.'Item Slots' == 12 and characterTable.Vitals.HP == 4 and characterTable.Belongings.Encumbered == false
+}
+
+'Defense Rating and item slots follow the abilities' = test
+{
+    given = { Abilities = { Dexterity = 2  Body = -1 } }
+    holds = characterTable.Vitals.'Defense Rating' == 14 and characterTable.Belongings.'Item Slots' == 11
+}
+
+'Damage comes off HP and refuses at 0' = test
+{
+    given = { Vitals = { HP = 5 } }
+    holds = (after (disHurt (characterTable, 3))).Vitals.HP == 2 and (after (disHurt (characterTable, 9))).Vitals.HP == 0
+}
+
+'A dying character cannot be hurt further' = test
+{
+    given = { Vitals = { HP = 0 } }
+    holds = count (disHurt (characterTable, 2)) == 1 and has (first (disHurt (characterTable, 2)).Refused)
+}
+
+'Damage in an EVA suit costs a step of life support' = test
+{
+    given = { Vitals = { HP = 6  'In EVA Suit' = true  'Life Support' = 5 } }
+    holds = (after (disHurt (characterTable, 2))).Vitals.'Life Support' == 4 and (after (disHurt (characterTable, 2))).Vitals.HP == 4
+}
+
+'Safe haven heals to full' = test
+{
+    given = { Vitals = { 'Max HP' = 7  HP = 2 } }
+    holds = (after (changes { (root.Vitals.HP) = characterTable.Vitals.'Max HP' })).Vitals.HP == 7
+}
+
+'Void points are gained up to 4 and paid down to 0' = test
+{
+    given = { Void = { 'Void Points' = 3 } }
+    holds = (after (disGainVp (3))).Void.'Void Points' == 4 and (after (disGainVp (4))).Void.'Void Points' == 4 and (after (disPayVp (3))).Void.'Void Points' == 2 and (after (disPayVp (0))).Void.'Void Points' == 0
+}
+
+'Advantage disadvantage and void points' = test
+{
+    given = { Void = { 'Void Points' = 2 }  Vitals = { 'Zero G' = true } }
+    holds = disAdvOf (characterTable, false) == 0 and disAdvOf (characterTable, true) == -1 and disSpendsOf (characterTable) == false
+}
+
+'Rest heals d8 plus Body up to the maximum' = test
+{
+    holds = disRestHeal (5, 1) == 6 and disRestHeal (1, -3) == 0 and disRestResult (8, 2, 1, 6).Value == 10
+}
+
+'Attacks get a damage die for criticals and risky hits' = test
+{
+    holds = combatOutcome ({ Text = "20: critical hit, an extra damage die"  Value = 20  Outcome = "Critical hit"  Against = 12 }, "").Degree == 2 and combatOutcome ({ Text = "13 vs DR12: hit, the risky attack adds a damage die"  Value = 13  Outcome = "Hit"  Against = 12 }, "").Degree == 2 and combatOutcome ({ Text = "13 vs DR12: hit"  Value = 13  Outcome = "Hit"  Against = 12 }, "").Degree == 1 and combatOutcome ({ Text = "9 vs DR12: miss"  Value = 9  Outcome = "Miss"  Against = 12 }, "").Outcome == "Miss"
+}
+
+'Unjudged attacks are read against the defence' = test
+{
+    holds = combatOutcome ({ Text = "13"  Value = 13  Outcome = ""  Against = 13 }, "").Outcome == "Hit" and combatOutcome ({ Text = "11"  Value = 11  Outcome = ""  Against = 13 }, "").Outcome == "Miss"
+}
+
+'Weapons use BDY in melee and TEC at range' = test
+{
+    given = { Abilities = { Body = 2  Tech = -1 } }
+    holds = disWeaponAbility ({ Name = "Knife"  data = { disWeaponStats = { Stats = { Unset = 0 } } } }) == "Body" and disWeaponAbility ({ Name = "Pistol"  data = { disWeaponStats = { Stats = { Kind = "Ranged" } } } }) == "Tech" and disWeaponRow (characterTable, { Name = "Pistol"  data = { disWeaponStats = { Stats = { Kind = "Ranged" } } } }).Attack == -1
+}
+
+'Unstored item defaults' = test
+{
+    holds = disSlotsOf ({ Name = "x"  data = { disWeaponStats = { Stats = { Unset = 0 } } } }, "disWeaponStats.Stats.Slots") == 1 and disArmorBonus ({ Name = "x"  data = { disArmorStats = { Stats = { Unset = 0 } } } }) == 1 and disWeaponValue ({ Name = "x"  data = { Other = 0 } }, "Damage", "d6") == "d6"
+}
+
+'NPCs take damage down to 0' = test
+{
+    sheet = "creatures"
+    given = { Npc = { HP = 5 } }
+    holds = (after (disNpcHurt (disNpc, 3))).Npc.HP == 2 and (after (disNpcHurt (disNpc, 8))).Npc.HP == 0
+}
+
+'Hub frame damage and maximum damage condition' = test
+{
+    sheet = "Spaceships"
+    given = { Hull = { 'Frame Integrity' = 80  Condition = 4 } }
+    holds = (after (disShipHit (disHub, 30, "30% frame integrity"))).Hull.'Frame Integrity' == 50 and (after (disShipHit (disHub, 60, "60% frame integrity, maximum damage: the target loses 1 condition"))).Hull.Condition == 3 and (after (disShipHit (disHub, 90, ""))).Hull.'Frame Integrity' == 0
+}
+
+'Hub states and power' = test
+{
+    sheet = "Spaceships"
+    holds = disShipState (40, 3) == "Mishap" and disShipState (0, 3) == "Disabled" and disShipState (100, 0) == "Condition 0" and disShipState (100, 5) == "" and disHub.Hull.Condition == 5 and disHub.Hull.Fuel == 4 and disHub.Power.'Power Used' == 0
+}
+
+'Safe port repairs the frame' = test
+{
+    sheet = "Spaceships"
+    given = { Hull = { 'Frame Integrity' = 30 } }
+    holds = (after (changes { (root.Hull.'Frame Integrity') = 100 })).Hull.'Frame Integrity' == 100
+}
+
+'No void point push at 4 or without a track' = test
+{
+    holds = disPushOf (true, false, 4, true) == 0 and disPushOf (true, false, 2, false) == 0 and disPushOf (false, false, 2, true) == 0 and disPushLabel (true, true) == "Pay the void point and roll for corruption"
+}
