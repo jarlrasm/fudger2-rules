@@ -41,3 +41,6 @@ With the Fortune extension, Fortune replaces Health: damage takes it away, and a
 
 - Adversaries have a Threat (minor to legendary), Defense, Armor Rating, Health and listed attacks; roll them from the creature sheet.
 - Mounts have their own sheet for chases and riding.
+
+## Making and advancing heroes
+The **Create character** wizard covers abilities, ancestry (+1 ability and a focus), social class, background (+1 ability and a focus), class, starting Health and magic points, gear and goals. You choose in the campaign settings whether abilities are rolled in order, taken from a standard array or bought with points. When Experience reaches the next level (2,000, 4,500, 7,500 XP and on), or you tick **Level Up**, the **Level up** wizard raises a primary ability (even levels) or a secondary one (odd levels), adds Health and a mage's magic points, and asks for a focus (odd levels) or a class stunt (even levels), and any talents or class powers.
