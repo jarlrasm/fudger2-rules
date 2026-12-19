@@ -24,5 +24,9 @@ Damage comes off **Might** first, then Speed, then Intellect.
 ## Cyphers and XP
 Cyphers are one-use powers; a character can only carry as many as their limit. XP comes from discoveries and intrusions, and pays for advancement (4 XP for each step).
 
+## Wizards
+- **Create character** follows the book: type (starting Pools, Edge, cyphers), the Warrior's choice of Might or Speed Edge, descriptor (its Pool changes are added), focus (its first-tier abilities are added), the Pools (type plus descriptor plus 6 points), the type's first-tier abilities, skills, equipment and the background connection. Types, descriptors and foci come from Character Options in the library.
+- **Spend XP** shows above the sheet once a character has 4 XP. It buys one character benefit: 4 Pool points, +1 Edge, +1 Effort, a skill, or another option (armor costs 1 less Speed, +2 recovery, or a new type ability). Each is bought once per tier (a skill and another option share a slot), and once all four are bought the character goes up a tier, takes new type abilities and gets the focus's abilities for that tier.
+
 ## Style
 The game is about discovery, not killing. Keep the weird wonderful, reward exploration with XP, and use intrusions to keep things moving.
