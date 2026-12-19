@@ -22,6 +22,7 @@ Heroes start each session with their Starting Resolve. A point buys one bonus di
 
 - Initiative: highest Edge acts first (Perception plus the better of Agility and Intellect). The GM can switch the campaign to rolled initiative: roll Edge dice, most successes first, ties to higher Edge.
 - An attack rolls a power, Might (unarmed, nonlethal) or a weapon (Might for melee or Agility for ranged, at most 6 of the trait, plus the weapon's bonus dice). The target rolls a defence: Dodge (Agility), Soak (Toughness), Soak lethal (half Toughness, against bullets, blades and other lethal attacks), armour (Toughness up to 6 plus armour bonus) or a defence power.
+- Full Soak doesn't stop a lethal attack: the combat outcome counts the whole attack as a hit, so roll Soak lethal or armour instead. Armour soak is offered only to a hero wearing armour.
 - Every attack success over the defence is a point of damage off Health. Health is half of Toughness plus Might or of Toughness plus Willpower, the better, rounded up. At 0 a hero or villain is out of the fight.
 - Foes are named enemies with half a villain's Health. Minions share one Threat rating for everything; attacking together a group gets 2 extra dice, 2 more at 3, 6 and 9 members, and each point of damage takes one minion out.
 - Vehicles roll Body to soak and have their own Health.
