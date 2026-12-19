@@ -29,5 +29,9 @@ Hits come from BODY on each location: head = BODY, torso = twice BODY, each limb
 
 **Full repair** on the Mecha sheet clears all damage and ablation once the techs have had their time (Mecha Tech rolls).
 
+## Making and improving pilots
+- **Create pilot** (Character (wizard) in the add menu): stats, lifepath, skills, then gear and posting. The gamemaster sets the stat method in the campaign settings: **Character Points** (shared over the ten stats, 2 to 10 each) or **Rolled** (a d10 per stat, rerolling 1s). Mecha are built on their own Mecha sheet.
+- **Spend IP** (above the sheet while the pilot has 10 IP or more): raising a skill costs 10 IP × its current level (10 from 0), more for hard skills. The wizard works out the plain cost; raise it for those.
+
 ## Style
 Big emotions, rivals, transforming robots, and missiles everywhere. Let pilots shout attack names and give the rival ace a mask.

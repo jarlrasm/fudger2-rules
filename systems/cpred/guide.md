@@ -20,5 +20,9 @@ Roll **Initiative** (REF + 1d10) to join the tracker; highest goes first. Each t
 ## Netrunning and cyberware
 Netrunners use Interface (their role ability) to move through a NET architecture and run Programs. Cyberware costs **Humanity**; EMP drops by 1 for every 10 Humanity lost.
 
+## Making and improving characters
+- **Create character** (Character (wizard) in the add menu): Role (role ability at rank 4), Lifepath, STATs, skills, then gear and cyberware. The gamemaster picks the method in the campaign settings: **Streetrat** (one rolled row of the role's STAT table and the role's skill template), **Edgerunner** (one roll on the STAT table per STAT, 86 skill points) or **Complete Package** (62 STAT points from 2 to 8, 86 skill points, 2,550 eb of gear). Basic skills start at 2 or more, no skill above 6, and x2 skills cost double. HP is 10 + 5 × (BODY + WILL) / 2 rounded up; Humanity is EMP × 10.
+- **Spend IP** (above the sheet while the character has 20 IP or more): raising a skill costs 20 IP × the new level (40 for x2 skills: Autofire, Demolitions, Electronics/Security Tech, Heavy Weapons, Martial Arts, Paramedic, Pilot Air Vehicle); raising the Role Ability costs 60 IP × the new rank.
+
 ## Style
 Style over substance, attitude is everything, and always take it to the edge. The Corps are bigger than you, so the fun is in getting away with it.
