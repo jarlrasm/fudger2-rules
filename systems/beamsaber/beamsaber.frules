@@ -1,0 +1,1149 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+#include "/systems/fitd/core.frules"
+
+bsPool (rating, penalty, bonus) = max (0, rating - penalty + min (bonus, 0)) + max (bonus, 0)
+
+'Penalties come off the rating and bonuses go on top' = test
+{
+    given = {}
+    holds = bsPool (2, 1, 0) == 1 and bsPool (0, 1, 1) == 1 and bsPool (1, 1, -1) == 0 and bsPool (3, 0, 2) == 5
+}
+
+bsBaseTicks (effect) = switch effect
+    case "Limited" then 1
+    case "Great" then 3
+    else 2
+
+bsCritTicks (effect) = switch effect
+    case "Limited" then 2
+    case "Great" then 5
+    else 3
+
+bsTicks (outcome, effect) =
+    if outcome == "Critical" then bsCritTicks (effect)
+    else if outcome == "Full success" or outcome == "Partial success" then bsBaseTicks (effect)
+    else 0
+
+'Ticks follow the effect and a critical improves it' = test
+{
+    given = {}
+    holds = bsTicks ("Full success", "Limited") == 1 and bsTicks ("Partial success", "Standard") == 2 and bsTicks ("Critical", "Standard") == 3 and bsTicks ("Critical", "Great") == 5 and bsTicks ("Bad outcome", "Great") == 0
+}
+
+bsMeaning (outcome, position) = switch outcome
+    case "Critical" then "critical, you do it with increased effect"
+    case "Full success" then "you do it"
+    case "Partial success" then (if position == "Controlled" then "you hesitate: withdraw, or do it with a controlled consequence" else if position == "Desperate" then "you do it, with a desperate consequence" else "you do it, with a risky consequence")
+    else (if position == "Controlled" then "you falter: press on from a risky position, or withdraw" else if position == "Desperate" then "the worst outcome, with a desperate consequence" else "things go badly, with a risky consequence")
+
+bsNotes (position, attribute, stuck) =
+    (if position == "Desperate" then "; mark 1 " + attribute + " XP" else "") + (if stuck then "; level 3: push or get help to act" else "")
+
+bsDriveSix (position, effect, attribute, stuck) = ([dice { number = 0  sides = 6  label = "Drive" }],
+    ((baseline, throws)->{
+        Text = "6 (Drive clock spent): you do it (" + position + ", " + effect + " effect, " + pluralOf (bsBaseTicks (effect), "tick", "ticks") + ")" + bsNotes (position, attribute, stuck)
+        Value = 6
+        Outcome = "Full success"
+    }))
+
+bsActionResult (pool, rolls, position, effect, attribute, stuck, driveReady, driveSpend) =
+{
+    Text = toString (bladesBest (pool, rolls)) + ": " + bsMeaning (bladesOutcome (pool, rolls), position) + " (" + position + ", " + effect + " effect, " + pluralOf (bsTicks (bladesOutcome (pool, rolls), effect), "tick", "ticks") + ")" + bsNotes (position, attribute, stuck)
+    Value = bladesBest (pool, rolls)
+    Outcome = bladesOutcome (pool, rolls)
+    Push = if driveReady and bladesBest (pool, rolls) < 6 then bsDriveSix (position, effect, attribute, stuck) else 0
+    PushLabel = "Spend a Drive clock: make it a 6"
+    PushSets = driveSpend
+}
+
+bsPositionColor (position) = if position == "Desperate" then "red" else if position == "Controlled" then "green" else ""
+
+bsActionDice (pool, position, effect, attribute, stuck, driveReady, driveSpend) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  color = bsPositionColor (position) }],
+    ((baseline, throws)->bsActionResult (pool, first (throws).rolls, position, effect, attribute, stuck, driveReady, driveSpend)))
+
+bsFull (ticks) = max (0, ticks) >= 4
+
+bsDriveReady (c) = bsFull (c.Drive.'Clock 1'.realvalue) or bsFull (c.Drive.'Clock 2'.realvalue)
+
+bsSpendDrive (c) =
+    if bsFull (c.Drive.'Clock 1'.realvalue) then changes { (root.Drive.'Clock 1'.realvalue) = 0 }
+    else if bsFull (c.Drive.'Clock 2'.realvalue) then changes { (root.Drive.'Clock 2'.realvalue) = 0 }
+    else refused ("No full Drive clock to spend")
+
+'Spending Drive empties the first full clock' = test
+{
+    given = { Drive = { 'Clock 1' = { realvalue = 2 }  'Clock 2' = { realvalue = 4 } } }
+    holds = bsDriveReady (characterTable) and (after (bsSpendDrive (characterTable))).Drive.'Clock 2'.realvalue == 0 and (after (bsSpendDrive (characterTable))).Drive.'Clock 1'.realvalue == 2
+}
+
+'No Drive is ready on a fresh pilot' = test
+{
+    given = {}
+    holds = not (bsDriveReady (characterTable))
+}
+
+bsHarmPenalty (c) = if c.Harm.'Level 2 A' != "" or c.Harm.'Level 2 B' != "" then 1 else 0
+
+bsDamagePenalty (c) = if c.Damage.'Level 2 A' != "" or c.Damage.'Level 2 B' != "" then 1 else 0
+
+bsPilotDice (c, rating, attribute) = ask ("Bonus dice", 0, (n)->bsActionDice (bsPool (rating, bsHarmPenalty (c), n), c.Pilot.Position, c.Pilot.Effect, attribute, c.Harm.'Level 3' != "", bsDriveReady (c), bsSpendDrive (c)))
+
+bsVehicleDice (c, rating, attribute) = ask ("Bonus dice", 0, (n)->bsActionDice (bsPool (rating, bsDamagePenalty (c), n), c.Pilot.Position, c.Pilot.Effect, attribute, c.Damage.'Level 3' != "", bsDriveReady (c), bsSpendDrive (c)))
+
+bsMechDice (m, rating, attribute) = ask ("Bonus dice", 0, (n)->bsActionDice (bsPool (rating, bsDamagePenalty (m), n), m.Mech.Position, m.Mech.Effect, attribute, m.Damage.'Level 3' != "", false, changes {}))
+
+'Level 2 harm takes a die off pilot actions only' = test
+{
+    given = { Harm = { 'Level 2 B' = "Cracked ribs" } }
+    holds = bsHarmPenalty (characterTable) == 1 and bsDamagePenalty (characterTable) == 0
+}
+
+bsQuirkCost (rating) = max (1, 4 - rating)
+
+'Resisting with a vehicle costs four quirks less the rating' = test
+{
+    given = { Expertise = { Battle = 2  Maneuver = 1 } }
+    holds = characterTable.Expertise.Rating == 2 and characterTable.Expertise.'Resist Cost' == 2 and bsQuirkCost (0) == 4 and bsQuirkCost (3) == 1 and bsQuirkCost (5) == 1
+}
+
+bsSegmentsText (best, sixes, pool, what) =
+    if pool > 0 and sixes > 1 then "critical: " + what + " 5"
+    else if best == 6 then what + " 3"
+    else if best > 3 then what + " 2"
+    else what + " 1"
+
+bsSegments (pool, rolls) =
+    if bladesSixes (pool, rolls) > 1 then 5
+    else if bladesBest (pool, rolls) == 6 then 3
+    else if bladesBest (pool, rolls) > 3 then 2
+    else 1
+
+bsDowntimeDice (pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = "Downtime" }],
+    ((baseline, throws)->{
+        Text = toString (bladesBest (pool, first (throws).rolls)) + ": mark " + pluralOf (bsSegments (pool, first (throws).rolls), "segment", "segments") + " on the project, healing or mend clock"
+        Value = bsSegments (pool, first (throws).rolls)
+        Outcome = bladesOutcome (pool, first (throws).rolls)
+    }))
+
+bsDowntimeAsk = ask ("Dice (action rating and bonuses)", (n)->bsDowntimeDice (n))
+
+bsCutLooseDice (ticks) = ([dice { number = if ticks < 1 then 2 else ticks  sides = 6  label = "Cut loose" }],
+    ((baseline, throws)->{
+        Text = "Clear " + pluralOf (bladesBest (ticks, first (throws).rolls), "stress", "stress") + ", then tick the connection clock"
+        Value = bladesBest (ticks, first (throws).rolls)
+    }))
+
+bsUpkeepDice (materiel) = ([dice { number = if materiel < 1 then 2 else materiel  sides = 6  label = "Upkeep" }],
+    ((baseline, throws)->{
+        Text = "Refresh " + pluralOf (bladesBest (materiel, first (throws).rolls), "quirk", "quirks") + (if materiel < 1 then " (no Materiel spent: spend at least one)" else "")
+        Value = bladesBest (materiel, first (throws).rolls)
+    }))
+
+bsUpkeepAsk = ask ("Materiel spent", (n)->bsUpkeepDice (n))
+
+bsFortuneAsk = ask ("Dice for the fortune roll", 1, (n)->fortuneRoll (n))
+
+bsEngagementDice (pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = "Engagement" }],
+    ((baseline, throws)->{
+        Text = toString (bladesBest (pool, first (throws).rolls)) + ": the squad starts in a " + (if bladesBest (pool, first (throws).rolls) == 6 then "controlled" else if bladesBest (pool, first (throws).rolls) > 3 then "risky" else "desperate") + " position"
+        Value = bladesBest (pool, first (throws).rolls)
+        Outcome = if bladesBest (pool, first (throws).rolls) == 6 then "Full success" else if bladesBest (pool, first (throws).rolls) > 3 then "Partial success" else "Bad outcome"
+    }))
+
+bsEngagementAsk = ask ("Advantages minus disadvantages", 0, (n)->bsEngagementDice (1 + n))
+
+bsSupplyDice (pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = "Supply" }],
+    ((baseline, throws)->{
+        Text = if bladesSixes (pool, first (throws).rolls) > 1 then "Critical: 9 Supply Points" else "Gain " + toString (bladesBest (pool, first (throws).rolls)) + " Supply Points"
+        Value = if bladesSixes (pool, first (throws).rolls) > 1 then 9 else bladesBest (pool, first (throws).rolls)
+        Outcome = bladesOutcome (pool, first (throws).rolls)
+    }))
+
+bsSupplyAsk = ask ("Target's tier plus employer status", (n)->bsSupplyDice (n))
+
+bsAssetQuality (tier, pool, rolls) =
+    if bladesSixes (pool, rolls) > 1 then tier + 2
+    else if bladesBest (pool, rolls) == 6 then tier + 1
+    else if bladesBest (pool, rolls) > 3 then tier
+    else max (0, tier - 1)
+
+bsAssetDice (tier, pool) = ([dice { number = if pool < 1 then 2 else pool  sides = 6  label = "Acquire" }],
+    ((baseline, throws)->{
+        Text = toString (bladesBest (pool, first (throws).rolls)) + ": an asset of quality " + toString (bsAssetQuality (tier, pool, first (throws).rolls))
+        Value = bsAssetQuality (tier, pool, first (throws).rolls)
+        Outcome = bladesOutcome (pool, first (throws).rolls)
+    }))
+
+bsAssetAsk (tier) = ask ("Bonus dice", 0, (n)->bsAssetDice (tier, bsPool (tier, 0, n)))
+
+bsThreatMeaning (outcome) = switch outcome
+    case "Critical" then "a devastating strike"
+    case "Full success" then "it lands in full"
+    case "Partial success" then "it lands, but the target has an opening"
+    else "it misses or falls short"
+
+bsThreatDice (quality) = ([dice { number = if quality < 1 then 2 else quality  sides = 6  label = "Threat" }],
+    ((baseline, throws)->{
+        Text = toString (bladesBest (quality, first (throws).rolls)) + ": " + bsThreatMeaning (bladesOutcome (quality, first (throws).rolls))
+        Value = bladesBest (quality, first (throws).rolls)
+        Outcome = bladesOutcome (quality, first (throws).rolls)
+    }))
+
+bsDegree (outcome) = switch outcome
+    case "Critical" then 3
+    case "Full success" then 2
+    case "Partial success" then 1
+    else 0
+
+combatOutcome (attack, defence) =
+    if bsDegree (attack.Outcome) < 1 then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "Critical" then { Outcome = "Critical hit"  Text = attack.Text  Degree = 3 }
+    else { Outcome = "Hit"  Text = attack.Text  Degree = bsDegree (attack.Outcome) }
+
+bsCrit (outcome) = contains (toLower (outcome), "crit")
+
+bsAttackTicks (degree, outcome, effect) = if degree < 1 then 0 else if bsCrit (outcome) then bsCritTicks (effect) else bsBaseTicks (effect)
+
+'A hit marks the effect in ticks and a critical hit more' = test
+{
+    given = {}
+    holds = bsAttackTicks (1, "Hit", "Standard") == 2 and bsAttackTicks (3, "Critical hit", "Great") == 5 and bsAttackTicks (0, "Miss", "Great") == 0
+}
+
+bsLevel (amount, l1a, l1b, l2a, l2b, l3) =
+    if amount < 1 then 0
+    else if amount == 1 and (l1a == "" or l1b == "") then 1
+    else if amount <= 2 and (l2a == "" or l2b == "") then 2
+    else if amount <= 3 and l3 == "" then 3
+    else 4
+
+bsHarmLevel (c, amount) = bsLevel (min (amount, 4), c.Harm.'Level 1 A', c.Harm.'Level 1 B', c.Harm.'Level 2 A', c.Harm.'Level 2 B', c.Harm.'Level 3')
+
+bsDamageLevel (c, amount) = bsLevel (min (amount, 4), c.Damage.'Level 1 A', c.Damage.'Level 1 B', c.Damage.'Level 2 A', c.Damage.'Level 2 B', c.Damage.'Level 3')
+
+bsFillA (level, wanted, current, word) = if level == wanted and current == "" then word else current
+
+bsFillB (level, wanted, other, current, word) = if level == wanted and other != "" and current == "" then word else current
+
+bsHarmWord (level) = switch level
+    case 1 then "Bruised"
+    case 2 then "Wounded"
+    else "Badly wounded"
+
+bsDamageWord (level) = switch level
+    case 1 then "Dented"
+    case 2 then "Damaged"
+    else "Crippled"
+
+bsHarm (c, level) =
+    if level < 1 then changes {}
+    else changes
+        {
+        (root.Harm.'Level 1 A') = bsFillA (level, 1, c.Harm.'Level 1 A', bsHarmWord (1))
+        (root.Harm.'Level 1 B') = bsFillB (level, 1, c.Harm.'Level 1 A', c.Harm.'Level 1 B', bsHarmWord (1))
+        (root.Harm.'Level 2 A') = bsFillA (level, 2, c.Harm.'Level 2 A', bsHarmWord (2))
+        (root.Harm.'Level 2 B') = bsFillB (level, 2, c.Harm.'Level 2 A', c.Harm.'Level 2 B', bsHarmWord (2))
+        (root.Harm.'Level 3') = bsFillA (level, 3, c.Harm.'Level 3', bsHarmWord (3))
+        (root.Harm.'Level 4') = c.Harm.'Level 4' or level == 4
+        }
+
+bsDamage (c, level) =
+    if level < 1 then changes {}
+    else changes
+        {
+        (root.Damage.'Level 1 A') = bsFillA (level, 1, c.Damage.'Level 1 A', bsDamageWord (1))
+        (root.Damage.'Level 1 B') = bsFillB (level, 1, c.Damage.'Level 1 A', c.Damage.'Level 1 B', bsDamageWord (1))
+        (root.Damage.'Level 2 A') = bsFillA (level, 2, c.Damage.'Level 2 A', bsDamageWord (2))
+        (root.Damage.'Level 2 B') = bsFillB (level, 2, c.Damage.'Level 2 A', c.Damage.'Level 2 B', bsDamageWord (2))
+        (root.Damage.'Level 3') = bsFillA (level, 3, c.Damage.'Level 3', bsDamageWord (3))
+        (root.Damage.Destroyed) = c.Damage.Destroyed or level == 4
+        (root.Damage.'Mend Clock'.realvalue) = 0
+        }
+
+bsPilotTakes (c, amount) =
+    if c.Pilot.'In Cockpit' then combine (bsDamage (c, bsDamageLevel (c, amount)), if bsDamageLevel (c, amount) == 4 then bsHarm (c, bsHarmLevel (c, 3)) else changes {})
+    else combine (bsHarm (c, bsHarmLevel (c, amount)), changes { (root.Harm.Healing.realvalue) = 0 })
+
+'Level 1 harm goes in the first empty box' = test
+{
+    given = {}
+    holds = (after (bsPilotTakes (characterTable, 1))).Harm.'Level 1 A' == "Bruised" and (after (bsPilotTakes (characterTable, 1))).Harm.'Level 1 B' == ""
+}
+
+'A second level 1 harm takes the second box' = test
+{
+    given = { Harm = { 'Level 1 A' = "Twisted ankle" } }
+    holds = (after (bsPilotTakes (characterTable, 1))).Harm.'Level 1 B' == "Bruised" and (after (bsPilotTakes (characterTable, 1))).Harm.'Level 1 A' == "Twisted ankle"
+}
+
+'Harm on a full level moves up a level' = test
+{
+    given = { Harm = { 'Level 1 A' = "Cut"  'Level 1 B' = "Burn" } }
+    holds = (after (bsPilotTakes (characterTable, 1))).Harm.'Level 2 A' == "Wounded"
+}
+
+'Level 3 harm on top of level 3 is level 4' = test
+{
+    given = { Harm = { 'Level 3' = "Concussion" } }
+    holds = (after (bsPilotTakes (characterTable, 3))).Harm.'Level 4' and (after (bsPilotTakes (characterTable, 3))).Harm.'Level 3' == "Concussion"
+}
+
+'New harm clears the healing clock' = test
+{
+    given = { Harm = { Healing = { realvalue = 3 } } }
+    holds = (after (bsPilotTakes (characterTable, 2))).Harm.Healing.realvalue == 0 and (after (bsPilotTakes (characterTable, 2))).Harm.'Level 2 A' == "Wounded"
+}
+
+'In the cockpit the vehicle takes the damage' = test
+{
+    given = { Pilot = { 'In Cockpit' = true } }
+    holds = (after (bsPilotTakes (characterTable, 2))).Damage.'Level 2 A' == "Damaged" and (after (bsPilotTakes (characterTable, 2))).Harm.'Level 2 A' == ""
+}
+
+'A destroyed vehicle gives its pilot level 3 harm' = test
+{
+    given = { Pilot = { 'In Cockpit' = true }  Damage = { 'Level 3' = "Leg torn off" } }
+    holds = (after (bsPilotTakes (characterTable, 3))).Damage.Destroyed and (after (bsPilotTakes (characterTable, 3))).Harm.'Level 3' == "Badly wounded"
+}
+
+bsHealedOf (c) = changes
+    {
+    (root.Harm.'Level 3') = ""
+    (root.Harm.'Level 2 A') = c.Harm.'Level 3'
+    (root.Harm.'Level 2 B') = ""
+    (root.Harm.'Level 1 A') = c.Harm.'Level 2 A'
+    (root.Harm.'Level 1 B') = c.Harm.'Level 2 B'
+    (root.Harm.Healing.realvalue) = 0
+    }
+
+bsMendedOf (c) = changes
+    {
+    (root.Damage.'Level 3') = ""
+    (root.Damage.'Level 2 A') = c.Damage.'Level 3'
+    (root.Damage.'Level 2 B') = ""
+    (root.Damage.'Level 1 A') = c.Damage.'Level 2 A'
+    (root.Damage.'Level 1 B') = c.Damage.'Level 2 B'
+    (root.Damage.'Mend Clock'.realvalue) = 0
+    }
+
+'A full healing clock moves every harm down a level' = test
+{
+    given = { Harm = { 'Level 3' = "Shattered arm"  'Level 2 A' = "Shrapnel"  'Level 1 A' = "Bruised"  Healing = { realvalue = 4 } } }
+    holds = (after (bsHealedOf (characterTable))).Harm.'Level 2 A' == "Shattered arm" and (after (bsHealedOf (characterTable))).Harm.'Level 1 A' == "Shrapnel" and (after (bsHealedOf (characterTable))).Harm.'Level 3' == "" and (after (bsHealedOf (characterTable))).Harm.Healing.realvalue == 0
+}
+
+'A full mend clock moves every damage down a level' = test
+{
+    given = { Damage = { 'Level 2 B' = "Cracked servo"  'Level 1 A' = "Dented" } }
+    holds = (after (bsMendedOf (characterTable))).Damage.'Level 1 B' == "Cracked servo" and (after (bsMendedOf (characterTable))).Damage.'Level 2 B' == ""
+}
+
+bsNextMission (c) = changes
+    {
+    (root.'Stress and Scars'.Armor) = false
+    (root.'Stress and Scars'.'Heavy Armor') = false
+    (root.'Stress and Scars'.Spark) = false
+    (root.Damage.'Armor Used'.realvalue) = 0
+    }
+
+'A new mission readies the armor and spark again' = test
+{
+    given = { 'Stress and Scars' = { Armor = true  Spark = true }  Damage = { 'Armor Used' = { realvalue = 2 } } }
+    holds = not ((after (bsNextMission (characterTable))).'Stress and Scars'.Armor) and not ((after (bsNextMission (characterTable))).'Stress and Scars'.Spark) and (after (bsNextMission (characterTable))).Damage.'Armor Used'.realvalue == 0
+}
+
+bsRefreshQuirks = changes
+    {
+    (root.Quirks.'Used 1') = false
+    (root.Quirks.'Used 2') = false
+    (root.Quirks.'Used 3') = false
+    (root.Quirks.'Used 4') = false
+    (root.Quirks.'Used 5') = false
+    (root.Quirks.'Used 6') = false
+    (root.Quirks.'Used 7') = false
+    (root.Quirks.'Used 8') = false
+    }
+
+'Refreshing clears every exhausted quirk' = test
+{
+    given = { Quirks = { 'Used 1' = true  'Used 4' = true } }
+    holds = not ((after (bsRefreshQuirks)).Quirks.'Used 1') and not ((after (bsRefreshQuirks)).Quirks.'Used 4')
+}
+
+bsCount (flag) = if flag then 1 else 0
+
+bsNamed (text) = if text != "" then 1 else 0
+
+bsQuirksLeft (named, used) = max (0, named - used)
+
+bsQuirksOut (named, used) = if named > 0 and bsQuirksLeft (named, used) == 0 then "Quirks exhausted" else ""
+
+'Quirks left counts named quirks not yet exhausted' = test
+{
+    given = { Quirks = { 'Quirk 1' = "Screaming Engines"  'Quirk 2' = "Top Heavy"  'Used 1' = true } }
+    holds = characterTable.Quirks.Left == 1 and bsQuirksOut (2, 2) == "Quirks exhausted" and bsQuirksOut (0, 0) == ""
+}
+
+bsLoadMax (load) = switch load
+    case "Light" then 3
+    case "Heavy" then 6
+    else 5
+
+bsGearLoad (items, path) = sum (map ((i)->valueAt (i.data, path, 1), items))
+
+'Gear with no load stored counts its default load of one' = test
+{
+    given = {}
+    holds = bsGearLoad ([{ data = {} }, { data = { bsPilotGear = { Stats = { Load = 2 } } } }], "bsPilotGear.Stats.Load") == 3 and characterTable.Loadout.'Pilot Carried' == 0
+}
+
+'Loads hold three five or six' = test
+{
+    given = {}
+    holds = bsLoadMax ("Light") == 3 and bsLoadMax ("Medium") == 5 and bsLoadMax ("Heavy") == 6 and characterTable.Loadout.'Pilot Max' == 5
+}
+
+bsStressed (stress) = if max (0, stress) >= 9 then "Stress maxed" else ""
+
+'Full stress shows on the token' = test
+{
+    given = { 'Stress and Scars' = { Stress = { realvalue = 9 } } }
+    holds = characterTable.'Stress and Scars'.Maxed == "Stress maxed" and bsStressed (8) == ""
+}
+
+bsPlaybookTrigger (playbook) = switch playbook
+    case "Ace" then "You met a challenge with piloting or violence."
+    case "Bureaucrat" then "You met a challenge with procedure or management."
+    case "Empath" then "You met a challenge with understanding or poise."
+    case "Envoy" then "You met a challenge with deception or influence."
+    case "Hacker" then "You met a challenge with knowledge or digital power."
+    case "Infiltrator" then "You met a challenge with stealth or evasion."
+    case "Officer" then "You met a challenge with coordination or a ruse."
+    case "Scout" then "You met a challenge with exploration or violence."
+    case "Soldier" then "You met a challenge with violence or coercion."
+    case "Technician" then "You met a challenge with technical skill or mayhem."
+    else ""
+
+'Each playbook has its XP trigger' = test
+{
+    given = { Pilot = { Playbook = "Scout" } }
+    holds = characterTable.'Playbook XP'.Trigger == "You met a challenge with exploration or violence."
+}
+
+bsPlaybooks = ["Ace", "Bureaucrat", "Empath", "Envoy", "Hacker", "Infiltrator", "Officer", "Scout", "Soldier", "Technician"]
+
+bsSquadTypes = ["Consulate", "Frontlines", "Logistics", "Mechanized Cavalry", "Profiteers", "Recon", "R&D", "Spec Ops"]
+
+bsFactions = ["Autocracy", "Corporatocracy", "Democracy", "Independent", "Oligarchy", "Theocracy"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Stress and Scars', Harm, Damage, Quirks]
+        kind = Pilot.Playbook
+        automaticDamage = bsAttackTicks (degree, outcome, Pilot.Effect)
+        takeDamage = bsPilotTakes (characterTable, amount)
+    }
+
+    Pilot = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Callsign = string { description = "The name the squad uses on comms, for good or ill."  default = "" }
+        Pronouns = string { default = "" }
+        Playbook = string { description = "How the pilot faces The War: it gives the starting dots, abilities and XP trigger."  default = "Ace"  keys = ["Ace", "Bureaucrat", "Empath", "Envoy", "Hacker", "Infiltrator", "Officer", "Scout", "Soldier", "Technician"] }
+        Squad = string { default = "" }
+        Look = string { description = "Face, eyes, hair, body and outfit."  default = "" }
+        History = string { description = "Who the pilot was before The War took something from them."  default = "" }
+        Tragedy = string { description = "The loss or wrong that set the pilot on the road to the cockpit."  default = "" }
+        Opening = string { description = "What the pilot did between the tragedy and joining the squad."  default = "" }
+        Position = selector
+        {
+            description = "How dangerous the action is: controlled, risky or desperate. A desperate action marks XP."
+            options = ["Controlled", "Risky", "Desperate"]
+            labels = ["Controlled", "Risky", "Desperate"]
+            colors = ["green", "white", "red"]
+            default = "Risky"
+            editable = live
+            save = nosave
+        }
+        Effect = selector
+        {
+            description = "How much the action achieves: 1, 2 or 3 ticks on a clock."
+            options = ["Limited", "Standard", "Great"]
+            labels = ["Limited", "Standard", "Great"]
+            colors = ["red", "white", "green"]
+            default = "Standard"
+            editable = live
+            save = nosave
+        }
+        'In Cockpit' = bool { description = "Tick while the pilot is inside the vehicle: attacks then damage the vehicle instead of harming the pilot."  default = false  editable = live  indicator = "#3a7bd5"  indicatorLabel = "In the cockpit" }
+    }
+
+    'Stress and Scars' = table
+    {
+        tableLayout = layout { columns = 1 }
+        Stress = slots { description = "Spent to push yourself, flash back, assist and resist. At 9 the pilot leaves quietly with a scar, or takes dire actions."  number = 9  editable = live  indicator = "#8e5cc4" }
+        Maxed = string { value = bsStressed (Stress.realvalue)  visible = none  editable = none  indicator = "#8e5cc4" }
+        Scars = slots { description = "Lasting marks of The War. A fourth scar ends the pilot's part in it."  number = 4  editable = live  allowedchange = increase  indicator = "#d64545" }
+        'Scar Names' = string { description = "Cold, Fractious, Haunted, Obsessed, Paranoid, Reckless, Soft or Vicious."  default = "" }
+        Armor = bool { description = "Standard armor: one use a mission to reduce physical harm."  default = false  editable = live }
+        'Heavy Armor' = bool { description = "A second use of armor a mission."  default = false  editable = live }
+        Spark = bool { description = "Spent to power a spark ability, once a mission."  default = false  editable = live }
+        'Next Mission' = button { description = "Armor, spark and vehicle armor are ready again."  editable = live  onClick = bsNextMission (characterTable) }
+    }
+
+    Harm = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Level 3' = string { description = "Severe harm: the pilot can't act unless they push themself or get help."  default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Harm 3: needs help" }
+        'Level 4' = bool { description = "Ruinous, permanent harm, often death."  default = false  editable = live  indicator = "#555555"  indicatorLabel = "Harm 4" }
+        'Level 2 A' = string { description = "Moderate harm: -1d to pilot actions it applies to, taken off by the sheet."  default = ""  editable = live  indicator = "#e8913a"  indicatorLabel = "Harm 2: -1d" }
+        'Level 2 B' = string { default = ""  editable = live }
+        'Level 1 A' = string { description = "Lesser harm: reduced effect where it applies."  default = ""  editable = live  indicator = "#d4b106"  indicatorLabel = "Harm 1" }
+        'Level 1 B' = string { default = ""  editable = live }
+        Healing = clock { description = "Healing clock, filled by Recover in downtime. New harm clears it."  segments = 4  editable = live }
+        Healed = button { description = "When the healing clock fills: every harm moves one level down, level 1 goes away, and the clock clears."  editable = live  onClick = bsHealedOf (characterTable) }
+    }
+
+    Insight = table
+    {
+        description = "Awareness and observation. Resists consequences from deceit or empathy."
+        tableLayout = layout { columns = 1 }
+        Resistance = integer { description = "Dice for resisting with Insight: one per action with a dot. Take 6 minus the highest die in stress."  value = dotted (Hunt) + dotted (Study) + dotted (Survey) + dotted (Engineer)  valuedice = resistanceRoll (dotted (Hunt) + dotted (Study) + dotted (Survey) + dotted (Engineer))  editable = none }
+        XP = slots { description = "Mark on a desperate Insight action. Full: one more dot in an Insight action."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Hunt = integer { description = "Track a target and shoot with precision at long range."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Hunt, "Insight")  action = ranged  range = 300 }
+        Study = integer { description = "Examine details, documents and people closely."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Study, "Insight") }
+        Survey = integer { description = "Watch the surroundings and see trouble coming."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Survey, "Insight") }
+        Engineer = integer { description = "Build, repair, adjust and treat: machines, chemicals and bodies."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Engineer, "Insight") }
+    }
+
+    Prowess = table
+    {
+        description = "Physical skill and strength. Resists consequences from bodily harm or exertion."
+        tableLayout = layout { columns = 1 }
+        Resistance = integer { description = "Dice for resisting with Prowess: one per action with a dot. Take 6 minus the highest die in stress."  value = dotted (Finesse) + dotted (Prowl) + dotted (Struggle) + dotted (Wreck)  valuedice = resistanceRoll (dotted (Finesse) + dotted (Prowl) + dotted (Struggle) + dotted (Wreck))  editable = none }
+        XP = slots { description = "Mark on a desperate Prowess action. Full: one more dot in a Prowess action."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Finesse = integer { description = "Work with nimble hands: a hidden draw, a quick handoff."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Finesse, "Prowess") }
+        Prowl = integer { description = "Move with grace: climb, sneak, strike from hiding."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Prowl, "Prowess")  action = melee  reach = 2 }
+        Struggle = integer { description = "Fight at close quarters, hand to hand or with guns across a room."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Struggle, "Prowess")  action = melee  reach = 2 }
+        Wreck = integer { description = "Apply brute force: smash, lift, break through."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Wreck, "Prowess") }
+    }
+
+    Resolve = table
+    {
+        description = "Will and social force. Resists consequences from mental strain or stubbornness."
+        tableLayout = layout { columns = 1 }
+        Resistance = integer { description = "Dice for resisting with Resolve: one per action with a dot. Take 6 minus the highest die in stress."  value = dotted (Interface) + dotted (Command) + dotted (Consort) + dotted (Sway)  valuedice = resistanceRoll (dotted (Interface) + dotted (Command) + dotted (Consort) + dotted (Sway))  editable = none }
+        XP = slots { description = "Mark on a desperate Resolve action. Full: one more dot in a Resolve action."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Interface = integer { description = "Work complex digital systems: hack in, make strange tech talk."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Interface, "Resolve") }
+        Command = integer { description = "Get quick obedience: lead a fireteam, put fear in someone."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Command, "Resolve") }
+        Consort = integer { description = "Socialise and use contacts to reach people, places and resources."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Consort, "Resolve") }
+        Sway = integer { description = "Persuade by charm, guile or argument."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsPilotDice (characterTable, Sway, "Resolve") }
+    }
+
+    'Playbook XP' = table
+    {
+        tableLayout = layout { columns = 1 }
+        XP = slots { description = "Mark for the playbook's trigger, struggles with beliefs, scars, quirks or the tragedy, and revealed truths. Full: a new ability."  number = 8  editable = live  allowedchange = increaseAndClear }
+        Trigger = string { description = "The playbook's own XP trigger."  value = bsPlaybookTrigger (Pilot.Playbook)  editable = none }
+        Mastery = bool { description = "Tick when the squad has the Mastery upgrade: actions can then reach 4."  default = false }
+    }
+
+    Drive = table
+    {
+        description = "What the pilot hopes to change in the world. Tick a clock at the end of a mission that furthered it; spend a full clock to change things."
+        tableLayout = layout { columns = 2 }
+        Goal = string { description = "One sentence: the change the pilot wants to make."  default = ""  multiline = true }
+        'Clock 1' = clock { label = "Drive 1"  segments = 4  editable = live }
+        'Clock 2' = clock { label = "Drive 2"  segments = 4  editable = live }
+    }
+
+    Abilities = list
+    {
+        description = "Special abilities from the playbook. One at creation, one more each time playbook XP fills."
+        source = secondary.Abilities
+        singular = "Ability"
+        editable = character
+    }
+
+    Vehicle = table
+    {
+        description = "The pilot's own war machine: a mech, tank, jet or something stranger."
+        tableLayout = layout { columns = 4  size = wide }
+        Model = string { default = "" }
+        Manufacturer = string { default = "" }
+        Frame = string { description = "Humanoid, conventional or unusual."  default = "Humanoid"  keys = ["Humanoid", "Conventional", "Unusual"] }
+        Look = string { description = "Mobility, arms, hands, core, head, cockpit, shell and style."  default = "" }
+    }
+
+    Expertise = table
+    {
+        description = "The vehicle's physical might. Resists consequences from a machine damaged or strained."
+        tableLayout = layout { columns = 1 }
+        Rating = integer { description = "One per Expertise action with a dot."  value = dotted (Battle) + dotted (Destroy) + dotted (Maneuver)  editable = none }
+        'Resist Cost' = integer { description = "Quirks exhausted to resist with Expertise: 4 minus the rating, at least 1. No roll."  value = bsQuirkCost (Rating)  editable = none }
+        XP = slots { description = "Mark on a desperate Expertise action. Full: one more dot in an Expertise action."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Battle = integer { description = "Attack at short range with the vehicle."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsVehicleDice (characterTable, Battle, "Expertise")  action = melee  reach = 15 }
+        Destroy = integer { description = "Raze structures with no subtlety at all."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsVehicleDice (characterTable, Destroy, "Expertise") }
+        Maneuver = integer { description = "Move the vehicle fast and precisely."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsVehicleDice (characterTable, Maneuver, "Expertise") }
+    }
+
+    Acuity = table
+    {
+        description = "The vehicle's senses and finesse. Resists consequences from a machine hacked or disoriented."
+        tableLayout = layout { columns = 1 }
+        Rating = integer { description = "One per Acuity action with a dot."  value = dotted (Bombard) + dotted (Manipulate) + dotted (Scan)  editable = none }
+        'Resist Cost' = integer { description = "Quirks exhausted to resist with Acuity: 4 minus the rating, at least 1. No roll."  value = bsQuirkCost (Rating)  editable = none }
+        XP = slots { description = "Mark on a desperate Acuity action. Full: one more dot in an Acuity action."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Bombard = integer { description = "Blast targets with long range fire."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsVehicleDice (characterTable, Bombard, "Acuity")  action = ranged  range = 2000 }
+        Manipulate = integer { description = "Handle objects deftly with the vehicle."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsVehicleDice (characterTable, Manipulate, "Acuity") }
+        Scan = integer { description = "Read a situation quickly with the vehicle's sensors."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsVehicleDice (characterTable, Scan, "Acuity") }
+    }
+
+    Quirks = table
+    {
+        description = "Exhaust a quirk whose descriptors help for +1d, more effect or to act at level 3 damage, or several to resist. Four at the start, up to eight."
+        tableLayout = layout { columns = 2 }
+        'Quirk 1' = string { default = "" }
+        'Used 1' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 2' = string { default = "" }
+        'Used 2' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 3' = string { default = "" }
+        'Used 3' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 4' = string { default = "" }
+        'Used 4' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 5' = string { default = "" }
+        'Used 5' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 6' = string { default = "" }
+        'Used 6' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 7' = string { default = "" }
+        'Used 7' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 8' = string { default = "" }
+        'Used 8' = bool { label = "Exhausted"  default = false  editable = live }
+        Left = integer { description = "Named quirks not yet exhausted. With none left, send the vehicle home or push it into dire actions."  value = bsQuirksLeft (bsNamed ('Quirk 1') + bsNamed ('Quirk 2') + bsNamed ('Quirk 3') + bsNamed ('Quirk 4') + bsNamed ('Quirk 5') + bsNamed ('Quirk 6') + bsNamed ('Quirk 7') + bsNamed ('Quirk 8'), bsCount ('Used 1') + bsCount ('Used 2') + bsCount ('Used 3') + bsCount ('Used 4') + bsCount ('Used 5') + bsCount ('Used 6') + bsCount ('Used 7') + bsCount ('Used 8'))  editable = none }
+        Out = string { value = bsQuirksOut (bsNamed ('Quirk 1') + bsNamed ('Quirk 2') + bsNamed ('Quirk 3') + bsNamed ('Quirk 4') + bsNamed ('Quirk 5') + bsNamed ('Quirk 6') + bsNamed ('Quirk 7') + bsNamed ('Quirk 8'), bsCount ('Used 1') + bsCount ('Used 2') + bsCount ('Used 3') + bsCount ('Used 4') + bsCount ('Used 5') + bsCount ('Used 6') + bsCount ('Used 7') + bsCount ('Used 8'))  visible = none  editable = none  indicator = "#e8913a" }
+        Upkeep = integer { description = "Downtime upkeep: roll a die per Materiel spent and refresh as many quirks as the highest die."  value = 0  valuedice = bsUpkeepAsk  editable = none }
+        'Refresh All' = button { description = "Clear every exhausted quirk, as when the vehicle is sent home or upkeep covers them all."  editable = live  onClick = bsRefreshQuirks }
+    }
+
+    Loadout = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Pilot Load' = string { description = "Light blends in, heavy looks like a soldier."  default = "Medium"  keys = ["Light", "Medium", "Heavy"]  editable = live }
+        'Pilot Max' = integer { value = bsLoadMax ('Pilot Load')  editable = none }
+        'Pilot Carried' = integer { description = "Load of the pilot gear on the sheet."  value = bsGearLoad (secondary.'Pilot Gear', "bsPilotGear.Stats.Load")  editable = none }
+        'Vehicle Load' = string { description = "Chosen at the first mission and only changed by a long-term project."  default = "Medium"  keys = ["Light", "Medium", "Heavy"] }
+        'Vehicle Max' = integer { value = bsLoadMax ('Vehicle Load')  editable = none }
+        'Vehicle Carried' = integer { description = "Load of the vehicle gear on the sheet, junk included."  value = bsGearLoad (secondary.'Vehicle Gear', "bsVehicleGear.Stats.Load")  editable = none }
+        Fortune = integer { description = "When chance decides, or for gathering information with no obstacle."  value = 0  valuedice = bsFortuneAsk  editable = none }
+        Downtime = integer { description = "Long-term project, recover or fix: 1 to 3 marks one segment, 4 or 5 two, 6 three, a critical five."  value = 0  valuedice = bsDowntimeAsk  editable = none }
+    }
+
+    Damage = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Level 3' = string { description = "Severe damage: the vehicle can't act unless a quirk is exhausted to push it."  default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Damage 3" }
+        Destroyed = bool { description = "Level 4: destroyed beyond repair; the pilot takes level 3 harm."  default = false  editable = live  indicator = "#555555"  indicatorLabel = "Vehicle destroyed" }
+        'Level 2 A' = string { description = "Moderate damage: -1d to vehicle actions, taken off by the sheet."  default = ""  editable = live  indicator = "#e8913a"  indicatorLabel = "Damage 2: -1d" }
+        'Level 2 B' = string { default = ""  editable = live }
+        'Level 1 A' = string { description = "Light damage: reduced effect for vehicle actions."  default = ""  editable = live  indicator = "#d4b106"  indicatorLabel = "Damage 1" }
+        'Level 1 B' = string { default = ""  editable = live }
+        'Mend Clock' = clock { description = "Filled by Fix in downtime. New damage clears it."  segments = 4  editable = live }
+        'Armor Used' = slots { description = "Vehicle armor spent this mission: one box per Armor gear carried."  number = 3  editable = live }
+        Breakdown = slots { description = "Permanent wear from sending the vehicle home; degrade the last quirk used. At 4 it is scrap."  number = 4  editable = live  allowedchange = increase }
+        Enhance = slots { description = "Upgrade track. Full: a dot in a vehicle action or a new quirk."  number = 6  editable = live  allowedchange = increaseAndClear }
+        Mended = button { description = "When the mend clock fills: every damage moves one level down and the clock clears."  editable = live  onClick = bsMendedOf (characterTable) }
+    }
+
+    Connections = list
+    {
+        description = "Squadmates, your rival and allies. Each connection clock holds a belief per tick; Cut Loose rolls its ticks to clear stress."
+        tableLayout = layout { size = wide }
+        singular = "Connection"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kind = string { default = "Squadmate"  keys = ["Squadmate", "Rival", "Ally"] }
+            Connection = clock { segments = 4  editable = live }
+            Beliefs = string { default = "" }
+            'Cut Loose' = integer { description = "Downtime with this person: roll a die per tick and clear that much stress."  value = 0  valuedice = bsCutLooseDice (max (0, Connection.realvalue))  editable = none }
+        }
+    }
+
+    'Pilot Gear' = list
+    {
+        source = secondary.'Pilot Gear'
+        singular = "Pilot gear"
+        editable = character
+    }
+
+    'Vehicle Gear' = list
+    {
+        source = secondary.'Vehicle Gear'
+        singular = "Vehicle gear"
+        editable = character
+    }
+
+    Clocks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Clock"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Size = integer { default = 4  minvalue = 1  maxvalue = 12 }
+            Progress = clock { segments = Size  editable = live }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+bsThreatDown (ticks, size) = if max (0, ticks) >= size then "Overcome" else ""
+
+bsThreatDamage (degree, outcome, level) = if degree < 1 then 0 else min (4, level + (if bsCrit (outcome) then 1 else 0))
+
+'A threat deals its harm level and one more on a critical' = test
+{
+    given = {}
+    holds = bsThreatDamage (2, "Hit", 2) == 2 and bsThreatDamage (3, "Critical hit", 3) == 4 and bsThreatDamage (0, "Miss", 3) == 0
+}
+
+'A threat is overcome when its clock fills' = test
+{
+    sheet = "creatures"
+    given = { Threat = { 'Clock Size' = 4  Challenge = { realvalue = 4 } } }
+    holds = bsThreat.Threat.Down == "Overcome" and bsThreatDown (3, 4) == ""
+}
+
+bsThreat = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat]
+        kind = Threat.Kind
+        automaticDamage = bsThreatDamage (degree, outcome, Threat.'Harm Level')
+        takeDamage = changes
+        {
+            (root.Threat.Challenge.realvalue) = min (Threat.'Clock Size', max (0, Threat.Challenge.realvalue) + amount)
+        }
+    }
+
+    Threat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Pilot"  keys = ["Pilot", "Vehicle", "Fireteam", "Specialist", "Squad", "Rival", "Hazard"] }
+        Faction = string { default = "" }
+        Tier = integer { description = "How powerful they are, 0 to 5. Above the squad's tier, the pilots have less effect."  default = 1  minvalue = 0  maxvalue = 5 }
+        Scale = string { description = "Size against the pilots: a person, a fireteam, a vehicle, a squad."  default = "" }
+        Quality = integer { description = "Dice for their fortune rolls and attacks, usually their tier."  default = 1  minvalue = 0  maxvalue = 6  valuedice = bsThreatDice (Quality)  action = ranged  range = 500 }
+        'Harm Level' = integer { description = "The level of harm or damage their attacks inflict: 1 controlled, 2 risky, 3 desperate, 4 when fitting."  default = 2  minvalue = 1  maxvalue = 4 }
+        'Clock Size' = integer { description = "Segments in their challenge clock: 4, 6 or 8. A rival has 8, plus 4 per extra pilot with that rivalry."  default = 6  minvalue = 1  maxvalue = 16 }
+        Challenge = clock { description = "Ticks from the pilots' actions. Full: the threat is beaten, driven off or talked down."  segments = 'Clock Size'  editable = live  indicator = "#d64545" }
+        'Rival Moves' = integer { description = "A rival can strike at any time this many times a mission: one per pilot on the mission."  default = 0  minvalue = 0  editable = live }
+        Harm = string { default = ""  editable = live  indicator = "#e8913a" }
+        Down = string { value = bsThreatDown (Challenge.realvalue, 'Clock Size')  visible = none  editable = none  indicator = "#555555" }
+        Notes = string { multiline = true }
+    }
+}
+
+bsMech = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/beamsaber/mech-entity.svg"
+        important = [Damage, Quirks]
+        automaticDamage = bsAttackTicks (degree, outcome, Mech.Effect)
+        takeDamage = bsDamage (bsMech, bsDamageLevel (bsMech, amount))
+    }
+
+    Mech = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Pilot = string { default = "" }
+        Model = string { default = "" }
+        Manufacturer = string { default = "" }
+        Frame = string { description = "Humanoid, conventional or unusual."  default = "Humanoid"  keys = ["Humanoid", "Conventional", "Unusual"] }
+        Load = string { description = "Light is fast and small, heavy slow and imposing."  default = "Medium"  keys = ["Light", "Medium", "Heavy"] }
+        'Max Load' = integer { value = bsLoadMax (Load)  editable = none }
+        Look = string { default = "" }
+        Faction = string { default = "" }
+        Position = selector
+        {
+            description = "How dangerous the action is: controlled, risky or desperate."
+            options = ["Controlled", "Risky", "Desperate"]
+            labels = ["Controlled", "Risky", "Desperate"]
+            colors = ["green", "white", "red"]
+            default = "Risky"
+            editable = live
+            save = nosave
+        }
+        Effect = selector
+        {
+            description = "How much the action achieves: 1, 2 or 3 ticks on a clock."
+            options = ["Limited", "Standard", "Great"]
+            labels = ["Limited", "Standard", "Great"]
+            colors = ["red", "white", "green"]
+            default = "Standard"
+            editable = live
+            save = nosave
+        }
+    }
+
+    Expertise = table
+    {
+        description = "The vehicle's physical might. Resists consequences from a machine damaged or strained."
+        tableLayout = layout { columns = 1 }
+        Rating = integer { description = "One per Expertise action with a dot."  value = dotted (Battle) + dotted (Destroy) + dotted (Maneuver)  editable = none }
+        'Resist Cost' = integer { description = "Quirks exhausted to resist with Expertise: 4 minus the rating, at least 1. No roll."  value = bsQuirkCost (Rating)  editable = none }
+        Battle = integer { description = "Attack at short range with the vehicle."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsMechDice (bsMech, Battle, "Expertise")  action = melee  reach = 15 }
+        Destroy = integer { description = "Raze structures with no subtlety at all."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsMechDice (bsMech, Destroy, "Expertise") }
+        Maneuver = integer { description = "Move the vehicle fast and precisely."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsMechDice (bsMech, Maneuver, "Expertise") }
+    }
+
+    Acuity = table
+    {
+        description = "The vehicle's senses and finesse. Resists consequences from a machine hacked or disoriented."
+        tableLayout = layout { columns = 1 }
+        Rating = integer { description = "One per Acuity action with a dot."  value = dotted (Bombard) + dotted (Manipulate) + dotted (Scan)  editable = none }
+        'Resist Cost' = integer { description = "Quirks exhausted to resist with Acuity: 4 minus the rating, at least 1. No roll."  value = bsQuirkCost (Rating)  editable = none }
+        Bombard = integer { description = "Blast targets with long range fire."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsMechDice (bsMech, Bombard, "Acuity")  action = ranged  range = 2000 }
+        Manipulate = integer { description = "Handle objects deftly with the vehicle."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsMechDice (bsMech, Manipulate, "Acuity") }
+        Scan = integer { description = "Read a situation quickly with the vehicle's sensors."  default = 0  minvalue = 0  maxvalue = 4  valuedice = bsMechDice (bsMech, Scan, "Acuity") }
+    }
+
+    Quirks = table
+    {
+        description = "Exhaust a quirk whose descriptors help for +1d, more effect or to act at level 3 damage, or several to resist."
+        tableLayout = layout { columns = 2 }
+        'Quirk 1' = string { default = "" }
+        'Used 1' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 2' = string { default = "" }
+        'Used 2' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 3' = string { default = "" }
+        'Used 3' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 4' = string { default = "" }
+        'Used 4' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 5' = string { default = "" }
+        'Used 5' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 6' = string { default = "" }
+        'Used 6' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 7' = string { default = "" }
+        'Used 7' = bool { label = "Exhausted"  default = false  editable = live }
+        'Quirk 8' = string { default = "" }
+        'Used 8' = bool { label = "Exhausted"  default = false  editable = live }
+        Left = integer { description = "Named quirks not yet exhausted."  value = bsQuirksLeft (bsNamed ('Quirk 1') + bsNamed ('Quirk 2') + bsNamed ('Quirk 3') + bsNamed ('Quirk 4') + bsNamed ('Quirk 5') + bsNamed ('Quirk 6') + bsNamed ('Quirk 7') + bsNamed ('Quirk 8'), bsCount ('Used 1') + bsCount ('Used 2') + bsCount ('Used 3') + bsCount ('Used 4') + bsCount ('Used 5') + bsCount ('Used 6') + bsCount ('Used 7') + bsCount ('Used 8'))  editable = none }
+        'Refresh All' = button { description = "Clear every exhausted quirk."  editable = live  onClick = bsRefreshQuirks }
+    }
+
+    Damage = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Level 3' = string { description = "Severe damage: the vehicle can't act unless a quirk is exhausted to push it."  default = ""  editable = live  indicator = "#d64545"  indicatorLabel = "Damage 3" }
+        Destroyed = bool { description = "Level 4: destroyed beyond repair."  default = false  editable = live  indicator = "#555555"  indicatorLabel = "Destroyed" }
+        'Level 2 A' = string { description = "Moderate damage: -1d to vehicle actions, taken off by the sheet."  default = ""  editable = live  indicator = "#e8913a"  indicatorLabel = "Damage 2: -1d" }
+        'Level 2 B' = string { default = ""  editable = live }
+        'Level 1 A' = string { description = "Light damage: reduced effect."  default = ""  editable = live  indicator = "#d4b106"  indicatorLabel = "Damage 1" }
+        'Level 1 B' = string { default = ""  editable = live }
+        'Mend Clock' = clock { description = "Filled by Fix in downtime. New damage clears it."  segments = 4  editable = live }
+        'Armor Used' = slots { description = "Vehicle armor spent this mission."  number = 3  editable = live }
+        Breakdown = slots { description = "Permanent wear. At 4 the vehicle is scrap."  number = 4  editable = live  allowedchange = increase }
+        Mended = button { description = "When the mend clock fills: every damage moves one level down and the clock clears."  editable = live  onClick = bsMendedOf (bsMech) }
+    }
+
+    'Vehicle Gear' = list
+    {
+        source = secondary.'Vehicle Gear'
+        singular = "Vehicle gear"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+'A mech takes damage on its own track' = test
+{
+    sheet = "Mechs"
+    given = { Damage = { 'Level 1 A' = "Dented"  'Mend Clock' = { realvalue = 2 } } }
+    holds = (after (bsDamage (bsMech, bsDamageLevel (bsMech, 1)))).Damage.'Level 1 B' == "Dented" and (after (bsDamage (bsMech, bsDamageLevel (bsMech, 1)))).Damage.'Mend Clock'.realvalue == 0
+}
+
+'A mech counts its dots per attribute' = test
+{
+    sheet = "Mechs"
+    given = { Acuity = { Bombard = 3  Scan = 1 }  Mech = { Load = "Heavy" } }
+    holds = bsMech.Acuity.Rating == 2 and bsMech.Acuity.'Resist Cost' == 2 and bsMech.Mech.'Max Load' == 6
+}
+
+bsSquad = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/beamsaber/squad-entity.svg"
+        important = [Squad, Supply]
+    }
+
+    Squad = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Playbook = string { description = "What the squad does best; it gives the squad's abilities, upgrades and XP trigger."  default = "Frontlines"  keys = ["Consulate", "Frontlines", "Logistics", "Mechanized Cavalry", "Profiteers", "Recon", "R&D", "Spec Ops"] }
+        'Patron Faction' = string { description = "Who the squad answers to; it sets the bonus at each mission reward."  default = "Independent"  keys = ["Autocracy", "Corporatocracy", "Democracy", "Independent", "Oligarchy", "Theocracy"] }
+        'Faction Goal' = string { default = ""  keys = ["", "Assault the Foe", "Divided They Fall", "Golden Streets", "Hearts and Minds", "Hostile Takeover", "Intelligence Coup", "Manufacture Heroes", "Secure the Borders"] }
+        Reputation = string { description = "What employers think of first: daring, menacing, subtle."  default = "" }
+        'Direct Superior' = string { description = "The officer, fixer or official who hands the squad its missions."  default = "" }
+        FOB = string { label = "Forward Operating Base"  default = "" }
+        Tier = integer { description = "The squad's standing, 0 to 5: rolled for supply, assets and fortune."  default = 0  minvalue = 0  maxvalue = 5 }
+        Hold = string { default = "Weak"  keys = ["Weak", "Strong"] }
+        Rep = slots { description = "Reputation from missions. Full: the squad can rise a tier."  number = 12  editable = live  allowedchange = increaseAndClear }
+        'Squad XP' = slots { description = "Marked at the end of each session. Full: two upgrades or a squad ability."  number = 8  editable = live  allowedchange = increaseAndClear }
+        Vendetta = bool { description = "At war with another squad: more trust lost, a hold lost, one downtime activity each."  default = false  editable = live  indicator = "#d64545" }
+    }
+
+    Supply = table
+    {
+        tableLayout = layout { columns = 3 }
+        Materiel = integer { description = "Equipment and resources: change load, fix, upkeep and acquire assets."  default = 0  minvalue = 0  editable = live }
+        Personnel = integer { description = "People and favours: recover, cut loose, projects and flashbacks."  default = 0  minvalue = 0  editable = live }
+        Storage = integer { description = "How much supply the squad can hold; more must be used by the next downtime or it is wasted."  default = 4  minvalue = 0 }
+        Engagement = integer { description = "Starts with 1d for luck, plus a die per advantage, minus one per disadvantage."  value = 0  valuedice = bsEngagementAsk  editable = none }
+        'Supply Roll' = integer { description = "Mission reward: the target's tier plus the employer's status in dice; a critical gives 9."  value = 0  valuedice = bsSupplyAsk  editable = none }
+        'Acquire Asset' = integer { description = "Roll the tier for an asset's quality: tier-1, tier, tier+1, or tier+2 on a critical."  value = Squad.Tier  valuedice = bsAssetAsk (Squad.Tier)  editable = none }
+    }
+
+    Factions = keyvalues
+    {
+        description = "Relationship (-3 to +3) and Trust with each faction."
+        tableLayout = layout { columns = 2 }
+        keys = ["Autocracy", "Corporatocracy", "Democracy", "Independent", "Oligarchy", "Theocracy"]
+        valueType = custom
+        {
+            Relationship = integer { default = 0  minvalue = -3  maxvalue = 3  editable = live }
+            Trust = integer { default = 0  editable = live }
+        }
+    }
+
+    'Squad Status' = list
+    {
+        description = "Status with other squads, -3 to +3. At -3 there is a vendetta."
+        tableLayout = layout { size = wide }
+        singular = "Squad"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Faction = string { default = "" }
+            Tier = integer { default = 1  minvalue = 0  maxvalue = 5 }
+            Status = integer { default = 0  minvalue = -3  maxvalue = 3  editable = live }
+        }
+    }
+
+    'Squad Abilities' = list
+    {
+        source = secondary.'Squad Abilities'
+        singular = "Squad ability"
+        editable = character
+    }
+
+    Upgrades = list
+    {
+        source = secondary.'Squad Upgrades'
+        singular = "Upgrade"
+        editable = character
+    }
+
+    Cohorts = list
+    {
+        description = "Fireteams and specialists. Quality is their dice."
+        tableLayout = layout { size = wide }
+        singular = "Cohort"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kind = string { default = "Fireteam"  keys = ["Fireteam", "Specialist"] }
+            Type = string { default = "" }
+            Quality = integer { default = 1  minvalue = 0  maxvalue = 6  valuedice = fortuneRoll (Quality) }
+            Harm = string { default = ""  keys = ["", "Weakened", "Impaired", "Broken", "Dead"]  editable = live }
+        }
+    }
+
+    Clocks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Clock"
+        editable = live
+        valueType = custom
+        {
+            Name = string {}
+            Size = integer { default = 8  minvalue = 1  maxvalue = 12 }
+            Progress = clock { segments = Size  editable = live }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+'A squad starts with weak hold and four storage' = test
+{
+    sheet = "Squads"
+    given = { Squad = { Tier = 2 } }
+    holds = bsSquad.Squad.Hold == "Weak" and bsSquad.Supply.Storage == 4 and bsSquad.Supply.'Acquire Asset' == 2 and bsSquad.Factions.Democracy.Relationship == 0
+}
+
+bsAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Playbook }
+        filters = [filter { name = "Playbook" prefix = "" filter = Stats.Playbook }]
+    }
+    Stats = table
+    {
+        Playbook = string { default = "Any"  keys = ["Any", "Ace", "Bureaucrat", "Empath", "Envoy", "Hacker", "Infiltrator", "Officer", "Scout", "Soldier", "Technician"] }
+        Spark = bool { description = "Powered by the pilot's spark, once a mission."  default = false }
+    }
+}
+
+bsPilotGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "Load" sort = Stats.Load }
+        filters = [filter { name = "Load" prefix = "Load" filter = Stats.Load }, filter { name = "Playbook" prefix = "" filter = Stats.Playbook }]
+    }
+    Stats = table
+    {
+        Load = integer { default = 1  minvalue = 0  maxvalue = 3 }
+        Playbook = string { description = "Any for standard gear, or the playbook whose special gear it is."  default = "Any"  keys = ["Any", "Ace", "Bureaucrat", "Empath", "Envoy", "Hacker", "Infiltrator", "Officer", "Scout", "Soldier", "Technician"] }
+        Fine = bool { description = "Fine gear gives improved effect."  default = false }
+    }
+}
+
+bsVehicleGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/chip.svg"
+        sortedBy = sort { prefix = "Load" sort = Stats.Load }
+        filters = [filter { name = "Load" prefix = "Load" filter = Stats.Load }, filter { name = "Source" prefix = "" filter = Stats.Source }]
+    }
+    Stats = table
+    {
+        Load = integer { default = 1  minvalue = 0  maxvalue = 4 }
+        Source = string { description = "General gear, or the playbook or squad whose special gear it is."  default = "General" }
+        Junk = bool { description = "Destroyed or sacrificed: it still fills its load until Materiel is spent to clear it."  default = false }
+    }
+}
+
+bsSquadAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/role.svg"
+        filters = [filter { name = "Squad" prefix = "" filter = Stats.Squad }]
+    }
+    Stats = table
+    {
+        Squad = string { default = "Any"  keys = ["Any", "Consulate", "Frontlines", "Logistics", "Mechanized Cavalry", "Profiteers", "Recon", "R&D", "Spec Ops"] }
+    }
+}
+
+bsSquadUpgrade = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/house.svg"
+        filters = [filter { name = "Squad" prefix = "" filter = Stats.Squad }]
+    }
+    Stats = table
+    {
+        Squad = string { default = "General"  keys = ["General", "Consulate", "Frontlines", "Logistics", "Mechanized Cavalry", "Profiteers", "Recon", "R&D", "Spec Ops"] }
+        Boxes = integer { description = "Upgrades it costs."  default = 1  minvalue = 1  maxvalue = 4 }
+    }
+}
+
+bsNames = nameSetting
+{
+    name = "The War"
+    characters = [generator { library = "War pilots"  variant = "Pilot" }, generator { library = "War pilots"  variant = "Callsign" }]
+    creatures = [generator { library = "War pilots"  variant = "Pilot" }, generator { library = "War pilots"  variant = "Officer" }]
+    Location = [generator { library = "Galaxy places"  variant = "Planet" }, generator { library = "Galaxy places"  variant = "Station" }, generator { library = "Galaxy places"  variant = "City" }]
+    Mechs = generator { library = "War machines"  variant = "Model" }
+    Squads = generator { library = "War squads"  variant = "Squad" }
+    'Vehicle Gear' = generator { library = "War machines"  variant = "Gear" }
+}
+
+BeamSaber = system
+{
+    hints = [
+        hint
+        {
+            title = "Squad first"
+            topic = "Getting started"
+            text = ["Make the squad together under Squads: patron faction, direct superior, faction goal, squad playbook, reputation, base, an ability and upgrades. Then each player makes a pilot with a vehicle on the same sheet: playbook, history, tragedy, opening, drive, ten action dots (no more than 2 in one action), four quirks and an ability."]
+        },
+        hint
+        {
+            title = "Action rolls"
+            topic = "Play"
+            text = ["Set position and effect on the pilot sheet, then roll the action. The roll asks for bonus dice: pushing yourself (2 stress) or a quirk (+1d), a collateral die, an assist. Level 2 harm takes a die off pilot actions and level 2 damage off vehicle actions on its own.", "Read the highest die: 6 you do it, 4-5 with a consequence, 1-3 a consequence and no success; two 6s are a critical. With no dots, roll 2 and keep the lowest. A full Drive clock can turn a roll into a 6."]
+        },
+        hint
+        {
+            title = "Resisting"
+            topic = "Play"
+            text = ["Pilots roll Insight, Prowess or Resolve and take 6 minus the highest die in stress. Vehicles exhaust 4 minus the Expertise or Acuity rating in quirks, at least one, with no roll."]
+        },
+        hint
+        {
+            title = "Missions and downtime"
+            topic = "Play"
+            text = ["The squad sheet rolls the engagement roll, the supply roll and acquire asset. Pilots roll fortune and downtime projects on their own sheet, and cut loose from a connection row.", "Next Mission readies armor and spark; Healed and Mended move harm and damage down a level when their clocks fill."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative order: the spotlight moves with the fiction, and flashbacks stand in for planning."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = bsThreat
+    entityTypeNames = [entityTypeName ("Character", "Pilot", "Pilots"), entityTypeName ("Creature", "Threat", "Threats")]
+    Mechs = bsMech
+    Squads = bsSquad
+    Abilities = bsAbility
+    'Pilot Gear' = bsPilotGear
+    'Vehicle Gear' = bsVehicleGear
+    'Squad Abilities' = bsSquadAbility
+    'Squad Upgrades' = bsSquadUpgrade
+    secondaryTypes = ["Abilities", "Pilot Gear", "Vehicle Gear", "Squad Abilities", "Squad Upgrades"]
+    itemTypes = ["Pilot Gear", "Vehicle Gear"]
+    extraEntityTypes = [entityTypeDescription ("Mechs", "mech", true, "/systems/beamsaber/mech-entity.svg", ["Vehicle Gear"]), entityTypeDescription ("Squads", "squad", false, "/systems/beamsaber/squad-entity.svg", ["Squad Abilities", "Squad Upgrades"])]
+    description = "Beam Saber: Forged in the Dark mecha; pilots and their war machines try to survive The War"
+    quickdice = [1d6, 2d6, 3d6, 4d6]
+    cssFiles = ["/systems/beamsaber/beamsaber.css"]
+    libraries = ["/systems/names/beamsaber.json", "/systems/names/scifi.json"]
+    nameSettings = [bsNames]
+}
