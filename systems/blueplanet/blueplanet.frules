@@ -1,0 +1,986 @@
+#include "/systems/common.frules"
+
+bpDifficulties = [5, 3, 1, 0, -1, -3, -5]
+
+bpAttributeNames = ["Build", "Fitness", "Agility", "Dexterity", "Awareness", "Intellect", "Presence", "Will", "Endurance", "Reflexes", "Strength", "Toughness"]
+
+bpSorted (rolls) = sortBy ((r)->r, rolls)
+
+bpDiceText (rolls) =
+    if count (rolls) == 0 then "no dice"
+    else if count (rolls) == 1 then "{item (0, rolls)}"
+    else if count (rolls) == 2 then "{item (0, bpSorted (rolls))}, {item (1, bpSorted (rolls))}"
+    else "{item (0, bpSorted (rolls))}, {item (1, bpSorted (rolls))}, {item (2, bpSorted (rolls))}"
+
+bpBest (rolls) = if count (rolls) == 0 then 10 else min (rolls)
+
+bpSucceeds (tn, rolls) = count (rolls) > 0 and bpBest (rolls) <= tn
+
+bpActionValue (tn, rolls) = tn - bpBest (rolls)
+
+bpOutcome (tn, rolls) = if bpSucceeds (tn, rolls) then "Success" else "Failure"
+
+bpResult (label, tn, rolls) =
+{
+    Text = label + bpDiceText (rolls) + " vs TN {tn}: " + bpOutcome (tn, rolls) + ", AV {withSign (bpActionValue (tn, rolls))}"
+    Value = bpActionValue (tn, rolls)
+    Outcome = bpOutcome (tn, rolls)
+}
+
+'The lowest die is read against the target number and the action value is the margin' = test
+{
+    holds = (bpResult ("", 6, [8, 3, 9])).Text == "3, 8, 9 vs TN 6: Success, AV +3" and (bpResult ("", 6, [6])).Outcome == "Success" and (bpResult ("", 6, [7, 9])).Text == "7, 9 vs TN 6: Failure, AV -1" and (bpResult ("", 0, [1])).Outcome == "Failure"
+}
+
+bpWoundPenalty (char) = char.Wounds.Minor + 2 * char.Wounds.Serious + 3 * char.Wounds.Critical
+
+bpImpairment (char) = 0 - bpWoundPenalty (char)
+
+'Wounds impair every roll and add up' = test
+{
+    given = { Wounds = { Minor = 2  Serious = 1  Critical = 1 } }
+    holds = bpImpairment (characterTable) == -7 and characterTable.Wounds.Impairment == -7
+}
+
+bpDice (n) = [dice { number = max (1, min (3, n))  sides = 10 }]
+
+bpRollAt (char, n, offset, label) = (bpDice (n),
+    ((baseline, throws)->bpResult (label, offset + baseline + asked + bpImpairment (char), first (throws).rolls)))
+
+bpCheck (char, n) = ask ("Difficulty and modifiers", bpDifficulties, 0, bpRollAt (char, n, 0, ""))
+
+bpAttributeCheck (char) = ask ("Difficulty and modifiers", bpDifficulties, 0, bpRollAt (char, 2, 5, ""))
+
+bpSenseCheck (char) = ask ("Difficulty and modifiers", bpDifficulties, 0, bpRollAt (char, 2, 5 + char.Attributes.Awareness, ""))
+
+bpPlainRoll (n, offset, label) = (bpDice (n),
+    ((baseline, throws)->bpResult (label, offset + baseline + asked, first (throws).rolls)))
+
+bpNpcCheck (n) = ask ("Difficulty and modifiers", bpDifficulties, 0, bpPlainRoll (n, 0, ""))
+
+bpTargetRoll (n) = (bpDice (n),
+    ((baseline, throws)->bpResult ("", asked, first (throws).rolls)))
+
+bpOperatorCheck (who, startTN) = ask ("Dice from the Aptitude", 1, (n)->ask (who, startTN, bpTargetRoll (n)))
+
+bpAptitude = string { description = "Average rolls 1 die, Strong 2 and Superior 3; the lowest counts."  keys = ["Average", "Strong", "Superior"]  default = "Average" }
+
+bpAptitudeDice (rating) = switch rating case "Superior" then 3 case "Strong" then 2 else 1
+
+bpAttributeValue (char, name) = switch name
+    case "Build" then char.Attributes.Build
+    case "Fitness" then char.Attributes.Fitness
+    case "Agility" then char.Attributes.Agility
+    case "Dexterity" then char.Attributes.Dexterity
+    case "Awareness" then char.Attributes.Awareness
+    case "Intellect" then char.Attributes.Intellect
+    case "Presence" then char.Attributes.Presence
+    case "Will" then char.Attributes.Will
+    case "Endurance" then char.Derived.Endurance.Total
+    case "Reflexes" then char.Derived.Reflexes.Total
+    case "Strength" then char.Derived.Strength.Total
+    case "Toughness" then char.Derived.Toughness.Total
+    else 0
+
+bpSkill (attribute) = custom
+{
+    Level = integer { description = "Skill level, 0 for untrained."  default = 0  minvalue = 0  maxvalue = 15 }
+    Attribute = string { description = "The governing attribute. The GM may pick another for the task at hand."  keys = bpAttributeNames  default = attribute }
+    Target = integer { description = "Target number: level plus attribute. The roll adds the task difficulty and the wound impairment."  value = Level + bpAttributeValue (characterTable, Attribute)  valuedice = bpCheck (characterTable, bpAptitudeDice (Aptitude))  editable = none }
+}
+
+'A skill target is its level plus the governing attribute and its Aptitude sets the dice' = test
+{
+    given = { Firearms = { Aptitude = "Strong"  Handguns = { Level = 4 } }  Attributes = { Dexterity = 2 } }
+    holds = characterTable.Firearms.Handguns.Target == 6 and bpAptitudeDice (characterTable.Firearms.Aptitude) == 2 and characterTable.Survival.Tracking.Target == 0
+}
+
+'An untrained skill rolls the bare attribute' = test
+{
+    given = { Attributes = { Intellect = -1 }  Tech = { Computers = { Attribute = "Will" } }  Derived = { Toughness = { Mod = 1 } } }
+    holds = characterTable.Tech.Mechanics.Target == -1 and characterTable.Tech.Computers.Target == 0 and bpAttributeValue (characterTable, "Toughness") == 1
+}
+
+bpDerived (base, what) = custom
+{
+    Base = modifier { description = what  value = base  editable = none }
+    Mod = modifier { description = "Biomods, species and other changes."  default = 0  minvalue = -5  maxvalue = 5 }
+    Total = modifier { value = Base + Mod  valuedice = bpAttributeCheck (characterTable)  editable = none }
+}
+
+'Derived attributes average two primaries' = test
+{
+    given = { Attributes = { Build = 1  Fitness = 3  Agility = 2  Awareness = 2  Will = 1 }  Derived = { Reflexes = { Mod = 1 } } }
+    holds = characterTable.Derived.Strength.Total == 2 and characterTable.Derived.Reflexes.Total == 3 and characterTable.Derived.Endurance.Total == 2 and characterTable.Derived.Toughness.Total == 1
+}
+
+bpInitiativeCount (tn, rolls) = if bpSucceeds (tn, rolls) then bpActionValue (tn, rolls) else 0
+
+bpActsAt (n) =
+    if n >= 6 then "{n}, {n - 3} and {n - 6}"
+    else if n >= 3 then "{n} and {n - 3}"
+    else "{n}"
+
+bpInitiativeResult (tn, rolls) =
+{
+    Text = "{bpInitiativeCount (tn, rolls)}: acts at " + bpActsAt (bpInitiativeCount (tn, rolls)) + " (" + (bpResult ("", tn, rolls)).Text + ")"
+    Value = bpInitiativeCount (tn, rolls)
+}
+
+bpInitiative (char) = ([dice { number = 2  sides = 10 }],
+    ((baseline, throws)->bpInitiativeResult (5 + baseline + bpImpairment (char), first (throws).rolls)))
+
+bpNpcInitiative (pain) = ([dice { number = 2  sides = 10 }],
+    ((baseline, throws)->bpInitiativeResult (5 + baseline - pain, first (throws).rolls)))
+
+'Each 3 points of initiative action value give another action' = test
+{
+    holds = bpActsAt (7) == "7, 4 and 1" and bpActsAt (4) == "4 and 1" and bpActsAt (2) == "2" and bpInitiativeCount (5, [9, 9]) == 0 and bpInitiativeCount (7, [2, 8]) == 5
+}
+
+bpDamageResult (dr, rolls) =
+{
+    Text = "Damage dice {item (0, bpSorted (rolls))} {item (1, bpSorted (rolls))} {item (2, bpSorted (rolls))} vs DR {dr}: {count (filter ((d)->d <= dr, rolls))} wound levels before Toughness and armor"
+    Value = count (filter ((d)->d <= dr, rolls))
+}
+
+bpDamage (dr) = ([dice { number = 3  sides = 10  label = "Damage" }],
+    ((baseline, throws)->bpDamageResult (dr, first (throws).rolls)))
+
+bpDamageParts (text) = split (" ", text)
+
+bpDamageDice (text) = map ((i)->numberIn (item (i, bpDamageParts (text))), [2, 3, 4])
+
+bpDamageRating (text) = numberIn (item (7, bpDamageParts (text)))
+
+bpWoundLevels (text, amount, soak) =
+    if contains (text, "vs DR") then min (amount, count (filter ((d)->d <= bpDamageRating (text) - soak, bpDamageDice (text))))
+    else amount
+
+'Toughness and armor lower the damage rating before the dice are counted' = test
+{
+    holds = (bpDamageResult (8, [9, 2, 6])).Text == "Damage dice 2 6 9 vs DR 8: 2 wound levels before Toughness and armor" and bpWoundLevels ("Damage dice 2 6 9 vs DR 8: 2 wound levels before Toughness and armor", 2, 3) == 1 and bpWoundLevels ("Damage dice 2 6 9 vs DR 8: 2 wound levels before Toughness and armor", 2, 0) == 2 and bpWoundLevels ("Damage dice 2 6 9 vs DR 8: 2 wound levels before Toughness and armor", 1, 0) == 1 and bpWoundLevels ("", 3, 5) == 3 and bpWoundLevels ("Damage dice 2 6 9 vs DR 10: 3 wound levels before Toughness and armor", 3, 0) == 3
+}
+
+bpWoundName (levels) = if levels >= 3 then "Critical" else if levels == 2 then "Serious" else "Minor"
+
+bpTakeWound (char, levels) =
+    if char.Conditions.Dead then refused ("Already dead")
+    else if levels <= 0 then refused ("Toughness and armor stop it: no wound")
+    else if levels >= 3 then changes { (root.Wounds.Critical) = char.Wounds.Critical + 1 }
+    else if levels == 2 then changes { (root.Wounds.Serious) = char.Wounds.Serious + 1 }
+    else changes { (root.Wounds.Minor) = char.Wounds.Minor + 1 }
+
+bpCharacterSoak (char) = char.Derived.Toughness.Total + char.Combat.'Armor rating'
+
+'A hit adds one wound of the severity the dice give' = test
+{
+    given = { Derived = { Toughness = { Mod = 1 } } }
+    holds = (after (bpTakeWound (characterTable, bpWoundLevels ("Damage dice 2 6 9 vs DR 8: 2 wound levels before Toughness and armor", 2, bpCharacterSoak (characterTable))))).Wounds.Serious == 1 and (after (bpTakeWound (characterTable, 3))).Wounds.Critical == 1 and (after (bpTakeWound (characterTable, 1))).Wounds.Minor == 1 and (after (bpTakeWound (characterTable, 1))).Wounds.Serious == 0
+}
+
+bpDaysOfRest (char) =
+    if char.Wounds.Minor == 0 and not (char.Conditions.Stunned) then changes {}
+    else changes
+    {
+        (root.Wounds.Minor) = 0
+        (root.Conditions.Stunned) = false
+    }
+
+bpWeeksOfCare (char) =
+    if char.Wounds.Serious == 0 then changes {}
+    else changes
+    {
+        (root.Wounds.Minor) = char.Wounds.Minor + char.Wounds.Serious
+        (root.Wounds.Serious) = 0
+        (root.Conditions.Bleeding) = false
+    }
+
+bpMonthsOfCare (char) =
+    if char.Wounds.Critical == 0 then changes {}
+    else changes
+    {
+        (root.Wounds.Serious) = char.Wounds.Serious + char.Wounds.Critical
+        (root.Wounds.Critical) = 0
+        (root.Conditions.Dying) = false
+    }
+
+'Rest heals minor wounds and care brings worse wounds down a step' = test
+{
+    given = { Wounds = { Minor = 2  Serious = 1  Critical = 1 }  Conditions = { Stunned = true  Dying = true } }
+    holds = (after (bpDaysOfRest (characterTable))).Wounds.Minor == 0 and not ((after (bpDaysOfRest (characterTable))).Conditions.Stunned) and (after (bpWeeksOfCare (characterTable))).Wounds.Minor == 3 and (after (bpWeeksOfCare (characterTable))).Wounds.Serious == 0 and (after (bpMonthsOfCare (characterTable))).Wounds.Serious == 2 and not ((after (bpMonthsOfCare (characterTable))).Conditions.Dying)
+}
+
+'Rest with nothing to heal changes nothing' = test
+{
+    holds = count (bpDaysOfRest (characterTable)) == 0 and count (bpWeeksOfCare (characterTable)) == 0 and count (bpMonthsOfCare (characterTable)) == 0
+}
+
+bpCombatSkillTarget (char, skillName) = switch skillName
+    case "Handguns" then char.Firearms.Handguns.Target
+    case "Longarms" then char.Firearms.Longarms.Target
+    case "Armed Combat" then char.'Close Combat'.'Armed Combat'.Target
+    case "Unarmed Combat" then char.'Close Combat'.'Unarmed Combat'.Target
+    case "Heavy Weapons" then char.'Military Weapons'.'Heavy Weapons'.Target
+    case "Gunnery" then char.'Military Weapons'.Gunnery.Target
+    case "Archery" then char.Athletics.Archery.Target
+    case "Throwing" then char.Athletics.Throwing.Target
+    else 0
+
+bpCombatSkillDice (char, skillName) = switch skillName
+    case "Handguns", "Longarms" then bpAptitudeDice (char.Firearms.Aptitude)
+    case "Armed Combat", "Unarmed Combat" then bpAptitudeDice (char.'Close Combat'.Aptitude)
+    case "Heavy Weapons", "Gunnery" then bpAptitudeDice (char.'Military Weapons'.Aptitude)
+    case "Archery", "Throwing" then bpAptitudeDice (char.Athletics.Aptitude)
+    else 1
+
+bpWeaponSkills = ["Handguns", "Longarms", "Armed Combat", "Unarmed Combat", "Heavy Weapons", "Gunnery", "Archery", "Throwing"]
+
+bpIsMelee (skillName) = skillName == "Armed Combat" or skillName == "Unarmed Combat"
+
+bpKind (skillName) = if bpIsMelee (skillName) then "melee" else "ranged"
+
+bpRange (skillName, longRange) = if bpIsMelee (skillName) then 0 else if longRange > 0 then longRange else 10000
+
+bpAttackCheck (char, n) = ask ("Range, cover and other modifiers", bpDifficulties, 0, bpRollAt (char, n, 0, ""))
+
+bpAttackRow (name, skillName, target, nDice, dr, longRange, rof) = custom
+{
+    Name = name
+    Skill = string { value = skillName }
+    Attack = integer { value = target  valuedice = bpAttackCheck (characterTable, nDice)  action = bpKind (skillName)  reach = 2  range = bpRange (skillName, longRange)  render = "TN {target}, {nDice}d10" }
+    Damage = integer { value = dr  valuedice = bpDamage (dr)  render = "DR {dr}" }
+    RoF = string { value = rof }
+}
+
+bpWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "bpWeaponStats.Stats." + field, fallback)
+
+bpWeaponDR (char, weapon) =
+    if bpIsMelee (bpWeaponStat (weapon, "Skill", "Handguns")) then bpWeaponStat (weapon, "DR", 4) + char.Derived.Strength.Total
+    else bpWeaponStat (weapon, "DR", 4)
+
+bpWeaponAttack (char, weapon) = bpAttackRow (weapon.Name, bpWeaponStat (weapon, "Skill", "Handguns"), bpCombatSkillTarget (char, bpWeaponStat (weapon, "Skill", "Handguns")), bpCombatSkillDice (char, bpWeaponStat (weapon, "Skill", "Handguns")), bpWeaponDR (char, weapon), bpWeaponStat (weapon, "Long", 0), bpWeaponStat (weapon, "RoF", ""))
+
+bpUnarmed (char) = bpAttackRow ("Unarmed", "Unarmed Combat", char.'Close Combat'.'Unarmed Combat'.Target, bpAptitudeDice (char.'Close Combat'.Aptitude), max (1, 2 + char.Derived.Strength.Total), 0, "")
+
+'A weapon with nothing stored uses the field defaults' = test
+{
+    holds = bpWeaponStat ({ Name = "Pistol"  data = { Unset = 0 } }, "DR", 4) == 4 and bpWeaponStat ({ Name = "Pistol"  data = { bpWeaponStats = { Stats = { Unset = 0 } } } }, "Skill", "Handguns") == "Handguns" and bpWeaponDR (characterTable, { Name = "Knife"  data = { bpWeaponStats = { Stats = { Skill = "Armed Combat"  DR = 3 } } } }) == 3
+}
+
+'Unarmed attacks roll Unarmed Combat with a damage rating from Strength' = test
+{
+    given = { Attributes = { Build = 2  Fitness = 2  Agility = 1 }  'Close Combat' = { 'Unarmed Combat' = { Level = 3 } } }
+    holds = (first (characterTable.Attacks)).Attack == 4 and (first (characterTable.Attacks)).Damage == 4 and bpRange ("Longarms", 0) == 10000 and bpRange ("Handguns", 150) == 150 and bpKind ("Armed Combat") == "melee"
+}
+
+bpArmorOf (char) = max (map ((a)->valueAt (a.data, "bpArmorStats.Stats.Rating", 2), char.'Armor worn'))
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Wounds, Conditions, Combat, Attacks]
+        kind = Profile.Species
+        movement = Movement.Scramble
+        dash = Movement.Sprint
+        takeDamage = bpTakeWound (characterTable, bpWoundLevels (damage, amount, bpCharacterSoak (characterTable)))
+    }
+
+    Profile = table
+    {
+        description = "Who the character is: species, training packages and the profile of goal, motivation and attitude."
+        tableLayout = layout { columns = 4  size = wide }
+        Species = string { description = "Pure-strain human, modified human (modi), genetic redesign (genie), dolphin or orca."  keys = ["Human", "Modi", "Genie", "Dolphin", "Orca"]  default = "Human" }
+        'Power level' = string { description = "Everyday, exceptional or elite: how many training packages, biomods and points the character starts with."  keys = ["Everyday", "Exceptional", "Elite"]  default = "Exceptional" }
+        Origin = string { description = "Origin training package: where the character grew up."  default = "" }
+        Background = string { description = "Background training packages: how the character lived before the job."  default = "" }
+        Profession = string { description = "Professional training packages, novice, specialist or expert."  default = "" }
+        Role = string { description = "The character's job on Poseidon, such as Bush Pilot or GEO Marshal."  default = "" }
+        Goal = string { description = "What the character wants most."  keys = ["", "Accomplishment", "Altruism", "Contentment", "Enlightenment", "Fame", "Freedom", "Immortality", "Justice", "Love", "Oblivion", "Power", "Revenge", "Revolution", "Survival", "Wealth"]  default = "" }
+        Motivation = string { description = "Why the character goes after the goal."  keys = ["", "Adventure", "Compassion", "Curiosity", "Discontent", "Duty", "Faith", "Fear", "Guilt", "Hatred", "Honor", "Loyalty", "Obsession", "Pride", "Professionalism", "Social"]  default = "" }
+        Attitude = string { description = "How the character meets the world."  keys = ["", "Arrogant", "Brooding", "Confident", "Cooperative", "Depressed", "Disciplined", "Energetic", "Holistic", "Humble", "Introspective", "Manic", "Optimistic", "Paranoid", "Pessimistic", "Rebellious"]  default = "" }
+        Age = integer { default = 30  minvalue = 0 }
+        Gender = string { default = "" }
+        Special = string { description = "Anything that marks the character out: scars, tattoos, a cetacean's markings."  default = "" }
+    }
+
+    Attributes = table
+    {
+        description = "Primary attributes, 0 for an average adult human, from -3 to +3 before biomods. An attribute roll is 2 dice against 5 plus the attribute."
+        tableLayout = layout { columns = 2 }
+        Build = modifier { description = "Size and mass of the body."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Fitness = modifier { description = "Physical conditioning, stamina and health."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Agility = modifier { description = "Balance, speed and grace of the whole body."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Dexterity = modifier { description = "Hand-eye coordination and fine motor control."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Awareness = modifier { description = "Alertness and how well the senses are used."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Intellect = modifier { description = "Reasoning, memory and learning."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Presence = modifier { description = "Force of personality and how others react to you."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+        Will = modifier { description = "Determination, courage and self-control."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpAttributeCheck (characterTable) }
+    }
+
+    Derived = table
+    {
+        description = "Derived attributes, worked out from the primaries and changed by biomods and species."
+        Endurance = bpDerived ((Attributes.Fitness + Attributes.Will) / 2, "Average of Fitness and Will: resisting fatigue, stun and pain.")
+        Reflexes = bpDerived ((Attributes.Agility + Attributes.Awareness) / 2, "Average of Agility and Awareness: reaction speed and initiative.")
+        Strength = bpDerived ((Attributes.Build + Attributes.Fitness) / 2, "Average of Build and Fitness: lifting, carrying and close combat damage.")
+        Toughness = bpDerived ((Attributes.Build + Attributes.Will) / 2, "Average of Build and Will: taken off the damage rating of every hit.")
+    }
+
+    Senses = table
+    {
+        description = "Sense modifiers. A sense roll is 2 dice against 5 plus Awareness plus the sense."
+        tableLayout = layout { columns = 1 }
+        Chemical = modifier { description = "Smell and taste."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpSenseCheck (characterTable) }
+        Hearing = modifier { default = 0  minvalue = -5  maxvalue = 5  valuedice = bpSenseCheck (characterTable) }
+        Intuition = modifier { description = "Gut feeling about people and danger."  default = 0  minvalue = -5  maxvalue = 5  valuedice = bpSenseCheck (characterTable) }
+        Touch = modifier { default = 0  minvalue = -5  maxvalue = 5  valuedice = bpSenseCheck (characterTable) }
+        Vision = modifier { default = 0  minvalue = -5  maxvalue = 5  valuedice = bpSenseCheck (characterTable) }
+    }
+
+    Movement = table
+    {
+        description = "Metres per action. Cetaceans swim far faster than they move on land."
+        tableLayout = layout { columns = 5  size = wide }
+        Crawl = integer { default = 1  minvalue = 0  render = "{Crawl} m" }
+        Scramble = integer { default = 3  minvalue = 0  render = "{Scramble} m" }
+        Sprint = integer { default = 6  minvalue = 0  render = "{Sprint} m" }
+        Swimming = integer { default = 1  minvalue = 0  render = "{Swimming} m" }
+        Jumping = integer { description = "Running long jump."  default = 2  minvalue = 0  render = "{Jumping} m" }
+    }
+
+    Administration = table
+    {
+        description = "Running offices, money and law. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Bureaucracy = bpSkill ("Intellect")
+        Economics = bpSkill ("Intellect")
+        Law = bpSkill ("Intellect")
+        Management = bpSkill ("Presence")
+    }
+
+    Agriculture = table
+    {
+        description = "Raising food on land and in the sea. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        'Animal Husbandry' = bpSkill ("Awareness")
+        Aquaculture = bpSkill ("Intellect")
+        Farming = bpSkill ("Intellect")
+        Hydroponics = bpSkill ("Intellect")
+    }
+
+    Athletics = table
+    {
+        description = "Moving the body well, in air, water and free fall. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Aquatics = bpSkill ("Fitness")
+        Archery = bpSkill ("Dexterity")
+        Freefall = bpSkill ("Agility")
+        Gymnastics = bpSkill ("Agility")
+        Parachuting = bpSkill ("Agility")
+        'Physical Training' = bpSkill ("Fitness")
+        Sports = bpSkill ("Agility")
+        Throwing = bpSkill ("Dexterity")
+    }
+
+    'Close Combat' = table
+    {
+        description = "Fighting hand to hand. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        'Armed Combat' = bpSkill ("Agility")
+        'Unarmed Combat' = bpSkill ("Agility")
+    }
+
+    Command = table
+    {
+        description = "Leading people and planning operations. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Leadership = bpSkill ("Presence")
+        Logistics = bpSkill ("Intellect")
+        Strategy = bpSkill ("Intellect")
+        Tactics = bpSkill ("Intellect")
+    }
+
+    Communication = table
+    {
+        description = "Speaking, writing and persuading. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Language = bpSkill ("Intellect")
+        'Second Language' = bpSkill ("Intellect")
+        Interspec = bpSkill ("Intellect")
+        Negotiation = bpSkill ("Presence")
+        Oration = bpSkill ("Presence")
+        Persuasion = bpSkill ("Presence")
+        Writing = bpSkill ("Intellect")
+    }
+
+    Culture = table
+    {
+        description = "Knowing how a people lives and thinks. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Cetacean = bpSkill ("Intellect")
+        Colonial = bpSkill ("Intellect")
+        Earth = bpSkill ("Intellect")
+        GEO = bpSkill ("Intellect")
+        Incorporate = bpSkill ("Intellect")
+        Military = bpSkill ("Intellect")
+        Native = bpSkill ("Intellect")
+        Spacer = bpSkill ("Intellect")
+        Street = bpSkill ("Awareness")
+    }
+
+    'Fine Arts' = table
+    {
+        description = "Making and performing art. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Acting = bpSkill ("Presence")
+        Artisan = bpSkill ("Dexterity")
+        Dance = bpSkill ("Agility")
+        Music = bpSkill ("Dexterity")
+        Painting = bpSkill ("Dexterity")
+        Photography = bpSkill ("Awareness")
+        Sculpture = bpSkill ("Dexterity")
+    }
+
+    Firearms = table
+    {
+        description = "Shooting personal guns. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Handguns = bpSkill ("Dexterity")
+        Longarms = bpSkill ("Dexterity")
+    }
+
+    'Human Sciences' = table
+    {
+        description = "Studying people, past and present. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Anthropology = bpSkill ("Intellect")
+        Archeology = bpSkill ("Intellect")
+        History = bpSkill ("Intellect")
+        Politics = bpSkill ("Intellect")
+        Theology = bpSkill ("Intellect")
+    }
+
+    'Life Sciences' = table
+    {
+        description = "Studying living things. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Biochemistry = bpSkill ("Intellect")
+        Botany = bpSkill ("Intellect")
+        Genetics = bpSkill ("Intellect")
+        Zoology = bpSkill ("Intellect")
+    }
+
+    Medicine = table
+    {
+        description = "Treating the hurt and the sick. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        'First Aid' = bpSkill ("Intellect")
+        'Forensic Medicine' = bpSkill ("Intellect")
+        'General Medicine' = bpSkill ("Intellect")
+        Pharmacology = bpSkill ("Intellect")
+        Psychology = bpSkill ("Awareness")
+        Surgery = bpSkill ("Dexterity")
+        'Veterinary Medicine' = bpSkill ("Intellect")
+    }
+
+    'Military Weapons' = table
+    {
+        description = "Crew-served and heavy weapons. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Gunnery = bpSkill ("Intellect")
+        'Heavy Weapons' = bpSkill ("Dexterity")
+    }
+
+    'Physical Sciences' = table
+    {
+        description = "Studying matter, sky and planet. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Astronomy = bpSkill ("Intellect")
+        Chemistry = bpSkill ("Intellect")
+        Geology = bpSkill ("Intellect")
+        Meteorology = bpSkill ("Intellect")
+        Physics = bpSkill ("Intellect")
+    }
+
+    Stealth = table
+    {
+        description = "Not being seen or heard. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Hiding = bpSkill ("Awareness")
+        Shadowing = bpSkill ("Awareness")
+        Sneaking = bpSkill ("Agility")
+    }
+
+    Subterfuge = table
+    {
+        description = "Lying, cheating and getting in. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Bribery = bpSkill ("Presence")
+        Disguise = bpSkill ("Presence")
+        'Fast Talk' = bpSkill ("Presence")
+        Forgery = bpSkill ("Dexterity")
+        Lockpicking = bpSkill ("Dexterity")
+        'Sleight of Hand' = bpSkill ("Dexterity")
+    }
+
+    Survival = table
+    {
+        description = "Living and finding the way in the wild. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Fishing = bpSkill ("Awareness")
+        Foraging = bpSkill ("Awareness")
+        Mountaineering = bpSkill ("Fitness")
+        Navigation = bpSkill ("Intellect")
+        Orienteering = bpSkill ("Awareness")
+        Tracking = bpSkill ("Awareness")
+    }
+
+    Tech = table
+    {
+        description = "Building, fixing and running machines. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Computers = bpSkill ("Intellect")
+        'Damage Control' = bpSkill ("Intellect")
+        Demolitions = bpSkill ("Intellect")
+        Electronics = bpSkill ("Intellect")
+        Mechanics = bpSkill ("Intellect")
+        'Remote Operation' = bpSkill ("Dexterity")
+    }
+
+    Vehicles = table
+    {
+        description = "Driving, flying and sailing. Its Aptitude sets how many dice its skills roll."
+        Aptitude = bpAptitude {}
+        Driving = bpSkill ("Dexterity")
+        Piloting = bpSkill ("Dexterity")
+        Sailing = bpSkill ("Awareness")
+    }
+
+    Combat = table
+    {
+        description = "Initiative is a Reflexes roll: act at its action value, again every 3 lower. Dodge and Parry oppose close combat attacks."
+        tableLayout = layout { columns = 3 }
+        Initiative = modifier { description = "2 dice against 5 plus Reflexes. Each 3 points of action value above 0 give another action, at most three."  value = Derived.Reflexes.Total  valuedice = bpInitiative (characterTable)  editable = none }
+        'Armor rating' = integer { description = "The best armor worn, taken off the damage rating of hits with Toughness."  value = bpArmorOf (characterTable)  editable = none }
+        Soak = integer { description = "Toughness plus armor: what each hit's damage rating loses."  value = Derived.Toughness.Total + 'Armor rating'  editable = none }
+        Dodge = integer { description = "Unarmed Combat with Agility, against close combat attacks."  value = 'Close Combat'.'Unarmed Combat'.Level + Attributes.Agility  valuedice = bpCheck (characterTable, bpAptitudeDice ('Close Combat'.Aptitude))  defend = kind != "ranged"  editable = none }
+        Parry = integer { description = "Armed Combat with Dexterity, against close combat attacks."  value = 'Close Combat'.'Armed Combat'.Level + Attributes.Dexterity  valuedice = bpCheck (characterTable, bpAptitudeDice ('Close Combat'.Aptitude))  defend = kind != "ranged"  editable = none }
+        'Stun roll' = modifier { description = "After a serious or critical wound: 2 dice against 5 plus Endurance. A failure knocks the character out."  value = Derived.Endurance.Total  valuedice = bpAttributeCheck (characterTable)  editable = none }
+        'Trauma roll' = modifier { description = "After a critical wound: 2 dice against 5 plus Toughness. The action value tells the GM how long the character has without treatment."  value = Derived.Toughness.Total  valuedice = bpAttributeCheck (characterTable)  editable = none }
+    }
+
+    Wounds = table
+    {
+        description = "Every hit is one wound: 1 wound level minor, 2 serious, 3 critical. There is no limit, but the impairment of each adds to every roll."
+        tableLayout = layout { columns = 4 }
+        Minor = integer { description = "Minor wounds, -1 each to every roll."  default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Minor wounds" }
+        Serious = integer { description = "Serious wounds, -2 each. Each can stun: make a Stun roll."  default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Serious wounds" }
+        Critical = integer { description = "Critical wounds, -3 each. Make a Trauma roll: without treatment the character will die."  default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Critical wounds" }
+        Impairment = modifier { description = "Taken off every target number, attacks and initiative too."  value = bpImpairment (characterTable)  editable = none }
+        'Days of rest' = button { description = "A few days' rest: minor wounds heal and stun wears off."  editable = live  onClick = bpDaysOfRest (characterTable) }
+        'Weeks of care' = button { description = "Weeks of medical care: serious wounds become minor."  editable = live  onClick = bpWeeksOfCare (characterTable) }
+        'Months of care' = button { description = "Months of medical care: critical wounds become serious."  editable = live  onClick = bpMonthsOfCare (characterTable) }
+    }
+
+    Conditions = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Stunned = bool { description = "Knocked out by a failed Stun roll."  default = false  editable = live  indicator = "#d4b106" }
+        Bleeding = bool { description = "Losing blood: first aid or a coagulant stops it."  default = false  editable = live  indicator = "#d64545" }
+        Dying = bool { description = "A critical wound the Trauma roll says will kill without treatment."  default = false  editable = live  indicator = "#d64545" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+    }
+
+    Attacks = list
+    {
+        description = "Unarmed and every weapon carried. Roll the attack, then Damage on a hit: each damage die at or under the damage rating, less the target's Toughness and armor, is one wound level."
+        source = concat ([bpUnarmed (characterTable)], map ((w)->bpWeaponAttack (characterTable, w), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = bpAttackRow
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    'Armor worn' = list
+    {
+        description = "Body armor. The best armor rating counts."
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Biomods = list
+    {
+        description = "Cybernetic and genetic modifications."
+        source = secondary.Biomods
+        singular = "Biomod"
+        editable = character
+    }
+
+    Abilities = list
+    {
+        description = "Species abilities: a modi's or genie's traits, a cetacean's echolocation, environmental sense and natural defenses."
+        singular = "Ability"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Resources = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Corporate scrip' = integer { description = "Money, in corporate scrip (cs)."  default = 0  minvalue = 0  editable = live }
+        'Improvement points' = integer { description = "Character improvement points to spend on skills, aptitudes and attributes."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Background = string { description = "Where the character comes from and why they came to Poseidon."  multiline = true  default = "" }
+    }
+}
+
+bpNpcSoak (npc) = npc.Stats.Toughness + npc.Stats.Armor
+
+bpNpcWound (npc, levels) =
+    if npc.Conditions.Dead then refused ("Already dead")
+    else if levels <= 0 then refused ("Toughness and armor stop it: no wound")
+    else if levels >= 3 then changes { (root.Wounds.Critical) = npc.Wounds.Critical + 1 }
+    else if levels == 2 then changes { (root.Wounds.Serious) = npc.Wounds.Serious + 1 }
+    else changes { (root.Wounds.Minor) = npc.Wounds.Minor + 1 }
+
+'A creature takes wounds after its Toughness and armor' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Toughness = 2  Armor = 3 } }
+    holds = (after (bpNpcWound (bpThreat, bpWoundLevels ("Damage dice 2 6 9 vs DR 8: 2 wound levels before Toughness and armor", 2, bpNpcSoak (bpThreat))))).Wounds.Minor == 1 and bpWoundLevels ("Damage dice 4 6 9 vs DR 8: 2 wound levels before Toughness and armor", 2, bpNpcSoak (bpThreat)) == 0 and bpImpairment (bpThreat) == 0
+}
+
+bpThreat = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Wounds, Attacks]
+        kind = Stats.Type
+        movement = Stats.Move
+        takeDamage = bpNpcWound (bpThreat, bpWoundLevels (damage, amount, bpNpcSoak (bpThreat)))
+    }
+
+    Stats = table
+    {
+        description = "A person or a Poseidon creature: target numbers already include the attribute."
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { keys = ["Human", "Cetacean", "Native animal", "Robot", "Other"]  default = "Human" }
+        Reflexes = modifier { default = 0  minvalue = -5  maxvalue = 10 }
+        Toughness = modifier { description = "Taken off the damage rating of each hit, with Armor."  default = 0  minvalue = -5  maxvalue = 15 }
+        Armor = integer { default = 0  minvalue = 0 }
+        Move = integer { description = "Metres per action."  default = 3  minvalue = 0  render = "{Move} m" }
+        Initiative = modifier { value = Reflexes  valuedice = bpNpcInitiative (bpWoundPenalty (bpThreat))  editable = none }
+        'Defense TN' = integer { description = "Target number for dodging or parrying close attacks, 0 for none."  default = 0  minvalue = 0 }
+        'Defense dice' = integer { default = 1  minvalue = 1  maxvalue = 3 }
+        Defense = integer { value = 'Defense TN' - bpWoundPenalty (bpThreat)  valuedice = bpNpcCheck ('Defense dice')  defend = kind != "ranged" and 'Defense TN' > 0  editable = none }
+    }
+
+    Wounds = table
+    {
+        tableLayout = layout { columns = 4 }
+        Minor = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Minor wounds" }
+        Serious = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Serious wounds" }
+        Critical = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Critical wounds" }
+        Impairment = modifier { value = bpImpairment (bpThreat)  editable = none }
+    }
+
+    Conditions = table
+    {
+        tableLayout = layout { columns = 3 }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        Dying = bool { default = false  editable = live  indicator = "#d64545" }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+    }
+
+    Skills = list
+    {
+        description = "Target numbers already include the attribute; rolls take off the wound impairment."
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Skill = string { default = "" }
+            TN = integer { default = 5  minvalue = -5  maxvalue = 20 }
+            Dice = integer { default = 1  minvalue = 1  maxvalue = 3 }
+            Roll = integer { value = TN - bpWoundPenalty (bpThreat)  valuedice = bpNpcCheck (Dice)  render = "Roll"  editable = none }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Attack target number and dice, damage rating, and range in metres for ranged attacks (0 for no limit)."
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Kind = string { keys = ["Melee", "Ranged"]  default = "Melee" }
+            TN = integer { default = 5  minvalue = -5  maxvalue = 20 }
+            Dice = integer { default = 1  minvalue = 1  maxvalue = 3 }
+            Attack = integer { value = TN - bpWoundPenalty (bpThreat)  valuedice = bpNpcCheck (Dice)  action = if Kind == "Melee" then "melee" else "ranged"  reach = 2  range = if Range > 0 then Range else 10000  render = "Roll"  editable = none }
+            DR = integer { description = "Damage rating."  default = 5  minvalue = 0 }
+            Range = integer { default = 0  minvalue = 0 }
+            Damage = integer { value = DR  valuedice = bpDamage (DR)  render = "DR {DR}"  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+'A wounded creature rolls lower' = test
+{
+    sheet = "creatures"
+    given = { Stats = { 'Defense TN' = 6 }  Wounds = { Serious = 1 } }
+    holds = bpThreat.Stats.Defense == 4 and bpThreat.Wounds.Impairment == -2
+}
+
+bpVehicleSoak (car) = car.Vehicle.Armor + car.Vehicle.Durability
+
+bpVehicleDamage (car, levels) =
+    if car.'Damage taken'.Destroyed then refused ("Already destroyed")
+    else if levels <= 0 then refused ("Armor and durability stop it: no damage")
+    else if levels >= 3 then changes { (root.'Damage taken'.Critical) = car.'Damage taken'.Critical + 1 }
+    else if levels == 2 then changes { (root.'Damage taken'.Serious) = car.'Damage taken'.Serious + 1 }
+    else changes { (root.'Damage taken'.Minor) = car.'Damage taken'.Minor + 1 }
+
+bpRepair (car) =
+    if car.'Damage taken'.Minor + car.'Damage taken'.Serious + car.'Damage taken'.Critical == 0 and not (car.'Damage taken'.Destroyed) then changes {}
+    else changes
+    {
+        (root.'Damage taken'.Minor) = 0
+        (root.'Damage taken'.Serious) = 0
+        (root.'Damage taken'.Critical) = 0
+        (root.'Damage taken'.Destroyed) = false
+    }
+
+'A vehicle takes damage after armor and durability and a yard repairs it' = test
+{
+    sheet = "Vehicles"
+    given = { 'Damage taken' = { Minor = 1 } }
+    holds = (after (bpVehicleDamage (bpVehicle, bpWoundLevels ("Damage dice 1 2 9 vs DR 9: 3 wound levels before Toughness and armor", 3, bpVehicleSoak (bpVehicle))))).'Damage taken'.Serious == 1 and (after (bpRepair (bpVehicle))).'Damage taken'.Minor == 0 and count (bpRepair (bpVehicle with { 'Damage taken' = { Minor = 0 } })) == 0
+}
+
+bpVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/blueplanet/vehicle-entity.svg"
+        important = [Vehicle, 'Damage taken', Weapons]
+        kind = Vehicle.Type
+        movement = Vehicle.'Combat speed'
+        takeDamage = bpVehicleDamage (bpVehicle, bpWoundLevels (damage, amount, bpVehicleSoak (bpVehicle)))
+    }
+
+    Vehicle = table
+    {
+        description = "Hovercraft, jumpcraft, submersibles and the boats of the Poseidon frontier."
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { keys = ["Hovercraft", "Jumpcraft", "Submersible", "VTOL", "Watercraft", "Motorcycle", "Other"]  default = "Hovercraft" }
+        Crew = integer { default = 1  minvalue = 0 }
+        Passengers = string { description = "Passengers and cargo."  default = "" }
+        Speed = integer { description = "Top speed in km/h."  default = 100  minvalue = 0  render = "{Speed} km/h" }
+        'Combat speed' = integer { description = "Metres per action in a fight."  default = 30  minvalue = 0  render = "{'Combat speed'} m" }
+        Range = integer { description = "How far it goes on a full charge or tank, in km."  default = 500  minvalue = 0  render = "{Range} km" }
+        Armor = integer { description = "Taken off the damage rating of hits."  default = 2  minvalue = 0 }
+        Durability = integer { description = "How sturdy the frame is; also taken off the damage rating of hits."  default = 4  minvalue = 0 }
+        'Pilot check' = integer { description = "Asks for the pilot's Aptitude dice and target number (Driving, Piloting or Sailing plus attribute and modifiers)."  value = 0  valuedice = bpOperatorCheck ("Pilot's target number", 6)  render = "Roll"  editable = none }
+        Accessories = string { description = "Sonar, radar, ECM, evac pod and the like."  default = "" }
+    }
+
+    'Damage taken' = table
+    {
+        description = "Each hit is one damage result: 1 level minor, 2 serious, 3 critical."
+        tableLayout = layout { columns = 5 }
+        Minor = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Minor damage" }
+        Serious = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Serious damage" }
+        Critical = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545"  indicatorLabel = "Critical damage" }
+        Destroyed = bool { default = false  editable = live  indicator = "#555555" }
+        Repair = button { description = "Time in a yard or shop with Damage Control or Mechanics: all damage repaired."  editable = live  onClick = bpRepair (bpVehicle) }
+    }
+
+    Weapons = list
+    {
+        description = "Mounted weapons. Firing asks for the gunner's Aptitude dice and target number."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Fire = integer { value = 0  valuedice = bpOperatorCheck ("Gunner's target number", 6)  render = "Fire"  action = "ranged"  range = if Range > 0 then Range else 10000  editable = none }
+            DR = integer { description = "Damage rating."  default = 10  minvalue = 0 }
+            Range = integer { description = "Long range in metres, 0 for no limit."  default = 0  minvalue = 0 }
+            Damage = integer { value = DR  valuedice = bpDamage (DR)  render = "DR {DR}"  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+bpWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+        sortedBy = sort { prefix = "DR" sort = Stats.DR }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The skill the weapon is used with. Close combat weapons add the wielder's Strength to the damage rating."  keys = bpWeaponSkills  default = "Handguns" }
+        DR = integer { description = "Damage rating."  default = 4  minvalue = 0 }
+        Short = integer { description = "Short range in metres."  default = 0  minvalue = 0  render = "{Short} m" }
+        Medium = integer { description = "Medium range in metres."  default = 0  minvalue = 0  render = "{Medium} m" }
+        Long = integer { description = "Long range in metres, the most the weapon reaches. 0 for close combat or no listed range."  default = 0  minvalue = 0  render = "{Long} m" }
+        RoF = string { description = "Rate of fire and burst value."  default = "" }
+        Ammo = integer { default = 0  minvalue = 0 }
+        Cost = integer { description = "Price in corporate scrip."  default = 0  minvalue = 0 }
+    }
+}
+
+bpArmorStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Rating" sort = Stats.Rating }
+        filters = [filter { name = "Rating" prefix = "Rating" filter = Stats.Rating }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Armor rating, taken off the damage rating of hits."  default = 2  minvalue = 0 }
+        Coverage = string { default = "" }
+        Cost = integer { description = "Price in corporate scrip."  default = 0  minvalue = 0 }
+    }
+}
+
+bpGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Availability" prefix = "" filter = Stats.Availability }]
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Availability = string { keys = ["Very common", "Common", "Uncommon", "Scarce", "Rare"]  default = "Common" }
+        Cost = integer { description = "Price in corporate scrip."  default = 0  minvalue = 0 }
+        Power = string { description = "Power source, such as a micro cell."  default = "" }
+    }
+}
+
+bpBiomodStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/mutation.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Category" prefix = "" filter = Stats.Category }]
+        sortedBy = sort { prefix = "Cost" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { description = "Minor biomods cost up to 10,000 cs, major ones more."  keys = ["Minor", "Major"]  default = "Minor" }
+        Category = string { keys = ["Cybernetic", "Medical", "Metabolic", "Implanted", "Sensory", "Full body", "Genetic redesign"]  default = "Cybernetic" }
+        Cost = integer { description = "Price in corporate scrip."  default = 0  minvalue = 0 }
+        Effect = string { description = "What it changes on the sheet, such as +1 Reflexes."  default = "" }
+    }
+}
+
+blueplanetNameSetting = nameSetting
+{
+    name = "Poseidon"
+    characters = [generator { library = "Poseidon" variant = "Colonist" }, generator { library = "Poseidon" variant = "Native" }, generator { library = "Poseidon" variant = "Dolphin" }, generator { library = "Poseidon" variant = "Orca" }]
+    creatures = [generator { library = "Poseidon" variant = "Colonist" }, generator { library = "Poseidon" variant = "Native" }, generator { library = "Poseidon" variant = "Dolphin" }, generator { library = "Poseidon" variant = "Orca" }]
+    Location = [generator { library = "Poseidon" variant = "Settlement" }, generator { library = "Poseidon" variant = "Site" }]
+    Factions = generator { library = "Poseidon" variant = "Company" }
+    Vehicles = generator { library = "Poseidon" variant = "Vessel" }
+}
+
+combatOutcome (attack, defence) =
+    if not (contains (attack.Outcome, "Success")) then { Outcome = "Miss"  Text = attack.Text }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text }
+    else if contains (defence.Outcome, "Success") and defence.Value >= attack.Value then { Outcome = "Defended"  Text = defence.Text + ": the defence wins" }
+    else { Outcome = "Hit"  Text = attack.Text }
+
+'The higher action value wins and ties go to the defender' = test
+{
+    holds = combatOutcome ({ Text = "3 vs TN 7: Success, AV +4"  Value = 4  Outcome = "Success" }, { Text = "5 vs TN 6: Success, AV +1"  Value = 1  Outcome = "Success" }).Outcome == "Hit" and combatOutcome ({ Text = "3 vs TN 7: Success, AV +4"  Value = 4  Outcome = "Success" }, { Text = "2 vs TN 6: Success, AV +4"  Value = 4  Outcome = "Success" }).Outcome == "Defended" and combatOutcome ({ Text = "9 vs TN 7: Failure, AV -2"  Value = -2  Outcome = "Failure" }, "").Outcome == "Miss" and combatOutcome ({ Text = "3 vs TN 7: Success, AV +4"  Value = 4  Outcome = "Success" }, { Text = "9 vs TN 6: Failure, AV -3"  Value = -3  Outcome = "Failure" }).Outcome == "Hit"
+}
+
+'Blue Planet' = system
+{
+    hints = [
+        hint
+        {
+            title = "Task rolls"
+            topic = "Play"
+            text = ["The target number is skill level plus the governing attribute, plus the task difficulty: Foolproof +5, Routine +3, Easy +1, Average 0, Complicated -1, Challenging -3, Formidable -5. Roll 1 d10 for an Average Aptitude, 2 for Strong and 3 for Superior, and read the lowest: at or under the target number succeeds.", "The action value (AV) is the target number less the lowest die: how well it went, or how badly. An attribute roll is 2 dice against 5 plus the attribute. Wound impairment comes off every roll on its own."]
+        },
+        hint
+        {
+            title = "Combat and wounds"
+            topic = "Combat"
+            text = ["Initiative is a Reflexes roll: act at its action value, and again every 3 points lower, at most three times. Close combat is opposed by Dodge or Parry; the higher action value wins and ties go to the defender.", "Damage rolls 3 d10 against the weapon's damage rating less the target's Toughness and armor: each die at or under it is a wound level. One level is a minor wound, two serious, three critical. Wounds impair every roll by 1, 2 or 3 each; serious ones call for a Stun roll and critical ones a Trauma roll."]
+        },
+        hint
+        {
+            title = "Sheets"
+            topic = "Getting started"
+            text = ["Characters may be pure-strain humans, modified humans, genies, dolphins or orcas. Threats are people and Poseidon creatures with target numbers that already include their attributes. Add Vehicles for hovercraft, jumpcraft and submersibles."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = bpThreat
+    Vehicles = bpVehicle
+    Weapons = bpWeaponStats
+    Armor = bpArmorStats
+    Gear = bpGearStats
+    Biomods = bpBiomodStats
+    secondaryTypes = ["Weapons", "Armor", "Gear", "Biomods"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/blueplanet/vehicle-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Creature", "Threat", "Threats")]
+    description = "Blue Planet v2: hard science fiction on the water world Poseidon, with the Synergy system's roll-under d10s"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    lowRollsAreLucky = [10]
+    quickdice = [1d10, 2d10, 3d10]
+    cssFiles = ["/systems/blueplanet/blueplanet.css"]
+    libraries = ["/systems/names/blueplanet.json"]
+    nameSettings = [blueplanetNameSetting]
+}

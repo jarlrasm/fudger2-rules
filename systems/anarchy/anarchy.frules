@@ -1,0 +1,823 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+sraInList (x, things) = count (filter ((y)->y == x, things)) > 0
+
+sraHitsOf (rolls, target) = count (filter ((x)->x >= target, rolls))
+
+sraMissesOf (rolls, target) = filter ((x)->x < target, rolls)
+
+sraHitWord (n) = if n == 1 then " hit" else " hits"
+
+sraGlitchNote (glitchRolls) =
+    if count (glitchRolls) == 0 then ""
+    else if firstOr (glitchRolls, 0) == 1 then ". Glitch die 1: a glitch, something goes wrong"
+    else if firstOr (glitchRolls, 0) >= 5 then ". Glitch die " + toString (firstOr (glitchRolls, 0)) + ": an exploit, something goes right"
+    else ". Glitch die " + toString (firstOr (glitchRolls, 0)) + ": nothing extra"
+
+sraDvSuffix (damage) = if damage == "" then "" else ", DV " + damage
+
+sraOpposition (hits, threshold, isAnswered) =
+    if not (isAnswered) then ""
+    else if hits > threshold then " vs " + toString (threshold) + ": success, " + toString (hits - threshold) + " net" + sraHitWord (hits - threshold)
+    else " vs " + toString (threshold) + ": failure"
+
+sraOutcome (hits, threshold, isAnswered) =
+    if isAnswered then (if hits > threshold then "Success" else "Failure")
+    else if hits > 0 then "Hit"
+    else "Miss"
+
+sraResult (rolls, glitchRolls, target, threshold, isAnswered, canReroll, spend, damage) =
+{
+    Text = toString (sraHitsOf (rolls, target)) + sraHitWord (sraHitsOf (rolls, target)) + sraOpposition (sraHitsOf (rolls, target), threshold, isAnswered) + sraDvSuffix (damage) + sraGlitchNote (glitchRolls)
+    Value = sraHitsOf (rolls, target)
+    Outcome = sraOutcome (sraHitsOf (rolls, target), threshold, isAnswered)
+    Push = if canReroll and count (spend) > 0 and count (sraMissesOf (rolls, target)) > 0 then sraReroll (filter ((x)->x >= target, rolls), count (sraMissesOf (rolls, target)), glitchRolls, target, damage) else 0
+    PushLabel = "Reroll misses (1 Edge)"
+    PushSets = spend
+}
+
+sraReroll (kept, misses, glitchRolls, target, damage) = ([dice { number = misses  sides = 6  label = "Reroll" }],
+    ((baseline, throws)->sraResult (concat (kept, first (throws).rolls), glitchRolls, target, asked, answered, false, changes {}, damage)))
+
+sraEdged (mode) = mode == "Edge" or mode == "Edge and glitch die"
+
+sraGlitchy (mode) = mode == "Glitch die" or mode == "Edge and glitch die"
+
+sraPool (pool, mode, spend, damage) = ([dice { number = max (0, pool + (if sraEdged (mode) then 1 else 0))  sides = 6 }, dice { number = if sraGlitchy (mode) then 1 else 0  sides = 6  color = "black"  label = "Glitch die" }],
+    ((baseline, throws)->sraResult (first (throws).rolls, item (1, throws).rolls, if sraEdged (mode) then 4 else 5, asked, answered, not (sraEdged (mode)), spend, damage)))
+
+sraEdgeSpend (char) = if char.'Edge and Plot'.'Edge Points' > 0 then changes { (root.'Edge and Plot'.'Edge Points') = char.'Edge and Plot'.'Edge Points' - 1 } else changes {}
+
+sraWound (char) = char.'Condition Monitor'.'Wound Modifier'
+
+sraKnowledgePool (char, rating) = max (0, rating + char.Attributes.Logic - sraWound (char))
+
+sraMode (char) = char.'Edge and Plot'.'Roll with'
+
+sraDice (char, pool, damage) =
+    ask ("Dice bonus or penalty", 0, (n)->ask ("Opposing hits", sraPool (pool + n - sraWound (char), sraMode (char), sraEdgeSpend (char), damage)))
+
+sraNpcDice (pool, damage) =
+    ask ("Dice bonus or penalty", 0, (n)->ask ("Opposing hits", sraPool (pool + n, "Normal", changes {}, damage)))
+
+'Hits are fives and sixes and Edge makes fours count' = test
+{
+    holds = sraHitsOf ([4, 5, 6, 1], 5) == 2 and sraHitsOf ([4, 5, 6, 1], 4) == 3 and sraEdged ("Edge and glitch die") and not (sraEdged ("Glitch die")) and sraGlitchy ("Glitch die")
+}
+
+'An opposed test needs more hits than the opposition' = test
+{
+    holds = sraOutcome (3, 3, true) == "Failure" and sraOutcome (4, 3, true) == "Success" and sraOutcome (0, 0, false) == "Miss" and sraOutcome (1, 0, true) == "Success"
+}
+
+sraMonitorBoxes (attr) = 8 + (attr + 1) / 2
+
+sraWoundValue (physical, stun) = max (0, physical) / 3 + max (0, stun) / 3
+
+sraWoundText (w) = if w > 0 then "-" + toString (w) else "0"
+
+sraDownState (physical, physicalMax, stun, stunMax) =
+    if max (0, physical) >= physicalMax then "Dying"
+    else if max (0, stun) >= stunMax then "Knocked out"
+    else ""
+
+'Monitors are 8 plus half the attribute rounded up' = test
+{
+    holds = sraMonitorBoxes (3) == 10 and sraMonitorBoxes (4) == 10 and sraMonitorBoxes (5) == 11 and sraWoundValue (5, 3) == 2 and sraWoundValue (2, 2) == 0
+}
+
+'A full Physical monitor is dying and a full Stun monitor knocks out' = test
+{
+    holds = sraDownState (10, 10, 0, 10) == "Dying" and sraDownState (2, 10, 10, 10) == "Knocked out" and sraDownState (2, 10, 3, 10) == ""
+}
+
+sraAttributeValue (char, name) =
+    switch name
+        case "Strength" then char.Attributes.Strength
+        case "Agility" then char.Attributes.Agility
+        case "Willpower" then char.Attributes.Willpower
+        case "Logic" then char.Attributes.Logic
+        case "Charisma" then char.Attributes.Charisma
+        else 0
+
+sraSkillAttr (name) =
+    if sraInList (name, ["Athletics"]) then "Strength"
+    else if sraInList (name, ["Close Combat", "Projectile Weapons", "Firearms", "Heavy Weapons", "Vehicle Weapons", "Stealth", "Piloting Ground", "Piloting Other", "Escape Artist"]) then "Agility"
+    else if sraInList (name, ["Conjuring", "Sorcery", "Astral Combat", "Survival"]) then "Willpower"
+    else if sraInList (name, ["Con", "Intimidation", "Negotiation", "Disguise"]) then "Charisma"
+    else "Logic"
+
+sraSkillDescriptions =
+{
+    Athletics = "Running, climbing, swimming, jumping and throwing."
+    Biotech = "First aid, medicine and cyber or bio implants."
+    'Close Combat' = "Fists, blades, clubs and other melee weapons."
+    Con = "Lies, bluffs and acting a part."
+    Conjuring = "Summoning and banishing spirits. Awakened only."
+    Disguise = "Looking like someone else."
+    Electronics = "Computers, sensors and devices, without breaking in."
+    Engineering = "Building, repairing and breaking machines and locks."
+    'Escape Artist' = "Slipping out of bonds, cuffs and tight places."
+    Firearms = "Pistols, submachine guns, rifles and shotguns."
+    Hacking = "Breaking into hosts and devices in the Matrix."
+    'Heavy Weapons' = "Machine guns, grenade and rocket launchers."
+    Intimidation = "Threats and pressure."
+    Negotiation = "Bargaining and persuading."
+    'Piloting Ground' = "Cars, bikes and trucks."
+    'Piloting Other' = "Aircraft, boats, walkers and everything else."
+    'Projectile Weapons' = "Bows, crossbows and other muscle-powered launchers."
+    Sorcery = "Casting and countering spells. Awakened only."
+    'Astral Combat' = "Fighting on the astral plane. Awakened only."
+    Stealth = "Sneaking, hiding and palming."
+    Survival = "Living off the land and finding your way."
+    Tasking = "Complex forms and sprites. Technomancers only."
+    Tracking = "Following trails, in the street or the wild."
+    'Vehicle Weapons' = "Guns mounted on vehicles and drones."
+}
+
+sraNoSkill = { Rating = 0 }
+
+sraSkillRow (char, name) = valueOr (char.Skills, name, sraNoSkill)
+
+sraSkillRating (char, name) = valueOr (sraSkillRow (char, name), "Rating", 0)
+
+sraRowAttr (char, name) = valueOr (sraSkillRow (char, name), "Attribute", sraSkillAttr (name))
+
+sraPoolFor (char, rating, attr) = rating + sraAttributeValue (char, attr)
+
+sraPoolOf (char, name) = sraPoolFor (char, sraSkillRating (char, name), sraRowAttr (char, name))
+
+'A skill pool is its rating plus its attribute and an unrated skill rolls the attribute' = test
+{
+    given = { Attributes = { Agility = 4  Logic = 2 }  Skills = { Firearms = { Rating = 3 } } }
+    holds = sraPoolOf (characterTable, "Firearms") == 7 and sraPoolOf (characterTable, "Hacking") == 2 and characterTable.Skills.Firearms.Pool == 7
+}
+
+sraEssence100 (text) = bonusWithValue ([[text]], "^([0-9]+)") * 100 + bonusWithValue ([[text]], "\.([0-9])") * 10 + bonusWithValue ([[text]], "\.[0-9]([0-9])")
+
+sraEssenceText (e) = toString (e / 100) + "." + (if mod (e, 100) < 10 then "0" else "") + toString (mod (e, 100))
+
+sraAmpKind (a) = valueAt (a.data, "sraAmpStats.Stats.Kind", "Spell")
+
+sraAmpEssence (a) = valueAt (a.data, "sraAmpStats.Stats.Essence", "0")
+
+sraEssenceOf (char) = max (0, 600 - sum (map ((a)->sraEssence100 (sraAmpEssence (a)), char.'Shadow Amps')) - sraEssence100 (char.Attributes.'Other Essence Loss'))
+
+'Essence is 6 less the cost of amps' = test
+{
+    holds = sraEssence100 ("0.25") == 25 and sraEssence100 ("1.5") == 150 and sraEssenceText (520) == "5.20" and characterTable.Attributes.Essence == 600
+}
+
+sraArmorOf (a) = valueAt (a.data, "sraArmorStats.Stats.Armor", 6)
+
+sraArmorAdds (a) = valueAt (a.data, "sraArmorStats.Stats.Accessory", false)
+
+sraArmorTotal (char) =
+    max (0, max (map ((a)->sraArmorOf (a), filter ((a)->not (sraArmorAdds (a)), char.Armor))))
+    + sum (map ((a)->sraArmorOf (a), filter ((a)->sraArmorAdds (a), char.Armor)))
+    + char.'Condition Monitor'.'Other Armor'
+
+sraDvOf (text) = bonusWithValue ([[text]], "DV ([0-9]+)")
+
+sraIsStun (text) = count (split ("DV", text)) > 1 and contains (item (1, split ("DV", text)), "S")
+
+sraDvText (str, dv) =
+    if contains (dv, "STR") then
+        toString ((str + 1) / 2 + bonusWithValue ([[dv]], "STR */ *2 *\+ *([0-9]+)")) + (if contains (dv, ")S") then "S" else "P")
+    else dv
+
+'Melee damage counts half Strength rounded up' = test
+{
+    holds = sraDvText (5, "(STR/2+2)P") == "5P" and sraDvText (4, "(STR/2)S") == "2S" and sraDvText (4, "6P") == "6P" and sraIsStun ("3 hits, DV 4S") and not (sraIsStun ("3 hits, DV 6P")) and sraDvOf ("3 hits, DV 6P") == 6
+}
+
+sraDefenceHits (defence) = if defence == "" then 0 else defence.Value
+
+sraNetHits (attack, defence) = attack.Value - sraDefenceHits (defence)
+
+combatOutcome (attack, defence) =
+    if sraNetHits (attack, defence) > 0 then { Outcome = "Hit"  Text = toString (attack.Value) + sraHitWord (attack.Value) + " against " + toString (sraDefenceHits (defence)) + ": " + toString (sraNetHits (attack, defence)) + " net, damage " + toString (sraDvOf (attack.Text) + sraNetHits (attack, defence))  Degree = sraDvOf (attack.Text) + sraNetHits (attack, defence) }
+    else if defence == "" then { Outcome = "Miss"  Text = "No hits"  Degree = 0 }
+    else { Outcome = "Defended"  Text = toString (attack.Value) + sraHitWord (attack.Value) + " against " + toString (sraDefenceHits (defence)) + ": the defense holds"  Degree = 0 }
+
+sraArmorTaken (armorLeft, amount) = max (0, min (amount, armorLeft))
+
+sraStunPart (rest, attack) = if sraIsStun (attack) then rest else 0
+
+sraStunAfter (stun, stunMax, rest, attack) = min (stunMax, stun + sraStunPart (rest, attack))
+
+sraPhysicalPart (stun, stunMax, rest, attack) = rest - sraStunPart (rest, attack) + max (0, stun + sraStunPart (rest, attack) - stunMax)
+
+sraMonitorDamage (armorUsed, armorMax, physical, physicalMax, stun, stunMax, amount, attack, armorPath, physicalPath, stunPath) =
+    if amount <= 0 then changes {}
+    else if physical >= physicalMax and sraPhysicalPart (stun, stunMax, amount - sraArmorTaken (armorMax - armorUsed, amount), attack) > 0 then refused ("The Physical monitor is already full: the target is dying")
+    else
+        [
+            { Field = armorPath  Value = armorUsed + sraArmorTaken (armorMax - armorUsed, amount) },
+            { Field = stunPath  Value = sraStunAfter (stun, stunMax, amount - sraArmorTaken (armorMax - armorUsed, amount), attack) },
+            { Field = physicalPath  Value = min (physicalMax, physical + sraPhysicalPart (stun, stunMax, amount - sraArmorTaken (armorMax - armorUsed, amount), attack)) }
+        ]
+
+sraVehicleDamage (armorUsed, armorMax, structure, structureMax, amount) =
+    if amount <= 0 then changes {}
+    else if structure >= structureMax and amount > sraArmorTaken (armorMax - armorUsed, amount) then refused ("The vehicle is already wrecked")
+    else
+        [
+            { Field = "root.Condition.Armor.realvalue"  Value = armorUsed + sraArmorTaken (armorMax - armorUsed, amount) },
+            { Field = "root.Condition.Structure.realvalue"  Value = min (structureMax, structure + amount - sraArmorTaken (armorMax - armorUsed, amount)) }
+        ]
+
+sraCharacterDamage (c, amount, attack) =
+    sraMonitorDamage (c.'Condition Monitor'.Armor.realvalue, c.'Condition Monitor'.'Armor Boxes', c.'Condition Monitor'.Physical.realvalue, c.'Condition Monitor'.'Physical Boxes', c.'Condition Monitor'.Stun.realvalue, c.'Condition Monitor'.'Stun Boxes', amount, attack,
+        "root.Condition Monitor.Armor.realvalue", "root.Condition Monitor.Physical.realvalue", "root.Condition Monitor.Stun.realvalue")
+
+'Armor boxes take damage first and the rest goes to the monitor' = test
+{
+    given = { 'Condition Monitor' = { 'Other Armor' = 3 } }
+    holds = (after (sraCharacterDamage (characterTable, 5, "3 hits, DV 5P"))).'Condition Monitor'.Armor.realvalue == 3 and (after (sraCharacterDamage (characterTable, 5, "3 hits, DV 5P"))).'Condition Monitor'.Physical.realvalue == 2 and (after (sraCharacterDamage (characterTable, 5, "3 hits, DV 5S"))).'Condition Monitor'.Stun.realvalue == 2
+}
+
+'Stun past the monitor spills into Physical' = test
+{
+    given = { 'Condition Monitor' = { Stun = { realvalue = 9 } } }
+    holds = (after (sraCharacterDamage (characterTable, 3, "2 hits, DV 3S"))).'Condition Monitor'.Stun.realvalue == 10 and (after (sraCharacterDamage (characterTable, 3, "2 hits, DV 3S"))).'Condition Monitor'.Physical.realvalue == 2
+}
+
+'A hit on a full Physical monitor is refused' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 10 } } }
+    holds = count (filter ((c)->has (c.Refused), sraCharacterDamage (characterTable, 2, "2 hits, DV 3P"))) == 1
+}
+
+'Stun on a full Physical monitor still marks Stun' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 10 } } }
+    holds = (after (sraCharacterDamage (characterTable, 4, "2 hits, DV 4S"))).'Condition Monitor'.Stun.realvalue == 4 and (after (sraCharacterDamage (characterTable, 4, "2 hits, DV 4S"))).'Condition Monitor'.Physical.realvalue == 10
+}
+
+'Stun that spills over a full Stun monitor onto a full Physical monitor is refused' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 10 }  Stun = { realvalue = 9 } } }
+    holds = count (filter ((c)->has (c.Refused), sraCharacterDamage (characterTable, 3, "2 hits, DV 3S"))) == 1
+}
+
+sraPlotHeal (c, box, path) =
+    if c.'Edge and Plot'.'Plot Points' > 0 and box > 0 then [{ Field = path  Value = box - 1 }, { Field = "root.Edge and Plot.Plot Points"  Value = c.'Edge and Plot'.'Plot Points' - 1 }]
+    else changes {}
+
+sraFullHeal (c) =
+    if c.'Condition Monitor'.Physical.realvalue + c.'Condition Monitor'.Stun.realvalue == 0 then changes {}
+    else changes
+    {
+        (root.'Condition Monitor'.Physical.realvalue) = 0
+        (root.'Condition Monitor'.Stun.realvalue) = 0
+    }
+
+sraArmorRepair (c) =
+    if c.'Condition Monitor'.Armor.realvalue > 0 and c.'Personal Data'.Karma > 0 then changes
+    {
+        (root.'Condition Monitor'.Armor.realvalue) = 0
+        (root.'Personal Data'.Karma) = c.'Personal Data'.Karma - 1
+    }
+    else changes {}
+
+sraNewSession (c) = changes { (root.'Edge and Plot'.'Edge Points') = c.'Edge and Plot'.Edge }
+
+'A Plot Point heals one box' = test
+{
+    given = { 'Condition Monitor' = { Stun = { realvalue = 3 } }  'Edge and Plot' = { 'Plot Points' = 2 } }
+    holds = (after (sraPlotHeal (characterTable, characterTable.'Condition Monitor'.Stun.realvalue, "root.Condition Monitor.Stun.realvalue"))).'Condition Monitor'.Stun.realvalue == 2 and (after (sraPlotHeal (characterTable, characterTable.'Condition Monitor'.Stun.realvalue, "root.Condition Monitor.Stun.realvalue"))).'Edge and Plot'.'Plot Points' == 1 and count (sraPlotHeal (characterTable, 0, "root.Condition Monitor.Stun.realvalue")) == 0
+}
+
+'Pools on the sheet show the wound penalty the roll takes off' = test
+{
+    given = { Attributes = { Agility = 4 }  Skills = { Firearms = { Rating = 3 } }  'Condition Monitor' = { Physical = { realvalue = 3 }  Stun = { realvalue = 3 } } }
+    holds = characterTable.Skills.Firearms.Pool == 5 and characterTable.'Condition Monitor'.'Wound Modifier' == 2 and item (0, characterTable.Attacks).Pool == 2 and characterTable.'Defense and Tests'.Defense == 5 and characterTable.'Defense and Tests'.Catch == 6 and characterTable.'Defense and Tests'.'Matrix Defense' == 1 and sraKnowledgePool (characterTable, 2) == 3
+}
+
+'Healing clears both monitors and armor repair costs a Karma' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 4 }  Stun = { realvalue = 2 }  Armor = { realvalue = 3 } }  'Personal Data' = { Karma = 2 } }
+    holds = (after (sraFullHeal (characterTable))).'Condition Monitor'.Physical.realvalue == 0 and (after (sraFullHeal (characterTable))).'Condition Monitor'.Stun.realvalue == 0 and (after (sraArmorRepair (characterTable))).'Condition Monitor'.Armor.realvalue == 0 and (after (sraArmorRepair (characterTable))).'Personal Data'.Karma == 1
+}
+
+'A new session brings Edge back' = test
+{
+    given = { 'Edge and Plot' = { Edge = 3  'Edge Points' = 0 } }
+    holds = (after (sraNewSession (characterTable))).'Edge and Plot'.'Edge Points' == 3
+}
+
+sraInitRoll (n) = ([dice { number = n  sides = 6 }], ((baseline, throws)->baseline + sum (first (throws).rolls)))
+
+sraBandOpen (band) = band != "" and band != "-" and band != "X"
+
+sraWeaponSkill (w) = valueAt (w.data, "sraWeaponStats.Stats.Skill", "Firearms")
+
+sraWeaponBand (w, band, fallback) = valueAt (w.data, "sraWeaponStats.Stats." + band, fallback)
+
+sraIsMelee (skill) = skill == "Close Combat"
+
+sraRangeOf (close, near, far) =
+    if sraBandOpen (far) then 150
+    else if sraBandOpen (near) then 50
+    else if sraBandOpen (close) then 10
+    else 2
+
+'A weapon reaches as far as its furthest open band' = test
+{
+    holds = sraRangeOf ("0", "-1", "-3") == 150 and sraRangeOf ("0", "-1", "-") == 50 and sraRangeOf ("0", "-", "") == 10
+}
+
+sraAttack (title, dicePool, damageValue, close, near, far, kind, maxRange) = custom
+{
+    Name = title
+    Pool = integer { description = "Skill plus attribute, less wounds. Net hits over the defender's Defense add to the DV." value = max (0, dicePool - sraWound (characterTable))  valuedice = sraDice (characterTable, dicePool, damageValue)  action = kind  reach = 2  range = maxRange  editable = none }
+    DV = damageValue
+    Close = close
+    Near = near
+    Far = far
+}
+
+sraAttackFor (char, w) =
+    sraAttack (w.Name, sraPoolOf (char, sraWeaponSkill (w)), sraDvText (char.Attributes.Strength, valueAt (w.data, "sraWeaponStats.Stats.DV", "4P")),
+        sraWeaponBand (w, "Close", "0"), sraWeaponBand (w, "Near", "0"), sraWeaponBand (w, "Far", "-"),
+        if sraIsMelee (sraWeaponSkill (w)) then "melee" else "ranged",
+        if sraIsMelee (sraWeaponSkill (w)) then 2 else sraRangeOf (sraWeaponBand (w, "Close", "0"), sraWeaponBand (w, "Near", "0"), sraWeaponBand (w, "Far", "-")))
+
+sraAmpSkill (a) =
+    if valueAt (a.data, "sraAmpStats.Stats.Skill", "") != "" then valueAt (a.data, "sraAmpStats.Stats.Skill", "")
+    else switch sraAmpKind (a)
+        case "Spell" then "Sorcery"
+        case "Complex Form" then "Tasking"
+        case "Program" then "Hacking"
+        else "Close Combat"
+
+sraAmpDv (a) = valueAt (a.data, "sraAmpStats.Stats.DV", "")
+
+sraAmpRange (a) = valueAt (a.data, "sraAmpStats.Stats.Range", "Far")
+
+sraAmpAttackFor (char, a) =
+    sraAttack (a.Name, sraPoolOf (char, sraAmpSkill (a)), sraDvText (char.Attributes.Strength, sraAmpDv (a)), "0", if sraInList (sraAmpRange (a), ["Near", "Far"]) then "0" else "-", if sraAmpRange (a) == "Far" then "0" else "-",
+        if sraAmpRange (a) == "Touch" then "melee" else "ranged",
+        if sraAmpRange (a) == "Touch" then 2 else if sraAmpRange (a) == "Far" then 150 else if sraAmpRange (a) == "Near" then 50 else 10)
+
+sraUnarmed (char) = sraAttack ("Unarmed", sraPoolOf (char, "Close Combat"), sraDvText (char.Attributes.Strength, "(STR/2)S"), "0", "-", "-", "melee", 2)
+
+'An item without stored fields uses the field defaults' = test
+{
+    holds = sraWeaponSkill ({ Name = "Gun"  data = { sraWeaponStats = { Stats = { Unset = 0 } } } }) == "Firearms" and sraArmorOf ({ Name = "Coat"  data = { sraArmorStats = { Stats = { Unset = 0 } } } }) == 6 and sraAmpKind ({ Name = "Amp"  data = { sraAmpStats = { Stats = { Unset = 0 } } } }) == "Spell" and sraAmpSkill ({ Name = "Amp"  data = { sraAmpStats = { Stats = { Unset = 0 } } } }) == "Sorcery"
+}
+
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Condition Monitor', 'Edge and Plot', 'Defense and Tests', Attacks]
+        kind = 'Personal Data'.Metatype
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = sraCharacterDamage (characterTable, amount, attack)
+    }
+
+    'Personal Data' = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Alias = string { description = "The name the shadows know." }
+        Metatype = string { default = "Human"  keys = ["Human", "Elf", "Dwarf", "Ork", "Troll"] }
+        Gift = string { description = "Awakened characters cast spells, summon spirits or use adept powers; Emerged ones are technomancers." default = "Mundane"  keys = ["Mundane", "Awakened", "Adept", "Emerged"] }
+        Concept = string { description = "One line: who the runner is." }
+        Karma = integer { description = "Karma left to spend on advances, gear or favours." default = 0  editable = live }
+        'Total Karma' = integer { description = "All Karma earned." default = 0 }
+        Keywords = string { description = "Tags that say what the runner is: Street Samurai, Decker, Shaman, Face..." }
+        Cues = string { description = "Short lines the runner says or lives by, to bring the character to life." }
+    }
+
+    Attributes = table
+    {
+        description = "Rated 1 to 6 for humans; metatypes shift the ranges. An attribute plus a skill is a dice pool."
+        tableLayout = layout { columns = 2 }
+        Strength = integer { description = "Muscle: melee damage, athletics and the Physical monitor." default = 3  minvalue = 1  maxvalue = 12 }
+        Agility = integer { description = "Coordination: weapons, stealth, piloting and Defense." default = 3  minvalue = 1  maxvalue = 12 }
+        Willpower = integer { description = "Grit: magic, survival and the Stun monitor." default = 3  minvalue = 1  maxvalue = 12 }
+        Logic = integer { description = "Reason: technical skills, the Matrix and Defense." default = 3  minvalue = 1  maxvalue = 12 }
+        Charisma = integer { description = "Presence: social skills." default = 3  minvalue = 1  maxvalue = 12 }
+        Essence = integer { description = "6 less the Essence cost of cyberware and bioware amps. Low Essence hurts magic and healing." value = sraEssenceOf (characterTable)  render = sraEssenceText (sraEssenceOf (characterTable))  editable = none }
+        'Other Essence Loss' = string { description = "Essence lost to anything not on the amp list, such as 0.5." default = "0" }
+    }
+
+    'Edge and Plot' = table
+    {
+        description = "Edge is the runner's luck; Plot Points let players bend the story."
+        tableLayout = layout { columns = 1 }
+        Edge = integer { description = "Edge rating: the Edge points the runner gets back each session." default = 1  minvalue = 0  maxvalue = 7 }
+        'Edge Points' = integer { description = "Edge left. Before a roll, spend 1 for an extra die with hits on 4 to 6. After a roll, spend 1 to reroll the misses." default = Edge  minvalue = 0  maxvalue = 7  editable = live }
+        'Plot Points' = integer { description = "Players start with 3, at most 5. Spend 1 to add a glitch die, take the narration, move further, heal a box or repair an armor box." default = 3  minvalue = 0  maxvalue = 5  editable = live }
+        'Roll with' = selector { description = "Before rolling: Edge adds a die and makes 4s hit (mark the Edge point yourself); the glitch die is an extra die whose 1 is a glitch and 5 or 6 an exploit." options = ["Normal", "Glitch die", "Edge", "Edge and glitch die"]  labels = ["Normal", "Glitch", "Edge", "Both"]  colors = ["", "white", "purple", "red"]  hold = ["", "Alt", "Shift", ""]  default = "Normal"  editable = live  save = nosave }
+        'New session' = button { description = "Edge points back to the Edge rating."  editable = live  onClick = sraNewSession (characterTable) }
+    }
+
+    'Defense and Tests' = table
+    {
+        description = "Rolls made against attacks and pressure. Attacks need more hits than the defense."
+        tableLayout = layout { columns = 2 }
+        Defense = integer { description = "Agility + Logic, against physical attacks." value = max (0, Attributes.Agility + Attributes.Logic - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Agility + Attributes.Logic, "")  editable = none  defend = true }
+        Initiative = integer { description = "Optional turn order: the higher of Agility and Logic + 2D6, less wounds. Without it, players narrate in turn." value = max (Attributes.Agility, Attributes.Logic) - sraWound (characterTable)  valuedice = sraInitRoll (2)  render = toString (max (Attributes.Agility, Attributes.Logic) - sraWound (characterTable)) + " + 2D6"  editable = none }
+        Perception = integer { description = "Willpower + Logic, to notice things." value = max (0, Attributes.Willpower + Attributes.Logic - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Willpower + Attributes.Logic, "")  editable = none }
+        Composure = integer { description = "Charisma + Willpower, to keep cool." value = max (0, Attributes.Charisma + Attributes.Willpower - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Charisma + Attributes.Willpower, "")  editable = none }
+        'Judge Intentions' = integer { description = "Charisma + Charisma, to read someone." value = max (0, Attributes.Charisma * 2 - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Charisma * 2, "")  editable = none }
+        Memory = integer { description = "Logic + Logic, to recall something." value = max (0, Attributes.Logic * 2 - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Logic * 2, "")  editable = none }
+        Catch = integer { description = "Agility + Agility, to catch something thrown." value = max (0, Attributes.Agility * 2 - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Agility * 2, "")  editable = none }
+        Lift = integer { description = "Strength + Strength, to lift or carry." value = max (0, Attributes.Strength * 2 - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Strength * 2, "")  editable = none }
+        'Resist Torture' = integer { description = "Strength + Willpower, to hold out." value = max (0, Attributes.Strength + Attributes.Willpower - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Strength + Attributes.Willpower, "")  editable = none }
+        'Astral Defense' = integer { description = "Logic + Willpower, against astral attacks." value = max (0, Attributes.Logic + Attributes.Willpower - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Logic + Attributes.Willpower, "")  editable = none }
+        'Matrix Defense' = integer { description = "Logic + the deck's Firewall, against Matrix attacks." value = max (0, Attributes.Logic + Firewall - sraWound (characterTable))  valuedice = sraDice (characterTable, Attributes.Logic + Firewall, "")  editable = none }
+        Firewall = integer { description = "The cyberdeck's or commlink's Firewall." default = 0  minvalue = 0  maxvalue = 12 }
+    }
+
+    'Condition Monitor' = table
+    {
+        description = "Damage fills armor boxes first, then the Physical monitor, or Stun for S damage. Every 3 boxes on a monitor is -1 die."
+        tableLayout = layout { columns = 3  size = wide }
+        Armor = slots { description = "One box per point of armor. Used boxes stay used until repaired." number = 'Armor Boxes'  editable = live  indicator = "#e8913a"  indicatorLabel = "Armor used" }
+        Physical = slots { description = "8 plus half Strength, rounded up. Full: the runner is dying." number = 'Physical Boxes'  editable = live  indicator = "#d64545" }
+        Stun = slots { description = "8 plus half Willpower, rounded up. Full: knocked out, and more stun spills into Physical." number = 'Stun Boxes'  editable = live  indicator = "#d4b106" }
+        'Armor Boxes' = integer { description = "The best armor worn, plus accessories that add to it, plus Other Armor." value = sraArmorTotal (characterTable)  editable = none }
+        'Physical Boxes' = integer { value = sraMonitorBoxes (Attributes.Strength)  editable = none }
+        'Stun Boxes' = integer { value = sraMonitorBoxes (Attributes.Willpower)  editable = none }
+        'Other Armor' = integer { description = "Armor from amps or anything not on the armor list." default = 0  minvalue = 0 }
+        'Wound Modifier' = integer { description = "-1 die for every 3 boxes on each monitor, taken off every pool." value = sraWoundValue (Physical.realvalue, Stun.realvalue)  render = sraWoundText (sraWoundValue (Physical.realvalue, Stun.realvalue))  editable = none }
+        Wounded = string { value = if sraWoundValue (Physical.realvalue, Stun.realvalue) > 0 then "Wounded " + sraWoundText (sraWoundValue (Physical.realvalue, Stun.realvalue)) else ""  visible = none  indicator = "#d64545" }
+        Down = string { value = sraDownState (Physical.realvalue, 'Physical Boxes', Stun.realvalue, 'Stun Boxes')  visible = none  indicator = "#555555" }
+        'Heal 1 Physical' = button { description = "Spend a Plot Point to heal one Physical box."  editable = live  onClick = sraPlotHeal (characterTable, Physical.realvalue, "root.Condition Monitor.Physical.realvalue") }
+        'Heal 1 Stun' = button { description = "Spend a Plot Point to heal one Stun box."  editable = live  onClick = sraPlotHeal (characterTable, Stun.realvalue, "root.Condition Monitor.Stun.realvalue") }
+        'Repair 1 Armor' = button { description = "Spend a Plot Point to repair one armor box."  editable = live  onClick = sraPlotHeal (characterTable, Armor.realvalue, "root.Condition Monitor.Armor.realvalue") }
+        'Repair all Armor' = button { description = "Between scenes: spend 1 Karma (or call in a favour) to repair every armor box."  editable = live  onClick = sraArmorRepair (characterTable) }
+        'Fully healed' = button { description = "Clears both monitors once the runner has had time and care to heal."  editable = live  onClick = sraFullHeal (characterTable) }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Rating plus the linked attribute is the pool. An unrated skill rolls the attribute alone. A specialization adds 2 dice when it applies: add them as bonus dice."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Athletics", "Biotech", "Close Combat", "Con", "Conjuring", "Disguise", "Electronics", "Engineering", "Escape Artist", "Firearms", "Hacking", "Heavy Weapons", "Intimidation", "Negotiation", "Piloting Ground", "Piloting Other", "Projectile Weapons", "Sorcery", "Astral Combat", "Stealth", "Survival", "Tasking", "Tracking", "Vehicle Weapons"]
+        descriptions = sraSkillDescriptions
+        valueType = custom
+        {
+            Attribute = string { default = sraSkillAttr (Key)  keys = ["Strength", "Agility", "Willpower", "Logic", "Charisma"] }
+            Rating = integer { description = "Skill rating, 0 to 6 at creation." default = 0  minvalue = 0  maxvalue = 12 }
+            Specialization = string { description = "+2 dice when it applies." }
+            Pool = integer { description = "Rating + attribute, less wounds. Asks bonus dice and the opposing hits." value = max (0, sraPoolFor (characterTable, Rating, Attribute) - sraWound (characterTable))  valuedice = sraDice (characterTable, sraPoolFor (characterTable, Rating, Attribute), "")  editable = none }
+        }
+    }
+
+    'Knowledge Skills' = list
+    {
+        description = "Free-form knowledge and languages, rolled with Logic."
+        tableLayout = layout { size = wide }
+        singular = "Knowledge skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Rating = integer { default = 1  minvalue = 0  maxvalue = 12 }
+            Pool = integer { description = "Rating + Logic, less wounds."  value = sraKnowledgePool (characterTable, Rating)  valuedice = sraDice (characterTable, Rating + characterTable.Attributes.Logic, "")  editable = none }
+        }
+    }
+
+    'Shadow Amps' = list
+    {
+        description = "Spells, adept powers, cyberware, bioware, complex forms, programs and other edges, with their level and Essence cost."
+        tableLayout = layout { size = wide }
+        source = secondary.'Shadow Amps'
+        singular = "Shadow amp"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Each weapon and damaging amp, rolled with its skill. The range columns are dice modifiers by band; - means out of reach."
+        tableLayout = layout { size = wide }
+        source = concat (concat ([sraUnarmed (characterTable)], map ((w)->sraAttackFor (characterTable, w), characterTable.Weapons)), map ((a)->sraAmpAttackFor (characterTable, a), filter ((a)->sraAmpDv (a) != "", characterTable.'Shadow Amps')))
+        singular = "Attack"
+        editable = none
+        valueType = sraAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Qualities = list
+    {
+        description = "Two positive qualities and one weakness at creation."
+        tableLayout = layout { size = wide }
+        singular = "Quality"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kind = string { default = "Positive"  keys = ["Positive", "Weakness"] }
+            Effect = string {}
+        }
+    }
+
+    Dispositions = list
+    {
+        description = "How the runner behaves in play. Acting on one can earn a Plot Point."
+        singular = "Disposition"
+        editable = character
+        valueType = string
+    }
+
+    Contacts = list
+    {
+        description = "People the runner can call on."
+        tableLayout = layout { size = wide }
+        singular = "Contact"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Role = string {}
+            Notes = string {}
+        }
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Background = string { multiline = true }
+    }
+}
+
+sraNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats, Monitor, 'Dice Pools']
+        kind = Stats.Kind
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = sraMonitorDamage (Monitor.Armor.realvalue, Stats.Armor, Monitor.Physical.realvalue, sraMonitorBoxes (Stats.Strength), Monitor.Stun.realvalue, sraMonitorBoxes (Stats.Willpower), amount, attack,
+            "root.Monitor.Armor.realvalue", "root.Monitor.Physical.realvalue", "root.Monitor.Stun.realvalue")
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Kind = string { description = "Grunts go down fast; a lieutenant leads them; prime runners and critters are full threats." default = "Grunt"  keys = ["Grunt", "Lieutenant", "Prime runner", "Critter", "Spirit", "Drone"] }
+        Strength = integer { default = 3  minvalue = 1 }
+        Agility = integer { default = 3  minvalue = 1 }
+        Willpower = integer { default = 3  minvalue = 1 }
+        Logic = integer { default = 3  minvalue = 1 }
+        Charisma = integer { default = 3  minvalue = 1 }
+        Essence = string { default = "6" }
+        Armor = integer { description = "Armor boxes." default = 6  minvalue = 0 }
+        Defense = integer { description = "Agility + Logic, less wounds." value = max (0, Agility + Logic - Monitor.'Wound Modifier')  valuedice = sraNpcDice (Agility + Logic - Monitor.'Wound Modifier', "")  editable = none  defend = true }
+        Initiative = integer { description = "The higher of Agility and Logic + 2D6, less wounds." value = max (Agility, Logic) - Monitor.'Wound Modifier'  valuedice = sraInitRoll (2)  render = toString (max (Agility, Logic) - Monitor.'Wound Modifier') + " + 2D6"  editable = none }
+    }
+    Monitor = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Armor = slots { number = Stats.Armor  editable = live  indicator = "#e8913a"  indicatorLabel = "Armor used" }
+        Physical = slots { description = "8 plus half Strength." number = sraMonitorBoxes (Stats.Strength)  editable = live  indicator = "#d64545" }
+        Stun = slots { description = "8 plus half Willpower." number = sraMonitorBoxes (Stats.Willpower)  editable = live  indicator = "#d4b106" }
+        'Wound Modifier' = integer { value = sraWoundValue (Physical.realvalue, Stun.realvalue)  editable = none }
+        Down = string { value = sraDownState (Physical.realvalue, sraMonitorBoxes (Stats.Strength), Stun.realvalue, sraMonitorBoxes (Stats.Willpower))  visible = none  indicator = "#555555" }
+    }
+    'Dice Pools' = keyvalues
+    {
+        description = "Ready dice pools. A pool with a DV is an attack."
+        tableLayout = layout { size = wide }
+        singular = "Pool"
+        editablekeys = character
+        keys = ["Firearms", "Close Combat", "Perception"]
+        valueType = custom
+        {
+            Dice = integer { default = 6  valuedice = sraNpcDice (Dice - sraNpc.Monitor.'Wound Modifier', DV)  action = if DV == "" then "" else if Key == "Close Combat" then "melee" else "ranged"  reach = 2  range = 150 }
+            DV = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Amps = string { multiline = true }
+        Gear = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+sraVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/anarchy/vehicle-entity.svg"
+        important = [Vehicle, Condition, Weapons]
+        kind = Vehicle.Category
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = sraVehicleDamage (Condition.Armor.realvalue, Vehicle.Armor, Condition.Structure.realvalue, Vehicle.Structure, amount)
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Category = string { default = "Small car"  keys = ["Mini drone", "Small drone", "Medium drone", "Large drone", "Motorcycle", "Small car", "Large car", "Van", "Truck", "Aircraft", "Boat"] }
+        Model = string {}
+        Handling = integer { description = "How well it turns and dodges." default = 3  minvalue = 0 }
+        Autopilot = integer { description = "The drone brain's rating, used when nobody drives." default = 2  minvalue = 0 }
+        Speed = string { description = "Moves per turn or top speed." }
+        Structure = integer { description = "Structure boxes." default = 12  minvalue = 1 }
+        Armor = integer { description = "Armor boxes." default = 6  minvalue = 0 }
+        Seats = integer { default = 2  minvalue = 0 }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Armor = slots { number = Vehicle.Armor  editable = live  indicator = "#e8913a"  indicatorLabel = "Armor used" }
+        Structure = slots { number = Vehicle.Structure  editable = live  indicator = "#d64545" }
+        Wrecked = string { value = if Structure.realvalue >= Vehicle.Structure then "Wrecked" else ""  visible = none  indicator = "#555555" }
+    }
+    Tests = table
+    {
+        description = "Autopilot tests. A rigger or driver uses their own Piloting pool instead."
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Autopilot + 2D6." value = Vehicle.Autopilot  valuedice = sraInitRoll (2)  render = toString (Vehicle.Autopilot) + " + 2D6"  editable = none }
+        Maneuver = integer { description = "Autopilot + Handling." value = Vehicle.Autopilot + Vehicle.Handling  valuedice = sraNpcDice (Vehicle.Autopilot + Vehicle.Handling, "")  editable = none }
+        Defense = integer { description = "Autopilot + Handling, against attacks." value = Vehicle.Autopilot + Vehicle.Handling  valuedice = sraNpcDice (Vehicle.Autopilot + Vehicle.Handling, "")  editable = none  defend = true }
+    }
+    Weapons = list
+    {
+        description = "Mounted weapons. Pool is the autopilot's dice; a gunner rolls Vehicle Weapons + Agility instead."
+        tableLayout = layout { size = wide }
+        singular = "Mounted weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Pool = integer { default = 4  valuedice = sraNpcDice (Pool, DV)  action = "ranged"  range = 150 }
+            DV = string { default = "6P" }
+            Notes = string {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true }
+    }
+}
+
+'An NPC fills armor then its monitors' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Armor = 2 } }
+    holds = (after (sraMonitorDamage (sraNpc.Monitor.Armor.realvalue, sraNpc.Stats.Armor, sraNpc.Monitor.Physical.realvalue, 10, sraNpc.Monitor.Stun.realvalue, 10, 5, "2 hits, DV 3P", "root.Monitor.Armor.realvalue", "root.Monitor.Physical.realvalue", "root.Monitor.Stun.realvalue"))).Monitor.Physical.realvalue == 3 and sraNpc.Stats.Defense == 6
+}
+
+'A vehicle fills armor then structure' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Armor = 1 } }
+    holds = (after (sraVehicleDamage (sraVehicle.Condition.Armor.realvalue, sraVehicle.Vehicle.Armor, sraVehicle.Condition.Structure.realvalue, sraVehicle.Vehicle.Structure, 4))).Condition.Structure.realvalue == 3 and (after (sraVehicleDamage (sraVehicle.Condition.Armor.realvalue, sraVehicle.Vehicle.Armor, sraVehicle.Condition.Structure.realvalue, sraVehicle.Vehicle.Structure, 4))).Condition.Armor.realvalue == 1 and sraVehicle.Tests.Defense == 5
+}
+
+sraWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        Skill = string { default = "Firearms"  keys = ["Firearms", "Close Combat", "Projectile Weapons", "Heavy Weapons", "Vehicle Weapons", "Athletics"] }
+        DV = string { description = "Damage Value: a number and P or S, or (STR/2+n)P for melee weapons." default = "4P" }
+        Close = string { description = "Dice modifier at Close range; - when it can't reach." default = "0" }
+        Near = string { description = "Dice modifier at Near range; - when it can't reach." default = "0" }
+        Far = string { description = "Dice modifier at Far range; - when it can't reach." default = "-" }
+        Notes = string {}
+    }
+}
+
+sraArmorStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg"  sortedBy = sort { prefix = "" sort = Stats.Armor } }
+    Stats = table
+    {
+        Armor = integer { description = "Armor boxes it gives, usually 6, 9 or 12." default = 6  minvalue = 0 }
+        Accessory = bool { description = "Adds to the armor worn instead of replacing it, like a helmet." default = false }
+        Notes = string {}
+    }
+}
+
+sraAmpStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { default = "Spell"  keys = ["Spell", "Adept Power", "Cyberware", "Bioware", "Complex Form", "Program", "Focus", "Critter Power", "Other"] }
+        Level = integer { description = "The amp's level, which sets its Karma cost." default = 1  minvalue = 1  maxvalue = 6 }
+        Essence = string { description = "Essence cost for cyberware and bioware, such as 0.5." default = "0" }
+        Skill = string { description = "The skill it is rolled with, if any. Blank: Sorcery for spells, Tasking for complex forms." default = "" }
+        DV = string { description = "Damage Value if it attacks, such as 6P or 5S. It then shows in Attacks." default = "" }
+        Range = string { default = "Far"  keys = ["Touch", "Close", "Near", "Far"] }
+        Effect = string { multiline = true }
+    }
+}
+
+sraGearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Rating = string {}
+        Notes = string {}
+    }
+}
+
+sraNameSetting = nameSetting
+{
+    name = "Anarchy streets"
+    characters = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Exec" }]
+    creatures = [generator { library = "Neon streets" variant = "Gang" }, generator { library = "Neon streets" variant = "Runner" }, generator { library = "Spy thriller" variant = "Agent" }]
+    Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Club" }, generator { library = "Neon streets" variant = "Corporation" }]
+    Vehicles = generator { library = "Spy thriller" variant = "Codename" }
+}
+
+ShadowrunAnarchy = system
+{
+    hints = [
+        hint
+        {
+            title = "The story comes first"
+            topic = "Getting started"
+            text = ["Shadowrun: Anarchy is the fast, narrative Shadowrun. Players take turns narrating what their runners do, and the gamemaster runs Contract Briefs: short jobs in a few scenes. Fill in attributes, skills, shadow amps, qualities, cues, dispositions and keywords; gear lives in the libraries."]
+        },
+        hint
+        {
+            title = "Hits"
+            topic = "Play"
+            text = ["Roll attribute + skill in d6s; each 5 or 6 is a hit. Each roll asks bonus or penalty dice, then the opposing hits: the gamemaster rolls a pool for the opposition (4 dice easy up to 12 very hard), and you need more hits than that. Leave it blank when the gamemaster judges.", "The glitch die is one extra die: a 1 is a glitch, something goes wrong, and a 5 or 6 an exploit, something goes right. It is added for a Plot Point."]
+        },
+        hint
+        {
+            title = "Edge and Plot Points"
+            topic = "Play"
+            text = ["Edge before a roll (Roll with: Edge, or hold Shift) adds a die and makes 4s hits; mark the point yourself. After a roll, Reroll misses (1 Edge) rerolls the dice that missed. New session brings Edge back.", "Plot Points (3 to start, 5 at most) pay for a glitch die, taking the narration, extra movement, healing a box or repairing an armor box. The gamemaster gets one each time a player spends one."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["The attacker rolls weapon skill + attribute, the defender Defense (Agility + Logic). Each net hit adds 1 to the weapon's DV. Damage fills armor boxes first, then Physical, or Stun for S damage. Every 3 boxes on a monitor is -1 die. Initiative is optional: the higher of Agility and Logic + 2D6."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = sraNpc
+    Vehicles = sraVehicle
+    entityTypeNames = [entityTypeName ("Character", "Runner", "Runners")]
+    Weapons = sraWeaponStats
+    Armor = sraArmorStats
+    'Shadow Amps' = sraAmpStats
+    Gear = sraGearStats
+    secondaryTypes = ["Weapons", "Armor", "Shadow Amps", "Gear"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/anarchy/vehicle-entity.svg", [])]
+    description = "Shadowrun: Anarchy: the narrative Cue System, d6 hits on 5 and 6, a glitch die, Edge, Plot Points, armor boxes and two condition monitors"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6, 6d6]
+    cssFiles = ["/systems/anarchy/anarchy.css"]
+    libraries = ["/systems/names/cyberpunk.json", "/systems/names/spies.json"]
+    nameSettings = [sraNameSetting, neonStreetsNameSetting, spyThrillerNameSetting]
+}
