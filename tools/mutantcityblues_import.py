@@ -2,7 +2,7 @@
 """Write systems/mutantcityblues/mutantcityblues-gumshoe-srd.json, the Mutant City Blues system's built-in library.
 
 It holds only rules from the GUMSHOE SRD (Pelgrane Press, CC BY 3.0, version 3): the weapon damage
-modifiers (SRD p. 58) and range limits (p. 62) and the body armour (p. 61). Descriptions are in our
+modifiers (SRD p. 58), range limits (p. 62), which weapons cut or stab (p. 61, for armour) and the body armour (p. 61). Descriptions are in our
 own words. Nothing from the Mutant City Blues books is included.
 See systems/mutantcityblues/LICENSE-mutantcityblues.md.
 """
@@ -13,15 +13,15 @@ SYSTEM = "Mutant City Blues"
 OUT = pathlib.Path(__file__).resolve().parent.parent / "systems" / "mutantcityblues" / "mutantcityblues-gumshoe-srd.json"
 
 WEAPONS = [
-    ("Fist or kick", "Scuffling", -2, 0, "A bare-handed blow."),
-    ("Knife", "Scuffling", -1, 0, "A blade small enough to hide."),
-    ("Police baton", "Scuffling", -1, 0, "A nightstick or a telescoping baton."),
-    ("Small improvised weapon", "Scuffling", -1, 0, "A bottle, a hammer, a lamp, whatever is to hand."),
-    ("Heavy club", "Scuffling", 0, 0, "A baseball bat, a crowbar or a fire axe handle."),
-    ("Machete", "Scuffling", 0, 0, "A long chopping blade."),
-    ("Sword", "Scuffling", 1, 0, "A real blade, not a wall decoration."),
-    ("Light firearm", "Shooting", 0, 50, "A pistol, revolver or shotgun. Accurate out to about fifty metres; 2 more damage at point blank."),
-    ("Heavy firearm", "Shooting", 1, 100, "A hunting rifle or other big gun. Accurate out to about a hundred metres; 2 more damage at point blank."),
+    ("Fist or kick", "Scuffling", -2, 0, False, "A bare-handed blow."),
+    ("Knife", "Scuffling", -1, 0, True, "A blade small enough to hide."),
+    ("Police baton", "Scuffling", -1, 0, False, "A nightstick or a telescoping baton."),
+    ("Small improvised weapon", "Scuffling", -1, 0, False, "A bottle, a hammer, a lamp, whatever is to hand."),
+    ("Heavy club", "Scuffling", 0, 0, False, "A baseball bat, a crowbar or a fire axe handle."),
+    ("Machete", "Scuffling", 0, 0, True, "A long chopping blade."),
+    ("Sword", "Scuffling", 1, 0, True, "A real blade, not a wall decoration."),
+    ("Light firearm", "Shooting", 0, 50, False, "A pistol, revolver or shotgun. Accurate out to about fifty metres; 2 more damage at point blank."),
+    ("Heavy firearm", "Shooting", 1, 100, False, "A hunting rifle or other big gun. Accurate out to about a hundred metres; 2 more damage at point blank."),
 ]
 
 ARMOUR = [
@@ -47,7 +47,7 @@ def item(kind, name, text, rules, page):
 
 def main():
     entities = (
-        [item("Weapons", n, t, ruleset("mcbWeaponStats", {"Ability": a, "Damage": d, "Range": r}), 58) for n, a, d, r, t in WEAPONS]
+        [item("Weapons", n, t, ruleset("mcbWeaponStats", {"Ability": a, "Damage": d, "Range": r, "Edged": e}), 58) for n, a, d, r, e, t in WEAPONS]
         + [item("Armour", n, t, ruleset("mcbArmourStats", {"Against Bullets": b, "Against Blades": c}), 61) for n, b, c, t in ARMOUR]
     )
     library = {
