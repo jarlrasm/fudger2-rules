@@ -12,7 +12,7 @@ Roll a pool of **d6s**: skill rating + linked attribute, plus or minus situation
 
 ## Edge
 Edge is an attribute; Edge Points are spent and come back at the start of a session or when the GM says (*Refresh Edge*).
-- **Use Edge:** before rolling, switch it on in Attributes (or hold Shift). The roll adds Edge dice and every 6 counts and is rolled again (Rule of Six). Take the point off by hand.
+- **Use Edge:** before rolling, switch it on in Attributes (or hold Shift). The roll adds Edge dice and every 6 counts and is rolled again (Rule of Six). Take the point off by hand; with no Edge Points left it adds no dice.
 - **Reroll failures:** after a roll without Use Edge, the roll window offers *Reroll failures (1 Edge)*: every die that missed is rolled again and the point is spent.
 - Going first, an extra Initiative Pass, negating a glitch and cheating death are handled by hand. Only one point of Edge per test.
 
@@ -31,7 +31,7 @@ Edge is an attribute; Edge Points are spent and come back at the start of a sess
 Cast with **Spellcasting + Magic**, choosing the Force (default Magic). Hits can't exceed the Force. **Drain** is half the Force plus the spell's modifier, at least 2; it is Stun, or Physical if the Force was above Magic. Resist it with Willpower + Logic (hermetic) or Charisma (shaman); each hit takes a point off.
 - **Direct combat spells** (Manabolt, Powerbolt): opposed by Body (physical spells) or Willpower (mana spells); DV is the Force + net hits and there is no damage resistance roll.
 - **Indirect combat spells** (Fireball, Lightning Bolt): dodged like a ranged attack; DV is the Force + net hits, AP -half the Force, resisted with Body + Impact.
-- Each sustained spell is -2 dice to every other test.
+- Each sustained spell is -2 dice to every other test (not damage resistance). Set *Sustained Spells* and the sheet's pools take it off.
 
 Spirits have Force, attributes from their type, skills at their Force and Immunity to Normal Weapons (hardened armor Force x 2: a DV at or below it does nothing).
 
