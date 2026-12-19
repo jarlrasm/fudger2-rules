@@ -23,3 +23,8 @@ Powers and STR cost END: 1 per 10 active points used, unless bought down.
 
 ## Range
 A ranged attack reaches 10 m per active point. The battlemap uses that from each power's active points.
+
+## Building and experience
+- The gamemaster picks the campaign's points in the campaign settings (**Campaign**: standard superheroic 400 with up to 75 from complications, low-powered superheroic 300/60, standard heroic 175/50, or set on the sheet).
+- **Create character** walks through concept, characteristics, skills, perks and talents, powers, complications and background. The sheet adds up **Points spent** from characteristics above their base, movement, each skill's **Cost**, each perk's or talent's **Points** and each power's **Real cost**; the wizard stops on overspending, on skills priced below their least cost and on complications above the campaign's limit.
+- Award experience (a few points a session) by raising **Experience**. While the character has points left, **Spend experience** shows above the sheet; it uses the same costs and checks.

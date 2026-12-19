@@ -1,0 +1,174 @@
+hwCostOf (points, perCost) = if points >= 0 then (2 * points + perCost - 1) / (2 * perCost) else 0 - (2 * (0 - points) + perCost - 1) / (2 * perCost)
+
+hwCharacteristicCost (char) =
+    (char.Characteristics.STR - 10) + 2 * (char.Characteristics.DEX - 10) + (char.Characteristics.CON - 10)
+    + (char.Characteristics.INT - 10) + (char.Characteristics.EGO - 10) + (char.Characteristics.PRE - 10)
+    + 5 * (char.Combat.OCV - 3) + 5 * (char.Combat.DCV - 3) + 3 * (char.Combat.OMCV - 3) + 3 * (char.Combat.DMCV - 3)
+    + 10 * (char.Combat.SPD - 2) + (char.Combat.PD - 2) + (char.Combat.ED - 2)
+    + (char.Health.REC - 4) + hwCostOf (char.Health.'Max END' - 20, 5) + (char.Health.'Max BODY' - 10) + hwCostOf (char.Health.'Max STUN' - 20, 2)
+
+hwMovementCost (char) = (char.Movement.Running - 12) + hwCostOf (char.Movement.Swimming - 4, 2) + hwCostOf (char.Movement.Leaping - 4, 2)
+
+hwKeyOptions = ["description", "tableLayout", "singular", "editablekeys", "keys", "valueType", "label", "visible", "reference", "defend"]
+
+hwHas (x, options) = any ((o)->o == x, options)
+
+hwSkillRows (char) = filter ((r)->not (hwHas (r.Key, hwKeyOptions)), toList (char.Skills))
+
+hwSkillCost (char) = sum (map ((r)->valueOr (r.Value, "Cost", 0), hwSkillRows (char)))
+
+hwLeastCost (based, levels) =
+    if based == "Flat" then (if levels > 3 then levels - 1 else 0)
+    else if levels > 0 then 3 + 2 * levels
+    else 0
+
+hwCheapSkills (char) = map ((r)->"" + r.Key, filter ((r)->valueOr (r.Value, "Cost", 0) < hwLeastCost (valueOr (r.Value, "Based", "DEX"), valueOr (r.Value, "Levels", 0)), hwSkillRows (char)))
+
+hwSkillsBlocked (char) =
+    if count (hwCheapSkills (char)) == 0 then ""
+    else "Raise the Cost of " + join (", ", hwCheapSkills (char)) + ": a skill on a characteristic costs 3 points plus 2 per level, a background skill 2 points for 11- plus 1 per level"
+
+hwPerkCost (char) = sum (map ((p)->p.Points, char.'Perks and Talents'))
+
+hwPowerCost (char) = sum (map ((p)->toInt (powerStat (p, "Real cost")), char.Powers))
+
+hwSpent (char) = hwCharacteristicCost (char) + hwMovementCost (char) + hwSkillCost (char) + hwPerkCost (char) + hwPowerCost (char)
+
+hwComplicationPoints (char) = sum (map ((c)->c.Points, char.Complications))
+
+hwMostPoints (char) = char.Character.'Total points' + char.Character.Experience
+
+hwAvailable (char) = hwMostPoints (char) - max (0, char.Character.'Matching complications' - hwComplicationPoints (char))
+
+hwLeft (char) = hwAvailable (char) - hwSpent (char)
+
+hwSpentText (char) = "So far you have spent " + toString (hwSpent (char)) + " of " + toString (hwMostPoints (char)) + " character points."
+
+hwOverspent (char) =
+    if hwSpent (char) > hwMostPoints (char) then "You have spent " + toString (hwSpent (char)) + " of " + toString (hwMostPoints (char)) + " character points: take " + toString (hwSpent (char) - hwMostPoints (char)) + " off"
+    else ""
+
+hwComplicationsBlocked (char) =
+    if hwComplicationPoints (char) > char.Character.'Matching complications' then "Complications give at most " + toString (char.Character.'Matching complications') + " points; you have " + toString (hwComplicationPoints (char)) + ", so lower or drop some"
+    else ""
+
+hwShortfall (char) =
+    if hwLeft (char) >= 0 then ""
+    else if hwComplicationPoints (char) < char.Character.'Matching complications' then "You have spent " + pluralOf (0 - hwLeft (char), "point", "points") + " more than you have: take some off, or add complications worth up to " + toString (char.Character.'Matching complications' - hwComplicationPoints (char)) + " more"
+    else "You have spent " + pluralOf (0 - hwLeft (char), "point", "points") + " more than you have: take some off"
+
+hwFirstOf (texts) = first (concat (filter ((t)->t != "", texts), [""]))
+
+hwCampaignTotal (rule) =
+    switch rule
+        case "Standard superheroic" then 400
+        case "Low-powered superheroic" then 300
+        case "Standard heroic" then 175
+        else 0
+
+hwCampaignComplications (rule) =
+    switch rule
+        case "Standard superheroic" then 75
+        case "Low-powered superheroic" then 60
+        case "Standard heroic" then 50
+        else 0
+
+hwCampaignText (rule) =
+    if hwCampaignTotal (rule) == 0 then "The gamemaster sets the points for this campaign: enter them as Total points and Matching complications."
+    else "The gamemaster chose a " + toLower (rule) + " campaign: " + toString (hwCampaignTotal (rule)) + " total points, of which up to " + toString (hwCampaignComplications (rule)) + " come from complications."
+
+hwCreate = wizard {
+    name = "Create character"
+    creation = true
+    steps = [
+      step {
+        title = "Concept"
+        text = hwCampaignText (campaignRule ("Campaign")) + " Decide who your character is and what they can do; everything is bought with points, so the concept comes first."
+        blocks = [Character]
+        blocked = if Character.'Hero name' == "" then "Give your character a name" else ""
+        result = [
+          set { field = Character.'Total points'  value = if hwCampaignTotal (campaignRule ("Campaign")) > 0 then hwCampaignTotal (campaignRule ("Campaign")) else Character.'Total points' },
+          set { field = Character.'Matching complications'  value = if hwCampaignTotal (campaignRule ("Campaign")) > 0 then hwCampaignComplications (campaignRule ("Campaign")) else Character.'Matching complications' } ]
+      },
+      step {
+        title = "Characteristics"
+        text = "Every characteristic starts at its base: 10 for STR, DEX, CON, INT, EGO, PRE and BODY, 3 for the combat values, 2 for SPD, PD and ED, 4 for REC, 20 for END and STUN. Each point above costs STR, CON, INT, EGO, PRE, PD, ED, REC and BODY 1, DEX 2, OMCV and DMCV 3, OCV and DCV 5, SPD 10, and 1 per 5 END or 2 STUN. Lowering one gives the points back. Running costs 1 per metre above 12, Swimming and Leaping 1 per 2 metres above 4. " + hwSpentText (characterTable)
+        blocks = [Characteristics, Combat, Health, Movement]
+        blocked = hwOverspent (characterTable)
+        result = [
+          set { field = Health.BODY  value = Health.'Max BODY' },
+          set { field = Health.STUN  value = Health.'Max STUN' },
+          set { field = Health.END  value = Health.'Max END' } ]
+      },
+      step {
+        title = "Skills"
+        text = "Add your skills and put what each costs in Cost. A skill on a characteristic costs 3 for the base roll, 9 + CHAR/5, and 2 per level above; a background skill such as a Knowledge or Professional Skill costs 2 for 11- and 1 per level; a familiarity at 8- costs 1. Everyman skills at 8- are free. " + hwSpentText (characterTable)
+        blocks = [Skills]
+        blocked = hwFirstOf ([hwOverspent (characterTable), hwSkillsBlocked (characterTable)])
+      },
+      step {
+        title = "Perks and talents"
+        text = "Perks such as contacts, money or a licence, and talents such as Danger Sense or Lightning Reflexes, each cost what their write-up says: enter it in Points. " + hwSpentText (characterTable)
+        blocks = ['Perks and Talents']
+        blocked = hwOverspent (characterTable)
+      },
+      step {
+        title = "Powers"
+        text = "Build each power from its base cost per level. Advantages raise the Active points: base x (1 + advantages). Limitations lower the Real cost: Active points / (1 + limitations). Enter both, and the dice of any attack. In heroic campaigns ordinary weapons and armour cost money, not points. " + hwSpentText (characterTable)
+        blocks = [Powers]
+        blocked = hwOverspent (characterTable)
+      },
+      step {
+        title = "Complications"
+        text = "Complications such as a Hunted, a Psychological Complication, a Social Complication or a Vulnerability give points back, up to " + toString (Character.'Matching complications') + " in all. With fewer, you have fewer points to spend. You have " + toString (hwComplicationPoints (characterTable)) + "."
+        blocks = [Complications]
+        blocked = hwComplicationsBlocked (characterTable)
+      },
+      step {
+        title = "Background"
+        text = "Write down where your character comes from, how they act and how they look."
+        blocks = [Background]
+      },
+      step {
+        title = "Check the totals"
+        text = "You have " + toString (hwAvailable (characterTable)) + " character points: " + toString (Character.'Total points') + " total, less " + toString (max (0, Character.'Matching complications' - hwComplicationPoints (characterTable))) + " for complications not taken. You have spent " + toString (hwSpent (characterTable)) + ". Points left over can be spent later. Show the gamemaster your character before play."
+        blocks = [Character]
+        blocked = hwFirstOf ([hwComplicationsBlocked (characterTable), hwSkillsBlocked (characterTable), hwShortfall (characterTable)])
+      }
+    ]
+  }
+
+hwSpendExperience = wizard {
+    name = "Spend experience"
+    available = characterTable.Character.Experience > 0 and hwLeft (characterTable) > 0
+    steps = [
+      step {
+        title = "Experience"
+        text = "You have " + toString (hwLeft (characterTable)) + " unspent points from " + toString (Character.Experience) + " experience. Everything costs what it does when you build a character, and the gamemaster approves each purchase. Raise current BODY, STUN and END with their maximums."
+      },
+      step {
+        title = "Raise characteristics"
+        text = hwSpentText (characterTable)
+        blocks = [Characteristics, Combat, Health, Movement]
+        blocked = if hwLeft (characterTable) < 0 then "You have spent " + pluralOf (0 - hwLeft (characterTable), "point", "points") + " more than you have: take some off" else ""
+      },
+      step {
+        title = "Learn skills"
+        text = "Put each skill's full cost in Cost: 3 plus 2 per level on a characteristic, 2 plus 1 per level above 11- for a background skill. " + hwSpentText (characterTable)
+        blocks = [Skills, 'Perks and Talents']
+        blocked = hwFirstOf ([hwSkillsBlocked (characterTable), if hwLeft (characterTable) < 0 then "You have spent " + pluralOf (0 - hwLeft (characterTable), "point", "points") + " more than you have: take some off" else ""])
+      },
+      step {
+        title = "Improve powers"
+        text = "Raise a power's Active points and Real cost, or add a new one. " + hwSpentText (characterTable)
+        blocks = [Powers]
+        blocked = hwShortfall (characterTable)
+      },
+      step {
+        title = "Check the totals"
+        text = "You have spent " + toString (hwSpent (characterTable)) + " of " + toString (hwAvailable (characterTable)) + " character points. Points left over stay for later."
+        blocks = [Character]
+        blocked = hwFirstOf ([hwSkillsBlocked (characterTable), hwShortfall (characterTable)])
+      }
+    ]
+  }
