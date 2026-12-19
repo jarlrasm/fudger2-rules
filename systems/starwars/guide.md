@@ -25,5 +25,8 @@ Humans move about 10 metres a round at a walk and still act (the Move value on t
 ## Force powers
 Force power uses has a row for each Jedi skill a power needs, rolling that skill against the difficulty shown. A power that needs several skills needs every roll to succeed. Use a row on a token to target it.
 
+## Making and improving a character
+The Create character wizard starts from a template (a spread of the 18D attribute dice, which the player can change), asks for species and Force sensitivity (2 Force Points instead of 1, and Jedi skills paid from the attribute dice), and checks 18D of attributes (2D to 4D for humans) and 7D of skills in whole dice with at most 2D in one skill. Everyone starts with 5 Character Points. Spend Character Points (above the sheet while a pip is affordable) prices what the player raises, one pip at a time: a skill pip costs the dice before the D of the skill's code, a new skill its attribute's dice, an attribute pip ten times its dice, and a Jedi skill pip its dice with a teacher or double without. Specializations and advanced skills are not priced separately; adjust by hand.
+
 ## Points
 Force Points double all dice for one round. Character Points add a die to a roll after it is made: the roll window's Spend a Character Point button rolls a d6 that rerolls and adds on a 6, and takes the point off the sheet. A Dark Side Point comes from using the Force in anger or doing evil.
