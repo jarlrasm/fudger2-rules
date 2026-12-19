@@ -10,6 +10,11 @@ The Warhammer 40,000 far future, seen from the trenches. The players are soldier
 - **Vehicles**: armour by facing, Structural Integrity, motive systems and weapons.
 - **Creatures**: foes and other NPCs, with a compact profile and attack rows.
 
+## Making and advancing Guardsmen
+The **Create character** wizard goes through regiment, home world, speciality, the nine characteristics (2d10 + 20, then the regiment's and speciality's changes), aptitudes (General is added), wounds (the speciality's and regiment's plus 1d5) and Fate, starting skills, talents and kit, the Comrade and a demeanour. The Guardsman then has 600 XP.
+
+**Spend experience** opens above the sheet while 100 XP or more is left. An advance costs least when the Guardsman has both of its aptitudes, more with one and most with none: characteristics 100/250/500/750, 250/500/750/1000 or 500/750/1000/2500 for the four advances; skills 100, 200 or 300 XP times the new rank; talents of tier 1 to 3 200/300/400, 300/450/600 or 600/900/1200. The wizard prices what was raised on the sheet and takes it off *XP to spend*.
+
 ## Tests
 Roll **d100** and get the **target** or less. The target is a characteristic (or a skill) plus the difficulty:
 
