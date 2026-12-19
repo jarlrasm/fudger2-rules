@@ -44,6 +44,8 @@ Make the squad a **Kill Team**. It holds the kill-team's **Cohesion**, which sta
 ## Renown, Rank and Requisition
 **Rank** comes from total experience (Rank 1 below 17,000 XP). **Renown** rises with deeds: Initiated, Respected (20), Distinguished (40), Famed (60), Hero (80). Before each mission the Battle-Brothers get **Requisition**; better wargear costs Requisition and needs enough Renown. The sheet adds up the Requisition of the weapons, armour and gear listed.
 
+A new Battle-Brother starts at Rank 1 with 13,000 XP, 1,000 of it to spend. The *Create character* wizard walks through Chapter, speciality, characteristics, wounds, fate and wargear, and *Spend experience* (shown while 100 XP or more is unspent) records the advances bought, their cost and a line in *Advances taken*.
+
 ## Fate, insanity and corruption
 - **Fate points** come back each session (*New session*). Spend one to reroll a test (a failed test offers *Spend Fate: reroll*), add a degree of success, heal 1d5 wounds, remove fatigue or act first. Burning one saves the Battle-Brother from death.
 - **Insanity** brings battle trauma, **Corruption** malignancies and mutations.
