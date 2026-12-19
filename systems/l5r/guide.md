@@ -25,3 +25,6 @@ Spend a Void point to seize the moment: keep one extra die, or ignore critical s
 
 ## NPCs
 NPCs use their rings and five skill groups (Artisan, Martial, Scholar, Social, Trade) instead of single skills. Minions are taken out by a single successful strike.
+
+## Wizards
+Character (wizard) asks the twenty questions in order: clan, family, school and standout ring (rings add up to 10, none above 3), giri and ninjo, the clan relationship (+5 Glory or a skill), bushidō (+10 Honor or a skill), the distinction, adversity, passion and anxiety, the mentor, personality, parents (a skill), heritage (two dice to choose from), name and death. Spend experience shows above the sheet while the character has 2 XP or more: a ring costs 3 XP times the new rating, a skill 2 times the new rank, a technique 3. Purchases on the current rank's curriculum count in full toward the next school rank and the rest half; the wizard raises the school rank when Rank progress reaches Next rank at.

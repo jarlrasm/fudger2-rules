@@ -66,12 +66,138 @@ def abilities():
     return result
 
 
-def options():
+def build(might=0, speed=0, intellect=0, extra=0, edges=(0, 0, 0), edge_choice="", cyphers=0, equipment="", skills="", tiers=None, picks=""):
+    """What the creation and advancement wizards read: pools, Edges, the
+    abilities of each tier (names joined by |, choices within an entry
+    joined by " / ") and how many type abilities each tier picks."""
+    tiers = tiers or [""] * 6
+    data = {
+        "Might": might,
+        "Speed": speed,
+        "Intellect": intellect,
+        "Extra points": extra,
+        "Might Edge": edges[0],
+        "Speed Edge": edges[1],
+        "Intellect Edge": edges[2],
+        "Edge choice": edge_choice,
+        "Cyphers": cyphers,
+        "Equipment": equipment,
+        "Skills": skills,
+        "Picks": picks,
+    }
+    for n, names in enumerate(tiers, 1):
+        data[f"Tier {n}"] = names
+    return data
+
+
+def option(name, body, kind, data):
+    return entity("Character Options", name, body, {"typeStats": {"Stats": {"Kind": kind, "Pools": "", "Edges": "", "Benefits": ""}, "Build": data}})
+
+
+POOL = re.compile(r"([+−–-])(\d+) to your (Might|Speed|Intellect) Pool")
+SKILL_LINE = re.compile(r"\b(trained|specialized) in\b|\bhindered\b")
+
+
+def descriptor_build(body):
+    pools = {"Might": 0, "Speed": 0, "Intellect": 0}
+    for sign, amount, pool in POOL.findall(body):
+        pools[pool] += int(amount) * (1 if sign == "+" else -1)
+    extra = re.search(r"(\d+) additional points to divide", body)
+    skills, heading = [], ""
+    for line in body.split("\n"):
+        found = re.match(r"^\*\*(.+?)\*\*:?\s*$", line.strip())
+        if found:
+            heading = found.group(1)
+        elif line.strip() and heading not in ("You gain the following characteristics", "Initial Link to the Starting Adventure", "") and SKILL_LINE.search(line):
+            skills.append(("Inability: " if heading == "Inability" else "") + line.strip())
+    return build(pools["Might"], pools["Speed"], pools["Intellect"], int(extra.group(1)) if extra else 0, skills="\n".join(skills))
+
+
+def plain(name):
+    return re.sub(r"\s+", " ", name.replace("’", "'")).strip().lower()
+
+
+def known(names):
+    lower = {plain(n): n for n in names}
+    return lambda name: lower.get(plain(name), re.sub(r"\s+", " ", name).strip())
+
+
+def options(ability_names):
+    proper_name = known(ability_names)
+    result = types(proper_name)
+    for path in sorted((RAW / "Descriptors").rglob("*.md")):
+        _, name, body = parts(path)
+        result.append(option(name, body, "Descriptor", descriptor_build(body)))
+    return result + foci(proper_name)
+
+
+NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+TIER_WORDS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"]
+TYPE_EDGES = {"Warrior": ((0, 0, 0), "Might|Speed"), "Adept": ((0, 0, 1), ""), "Explorer": ((1, 0, 0), ""), "Speaker": ((0, 0, 1), "")}
+
+
+def section(lines, heading):
+    start = next(i for i, l in enumerate(lines) if l.strip() == heading)
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^#{2,3} ", lines[i])), len(lines))
+    return lines[start + 1:end]
+
+
+def types(proper_name):
+    lines = (CSRD / "02-creating-your-character" / "01-type.md").read_text(encoding="utf-8").replace("\r", "").split("\n")
     result = []
-    for folder, kind in [("Descriptors", "Descriptor"), ("Foci", "Focus")]:
-        for path in sorted((RAW / folder).rglob("*.md")):
-            _, name, body = parts(path)
-            result.append(entity("Character Options", name, body, {"typeStats": {"Stats": {"Kind": kind, "Pools": "", "Edges": "", "Benefits": ""}}}))
+    for name, (edges, choice) in TYPE_EDGES.items():
+        pools = {}
+        for line in section(lines, f"### {name} Stat Pools"):
+            row = re.match(r"^\|\s*(Might|Speed|Intellect)\s*\|\s*(\d+)", line)
+            if row:
+                pools[row.group(1)] = int(row.group(2))
+        first = section(lines, f"### First-Tier {name}")
+        text = "\n".join(first)
+        cyphers = NUMBERS[re.search(r"bear (\w+) cyphers", text).group(1)]
+        equipment = re.search(r"\*\*Starting Equipment:\*\*\s*(.+)", text).group(1).strip()
+        tiers, picks = [], []
+        for word in TIER_WORDS:
+            body = section(lines, f"### {word}-Tier {name}")
+            at = next(i for i, l in enumerate(body) if re.search(r"Choose (\w+) of the abilities", l))
+            picks.append(str(NUMBERS[re.search(r"Choose (\w+) of the abilities", body[at]).group(1)]))
+            names = []
+            for line in body[at + 1:]:
+                line = line.strip()
+                if line == "-----":
+                    break
+                if not line or line.startswith(("{{", "<--->", ">", "**")):
+                    continue
+                names.append(proper_name(line.lstrip("* ").strip()))
+            tiers.append("|".join(names))
+        intro = "\n".join(section(lines, f"## {name}"))
+        description = clean(intro + "\n\n**Stat Pools:** Might " + str(pools["Might"]) + ", Speed " + str(pools["Speed"]) + ", Intellect " + str(pools["Intellect"]) + ", plus 6 points to divide.\n\n" + "\n".join(l for l in first if not l.startswith("* ")).split("**Special Abilities:**")[0])
+        result.append(option(name, description, "Type", build(pools["Might"], pools["Speed"], pools["Intellect"], 6, edges, choice, cyphers, equipment, tiers=tiers, picks="|".join(picks))))
+    return result
+
+
+def foci(proper_name):
+    lines = (CSRD / "02-creating-your-character" / "04-focus.md").read_text(encoding="utf-8").replace("\r", "").split("\n")
+    start = lines.index("## Foci")
+    result = []
+    for i in range(start, len(lines)):
+        heading = re.match(r"^### (.+?)\s*$", lines[i])
+        if not heading:
+            continue
+        body = []
+        for line in lines[i + 1:]:
+            if line.strip() == "-----" or re.match(r"^#{2,3} ", line):
+                break
+            body.append(line)
+        tiers = [[] for _ in range(6)]
+        for line in body:
+            tier = re.match(r"^\*\s*Tier (\d):\s*(.+?)\s*$", line)
+            if tier:
+                entry = tier.group(2)
+                whole = proper_name(entry)
+                choices = [whole] if whole != entry.strip() or " or " not in entry else [proper_name(x) for x in entry.split(" or ")]
+                tiers[int(tier.group(1)) - 1].append(" / ".join(choices))
+        name = title(heading.group(1))
+        result.append(option(name, clean("\n".join(body)), "Focus", build(tiers=["|".join(t) for t in tiers])))
     return result
 
 
@@ -283,12 +409,35 @@ def creatures():
     return result
 
 
+def keep_enrichment(entities):
+    """Keep what later tools added to the library (page references,
+    pictures, battle appearances) for entries that are still there."""
+    if not Path(OUT).exists():
+        return {}
+    old = json.load(open(OUT, encoding="utf-8"))
+    by_key = {(e["type"], e["name"]): e for e in old["entities"]}
+    for e in entities:
+        before = by_key.get((e["type"], e["name"]))
+        if before:
+            for key in ("images", "references", "token"):
+                if key in before:
+                    e[key] = before[key]
+                else:
+                    e.pop(key, None)
+    return {k: old[k] for k in ("documents",) if k in old}
+
+
+ABILITIES = abilities()
+ENTITIES = ABILITIES + options([a["name"] for a in ABILITIES]) + cyphers() + equipment() + creatures()
+EXTRA = keep_enrichment(ENTITIES)
+
 library = {
     "name": "Cypher System Reference Document",
     "description": "Abilities, descriptors, foci, cyphers, artifacts, equipment and creatures from the Cypher System Reference Document. Compatible with the Cypher System. This product is an independent production and is not affiliated with Monte Cook Games, LLC. It is published under the Cypher System Open License, found at http://csol.montecookgames.com. CYPHER SYSTEM and its logo are trademarks of Monte Cook Games, LLC in the U.S.A. and other countries. Converted from https://github.com/Obsidian-TTRPG-Community/Cypher-SRD-Markdown and https://github.com/daegalus/csrd.",
     "url": URL,
     "gamemaster": "",
-    "entities": abilities() + options() + cyphers() + equipment() + creatures(),
+    **EXTRA,
+    "entities": ENTITIES,
 }
 
 json.dump(library, open(OUT, "w"), ensure_ascii=False, indent=1)

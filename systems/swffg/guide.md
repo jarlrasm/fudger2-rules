@@ -25,3 +25,6 @@ Force-sensitive characters have a Force Rating: roll that many white Force dice 
 
 ## Ships and vehicles
 Vehicles and starships have silhouette, speed, handling (boost or setback on piloting), defense by arc, armor (soak), hull trauma and system strain thresholds. Vehicle weapons use Gunnery, with damage scaled tenfold against personal targets.
+
+## Wizards
+Character (wizard) follows the core books: the line, Obligation (with extra Obligation for XP or credits), Duty or Morality, species (the species of the three core books, or your own), career and specialization (the Edge of the Empire and Age of Rebellion ones tick their career skills; others are entered by hand), free skill ranks (four career, two specialization, plus the species' own), and the starting experience: 10 XP times the new rating for characteristics (only at creation, at most 5), 5 times the new rank for skills (5 more out of career, at most 2 at creation), and 5 XP per row of the tree for talents, set as the talent's Tier. It then sets the thresholds and credits. Spend experience shows above the sheet while the character has 5 XP or more: skills up to rank 5, talents, and new specializations (10 XP times the number you will have, 10 more out of career).
