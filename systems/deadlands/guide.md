@@ -34,5 +34,8 @@ Abominations have a Terror number: those who see one roll Guts against it, addin
 - **Mad scientists** build gizmos with Mad science and risk malfunctions.
 - **Shamans** earn appeasement with rituals and spend it on favors from the spirits.
 
+## Making and improving a hero
+The Make a hombre wizard deals twelve cards (drawn one at a time from a full deck, so a card can repeat), lets the player give ten of them to the traits (never throwing away a deuce or a joker), then walks through Hindrances (up to 10 points), the arcane background, Edges and aptitudes. Aptitude points are the Cognition, Knowledge and Smarts die types plus the Hindrance points; Climbin' 1, Search 1, Sneak 1 and Area knowledge 2 are free, no aptitude starts above 5, and the hero gets $250. Spend bounty points (above the sheet while the hero has any) prices what the player raises: an aptitude level its new level (double above 5), a trait die three times the new die, a trait level twice the new level, a new Edge three times its points and buying off a Hindrance twice its points. Approve Edges and bought-off Hindrances first.
+
 ## Sheet notes
 Edges, Hindrances, weapons, gear and arcane powers are library items attached to the character. Attacks lists one row per weapon. Creatures have their ten traits, a few key aptitudes, attacks with their own dice, Terror, Size and a single wound level. Vehicles track Durability and damage taken.
