@@ -10,12 +10,12 @@ The players are operatives of AEGIS, a secret organisation hidden inside the US 
 - **Rule of 10**: a natural 10 rolls again; 6-9 add 1-4, another 10 adds 5 and rolls again. The sheet does this.
 - **Rule of 1**: a natural 1 is rerolled with the Rule of 1 button. 5 or less makes the die 0 to -4 (a second 1 is -5), 6 or more leaves it a 1.
 - Opposed tests compare Success Levels.
-- At 5 Endurance Points or fewer every roll takes -2; at 1 Essence or less, -3. The sheet takes them off.
+- At 5 Endurance Points or fewer every roll takes -2; at 1 Essence or less, -3. The sheet takes them off, initiative and the rolls to stay conscious and survive included.
 
 ## ESP and psychic powers
 
 - Every operative has five basic ESP abilities: **Hunch**, **Intuition**, **Ken**, **Read Aura** and **Second Sight**. Each is a Difficult Willpower test (Willpower once). After a success the ability can't be used again for a week: tick Used, and press **New week** when the week is over. Give the player a vague impression, never a clear answer.
-- Psychic characters (the Psychic character types) buy further powers with their power points. **Power Uses** rolls Willpower (Intelligence for rituals) plus the power's level. Take the Essence and Endurance the power costs off by hand. Powers that harm are battlemap actions.
+- Psychic characters (the Psychic character types) buy further powers with their power points. **Power Uses** rolls Willpower (Intelligence for rituals) plus the power's level. A harming power used on the battlemap takes its Essence and Endurance off; otherwise take them off by hand. Powers that harm are battlemap actions.
 - **Seepage** and alien influence leave **Corruption**; the gamemaster decides what it does to the operative.
 
 ## Combat
@@ -24,7 +24,7 @@ The players are operatives of AEGIS, a secret organisation hidden inside the US 
 - **Attacks**: Dex plus the weapon skill (Brawling, Martial Arts, Hand Weapon, Guns, Throwing). Blows can be dodged, blocked or parried with the defender's own roll (Dodge, Brawling, Martial Arts or a weapon skill); the defence wins if it scores as many Success Levels. Against gunfire there is no dodge, only cover.
 - **Damage**: a die times a number (guns, D6 x 4) or times Str (hand weapons, D4 x Str for a punch). The Combat Maneuvers list works out the multiplier.
 - **Armour** is rolled against each hit and taken off the damage; slashing and stabbing weapons and bullets then **double** what gets through. Armour piercing rounds halve the armour; hollow points face doubled armour but still double.
-- **In a running session** an attack on a token is carried through: the target can defend against blows with any of its skills, a hit is suggested when the attack has more Success Levels than the defence, and the damage applied takes off the average of the target's armour (a creature's Armor Value) and doubles for blades and bullets, then comes off Life Points.
+- **In a running session** an attack on a token is carried through: the target can defend against blows with Dodge, Brawling, Martial Arts or Hand Weapon (a creature also with its melee attacks), a hit is suggested when the attack has more Success Levels than the defence, and the damage applied takes off the average of the target's armour (a creature's Armor Value) and doubles for blades and bullets, then comes off Life Points.
 
 ## Damage and healing
 
@@ -47,4 +47,4 @@ The **Cells** sheet is the AEGIS cell: its base and cover, its operatives, its I
 
 ## Creatures and foes
 
-The creature sheet has a **Kind**: Greys, Saurians, Atlanteans, Men in Black, human agents, Seepage entities. Write the average of its armour roll as its Armor Value (the bracketed number in a stat block). Its attacks, skills and powers each have a score rolled with d10 against 9.
+The creature sheet has a **Kind**: Greys, Saurians, Atlanteans, Men in Black, human agents, Seepage entities. Write the average of its armour roll as its Armor Value (the bracketed number in a stat block). Its attacks, skills and powers each have a score rolled with d10 against 9; at 5 Endurance or less, or 1 Essence or less, its Penalty comes off every roll. A destroyed creature stays destroyed until you untick Destroyed.
