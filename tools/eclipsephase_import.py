@@ -10,7 +10,8 @@ turned into plain text; nothing else is changed. Run
 
     python3 -I tools/eclipsephase_import.py <EP2-Data folder> systems/eclipsephase
 
-It writes eclipsephase.json (the library) and models.frules (the morph, bot
+It writes eclipsephase.json (the library, with the backgrounds, careers,
+interests, factions, aptitude templates and gear packs the creation wizard reads) and models.frules (the morph, bot
 and vehicle tables the sheets' Model lists read).
 """
 
@@ -216,9 +217,95 @@ for c in load("gear_creatures.json"):
         "Notes": {"Ware": ", ".join(c["ware"]), "Traits": ", ".join(c["traits"]), "Notes": plain(c["notes"])},
     }))
 
+FIELD_SKILLS = {"exotic skill": "Exotic Skill", "hardware": "Hardware", "know": "Know", "medicine": "Medicine", "pilot": "Pilot"}
+FIELD_APTITUDE = {"Hardware": "COG", "Medicine": "COG", "Pilot": "REF", "Know": "COG", "Exotic Skill": "REF"}
+SHORT_APTITUDE = {"Cognition": "COG", "Intuition": "INT", "Reflexes": "REF", "Savvy": "SAV", "Somatics": "SOM", "Willpower": "WIL"}
+skill_data = load("skills.json")
+know_arts = set(next(s for s in skill_data if s["name"] == "Know: Arts")["sample_fields"])
+exotic_aptitude = {}
+for f in next(s for s in skill_data if s["name"] == "Exotic Skill")["sample_fields"]:
+    m = re.match(r"(.+) \((\w+)\)$", f)
+    if m:
+        exotic_aptitude[m.group(1)] = m.group(2)
+active_aptitude = {s["name"]: SHORT_APTITUDE.get(s["aptitude"], "COG") for s in skill_data}
+
+
+def package_row(s):
+    name = s["name"].lower().split(" or ")[0].strip()
+    options = [o for o in s["options"] if o != "Any"]
+    if name in FIELD_SKILLS:
+        skill = FIELD_SKILLS[name]
+        aptitude = FIELD_APTITUDE[skill]
+        if skill == "Know" and options and options[0] in know_arts:
+            aptitude = "INT"
+        if skill == "Exotic Skill" and options:
+            aptitude = exotic_aptitude.get(options[0], aptitude)
+        return {"Skill": skill, "Field": " or ".join(options), "Aptitude": aptitude, "Rating": s["rating"]}
+    skill = name.title()
+    return {"Skill": skill, "Field": "", "Aptitude": active_aptitude.get(skill, "COG"), "Rating": s["rating"]}
+
+
+def skill_summary(rows):
+    return ", ".join((r["Skill"] + (": " + r["Field"] if r["Field"] else (": any" if r["Skill"] in FIELD_APTITUDE else ""))) + " " + str(r["Rating"]) for r in rows)
+
+
+library_names = {}
+for e in entities:
+    if e["type"] in ("Weapons", "Armor", "Ware", "Gear"):
+        library_names.setdefault(e["name"].lower(), e["name"])
+
+
+def gear_name(name):
+    for pattern, repl in [(r" \(\d+ doses\)$", ""), (r" App$", ""), (r" Firearm$", ""), (r"^Assault Rifle Railgun$", "Assault Rifle"), (r" Nanoswarm$", " Swarm"), (r" Bot$", "")]:
+        name = re.sub(pattern, repl, name)
+    return name
+
+
+def gear_lists(names):
+    found, other = [], []
+    for n in names:
+        resolved = library_names.get(gear_name(n).lower())
+        if resolved and resolved not in found:
+            found.append(resolved)
+        elif not resolved:
+            other.append(gear_name(n))
+    return found, other
+
+
+def package(name, description, kind, rows=(), aptitudes=None, gear=None):
+    tables = {
+        "Stats": {"Kind": kind, "Summary": skill_summary(rows) if rows else ""},
+        "Skill package": list(rows),
+        "Aptitudes": aptitudes or {short: 0 for short, _ in APTS},
+    }
+    if gear:
+        always, other1 = gear_lists(gear["gear"])
+        bio, other2 = gear_lists(next((o["gear"] for o in gear["options"] if o["name"] == "Default"), []))
+        synth, other3 = gear_lists(next((o["gear"] for o in gear["options"] if o["name"] == "Synthmorph"), []))
+        tables["Gear pack"] = {"Gear": always, "Biomorph gear": bio, "Synthmorph gear": synth, "Other gear": other1 + other2 + other3}
+        if kind == "Gear pack":
+            tables["Stats"]["Summary"] = ", ".join(always + other1) + (". Biomorphs: " + ", ".join(bio) + ". Synthmorphs: " + ", ".join(synth) if bio or synth else "")
+    entities.append(entity("Packages", name, text(description), "epPackage", tables))
+
+
+gear_packs = load("gear_packs.json")
+CAREER_PACK = {"Face": "Face/Dealer"}
+for kind, source in [("Background", "backgrounds.json"), ("Career", "careers.json"), ("Interest", "interests.json")]:
+    for p in load(source):
+        pack = next((g for g in gear_packs if g["type"] == "Profession" and g["name"] == CAREER_PACK.get(p["name"], p["name"])), None) if kind == "Career" else None
+        package(p["name"].replace("Jack-of-all-Trades", "Jack-of-All-Trades"), p["description"], kind, [package_row(s) for s in p["skills"]], gear=pack)
+for p in load("factions.json"):
+    package(p["name"], p["description"], "Faction", [{"Skill": "Know", "Field": p["name"], "Aptitude": "COG", "Rating": 30}])
+for p in load("aptitude_templates.json"):
+    a = p["aptitudes"]
+    package(p["name"], p["description"], "Aptitude template", aptitudes={short: a[long] for short, long in APTS})
+for p in gear_packs:
+    if p["type"] == "Campaign":
+        package(p["name"], "Gear for a " + p["name"] + " campaign, taken with your career's gear pack.", "Gear pack", gear=p)
+
 library = {
     "name": "Eclipse Phase Second Edition",
-    "description": "Morphs, traits, psi sleights, weapons, armor, ware, gear, drugs and creatures from Eclipse Phase Second Edition by Posthuman Studios (https://eclipsephase.com), licensed CC BY-NC-SA 4.0. Taken from the EP2-Data transcription by Arokha and contributors (CC BY-NC-SA 4.0); HTML turned into text, page arrows removed. This library carries the same licence: noncommercial use only, attribute Posthuman Studios, share alike.",
+    "description": "Morphs, traits, psi sleights, weapons, armor, ware, gear, drugs, creatures and the creation packages (backgrounds, careers, interests, factions, aptitude templates and gear packs) from Eclipse Phase Second Edition by Posthuman Studios (https://eclipsephase.com), licensed CC BY-NC-SA 4.0. Taken from the EP2-Data transcription by Arokha and contributors (CC BY-NC-SA 4.0); HTML turned into text, page arrows removed. This library carries the same licence: noncommercial use only, attribute Posthuman Studios, share alike.",
     "url": "/systems/eclipsephase/eclipsephase.json",
     "gamemaster": "",
     "entities": entities,
