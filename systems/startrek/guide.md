@@ -25,3 +25,6 @@ Make a Spaceships entity for the crew's ship. Ship tasks use a **system** (Comms
 
 ## Style
 Starfleet explores and solves problems. Make the hard choices moral ones, and reward clever science as much as phaser fire.
+
+## Wizards
+**Create character** follows the lifepath: species (+1 to three attributes), environment (+1 attribute, +1 department, a value), upbringing (+2 and +1 attributes, +1 department, a focus, a talent), Starfleet Academy (+2 major and +1 to two minor departments, 3 attribute points, a value, three focuses, a talent), career (young, experienced or veteran: a value and a talent), two career events (+1 attribute, +1 department and a focus each) and finishing touches (+2 attributes, +2 departments, a last value). Attributes total 56 (7 to 12), departments 16 (up to 5). Milestones are noted on the sheet by hand.
