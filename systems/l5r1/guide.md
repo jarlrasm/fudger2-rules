@@ -38,3 +38,7 @@ NPC sheets take attacks as XkY texts. Leave Wounds per rank at 0 for a human; se
 
 ## Sheet fields that matter
 Rings (traits and Void points), Combat (Initiative, TN to be hit, stance), Wounds (Wounds taken, Wound level, TN penalty), Attacks, Skills and the Iaijutsu duel block.
+
+## Wizards
+- **Create character** follows the book: clan; family (a trait +1; Mirumoto and others leave the trait to the player); school (a trait +1, starting Honor, skills at rank 1 plus any it lets the player choose, the first technique and the outfit; "Other" for a school the player writes in); then 25 character points: disadvantages give at most 10, advantages cost their points, a trait +1 costs 8 and Void 12 (at most +2 each, no trait above 4), Honor one rank up for 3 or down for 2 back, Glory 5 per rank above 1, and skills 1 per rank (at most +2 each). The points must all be spent.
+- **Spend experience** shows above the sheet while the character has experience: raise traits (4 times the new rank), the Void ring (6 times) and skills (the new rank, 1 for a new skill) on the sheet; the wizard takes the cost off Experience. When Insight Rank rises, it raises the school rank and asks for the next technique (not for shugenja). Emphases and advantages bought later come off Experience by hand.
