@@ -29,7 +29,7 @@ In a scene or reaction any main character can:
 
 - **Change Role** when theirs no longer fits: say the new Role and show the character living it. Edit Role on the sheet; the token badge shows it.
 - **Fight-or-Fix**: stop or overcome something another character does, change popular attitudes, or prevent a prediction. Describe it; the other character's player answers **Yes**, **Yes, but** (a consequence they describe) or **Yes, if** (you follow their plan). Accept, give up or negotiate; without agreement the attempt fails. The Fight-or-Fix button on the sheet asks for their answer and posts it to chat.
-- **Overthrow**: take away Power's authority, or prove a Perspective or Touchstone wrong, and take that Role for yourself. The table judges how much the overthrow hurt the Kingdom and Crisis rises by that much (the Overthrow button asks and posts it; check the boxes on the Kingdom). A player not involved names a personal price the overthrower pays (note it under Price paid). The overthrown character picks a new Role and may use it at once.
+- **Overthrow**: take away Power's authority, or prove a Perspective or Touchstone wrong, and take that Role for yourself. The table judges how much the overthrow hurt the Kingdom and Crisis rises by that much (the Overthrow button asks which Role you take and how much harm it did, and posts it; check the boxes on the Kingdom). A player not involved names a personal price the overthrower pays (note it under Price paid). The overthrown character picks a new Role and may use it at once.
 
 ## Resolving
 
