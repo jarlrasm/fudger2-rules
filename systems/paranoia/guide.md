@@ -6,6 +6,9 @@ The Computer is your friend. It runs a sealed underground city where everyone is
 ## Citizens
 Each citizen has a name like **Kim-R-BUD-1**: first name, clearance letter, home sector, clone number. Clearance runs Infrared, Red, Orange, Yellow, Green, Blue, Indigo, Violet, Ultraviolet; anything above your clearance is treason to see. Every citizen has **six clones**; when one dies, the next arrives with the same memories and **Treason Stars**.
 
+## Making a troubleshooter
+The **Create troubleshooter** wizard: service group; skills (one each at +1 to +5 and -1 to -5, the rest 0); stats, each the number of positive skills in its group (the numbers can be moved between stats); secret society; mutant power; then sector, personality and starting gear. XP points buy gear, clearance and clones rather than better stats, so there is no advancement wizard.
+
 ## NODE rolls
 The **NODE** is **stat + skill** (Violence, Brains, Chutzpah, Mechanics; skills -5 to +5) plus equipment.
 - Roll that many d6 and the red **Computer die**. Each **5 or 6** is a success; the Computer die counts a 5 as a success too.
