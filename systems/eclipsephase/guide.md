@@ -35,10 +35,15 @@ Seven networks (and EcoWave from the supplements): @-rep, c-rep, e-rep, f-rep, g
 
 ## The sheet
 
-- **Ego**: background, career, interest, faction, motivations; **Aptitudes** with their checks; **Derived Stats**; **Skills** (aptitude + points) and **Field Skills** such as Know: Psychology or Pilot: Space; **Reputation**.
+- **Ego**: background, career, interest, faction, motivations; **Aptitudes** with their checks; **Derived Stats**; **Skills** (aptitude + points, the aptitude twice for Fray and Perceive) and **Field Skills** such as Know: Psychology or Pilot: Space; **Reputation**.
 - **Morph**: pick the model and its pools, Wound Threshold, Durability, Death Rating, frame armor, movement and ware fill in. Edit them for custom morphs and implants. Resleeving is picking a new model.
 - **Pools**, **Health** (damage, wounds, stress, traumas, and how many of each are ignored), **Combat** (ranged defense, total armor), **Attacks** built from the attached weapons.
 - **Creatures** are compact stat blocks with a Threat Pool the GM can spend as any pool. **Bots** and **Vehicles** have their own sheets with a model list.
+
+## Wizards
+
+- **Create character** (Character (wizard) in the add menu) follows the book's order. Background, career, interest and faction come from the library's Packages; their skill packages go on the sheet after the faction step, with Know: [Faction] 30 and the motivation +[Faction] Interests. Then an aptitude template (each aptitude 5 to 30), skills (move points freely, Know points only to Know skills, none above 80), languages (two, more at COG + INT 35 and 45), 100 rep points (none above 80), and 20 CP of customization, which the wizard counts: 1 per aptitude point above 90, 1 per 5 skill or rep points above the packages, 2 per Ego Flex above 1, 1 per sleight past the free one, trait costs, and Other CP for specializations and extra languages. A Lost background or Async interest must take the Psi trait. Then a morph for the Morph Points the gamemaster sets under *Morph Points* in the campaign settings (6 by default), the career's and the campaign's gear packs (synthmorph versions for synthmorphs), morph traits and extra gear for the rest of the MP (every 2 MP left is 1 Flex, at most 3), and three motivations.
+- **Spend rez points** (above the sheet while Rez Points are 1 or more) snapshots the sheet, lets you raise aptitudes, skills, rep, Flex, traits and sleights on the sheet blocks, and prices them: 1 per aptitude point (at most 30), 1 per 5 skill points, 1 per 5 rep points, 2 per Flex, 1 per sleight, a new positive trait's CP; specializations, languages and trait changes go under Other cost. It takes the cost from Rez Points and logs it under *Rez spent*. The book's limit of 1 rez of improvement per downtime week is up to the GM.
 
 ## For the GM
 
