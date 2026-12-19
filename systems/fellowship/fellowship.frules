@@ -1,0 +1,818 @@
+#include "/systems/common.frules"
+
+fellowshipBand (total) =
+    if total >= 10 then "10+"
+    else if total >= 7 then "7-9"
+    else "6-"
+
+fellowshipOutcome (total) =
+    if total >= 10 then "Success"
+    else if total >= 7 then "Partial"
+    else "Failure"
+
+fellowshipPick (total, strong, weak, miss) =
+    if total >= 10 then strong
+    else if total >= 7 then weak
+    else miss
+
+fellowshipModeText (mode) =
+    if mode > 0 then " (Hope: best two of three)"
+    else if mode < 0 then " (Despair: worst two of three)"
+    else ""
+
+fellowshipKeep (rolls, mode) =
+    if mode > 0 then sum (rolls) - min (rolls)
+    else if mode < 0 then sum (rolls) - max (rolls)
+    else sum (rolls)
+
+fellowshipMode (hope, damaged) =
+    if hope - (if damaged then 1 else 0) > 0 then 1
+    else if hope - (if damaged then 1 else 0) < 0 then -1
+    else 0
+
+fellowshipResult (total, mode, strong, weak, miss) =
+{
+    Text = "{total}, {fellowshipBand (total)}: {fellowshipPick (total, strong, weak, miss)}{fellowshipModeText (mode)}"
+    Value = total
+    Outcome = fellowshipOutcome (total)
+}
+
+fellowshipRoll (extra, mode, strong, weak, miss) = ([dice { number = if mode != 0 then 3 else 2  sides = 6 }], ((baseline, throws)->fellowshipResult (baseline + extra + fellowshipKeep (first (throws).rolls, mode), mode, strong, weak, miss)))
+
+fellowshipHopeLevels = ["Despair", "Neither", "Hope"]
+
+fellowshipDice (damaged, strong, weak, miss) = ask ("Bonus or penalty", 0, (n)->ask ("Hope or Despair", fellowshipHopeLevels, -1, (h)->fellowshipRoll (n, fellowshipMode (h, damaged), strong, weak, miss)))
+
+fellowshipStrong = "you do it"
+
+fellowshipWeak = "you do it, but pay a price or take a partial result"
+
+fellowshipMiss = "complications: the Overlord makes a hard cut"
+
+fellowshipStat (what) = custom
+{
+    Rating = modifier { description = what  default = 0  minvalue = -3  maxvalue = 3 }
+    Damaged = bool { description = "A damaged stat rolls with Despair until it is healed."  default = false  editable = live }
+    Roll = modifier { description = "Roll 2d6 plus this stat. Despair while it is damaged."  value = Rating  valuedice = fellowshipDice (Damaged, fellowshipStrong, fellowshipWeak, fellowshipMiss)  editable = none }
+}
+
+fellowshipMove (rating, damaged, what, strong, weak, miss) = modifier { description = what  value = rating  valuedice = fellowshipDice (damaged, strong, weak, miss)  editable = none }
+
+fellowshipAttack (rating, damaged, what, strong, attackKind, distance) = modifier { description = what  value = rating  valuedice = fellowshipDice (damaged, strong, fellowshipFinishWeak, fellowshipFinishMiss)  editable = none  action = attackKind  reach = distance }
+
+fellowshipFinishWeak = "you deal damage to them and lose your advantage over them"
+
+fellowshipFinishMiss = "you lose your advantage and must face retaliation"
+
+fellowshipConvert = "you Forge a Bond with them"
+
+fellowshipStatRow (key, stat, index) = { Key = key  Rating = stat.Rating  Damaged = stat.Damaged  Index = index }
+
+fellowshipHeroStats (c) = concat ([
+        fellowshipStatRow ("Blood", c.Stats.Blood, 0),
+        fellowshipStatRow ("Courage", c.Stats.Courage, 1),
+        fellowshipStatRow ("Grace", c.Stats.Grace, 2),
+        fellowshipStatRow ("Sense", c.Stats.Sense, 3),
+        fellowshipStatRow ("Wisdom", c.Stats.Wisdom, 4)
+    ], if c.Stats.'Playbook stat'.Name != "None" then [fellowshipStatRow ("Extra", c.Stats.'Playbook stat', 5)] else [])
+
+fellowshipOrder (s) = (s.Rating + 5) * 10 + s.Index
+
+fellowshipFree (stats) = count (filter ((s)->not (s.Damaged), stats))
+
+fellowshipHurt (stats) = count (filter ((s)->s.Damaged, stats))
+
+fellowshipMarked (stats, s, amount) = not (s.Damaged) and count (filter ((o)->not (o.Damaged) and fellowshipOrder (o) < fellowshipOrder (s), stats)) < amount
+
+fellowshipMarks (c, key, amount) = any ((s)->s.Key == key and fellowshipMarked (fellowshipHeroStats (c), s, amount), fellowshipHeroStats (c))
+
+fellowshipHealed (c, key) = any ((s)->s.Key == key and s.Damaged and count (filter ((o)->o.Damaged and fellowshipOrder (o) > fellowshipOrder (s), fellowshipHeroStats (c))) == 0, fellowshipHeroStats (c))
+
+fellowshipHeroDamage (c, amount) =
+    if amount < 1 then changes {}
+    else changes
+    {
+        (root.Stats.Blood.Damaged) = c.Stats.Blood.Damaged or fellowshipMarks (c, "Blood", amount)
+        (root.Stats.Courage.Damaged) = c.Stats.Courage.Damaged or fellowshipMarks (c, "Courage", amount)
+        (root.Stats.Grace.Damaged) = c.Stats.Grace.Damaged or fellowshipMarks (c, "Grace", amount)
+        (root.Stats.Sense.Damaged) = c.Stats.Sense.Damaged or fellowshipMarks (c, "Sense", amount)
+        (root.Stats.Wisdom.Damaged) = c.Stats.Wisdom.Damaged or fellowshipMarks (c, "Wisdom", amount)
+        (root.Stats.'Playbook stat'.Damaged) = c.Stats.'Playbook stat'.Damaged or fellowshipMarks (c, "Extra", amount)
+        (root.Hero.'Taken Out') = c.Hero.'Taken Out' or amount > fellowshipFree (fellowshipHeroStats (c))
+    }
+
+fellowshipHealOne (c) =
+    if fellowshipHurt (fellowshipHeroStats (c)) == 0 and not (c.Hero.'Taken Out') then changes {}
+    else changes
+    {
+        (root.Stats.Blood.Damaged) = c.Stats.Blood.Damaged and not (fellowshipHealed (c, "Blood"))
+        (root.Stats.Courage.Damaged) = c.Stats.Courage.Damaged and not (fellowshipHealed (c, "Courage"))
+        (root.Stats.Grace.Damaged) = c.Stats.Grace.Damaged and not (fellowshipHealed (c, "Grace"))
+        (root.Stats.Sense.Damaged) = c.Stats.Sense.Damaged and not (fellowshipHealed (c, "Sense"))
+        (root.Stats.Wisdom.Damaged) = c.Stats.Wisdom.Damaged and not (fellowshipHealed (c, "Wisdom"))
+        (root.Stats.'Playbook stat'.Damaged) = c.Stats.'Playbook stat'.Damaged and not (fellowshipHealed (c, "Extra"))
+        (root.Hero.'Taken Out') = false
+    }
+
+fellowshipRecover (c) =
+    if fellowshipHurt (fellowshipHeroStats (c)) == 0 and not (c.Hero.'Taken Out') then changes {}
+    else changes
+    {
+        (root.Stats.Blood.Damaged) = false
+        (root.Stats.Courage.Damaged) = false
+        (root.Stats.Grace.Damaged) = false
+        (root.Stats.Sense.Damaged) = false
+        (root.Stats.Wisdom.Damaged) = false
+        (root.Stats.'Playbook stat'.Damaged) = false
+        (root.Hero.'Taken Out') = false
+    }
+
+fellowshipDamagedText (blood, courage, grace, sense, wisdom, extra, extraName) =
+    join (", ", concat (
+        concat (
+            concat (if blood then ["Blood"] else [], if courage then ["Courage"] else []),
+            concat (if grace then ["Grace"] else [], if sense then ["Sense"] else [])),
+        concat (if wisdom then ["Wisdom"] else [], if extra and extraName != "None" then [extraName] else [])))
+
+fellowshipDamagedState (text) = if text == "" then "" else "Damaged: " + text
+
+fellowshipTags (item) = toLower (valueAt (item.data, "fellowshipGearStats.Stats.Tags", ""))
+
+fellowshipIsWeapon (item) = contains (fellowshipTags (item), "melee") or contains (fellowshipTags (item), "ranged") or contains (fellowshipTags (item), "area") or contains (fellowshipTags (item), "dangerous")
+
+fellowshipWeaponKind (tags) = if contains (tags, "melee") then "melee" else "ranged"
+
+fellowshipClumsy (tags, playbook) = if contains (tags, "clumsy") or (contains (tags, "orc-made") and playbook != "Orc") then -1 else 0
+
+fellowshipWeaponRow (weaponName, rating, damaged, attackKind, distance, spread) = custom
+{
+    Name = weaponName
+    'Finish Them' = modifier { value = rating  valuedice = fellowshipDice (damaged, "they die by your hand", fellowshipFinishWeak, fellowshipFinishMiss)  editable = none  action = attackKind  reach = distance  area = spread  areaSize = if spread == "" then 0 else 3 }
+}
+
+fellowshipWeapon (c, item) = fellowshipWeaponRow (
+    item.Name,
+    c.Stats.Blood.Rating + fellowshipClumsy (fellowshipTags (item), c.Hero.Playbook),
+    c.Stats.Blood.Damaged,
+    fellowshipWeaponKind (fellowshipTags (item)),
+    2,
+    if contains (fellowshipTags (item), "area") or contains (fellowshipTags (item), "dangerous") then "circle" else "")
+
+fellowshipThreatKind (range) = if range == "Melee" then "melee" else "ranged"
+
+fellowshipTrait = custom
+{
+    Name = string { description = "A word or short phrase: what the threat can do while this stat is undamaged."  default = "" }
+    Effect = string { multiline = true  default = "" }
+    Damaged = bool { description = "A damaged stat can't be used."  default = false  editable = live }
+}
+
+fellowshipTraitRow (key, trait, index) = { Key = key  Used = trait.Name != ""  Damaged = trait.Damaged  Index = index }
+
+fellowshipTraitList (c) = [
+    fellowshipTraitRow ("First", c.Truths.First, 0),
+    fellowshipTraitRow ("Second", c.Truths.Second, 1),
+    fellowshipTraitRow ("Third", c.Truths.Third, 2),
+    fellowshipTraitRow ("Fourth", c.Truths.Fourth, 3),
+    fellowshipTraitRow ("Fifth", c.Truths.Fifth, 4),
+    fellowshipTraitRow ("Sixth", c.Truths.Sixth, 5)
+]
+
+fellowshipTraitFree (c) = count (filter ((t)->t.Used and not (t.Damaged), fellowshipTraitList (c)))
+
+fellowshipTraitMarks (c, key, amount) = any ((t)->t.Key == key and t.Used and not (t.Damaged) and count (filter ((o)->o.Used and not (o.Damaged) and o.Index < t.Index, fellowshipTraitList (c))) < amount, fellowshipTraitList (c))
+
+fellowshipTraitHealed (c, key) = any ((t)->t.Key == key and t.Damaged and count (filter ((o)->o.Damaged and o.Index < t.Index, fellowshipTraitList (c))) == 0, fellowshipTraitList (c))
+
+fellowshipThreatDamage (c, amount, result) =
+    if result == "Defeated" then changes { (root.Threat.Defeated) = true }
+    else if result == "Won over" then changes { (root.Threat.Bonds) = c.Threat.Bonds + 1 }
+    else if amount < 1 then changes {}
+    else changes
+    {
+        (root.Truths.First.Damaged) = c.Truths.First.Damaged or fellowshipTraitMarks (c, "First", amount)
+        (root.Truths.Second.Damaged) = c.Truths.Second.Damaged or fellowshipTraitMarks (c, "Second", amount)
+        (root.Truths.Third.Damaged) = c.Truths.Third.Damaged or fellowshipTraitMarks (c, "Third", amount)
+        (root.Truths.Fourth.Damaged) = c.Truths.Fourth.Damaged or fellowshipTraitMarks (c, "Fourth", amount)
+        (root.Truths.Fifth.Damaged) = c.Truths.Fifth.Damaged or fellowshipTraitMarks (c, "Fifth", amount)
+        (root.Truths.Sixth.Damaged) = c.Truths.Sixth.Damaged or fellowshipTraitMarks (c, "Sixth", amount)
+        (root.Threat.Defeated) = c.Threat.Defeated or amount > fellowshipTraitFree (c)
+    }
+
+fellowshipOverlordDamage (c, amount) =
+    if amount < 1 then changes {}
+    else changes
+    {
+        (root.Truths.First.Damaged) = c.Truths.First.Damaged or fellowshipTraitMarks (c, "First", min (amount, 1))
+        (root.Truths.Second.Damaged) = c.Truths.Second.Damaged or fellowshipTraitMarks (c, "Second", min (amount, 1))
+        (root.Truths.Third.Damaged) = c.Truths.Third.Damaged or fellowshipTraitMarks (c, "Third", min (amount, 1))
+        (root.Truths.Fourth.Damaged) = c.Truths.Fourth.Damaged or fellowshipTraitMarks (c, "Fourth", min (amount, 1))
+        (root.Truths.Fifth.Damaged) = c.Truths.Fifth.Damaged or fellowshipTraitMarks (c, "Fifth", min (amount, 1))
+        (root.Truths.Sixth.Damaged) = c.Truths.Sixth.Damaged or fellowshipTraitMarks (c, "Sixth", min (amount, 1))
+        (root.Overlord.Defeated) = c.Overlord.Defeated or fellowshipTraitFree (c) == 0
+    }
+
+fellowshipOverlordHeal (c) =
+    if count (filter ((t)->t.Damaged, fellowshipTraitList (c))) == 0 then changes {}
+    else changes
+    {
+        (root.Truths.First.Damaged) = c.Truths.First.Damaged and not (fellowshipTraitHealed (c, "First"))
+        (root.Truths.Second.Damaged) = c.Truths.Second.Damaged and not (fellowshipTraitHealed (c, "Second"))
+        (root.Truths.Third.Damaged) = c.Truths.Third.Damaged and not (fellowshipTraitHealed (c, "Third"))
+        (root.Truths.Fourth.Damaged) = c.Truths.Fourth.Damaged and not (fellowshipTraitHealed (c, "Fourth"))
+        (root.Truths.Fifth.Damaged) = c.Truths.Fifth.Damaged and not (fellowshipTraitHealed (c, "Fifth"))
+        (root.Truths.Sixth.Damaged) = c.Truths.Sixth.Damaged and not (fellowshipTraitHealed (c, "Sixth"))
+    }
+
+fellowshipStageText (stage) =
+    switch stage
+    case 0 then "New plan: named, not yet begun"
+    case 1 then "Begun: forces move into position"
+    case 2 then "Executed: forces act openly"
+    else "Victory: the source is seized or the community destroyed"
+
+fellowshipPlan = custom
+{
+    Goal = string { description = "A Source of Power to seize or a community to destroy."  default = "" }
+    Stage = integer { description = "0 new, 1 begun, 2 executed, 3 victory."  default = 0  minvalue = 0  maxvalue = 3  editable = live }
+    Meaning = string { value = fellowshipStageText (Stage) }
+}
+
+fellowshipExtraCut (agenda) =
+    switch agenda
+    case "Ultimate Power" then "Show signs of your growing power: each time they see you or your work, it is worse than before."
+    case "World Is Mine" then "Show how far your grasp reaches: another land conquered, another army lost, another ally fallen."
+    case "Watch The World Burn" then "Leave chaos behind you: pain, collateral damage and curses wherever you go."
+    else ""
+
+fellowshipFolk (playbook) =
+    switch playbook
+    case "Dwarf", "Nemesis", "Redeemed" then "Dwarf"
+    case "Elf" then "Elf"
+    case "Halfling" then "Halfling"
+    case "Orc", "Ogre" then "Orc"
+    else "Human"
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Failure" or attack.Outcome == "Miss" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "Success" and contains (attack.Text, "Forge a Bond") then { Outcome = "Won over"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "Success" then { Outcome = "Defeated"  Text = attack.Text  Degree = 1 }
+    else { Outcome = "Hit"  Text = attack.Text  Degree = 1 }
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats, Hero, 'Finish Them']
+        kind = Hero.Playbook
+        automaticDamage = max (0, degree)
+        takeDamage = fellowshipHeroDamage (characterTable, amount)
+    }
+
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Playbook = string { description = "Your playbook: who you are and what your people are like."  keys = ["Dwarf", "Elf", "Halfling", "Harbinger", "Heir", "Orc", "Squire", "Dragon", "Exile", "Nemesis", "Ogre", "Pair", "Redeemed", "Remnant", "Spider", "Other"]  default = "" }
+        'Your People' = string { description = "The option you chose for what your people are, such as Deepdelve or Firebeard."  default = "" }
+        Destiny = string { description = "The Destiny you have Changed into, once you unlock it at level 5 or higher."  default = "" }
+        Level = integer { description = "Raised by one each time the table chooses you to Level Up at the end of a session."  default = 1  minvalue = 1  maxvalue = 20  editable = live }
+        Look = string { description = "One choice from each line of your playbook's looks."  default = "" }
+        Agendas = string { description = "Every hero follows these three agendas when unsure what to do."  value = "Be brave, take risks. Improve the world around you. Tell us of your people." }
+        'Fourth Agenda' = string { description = "The agenda only you follow, from your playbook."  default = "" }
+        'Taken Out' = bool { description = "Damage with every stat already marked takes you out of the scene."  default = false  editable = live  indicator = "#555555" }
+        State = string { value = fellowshipDamagedState (fellowshipDamagedText (Stats.Blood.Damaged, Stats.Courage.Damaged, Stats.Grace.Damaged, Stats.Sense.Damaged, Stats.Wisdom.Damaged, Stats.'Playbook stat'.Damaged, Stats.'Playbook stat'.Name))  visible = none  indicator = "#d64545" }
+    }
+
+    Stats = table
+    {
+        description = "Roll 2d6 plus a stat: 10+ success, 7-9 partial success, 6- complications. A damaged stat rolls with Despair."
+        tableLayout = layout { columns = 3  size = wide }
+        Blood = fellowshipStat ("Might, violence and toughness: Overcome, and Finish Them by killing.")
+        Courage = fellowshipStat ("Bravery and heart: Keep Them Busy, and Finish Them by driving them off.")
+        Grace = fellowshipStat ("Agility, charm and finesse: Get Away, Talk Sense by impressing, and Finish Them by outwitting.")
+        Sense = fellowshipStat ("Awareness and cunning: Look Closely, Talk Sense with a plan, and Finish Them by disabling.")
+        Wisdom = fellowshipStat ("Experience and empathy: Speak Softly, Talk Sense by appealing, and Finish Them by converting.")
+        'Playbook stat' = custom
+        {
+            Name = string { description = "A sixth stat some playbooks have, such as the Dwarf's Iron or the Harbinger's Doom."  keys = ["None", "Iron", "Doom"]  default = "None" }
+            Rating = modifier { default = 0  minvalue = -3  maxvalue = 3 }
+            Damaged = bool { default = false  editable = live }
+            Roll = modifier { value = Rating  valuedice = fellowshipDice (Damaged, fellowshipStrong, fellowshipWeak, fellowshipMiss)  editable = none }
+        }
+        'Heal a stat' = button { description = "Heal one damaged stat, such as with Fill Your Belly, healing gear or at the end of a session."  editable = live  onClick = fellowshipHealOne (characterTable) }
+        Recover = button { description = "Recover: after more than a week of rest in a safe place, heal every stat."  editable = live  onClick = fellowshipRecover (characterTable) }
+    }
+
+    'Finish Them' = table
+    {
+        description = "When you try to defeat an enemy you hold an advantage over, roll the stat for how you do it."
+        tableLayout = layout { columns = 5  size = wide }
+        Kill = fellowshipAttack (Stats.Blood.Rating, Stats.Blood.Damaged, "Kill them. Roll +Blood.", "they die by your hand", "melee", 2)
+        'Drive Off' = fellowshipAttack (Stats.Courage.Rating, Stats.Courage.Damaged, "Force them to retreat. Roll +Courage.", "they back off", "ranged", 0)
+        Outwit = fellowshipAttack (Stats.Grace.Rating, Stats.Grace.Damaged, "Outsmart, terrify or overwhelm them. Roll +Grace.", "they admit defeat", "ranged", 0)
+        Disable = fellowshipAttack (Stats.Sense.Rating, Stats.Sense.Damaged, "Disable them or knock them out. Roll +Sense.", "they are incapacitated", "melee", 2)
+        Convert = fellowshipAttack (Stats.Wisdom.Rating, Stats.Wisdom.Damaged, "Show them the error of their ways. Roll +Wisdom.", fellowshipConvert, "ranged", 0)
+    }
+
+    'Basic Moves' = table
+    {
+        description = "The moves every hero has."
+        tableLayout = layout { columns = 3  size = wide }
+        Overcome = fellowshipMove (Stats.Blood.Rating, Stats.Blood.Damaged, "Avoid, redirect or prevent harm. Roll +Blood.", "you stop it from causing harm", "pay a price for the 10+ result, or make a temporary solution", fellowshipMiss)
+        'Keep Them Busy' = fellowshipMove (Stats.Courage.Rating, Stats.Courage.Damaged, "Act as a distraction or buy time. Roll +Courage.", "you buy time and their attention is on you", "you buy time and their attention is on you", "they retaliate against you when time is up")
+        'Get Away' = fellowshipMove (Stats.Grace.Rating, Stats.Grace.Damaged, "Get out of reach or out of sight. Roll +Grace.", "choose two: quickly and unharmed, quietly, or bring someone", "choose one: quickly and unharmed, quietly, or bring someone", fellowshipMiss)
+        'Look Closely' = fellowshipMove (Stats.Sense.Rating, Stats.Sense.Damaged, "Examine a situation or place. Roll +Sense.", "ask three questions", "ask three questions, and learn one answer the hard way", "ask one question")
+        'Speak Softly' = fellowshipMove (Stats.Wisdom.Rating, Stats.Wisdom.Damaged, "Have a quiet chat with someone. Roll +Wisdom.", "they answer every question honestly", "one of their answers is not helpful", "one answer is unhelpful and another is false")
+        'Talk Sense Plan' = fellowshipMove (Stats.Sense.Rating, Stats.Sense.Damaged, "Ask for help by laying out a plan. Roll +Sense.", "they do as you ask", "they do as you ask, and you owe them a favour", "they can't help and say why, or the favour is costly")
+        'Talk Sense Appeal' = fellowshipMove (Stats.Wisdom.Rating, Stats.Wisdom.Damaged, "Ask for help by appealing to their feelings. Roll +Wisdom.", "they do as you ask", "they do as you ask, and you owe them a favour", "they can't help and say why, or the favour is costly")
+        'Talk Sense Impress' = fellowshipMove (Stats.Grace.Rating, Stats.Grace.Damaged, "Ask for help by impressing or tricking them. Roll +Grace.", "they do as you ask", "they do as you ask, and you owe them a favour", "they can't help and say why, or the favour is costly")
+    }
+
+    Moves = list
+    {
+        description = "Your playbook's core moves, the customs you chose, and destiny, bond and fellowship moves."
+        tableLayout = layout { size = wide }
+        source = secondary.Moves
+        singular = "Move"
+        editable = character
+    }
+
+    Gear = list
+    {
+        description = "Gear from your playbook. Uses are spent for its tags; Recover restocks it."
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Finish Them by killing with each weapon you carry. Clumsy and Orc-Made weapons outside an Orc's hands roll at -1."
+        tableLayout = layout { size = wide }
+        source = map ((item)->fellowshipWeapon (characterTable, item), filter ((item)->fellowshipIsWeapon (item), characterTable.Gear))
+        singular = "Attack"
+        editable = none
+        valueType = fellowshipWeaponRow
+    }
+
+    Companions = list
+    {
+        description = "Companions from your playbook. Bound in Service: damage one of their stats to create an advantage."
+        tableLayout = layout { size = wide }
+        source = secondary.Companions
+        singular = "Companion"
+        editable = character
+    }
+
+    Bonds = list
+    {
+        description = "One sentence per Bond, at most three with each person. Working side by side with someone you hold a Bond with rolls with Hope."
+        tableLayout = layout { size = wide }
+        singular = "Bond"
+        editable = live
+        valueType = custom
+        {
+            With = string { default = "" }
+            Bond = string { default = "" }
+        }
+    }
+
+    Advancement = table
+    {
+        description = "When you Level Up, raise your level and mark one option you haven't taken."
+        tableLayout = layout { columns = 2  size = wide }
+        'Raise a stat' = bool { description = "Increase one stat by 1, to at most +3."  default = false }
+        'Raise another stat' = bool { description = "Increase one stat by 1, to at most +3."  default = false }
+        'Another custom' = bool { description = "Take another custom move."  default = false }
+        'Custom or shared move' = bool { description = "Take another custom, or ask another player to share a move with you."  default = false }
+        'Custom or more gear' = bool { description = "Take another custom, or two more gear options you don't have."  default = false }
+        'Share gear' = bool { description = "Share one of your gear options with another player."  default = false }
+        'Unlock your Destiny' = bool { description = "Level 5 or higher: you have Changed. Choose a Destiny you qualify for and take its first move."  default = false }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'People and Rumors' = string { description = "What your people are like, and the rumors told about them."  multiline = true  default = "" }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+threatTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat, Truths]
+        kind = Threat.Type
+        automaticDamage = Threat.Harm
+        takeDamage = fellowshipThreatDamage (threatTable, amount, outcome)
+    }
+
+    Threat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { description = "The threat's kind in the Overlord's toolbox."  keys = ["Barrier", "Beast", "Horde", "Innocent", "Machine", "Organization", "Scourge", "Titan", "Other"]  default = "Other" }
+        Subtype = string { default = "" }
+        'Source of Power' = bool { description = "Seizing it can erase one of the Overlord's stats."  default = false }
+        Secret = bool { description = "Hidden until revealed."  default = false }
+        'Threat to the World' = bool { description = "Generals and other world threats: acting directly against them costs a price."  default = false }
+        Companion = bool { description = "Travels with a hero as a Companion."  default = false  editable = live }
+        'In Despair' = bool { default = false  editable = live }
+        Bonds = integer { description = "Bonds the fellowship holds with it."  default = 0  minvalue = 0  editable = live }
+        Harm = integer { description = "Damage its attacks deal; giants deal two."  default = 1  minvalue = 0 }
+        Range = string { keys = ["Melee", "Ranged", "Area"]  default = "Melee" }
+        Strike = integer { description = "A hard cut that deals damage to a hero."  value = Harm  editable = none  action = fellowshipThreatKind (Range)  reach = 2  hits = true }
+        Defeated = bool { default = false  editable = live  indicator = "#555555" }
+    }
+
+    Truths = table
+    {
+        label = "Stats"
+        description = "Stats are truths about the threat. Damage marks one; a damaged stat can't be used. Damage with every stat marked defeats it."
+        tableLayout = layout { columns = 2  size = wide }
+        First = fellowshipTrait {}
+        Second = fellowshipTrait {}
+        Third = fellowshipTrait {}
+        Fourth = fellowshipTrait {}
+        Fifth = fellowshipTrait {}
+        Sixth = fellowshipTrait {}
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+overlordTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/fellowship/overlord-entity.svg"
+        important = [Overlord, Truths, Plans]
+        takeDamage = fellowshipOverlordDamage (overlordTable, amount)
+    }
+
+    Overlord = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Title = string { description = "What the world calls you."  default = "" }
+        Level = integer { description = "Each level up: a custom or a General, a Bond, and the plans advance."  default = 1  minvalue = 1  editable = live }
+        Looks = string { default = "" }
+        Army = string { description = "The kind of forces that serve you."  keys = ["Horde", "Organization", "Scourge", "Titans"]  default = "Horde" }
+        Weakness = string { description = "The one material, item, charm, ritual or spell that damages one of your stats once per scene."  default = "" }
+        'Secret Motivation' = string { keys = ["Tragic past", "Controlled by another", "A recurring cycle", "No secret"]  default = "No secret" }
+        'Third Agenda' = string { keys = ["Ultimate Power", "World Is Mine", "Watch The World Burn"]  default = "Ultimate Power" }
+        'Extra Cut' = string { value = fellowshipExtraCut ('Third Agenda') }
+        'Heal a stat' = button { description = "When the fellowship Recovers, or instead of advancing a plan, heal one damaged stat."  editable = live  onClick = fellowshipOverlordHeal (overlordTable) }
+        Defeated = bool { description = "Damage with no undamaged stat left defeats you for good."  default = false  editable = live  indicator = "#555555" }
+    }
+
+    Truths = table
+    {
+        label = "Stats"
+        description = "Stats are truths about the threat. Damage marks one; a damaged stat can't be used. Damage with every stat marked defeats it."
+        tableLayout = layout { columns = 2  size = wide }
+        First = fellowshipTrait {}
+        Second = fellowshipTrait {}
+        Third = fellowshipTrait {}
+        Fourth = fellowshipTrait {}
+        Fifth = fellowshipTrait {}
+        Sixth = fellowshipTrait {}
+    }
+
+    Plans = table
+    {
+        description = "Two plans run at once. Each Recover or Overlord level up advances one by a stage."
+        tableLayout = layout { columns = 3  size = wide }
+        First = fellowshipPlan {}
+        Second = fellowshipPlan {}
+        Third = fellowshipPlan {}
+    }
+
+    Generals = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "General"
+        editable = live
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Bond = string { description = "Why they serve you."  default = "" }
+        }
+    }
+
+    Bonds = list
+    {
+        description = "Bonds you hold: harm you did to someone or their people."
+        tableLayout = layout { size = wide }
+        singular = "Bond"
+        editable = live
+        valueType = custom
+        {
+            With = string { default = "" }
+            Bond = string { default = "" }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+fellowshipMoveStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/move.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Source }
+        filters = [
+            filter { name = "Kind" prefix = "" filter = Stats.Kind },
+            filter { name = "Source" prefix = "" filter = Stats.Source },
+            filter { name = "Book" prefix = "" filter = Stats.Book }
+        ]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Basic", "Bond", "Special", "Core", "Custom", "Destiny", "Fellowship", "Overlord basic", "Overlord core", "Overlord custom"]  default = "Custom" }
+        Source = string { description = "The playbook or destiny the move belongs to."  default = "" }
+        Stat = string { keys = ["", "Blood", "Courage", "Grace", "Sense", "Wisdom", "Iron", "Doom"]  default = "" }
+        Book = string { keys = ["Fellowship", "In Rebellion"]  default = "Fellowship" }
+    }
+}
+
+fellowshipGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Source }
+        filters = [
+            filter { name = "Source" prefix = "" filter = split (", ", Stats.Source) },
+            filter { name = "Tag" prefix = "" filter = split (", ", Stats.Tags) },
+            filter { name = "Book" prefix = "" filter = Stats.Book }
+        ]
+    }
+    Stats = table
+    {
+        Tags = string { description = "Range tags (Melee, Ranged, Area, Dangerous), item tags and limited tags."  default = "" }
+        Uses = integer { description = "Uses when restocked; limited tags spend them."  default = 0  minvalue = 0 }
+        Spent = integer { description = "Uses spent since the last restock."  default = 0  minvalue = 0  editable = live }
+        Source = string { default = "" }
+        Book = string { keys = ["Fellowship", "In Rebellion"]  default = "Fellowship" }
+    }
+}
+
+fellowshipCompanionStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Playbook }
+        filters = [
+            filter { name = "Playbook" prefix = "" filter = Stats.Playbook },
+            filter { name = "Book" prefix = "" filter = Stats.Book }
+        ]
+    }
+    Stats = table
+    {
+        Playbook = string { default = "" }
+        Stats = string { description = "The companion's stats; a damaged one can't be used."  default = "" }
+        Damaged = string { description = "Which of its stats are damaged."  default = ""  editable = live }
+        Bonds = integer { description = "Bonds you hold with it. With none at a Recover, it leaves."  default = 1  minvalue = 0  editable = live }
+        Book = string { keys = ["Fellowship", "In Rebellion"]  default = "Fellowship" }
+    }
+}
+
+fellowshipPlaybookStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/role.svg"
+        filters = [filter { name = "Book" prefix = "" filter = Stats.Book }]
+    }
+    Stats = table
+    {
+        Stats = string { default = "" }
+        'Lead stat' = string { default = "" }
+        'Playbook stat' = string { keys = ["None", "Iron", "Doom"]  default = "None" }
+        Looks = string { multiline = true  default = "" }
+        'Fourth agendas' = string { multiline = true  default = "" }
+        Book = string { keys = ["Fellowship", "In Rebellion"]  default = "Fellowship" }
+    }
+}
+
+fellowshipDestinyStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/heritage.svg"
+        filters = [filter { name = "Book" prefix = "" filter = Stats.Book }]
+    }
+    Stats = table
+    {
+        Requirements = string { multiline = true  default = "" }
+        Advancements = string { multiline = true  default = "" }
+        Book = string { keys = ["Fellowship", "In Rebellion"]  default = "Fellowship" }
+    }
+}
+
+fellowshipNameSetting = nameSetting
+{
+    name = "Lands of the Fellowship"
+    characters = [generator { library = "Fantasy folk"  variant = fellowshipFolk (Hero.Playbook) }, generator { library = "Fantasy folk"  variant = "Elf" }, generator { library = "Fantasy folk"  variant = "Dwarf" }, generator { library = "Fantasy folk"  variant = "Halfling" }, generator { library = "Fantasy folk"  variant = "Orc" }]
+    creatures = [generator { library = "Fantasy folk"  variant = "Monster" }, generator { library = "Fantasy folk"  variant = "Orc" }]
+    Overlords = [generator { library = "Fantasy folk"  variant = "Monster" }, generator { library = "Fantasy folk"  variant = "Human" }]
+    Location = [generator { library = "Fantasy places"  variant = "Village" }, generator { library = "Fantasy places"  variant = "Town" }, generator { library = "Fantasy places"  variant = "Castle" }, generator { library = "Fantasy places"  variant = "Kingdom" }, generator { library = "Fantasy places"  variant = "Wilds" }]
+    Gear = [generator { library = "Fantasy things"  variant = "Weapon" }, generator { library = "Fantasy things"  variant = "Artifact" }]
+}
+
+Fellowship = system
+{
+    hints = [
+        hint
+        {
+            title = "Moves"
+            topic = "Play"
+            text = ["When the fiction triggers a move, roll 2d6 plus the stat: 10+ success, 7-9 partial success or pay a price, 6- complications and the Overlord makes a hard cut.", "Each roll asks for a bonus or penalty, then Hope (three dice, keep the best two) or Despair (keep the worst two). A damaged stat always adds Despair; Hope and Despair cancel."]
+        },
+        hint
+        {
+            title = "The Overlord"
+            topic = "Getting started"
+            text = ["One player is the Overlord, the villain who runs the world. Make an Overlord entity for their sheet: stats that are truths while undamaged, two plans, Generals and Bonds. Threats from the library are the Overlord's toolbox."]
+        },
+        hint
+        {
+            title = "Damage"
+            topic = "Combat"
+            text = ["Damage marks a stat: you roll it with Despair until healed. Damage with every stat marked takes you out of the scene. Threats can't use damaged stats and fall when damaged with none left."]
+        },
+        hint
+        {
+            title = "Finish Them"
+            topic = "Combat"
+            text = ["Attacks are Finish Them, allowed only with an advantage over the enemy. 10+ defeats them by your approach, 7-9 deals one damage and you lose the advantage, 6- they retaliate."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["There is no initiative. The Spotlight swings around the table as the scene needs."]
+        },
+        hint
+        {
+            title = "Bonds and recovery"
+            topic = "Play"
+            text = ["Write a Bond when you share something with someone, at most three each. Fill Your Belly or healing gear heal one stat; a week of rest in safety (Recover) heals all and restocks gear."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = threatTable
+    Overlords = overlordTable
+    entityTypeNames = [entityTypeName ("Creature", "Threat", "Threats")]
+    extraEntityTypes = [entityTypeDescription ("Overlords", "Overlord", false, "/systems/fellowship/overlord-entity.svg", [])]
+    Moves = fellowshipMoveStats
+    Gear = fellowshipGearStats
+    Companions = fellowshipCompanionStats
+    Playbooks = fellowshipPlaybookStats
+    Destinies = fellowshipDestinyStats
+    secondaryTypes = ["Moves", "Gear", "Companions"]
+    itemTypes = ["Gear"]
+    otherLibararyTypes = ["Playbooks", "Destinies"]
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    description = "Fellowship 2nd Edition: Powered by the Apocalypse heroes of many peoples against an Overlord played at the table"
+    quickdice = [2d6, 3d6]
+    cssFiles = ["/systems/fellowship/fellowship.css"]
+    libraries = ["/systems/fellowship/fellowship.json", "/systems/names/fantasy.json"]
+    nameSettings = [fellowshipNameSetting]
+}
+
+'Hope keeps the best two of three' = test { holds = fellowshipKeep ([6, 1, 4], 1) == 10 and fellowshipKeep ([6, 1, 4], -1) == 5 and fellowshipKeep ([6, 1], 0) == 7 }
+
+'A damaged stat turns Hope into a plain roll' = test { holds = fellowshipMode (1, true) == 0 and fellowshipMode (0, true) == -1 and fellowshipMode (-1, true) == -1 and fellowshipMode (1, false) == 1 }
+
+'Damage on a fresh hero marks Blood first' = test { holds = (after (fellowshipHeroDamage (characterTable, 1))).Stats.Blood.Damaged and not ((after (fellowshipHeroDamage (characterTable, 1))).Stats.Courage.Damaged) }
+
+'Damage marks the lowest stat' = test
+{
+    given = { Stats = { Blood = { Rating = 2 }  Courage = { Rating = -1 }  Grace = { Rating = 1 }  Sense = { Rating = 1 }  Wisdom = { Rating = 0 } } }
+    holds = (after (fellowshipHeroDamage (characterTable, 1))).Stats.Courage.Damaged and not ((after (fellowshipHeroDamage (characterTable, 1))).Stats.Wisdom.Damaged)
+}
+
+'Two damage marks the two lowest stats' = test
+{
+    given = { Stats = { Blood = { Rating = 2 }  Courage = { Rating = -1 }  Grace = { Rating = 1 }  Sense = { Rating = 1 }  Wisdom = { Rating = 0 } } }
+    holds = (after (fellowshipHeroDamage (characterTable, 2))).Stats.Wisdom.Damaged and (after (fellowshipHeroDamage (characterTable, 2))).Stats.Courage.Damaged and not ((after (fellowshipHeroDamage (characterTable, 2))).Stats.Grace.Damaged)
+}
+
+'The playbook stat takes damage when it is the lowest' = test
+{
+    given = { Stats = { Blood = { Rating = 2 }  'Playbook stat' = { Name = "Iron"  Rating = -1 } } }
+    holds = (after (fellowshipHeroDamage (characterTable, 1))).Stats.'Playbook stat'.Damaged and not ((after (fellowshipHeroDamage (characterTable, 1))).Stats.Courage.Damaged)
+}
+
+'Damage with every stat marked takes the hero out' = test
+{
+    given = { Stats = { Blood = { Damaged = true }  Courage = { Damaged = true }  Grace = { Damaged = true }  Sense = { Damaged = true }  Wisdom = { Damaged = true } } }
+    holds = (after (fellowshipHeroDamage (characterTable, 1))).Hero.'Taken Out' and not (characterTable.Hero.'Taken Out')
+}
+
+'Damage on the last stat does not take the hero out' = test
+{
+    given = { Stats = { Blood = { Damaged = true }  Courage = { Damaged = true }  Grace = { Damaged = true }  Sense = { Damaged = true } } }
+    holds = (after (fellowshipHeroDamage (characterTable, 1))).Stats.Wisdom.Damaged and not ((after (fellowshipHeroDamage (characterTable, 1))).Hero.'Taken Out')
+}
+
+'The state names the damaged stats' = test
+{
+    given = { Stats = { Blood = { Damaged = true }  Grace = { Damaged = true } } }
+    holds = characterTable.Hero.State == "Damaged: Blood, Grace"
+}
+
+'An unhurt hero has no state' = test { holds = characterTable.Hero.State == "" }
+
+'Healing a stat heals the best damaged stat' = test
+{
+    given = { Stats = { Blood = { Rating = 2  Damaged = true }  Courage = { Rating = -1  Damaged = true } } }
+    holds = not ((after (fellowshipHealOne (characterTable))).Stats.Blood.Damaged) and (after (fellowshipHealOne (characterTable))).Stats.Courage.Damaged
+}
+
+'Nothing to heal on an unhurt hero' = test { holds = count (fellowshipHealOne (characterTable)) == 0 and count (fellowshipRecover (characterTable)) == 0 }
+
+'Recover heals every stat and brings the hero back' = test
+{
+    given = { Hero = { 'Taken Out' = true }  Stats = { Blood = { Damaged = true }  Wisdom = { Damaged = true } } }
+    holds = not ((after (fellowshipRecover (characterTable))).Stats.Blood.Damaged) and not ((after (fellowshipRecover (characterTable))).Stats.Wisdom.Damaged) and not ((after (fellowshipRecover (characterTable))).Hero.'Taken Out')
+}
+
+'Orc made gear is clumsy outside an Orc' = test { holds = fellowshipClumsy ("melee, orc-made", "Elf") == -1 and fellowshipClumsy ("melee, orc-made", "Orc") == 0 and fellowshipClumsy ("melee, clumsy", "Orc") == -1 and fellowshipClumsy ("melee", "Elf") == 0 }
+
+'Threat damage marks its first stat' = test
+{
+    sheet = "creatures"
+    given = { Truths = { First = { Name = "Claws" }  Second = { Name = "Swarm" } } }
+    holds = (after (fellowshipThreatDamage (threatTable, 1, "Hit"))).Truths.First.Damaged and not ((after (fellowshipThreatDamage (threatTable, 1, "Hit"))).Truths.Second.Damaged) and not ((after (fellowshipThreatDamage (threatTable, 1, "Hit"))).Threat.Defeated)
+}
+
+'Threat damage skips damaged and empty stats' = test
+{
+    sheet = "creatures"
+    given = { Truths = { First = { Name = "Claws"  Damaged = true }  Third = { Name = "Swarm" } } }
+    holds = (after (fellowshipThreatDamage (threatTable, 1, "Hit"))).Truths.Third.Damaged and not ((after (fellowshipThreatDamage (threatTable, 1, "Hit"))).Truths.Second.Damaged)
+}
+
+'Threat damage with no stat left defeats it' = test
+{
+    sheet = "creatures"
+    given = { Truths = { First = { Name = "Claws"  Damaged = true } } }
+    holds = (after (fellowshipThreatDamage (threatTable, 1, "Hit"))).Threat.Defeated
+}
+
+'Finishing a threat defeats it' = test { sheet = "creatures"  holds = (after (fellowshipThreatDamage (threatTable, 1, "Defeated"))).Threat.Defeated }
+
+'Winning a threat over forges a bond' = test { sheet = "creatures"  holds = (after (fellowshipThreatDamage (threatTable, 0, "Won over"))).Threat.Bonds == 1 }
+
+'A fresh threat strikes for one damage' = test { sheet = "creatures"  holds = threatTable.Threat.Strike == 1 }
+
+'Overlord damage marks one stat a hit' = test
+{
+    sheet = "Overlords"
+    given = { Truths = { First = { Name = "Invincible" }  Second = { Name = "Made of Fire" } } }
+    holds = (after (fellowshipOverlordDamage (overlordTable, 2))).Truths.First.Damaged and not ((after (fellowshipOverlordDamage (overlordTable, 2))).Truths.Second.Damaged) and not ((after (fellowshipOverlordDamage (overlordTable, 2))).Overlord.Defeated)
+}
+
+'Overlord damage with no stat left defeats it for good' = test
+{
+    sheet = "Overlords"
+    given = { Truths = { First = { Name = "Invincible"  Damaged = true } } }
+    holds = (after (fellowshipOverlordDamage (overlordTable, 1))).Overlord.Defeated
+}
+
+'The Overlord heals its first damaged stat' = test
+{
+    sheet = "Overlords"
+    given = { Truths = { First = { Name = "Invincible" }  Second = { Name = "Phantom"  Damaged = true }  Third = { Name = "Rich"  Damaged = true } } }
+    holds = not ((after (fellowshipOverlordHeal (overlordTable))).Truths.Second.Damaged) and (after (fellowshipOverlordHeal (overlordTable))).Truths.Third.Damaged
+}
+
+'The third agenda gives the extra cut' = test
+{
+    sheet = "Overlords"
+    given = { Overlord = { 'Third Agenda' = "World Is Mine" } }
+    holds = contains (overlordTable.Overlord.'Extra Cut', "grasp")
+}
+
+'A plan shows its stage' = test
+{
+    sheet = "Overlords"
+    given = { Plans = { First = { Stage = 2 } } }
+    holds = contains (overlordTable.Plans.First.Meaning, "Executed") and contains (overlordTable.Plans.Second.Meaning, "New plan")
+}
