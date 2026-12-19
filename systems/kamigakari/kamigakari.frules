@@ -1,0 +1,988 @@
+#include "/systems/common.frules"
+
+kgDifficulties = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+kgDieSlots = [0, 1, 2, 3]
+
+kgAncestries = ["Paragon", "Nightstalker", "Hanyou", "Magus", "Human", "Dragon Lord", "Divine Spirit", "Legendary Soul", "Cyborg", "Demon Eyed", "Traveler"]
+
+kgFacets = ["", "Archslayer", "Dragon Host", "Dark Hunter", "Elemental Adept", "Elder Mage", "Digital Sorcerer", "God Hand", "Contractor", "Divine Speaker"]
+
+kgRanges = ["Engagement", "5 m", "10 m", "15 m", "20 m", "30 m", "50 m", "Scene"]
+
+kgTalentRanges = ["Weapon", "Engagement", "Self", "5 m", "10 m", "15 m", "20 m", "30 m", "50 m", "Scene"]
+
+kgActionStat (key) =
+    switch key
+        case "Accuracy" then "Strength"
+        case "Evasion" then "Agility"
+        case "Invocation" then "Intellect"
+        case "Resist" then "Will"
+        else "Luck"
+
+kgShortStat (key) =
+    switch key
+        case "Strength" then "STR"
+        case "Agility" then "AGI"
+        case "Intellect" then "INT"
+        case "Will" then "WIL"
+        else "LCK"
+
+kgStat (char, statName) = valueAt (char, "Main Stats." + statName + ".Value", 3)
+
+kgArmourSum (char, stat) = sum (map ((a)->valueAt (a.data, "kgArmourStats.Armour." + stat, 0), char.Armour))
+
+kgWeaponInit (char) = sum (map ((w)->valueAt (w.data, "kgWeaponStats.Weapon.Initiative", 0), char.Weapons))
+
+kgActionGear (char, key) =
+    switch key
+        case "Accuracy" then kgArmourSum (char, "Accuracy")
+        case "Evasion" then kgArmourSum (char, "Evasion")
+        else 0
+
+kgActionTotal (char, key) =
+    kgStat (char, kgActionStat (key))
+    + valueAt (char, "Action Values." + key + ".Facet", 0)
+    + kgActionGear (char, key)
+    + valueAt (char, "Action Values." + key + ".Bonus", 0)
+
+kgLevel (char) = max (1, char.Vitals.Level)
+
+kgBattleBase (char, key) =
+    switch key
+        case "PD" then (kgStat (char, "Strength") + 1) / 2
+        case "MD" then (kgStat (char, "Intellect") + 1) / 2
+        case "Init" then kgStat (char, "Agility") + 5
+        case "HP" then kgStat (char, "Strength") + kgStat (char, "Will") + 3 * kgLevel (char)
+        else 0
+
+kgBattleGear (char, key) =
+    switch key
+        case "Init" then kgWeaponInit (char) + kgArmourSum (char, "Initiative")
+        case "Guard" then kgArmourSum (char, "Guard")
+        case "Ward" then kgArmourSum (char, "Ward")
+        else 0
+
+kgBattleTotal (char, key) =
+    kgBattleBase (char, key)
+    + valueAt (char, "Battle Values." + key + ".Facet", 0)
+    + kgBattleGear (char, key)
+    + valueAt (char, "Battle Values." + key + ".Bonus", 0)
+
+kgMaxHp (char) = max (1, kgBattleTotal (char, "HP"))
+
+kgInit (char) = max (0, kgBattleTotal (char, "Init"))
+
+kgFullMove (char) = kgInit (char) + 5
+
+kgCombatMove (char) = (kgFullMove (char) + 2) / 3
+
+kgSpirit (char) = [char.Spirit.Die1, char.Spirit.Die2, char.Spirit.Die3, char.Spirit.Die4]
+
+kgBestIndex (spirit) = fold (0, (best, i)->if item (i, spirit) > item (best, spirit) then i else best, kgDieSlots)
+
+kgBestSpirit (spirit) = if count (spirit) == 0 then 0 else item (kgBestIndex (spirit), spirit)
+
+kgSpent (spirit) = map ((i)->if i == kgBestIndex (spirit) then 0 else item (i, spirit), kgDieSlots)
+
+kgDropLowest (faces) =
+    (fold ({ Done = false  Kept = [] }, (acc, f)->if not (acc.Done) and f == min (faces) then { Done = true  Kept = acc.Kept } else { Done = acc.Done  Kept = concat (acc.Kept, [f]) }, faces)).Kept
+
+kgSwapped (faces, spiritDie) = concat (kgDropLowest (faces), [spiritDie])
+
+kgCanInfluence (faces, spirit, swaps) = count (spirit) > 0 and swaps < count (faces) - 1 and kgBestSpirit (spirit) > min (faces)
+
+kgFumbled (faces) = count (faces) > 0 and all ((v)->v == 1, faces)
+
+kgCrit (faces) = count (filter ((v)->v == 6, faces)) >= 2
+
+kgHigh (faces, crit) = if crit then 10 else max (faces)
+
+kgDamage (faces, crit, rankN, power) = kgHigh (faces, crit) * max (1, rankN) + power
+
+kgOutcome (total, dc, given, crit, fumble) =
+    if fumble then "Fumble"
+    else if crit then (if given then "Critical success" else "Critical")
+    else if not (given) then "Rolled"
+    else if total >= dc then "Success"
+    else "Failure"
+
+kgSwapText (swaps) = if swaps > 0 then ", influenced with {pluralOf (swaps, "Spirit die", "Spirit dice")}" else ""
+
+kgDamageText (faces, crit, rankN, power, kind) = if rankN > 0 then ", Damage {kgDamage (faces, crit, rankN, power)} ({kind})" else ""
+
+kgText (faces, bonus, dc, given, swaps, crit, fumble, rankN, power, kind) =
+    if fumble then "Fumble: every die shows 1, automatic failure; your highest Spirit die becomes 1"
+    else "{sum (faces) + bonus}{if crit then ", critical (set one Spirit die to any value)" else ""}{kgSwapText (swaps)}{if given then " vs {dc}: {kgOutcome (sum (faces) + bonus, dc, given, crit, fumble)}" else ""}{kgDamageText (faces, crit, rankN, power, kind)}"
+
+kgResult (faces, bonus, dc, given, spirit, swaps, crit, rankN, power, kind) =
+{
+    Text = kgText (faces, bonus, dc, given, swaps, crit, swaps == 0 and kgFumbled (faces), rankN, power, kind)
+    Value = if swaps == 0 and kgFumbled (faces) then 0 else sum (faces) + bonus
+    Outcome = kgOutcome (sum (faces) + bonus, dc, given, crit, swaps == 0 and kgFumbled (faces))
+    Push = if not (swaps == 0 and kgFumbled (faces)) and kgCanInfluence (faces, spirit, swaps) then kgInfluence (faces, bonus, dc, given, spirit, swaps, crit, rankN, power, kind) else 0
+    PushLabel = "Influence: swap the lowest die for your Spirit die {kgBestSpirit (spirit)}"
+    PushSets = if kgCanInfluence (faces, spirit, swaps) then [{ Field = "root.Spirit.Die{kgBestIndex (spirit) + 1}"  Value = 0 }] else changes {}
+}
+
+kgInfluence (faces, bonus, dc, given, spirit, swaps, crit, rankN, power, kind) =
+    ([dice { number = 0  sides = 6 }], ((baseline, throws)->kgResult (kgSwapped (faces, kgBestSpirit (spirit)), bonus, dc, given, kgSpent (spirit), swaps + 1, crit, rankN, power, kind)))
+
+kgPool (n, spirit) = ([dice { number = max (1, n)  sides = 6 }], ((baseline, throws)->kgResult (first (throws).rolls, baseline, asked, answered, spirit, 0, kgCrit (first (throws).rolls), 0, 0, "")))
+
+kgOpenPool (n, spirit) = ([dice { number = max (1, n)  sides = 6 }], ((baseline, throws)->kgResult (first (throws).rolls, baseline, 0, false, spirit, 0, kgCrit (first (throws).rolls), 0, 0, "")))
+
+kgAttackPool (n, spirit, rankN, power, kind) = ([dice { number = max (1, n)  sides = 6 }], ((baseline, throws)->kgResult (first (throws).rolls, baseline, 0, false, spirit, 0, kgCrit (first (throws).rolls), rankN, power, kind)))
+
+kgCheck (spirit) = ask ("Extra dice", 0, (x)->ask ("Difficulty", kgDifficulties, kgPool (2 + x, spirit)))
+
+kgOpen (spirit) = ask ("Extra dice", 0, (x)->kgOpenPool (2 + x, spirit))
+
+kgAttack (spirit, extra, rankN, power, kind) = ask ("Extra dice", 0, (x)->kgAttackPool (2 + extra + x, spirit, rankN, power, kind))
+
+kgFixedResult (fixed, dc, given) =
+{
+    Text = "{fixed} (fixed){if given then " vs {dc}: {if fixed >= dc then "Success" else "Failure"}" else ""}"
+    Value = fixed
+    Outcome = if not (given) then "Rolled" else if fixed >= dc then "Success" else "Failure"
+}
+
+kgFixedPool (fixed) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->kgFixedResult (fixed, asked, answered)))
+
+kgFixedOpen (fixed) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->kgFixedResult (fixed, 0, false)))
+
+kgFixedAttack (fixed, rankN, power, kind) =
+    ([dice { number = 2  sides = 6  label = "Damage die" }], ((baseline, throws)->
+        { Text = "{fixed} (fixed), Damage {kgDamage (first (throws).rolls, false, rankN, power)} ({kind})"  Value = fixed  Outcome = "Rolled" }))
+
+kgNpcShown (rolled, fixed) = if fixed > 0 then fixed else rolled
+
+kgNpcCheck (fixed) = if fixed > 0 then ask ("Difficulty", kgDifficulties, kgFixedPool (fixed)) else kgCheck ([])
+
+kgNpcDefend (fixed) = if fixed > 0 then kgFixedOpen (fixed) else kgOpen ([])
+
+kgNpcAttack (fixed, rankN, power, kind) = if fixed > 0 then kgFixedAttack (fixed, rankN, power, kind) else kgAttack ([], 0, rankN, power, kind)
+
+kgStaticInit = ([dice { number = 0  sides = 6 }], ((baseline, throws)->baseline))
+
+kgMeters (rangeText) =
+    if rangeText == "Scene" then 500
+    else max (0, numberIn (rangeText))
+
+kgKind (meters) = if meters <= 0 then "melee" else "ranged"
+
+kgWeaponStat (w, stat, fallback) = valueAt (w.data, "kgWeaponStats.Weapon." + stat, fallback)
+
+kgWeaponKind (w) = kgWeaponStat (w, "Damage Kind", "Physical")
+
+kgPower (char, kind) = if kind == "Magical" then kgBattleTotal (char, "MD") else kgBattleTotal (char, "PD")
+
+kgCheckFor (kind) = if kind == "Magical" then "Invocation" else "Accuracy"
+
+kgAttackRow (attackName, checkName, total, extra, rankN, power, kind, rangeText, cost) = custom
+{
+    Name = attackName
+    Check = checkName
+    Range = rangeText
+    Hit = modifier { description = "The attack check: 2D plus the action value. The target answers with Evasion (or Resist against magic); a tie goes to the defender. Damage is the highest die times the Rank, plus the power: a critical counts the die as 10."  value = total  valuedice = kgAttack (kgSpirit (characterTable), extra, rankN, power, kind)  action = kgKind (kgMeters (rangeText))  reach = 2  range = kgMeters (rangeText)  editable = none }
+    Damage = string { description = "Highest die times Rank, plus PD or MD and the weapon or talent bonus."  value = "Die x{max (1, rankN)} {withSign (power)} {kind}"  editable = none }
+    Cost = cost
+}
+
+kgWeaponAttack (char, w) =
+    kgAttackRow (
+        w.Name,
+        kgCheckFor (kgWeaponKind (w)),
+        kgActionTotal (char, kgCheckFor (kgWeaponKind (w))) + kgWeaponStat (w, "Accuracy", 0),
+        0,
+        1,
+        kgPower (char, kgWeaponKind (w)) + kgWeaponStat (w, "Damage", 0),
+        kgWeaponKind (w),
+        kgWeaponStat (w, "Range", "Engagement"),
+        "")
+
+kgUnarmed (char) = kgAttackRow ("Unarmed", "Accuracy", kgActionTotal (char, "Accuracy"), 0, 1, kgPower (char, "Physical"), "Physical", "Engagement", "")
+
+kgTalentStat (t, stat, fallback) = valueAt (t.data, "kgTalentStats.Roll." + stat, fallback)
+
+kgTalentRange (char, t) =
+    if kgTalentStat (t, "Range", "Weapon") == "Weapon" then (if count (char.Weapons) == 0 then "Engagement" else kgWeaponStat (first (char.Weapons), "Range", "Engagement"))
+    else if kgTalentStat (t, "Range", "Weapon") == "Self" then "Engagement"
+    else kgTalentStat (t, "Range", "Weapon")
+
+kgTalentWeapon (char, t, stat) = if kgTalentStat (t, "Range", "Weapon") == "Weapon" and count (char.Weapons) > 0 then kgWeaponStat (first (char.Weapons), stat, 0) else 0
+
+kgTalentAttack (char, t) =
+    kgAttackRow (
+        t.Name,
+        kgTalentStat (t, "Check With", "Accuracy"),
+        kgActionTotal (char, kgTalentStat (t, "Check With", "Accuracy")) + kgTalentWeapon (char, t, "Accuracy"),
+        kgTalentStat (t, "Extra Dice", 0),
+        kgTalentStat (t, "Rank", 1),
+        kgPower (char, kgTalentStat (t, "Damage Kind", "Physical")) + kgTalentStat (t, "Damage Bonus", 0) + kgTalentWeapon (char, t, "Damage"),
+        kgTalentStat (t, "Damage Kind", "Physical"),
+        kgTalentRange (char, t),
+        valueAt (t.data, "kgTalentStats.Talent.Cost", ""))
+
+kgAttacks (char) =
+    concat (
+        if count (char.Weapons) == 0 then [kgUnarmed (char)] else map ((w)->kgWeaponAttack (char, w), char.Weapons),
+        map ((t)->kgTalentAttack (char, t), filter ((t)->kgTalentStat (t, "Use", "None") == "Attack", char.Talents)))
+
+kgDamageIn (text) = bonusWithValue ([[text]], "Damage ([0-9]+)")
+
+kgIsMagical (attackText) = contains (toLower (orElse (attackText, "")), "magical")
+
+kgReduced (amount, attackText, guard, ward, reduction) = max (0, amount - (if kgIsMagical (attackText) then ward else guard) - reduction)
+
+kgTakeDamage (char, amount, attackText) =
+    if char.Vitals.HP <= 0 then refused ("Already Downed at 0 HP: only a Coup de Grace (mark Dead) harms them further")
+    else changes { (root.Vitals.HP) = max (0, char.Vitals.HP - kgReduced (amount, attackText, kgBattleTotal (char, "Guard"), kgBattleTotal (char, "Ward"), char.Vitals.Reduction)) }
+
+kgNpcTakeDamage (npc, amount, attackText) =
+    if npc.Basics.HP <= 0 then refused ("Already defeated at 0 HP")
+    else changes { (root.Basics.HP) = max (0, npc.Basics.HP - kgReduced (amount, attackText, npc.Basics.Guard, npc.Basics.Ward, npc.Basics.Reduction)) }
+
+kgDown (hp) = if hp <= 0 then "Downed" else ""
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Fumble" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = "{attack.Text}, not dodged"  Degree = kgDamageIn (attack.Text) }
+    else if defence.Outcome == "Fumble" then { Outcome = "Hit"  Text = "{attack.Text}, the dodge fumbled"  Degree = kgDamageIn (attack.Text) }
+    else if defence.Outcome == "Critical" or defence.Outcome == "Critical success" then { Outcome = "Dodged"  Text = "Dodged with a critical: {defence.Text}"  Degree = 0 }
+    else if attack.Outcome == "Critical" or attack.Outcome == "Critical success" then { Outcome = "Hit"  Text = "{attack.Text}, a critical hit"  Degree = kgDamageIn (attack.Text) }
+    else if attack.Value > defence.Value then { Outcome = "Hit"  Text = "{attack.Text}, beats the dodge of {defence.Value}"  Degree = kgDamageIn (attack.Text) }
+    else { Outcome = "Dodged"  Text = "Dodged: {defence.Text}"  Degree = 0 }
+
+kgRecharged (spirit, faces, i) =
+    if item (i, spirit) > 0 then item (i, spirit)
+    else item (count (filter ((j)->j < i and item (j, spirit) <= 0, kgDieSlots)), faces)
+
+kgExhausted (spirit) = count (filter ((v)->v <= 0, spirit))
+
+kgRechargeResult (spirit, faces) =
+    if count (faces) == 0 then { Text = "No exhausted Spirit dice to recharge"  Value = 0 }
+    else
+    {
+        Text = "Spirit dice: {join (", ", map ((i)->toString (kgRecharged (spirit, faces, i)), kgDieSlots))}"
+        Value = sum (faces)
+        Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Spirit dice set to {join (", ", map ((i)->toString (kgRecharged (spirit, faces, i)), kgDieSlots))}"  Value = sum (faces) }))
+        PushLabel = "Keep these Spirit dice"
+        PushSets = changes
+        {
+            (root.Spirit.Die1) = kgRecharged (spirit, faces, 0)
+            (root.Spirit.Die2) = kgRecharged (spirit, faces, 1)
+            (root.Spirit.Die3) = kgRecharged (spirit, faces, 2)
+            (root.Spirit.Die4) = kgRecharged (spirit, faces, 3)
+        }
+    }
+
+kgRecharge (spirit) = ([dice { number = kgExhausted (spirit)  sides = 6  label = "Spirit" }], ((baseline, throws)->kgRechargeResult (spirit, first (throws).rolls)))
+
+kgBurnName (n) =
+    switch n
+        case 1 then "Physical Transcendence: add 1 die to the roll"
+        case 2 then "Physical Transcendence: add 2 dice to the roll"
+        case 3 then "Physical Transcendence: add 3 dice to the roll"
+        case 4 then "Vital Ignition: stand up from Downed with HP equal to Strength"
+        else "Concept Destruction: add the Rank die to this damage"
+
+kgBurnBonds (n) = if n == 5 then 7 else if n == 4 then 4 else 1
+
+kgBurnDice (n) = if n >= 1 and n <= 3 then n else if n >= 4 then 2 else 0
+
+kgBurnChanges (n, crest, lost, strength) =
+    if n == 4 then changes
+    {
+        (root.Soul.Crest) = crest - lost
+        (root.Vitals.HP) = strength
+    }
+    else changes { (root.Soul.Crest) = crest - lost }
+
+kgBurnResult (n, crest, bonds, strength, faces, rankFaces) =
+    if n <= 0 then { Text = "Choose a Soul Burn"  Value = 0 }
+    else if bonds < kgBurnBonds (n) then { Text = "{kgBurnName (n)} needs {kgBurnBonds (n)} Bonds; you have {bonds}"  Value = 0  Outcome = "Failure" }
+    else
+    {
+        Text = "{kgBurnName (n)}{if count (rankFaces) > 0 then " (+{sum (rankFaces)} Rank)" else ""}. Lose {sum (faces)} Crest: {crest} to {crest - sum (faces)}"
+        Value = sum (faces)
+        Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Paid {sum (faces)} Crest: now {crest - sum (faces)}"  Value = crest - sum (faces) }))
+        PushLabel = "Pay {sum (faces)} Crest"
+        PushSets = kgBurnChanges (n, crest, sum (faces), strength)
+    }
+
+kgBurnRoll (n, crest, bonds, strength) =
+    ([dice { number = if bonds < kgBurnBonds (n) then 0 else kgBurnDice (n)  sides = 6  label = "Crest lost" }, dice { number = if n == 5 and bonds >= 7 then 1 else 0  sides = 6  label = "Rank" }],
+        ((baseline, throws)->kgBurnResult (n, crest, bonds, strength, first (throws).rolls, item (1, throws).rolls)))
+
+kgSoulBurn (crest, bonds, strength) = ask ("Soul Burn", ["Transcendence 1 die", "Transcendence 2 dice", "Transcendence 3 dice", "Vital Ignition", "Concept Destruction"], 1, (n)->kgBurnRoll (n, crest, bonds, strength))
+
+kgRecoveryDice (crest, bonds) = if crest >= 0 then 0 else min (4, (bonds + 1) / 2)
+
+kgRecoveryResult (crest, faces) =
+    if count (faces) == 0 then { Text = "Crest is not below 0: nothing to recover"  Value = 0 }
+    else
+    {
+        Text = "Regain {sum (faces)} Crest: {crest} to {crest + sum (faces)}{if crest + sum (faces) < 0 then "; still below 0, roll Embers of a Soul" else ""}"
+        Value = sum (faces)
+        Push = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Crest now {crest + sum (faces)}"  Value = crest + sum (faces) }))
+        PushLabel = "Regain {sum (faces)} Crest"
+        PushSets = changes { (root.Soul.Crest) = crest + sum (faces) }
+    }
+
+kgRecovery (crest, bonds) = ([dice { number = kgRecoveryDice (crest, bonds)  sides = 6 }], ((baseline, throws)->kgRecoveryResult (crest, first (throws).rolls)))
+
+kgEmbersText (face) =
+    switch face
+        case 6 then "6: the soul recovers completely"
+        case 5 then "5: survives, but loses every memory"
+        case 4 then "4: the divine blood burns out; becomes an ordinary human"
+        case 3, 2 then "{face}: the soul is consumed; the character dies"
+        else "1: becomes an Aramitama, a raging god"
+
+kgEmbers = ([dice { number = 1  sides = 6 }], ((baseline, throws)->{ Text = kgEmbersText (first (first (throws).rolls))  Value = first (first (throws).rolls)  Outcome = if first (first (throws).rolls) >= 5 then "Success" else "Failure" }))
+
+kgEndOfCombat (char) =
+    if char.Spirit.Overflow == 0 and kgExhausted (kgSpirit (char)) == 4 then changes {}
+    else changes
+    {
+        (root.Spirit.Overflow) = 0
+        (root.Spirit.Die1) = 0
+        (root.Spirit.Die2) = 0
+        (root.Spirit.Die3) = 0
+        (root.Spirit.Die4) = 0
+    }
+
+kgEndOfEpisode (char) = changes
+{
+    (root.Vitals.HP) = kgMaxHp (char)
+    (root.Vitals.'Taken Out') = false
+    (root.Soul.Bonds) = 2
+    (root.Spirit.Overflow) = 0
+    (root.Spirit.Die1) = 0
+    (root.Spirit.Die2) = 0
+    (root.Spirit.Die3) = 0
+    (root.Spirit.Die4) = 0
+}
+
+kgNewBond (char) = if char.Soul.Bonds >= 7 then refused ("Already at 7 Bonds") else changes { (root.Soul.Bonds) = char.Soul.Bonds + 1 }
+
+kgActionDescription = {
+    Accuracy = "Strength plus bonuses: physical attacks."
+    Evasion = "Agility plus bonuses: dodging physical attacks."
+    Invocation = "Intellect plus bonuses: magical attacks and casting."
+    Resist = "Will plus bonuses: resisting magical attacks and effects."
+    Instinct = "Luck plus bonuses: sensing danger, searching and identifying Mononoke."
+}
+
+kgChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Vitals, Soul, Spirit, Defence, Attacks]
+        kind = Hunter.Ancestry
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = kgTakeDamage (characterTable, amount, attack)
+        movement = kgCombatMove (characterTable)
+        dash = kgFullMove (characterTable)
+    }
+
+    Hunter = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Ancestry = string { description = "The divine or monstrous blood the character inherits. With the stat type it sets the starting Main Stats."  default = "Human"  keys = kgAncestries }
+        'Stat Type' = string { description = "Warrior, Adept or Occultist: which way the Ancestry's stats lean."  default = "Warrior"  keys = ["Warrior", "Adept", "Occultist"] }
+        'Main Facet' = string { description = "The main Facet (Style). Its combat bonuses go in the Facet column of the values below."  default = ""  keys = kgFacets }
+        'Main Type' = string { description = "Type A leans to offence, Type B to defence."  default = "A"  keys = ["A", "B"] }
+        'Second Facet' = string { default = ""  keys = kgFacets }
+        'Second Type' = string { default = "B"  keys = ["A", "B"] }
+        'Other Facets' = string { description = "Facets taken later, up to six in all; never the same Facet and Type twice."  default = "" }
+        Cover = string { description = "The everyday life the hunter shows the world."  default = "" }
+        Age = string { default = "" }
+        Gender = string { default = "" }
+        Organisation = string { description = "The god hunter group or patron the character works with."  default = "" }
+        Player = string { default = "" }
+    }
+
+    'Main Stats' = keyvalues
+    {
+        description = "Strength, Agility, Intellect, Will and Luck, set by the Ancestry and stat type, plus one point at creation and two per level. A check is 2D plus the stat against a difficulty: equal or higher succeeds."
+        keys = ["Strength", "Agility", "Intellect", "Will", "Luck"]
+        descriptions = {
+            Strength = "Physical power: Accuracy, Physical Damage (PD) and HP."
+            Agility = "Speed and reflexes: Evasion, Initiative and movement."
+            Intellect = "Knowledge and reason: Invocation and Magical Damage (MD)."
+            Will = "Strength of spirit: Resist and HP."
+            Luck = "Fortune and intuition: Instinct."
+        }
+        valueType = custom
+        {
+            Short = string { value = kgShortStat (Key)  editable = none }
+            Value = integer { description = "The stat."  default = 3  minvalue = 0 }
+            Bonus = integer { description = "Bonuses to checks with this stat from talents or items."  default = 0 }
+            Check = modifier { description = "2D plus the stat and bonus. The sheet asks for extra dice and the difficulty."  value = Value + Bonus  valuedice = kgCheck (kgSpirit (characterTable))  editable = none }
+        }
+    }
+
+    'Action Values' = keyvalues
+    {
+        description = "The five action values: a Main Stat plus the main Facet's bonus, gear and other bonuses. Attacks roll Accuracy or Invocation against the target's Evasion or Resist."
+        keys = ["Accuracy", "Evasion", "Invocation", "Resist", "Instinct"]
+        descriptions = kgActionDescription
+        valueType = custom
+        {
+            Stat = string { value = kgShortStat (kgActionStat (Key))  editable = none }
+            Facet = integer { description = "The main Facet's bonus."  default = 0 }
+            Gear = integer { description = "From armour, shields and accessories."  value = kgActionGear (characterTable, Key)  editable = none }
+            Bonus = integer { description = "Talents and other bonuses."  default = 0 }
+            Total = modifier { description = "2D plus this value. The sheet asks for extra dice and the difficulty."  value = kgActionTotal (characterTable, Key)  valuedice = kgCheck (kgSpirit (characterTable))  editable = none }
+        }
+    }
+
+    'Battle Values' = keyvalues
+    {
+        description = "PD and MD are added to physical and magical damage; Guard and Ward are taken off physical and magical damage you suffer; Init orders the round; HP is your Max HP."
+        keys = ["PD", "MD", "Init", "Guard", "Ward", "HP"]
+        descriptions = {
+            PD = "Physical Damage: half Strength, rounded up."
+            MD = "Magical Damage: half Intellect, rounded up."
+            Init = "Initiative: Agility plus 5, plus weapon and armour modifiers."
+            Guard = "Armour: taken off physical damage."
+            Ward = "Magic barrier: taken off magical damage."
+            HP = "Max HP: Strength plus Will plus 3 per level."
+        }
+        valueType = custom
+        {
+            Base = integer { value = kgBattleBase (characterTable, Key)  editable = none }
+            Facet = integer { description = "The main Facet's bonus."  default = 0 }
+            Gear = integer { value = kgBattleGear (characterTable, Key)  editable = none }
+            Bonus = integer { description = "Talents and other bonuses."  default = 0 }
+            Total = integer { value = kgBattleTotal (characterTable, Key)  editable = none }
+        }
+    }
+
+    Vitals = table
+    {
+        description = "At 0 HP a hunter is Downed. A Coup de Grace on a Downed hunter kills them, unless a Spirit Barrier makes it Taken Out instead."
+        tableLayout = layout { columns = 2 }
+        Level = integer { description = "Each level adds 3 HP and 2 points to two different Main Stats."  default = 1  minvalue = 1 }
+        XP = integer { description = "Experience points."  default = 0  minvalue = 0 }
+        'Max HP' = integer { description = "The HP total in Battle Values."  value = kgMaxHp (characterTable)  editable = none }
+        HP = integer { description = "Hit points now."  default = 'Max HP'  minvalue = 0  editable = live }
+        Reduction = integer { description = "Damage reduction from talents, taken off every hit after Guard or Ward."  default = 0  minvalue = 0  editable = live }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+        'Taken Out' = bool { description = "A Coup de Grace inside a Spirit Barrier: out of the fight, but alive."  default = false  editable = live  indicator = "#555555" }
+        Down = string { value = kgDown (HP)  visible = none  indicator = "#d64545" }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 3 }
+        Initiative = integer { description = "Init from Battle Values. No roll: the highest acts first, and the order is checked again every round."  value = kgInit (characterTable)  valuedice = kgStaticInit  editable = none }
+        'Combat Move' = integer { description = "Metres moved with a combat move."  value = kgCombatMove (characterTable)  render = "{kgCombatMove (characterTable)} m"  editable = none }
+        'Full Move' = integer { description = "Metres moved with a full move, Init plus 5."  value = kgFullMove (characterTable)  render = "{kgFullMove (characterTable)} m"  editable = none }
+    }
+
+    Defence = table
+    {
+        description = "Dodge checks: Evasion against physical attacks, Resist against magical ones. The attack hits only if it is higher."
+        tableLayout = layout { columns = 2 }
+        'Evasion Check' = modifier { label = "Evasion"  description = "Dodge a physical attack."  value = kgActionTotal (characterTable, "Evasion")  valuedice = kgOpen (kgSpirit (characterTable))  defend = true  editable = none }
+        'Resist Check' = modifier { label = "Resist"  description = "Resist a magical attack."  value = kgActionTotal (characterTable, "Resist")  valuedice = kgOpen (kgSpirit (characterTable))  defend = true  editable = none }
+    }
+
+    Soul = table
+    {
+        description = "The Soul Crest burns as you draw on divine power. If it is still below 0 at the end of an episode, roll to recover it, then roll Embers of a Soul."
+        tableLayout = layout { columns = 2 }
+        Crest = integer { description = "Soul Crest: 22 lines at the start. Soul Burns cost Crest; defeated Mononoke give some back after combat."  default = 22  editable = live }
+        Bonds = integer { description = "Bonds with people and places: 2 at the start of an episode, one more per scene, at most 7. Soul Burns need them."  default = 2  minvalue = 0  maxvalue = 7  editable = live }
+        'Soul Burn' = integer { description = "Pick a Soul Burn: it rolls the Crest you lose, and the push button pays it."  value = Crest  valuedice = kgSoulBurn (Crest, Bonds, kgStat (characterTable, "Strength"))  editable = none }
+        'Crest Recovery' = integer { description = "At the end of an episode with Crest below 0: roll half your Bonds in d6 (at most 4) and regain that much."  value = Crest  valuedice = kgRecovery (Crest, Bonds)  editable = none }
+        'Embers of a Soul' = integer { description = "Roll 1d6 when the Crest is still below 0 after recovery."  value = Crest  valuedice = kgEmbers  editable = none }
+        'New Bond' = button { description = "Form a new Bond (once per scene)."  editable = live  onClick = kgNewBond (characterTable) }
+        Burnt = string { value = if Crest < 0 then "Crest below 0" else ""  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Spirit = table
+    {
+        description = "Four Spirit dice, rolled at the start of the session and again for the exhausted ones each round or scene. After a check, swap a rolled die for a Spirit die (keep at least one rolled die); talents spend them as costs. 0 means exhausted."
+        tableLayout = layout { columns = 2 }
+        Die1 = integer { label = "I"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Die2 = integer { label = "II"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Die3 = integer { label = "III"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Die4 = integer { label = "IV"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Overflow = integer { description = "Overflow pays any talent cost but can't influence a roll."  default = 0  minvalue = 0  editable = live }
+        Recharge = integer { description = "Roll the exhausted Spirit dice; the push button keeps them."  value = kgExhausted (kgSpirit (characterTable))  valuedice = kgRecharge (kgSpirit (characterTable))  editable = none }
+        'End of Combat' = button { description = "Spirit dice and Overflow are spent; roll them again in the next scene."  editable = live  onClick = kgEndOfCombat (characterTable) }
+        'End of Episode' = button { description = "Full HP, Bonds back to 2, Spirit dice and Overflow cleared."  editable = live  onClick = kgEndOfEpisode (characterTable) }
+    }
+
+    Attacks = list
+    {
+        description = "A weapon attack for each weapon (Unarmed without one) and every talent marked as an attack. Hit rolls the check; the damage is in the result."
+        tableLayout = layout { size = wide }
+        source = kgAttacks (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = kgAttackRow
+    }
+
+    Talents = list
+    {
+        description = "Ancestry, Facet and general talents, with their timing and Spirit dice cost."
+        tableLayout = layout { size = wide }
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        description = "Weapons from the Arms System: form, grip and add-ons."
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        description = "Armour, shields and accessories."
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Items = list
+    {
+        description = "Sacraments, consumables and materials."
+        source = secondary.Items
+        singular = "Item"
+        editable = character
+    }
+
+    Connections = list
+    {
+        description = "The people and places your Bonds tie you to."
+        singular = "Bond"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Effects = list
+    {
+        description = "Lasting effects and conditions on the hunter."
+        singular = "Effect"
+        editable = live
+        valueType = nameAndDescription
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Gold = integer { default = 0  minvalue = 0  editable = live }
+        Appearance = string { default = "" }
+        Background = string { multiline = true  default = "" }
+    }
+}
+
+characterTable = kgChar
+
+kgNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Profile, Basics, Defence, 'Attack Options']
+        kind = Profile.Class
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = kgNpcTakeDamage (kgNpc, amount, attack)
+        movement = Basics.Move
+        tokenSize = switch Profile.Size case "Large" then 2 case "Huge" then 3 else 1
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Level = integer { default = 1  minvalue = 1 }
+        Class = string { description = "Mononoke, Aramitama, or a human enemy."  default = "Mononoke"  keys = ["Mononoke", "Aramitama", "Human", "Other"] }
+        Size = string { default = "Medium"  keys = ["Small", "Medium", "Large", "Huge"] }
+        ID = integer { label = "Identify"  description = "Difficulty of the Instinct check that identifies it at the start of combat."  default = 10 }
+        Cunning = string { default = "Normal" }
+        Perception = string { default = "Normal" }
+        Speech = string { default = "None" }
+        Reaction = string { default = "Hostile" }
+        Weakness = string { description = "What it is weak to; a hit with it adds damage."  default = "" }
+        Materials = string { description = "Materials it leaves for the hunters after the fight."  default = "" }
+    }
+
+    Basics = table
+    {
+        tableLayout = layout { columns = 4 }
+        'Max HP' = integer { default = 30  minvalue = 1 }
+        HP = integer { default = 'Max HP'  minvalue = 0  editable = live }
+        Initiative = integer { description = "Highest acts first; no roll."  default = 8  valuedice = kgStaticInit }
+        Move = integer { description = "Metres per move."  default = 5  minvalue = 0  render = "{Move} m" }
+        Guard = integer { description = "Taken off physical damage."  default = 2  minvalue = 0 }
+        Ward = integer { description = "Taken off magical damage."  default = 2  minvalue = 0 }
+        Reduction = integer { description = "Taken off every hit after Guard or Ward."  default = 0  minvalue = 0 }
+        Down = string { value = kgDown (HP)  visible = none  indicator = "#555555" }
+    }
+
+    Checks = keyvalues
+    {
+        description = "Action values. Fixed above 0 is used instead of rolling, as the gamemaster's shortcut."
+        keys = ["Accuracy", "Evasion", "Invocation", "Resist", "Instinct"]
+        descriptions = kgActionDescription
+        valueType = custom
+        {
+            Value = integer { default = 4 }
+            Fixed = integer { default = 0  minvalue = 0 }
+            Check = modifier { value = kgNpcShown (Value, Fixed)  valuedice = kgNpcCheck (Fixed)  editable = none }
+        }
+    }
+
+    Defence = table
+    {
+        tableLayout = layout { columns = 2 }
+        Evasion = modifier { description = "Dodge a physical attack."  value = kgNpcShown (valueAt (kgNpc, "Checks.Evasion.Value", 4), valueAt (kgNpc, "Checks.Evasion.Fixed", 0))  valuedice = kgNpcDefend (valueAt (kgNpc, "Checks.Evasion.Fixed", 0))  defend = true  editable = none }
+        Resist = modifier { description = "Resist a magical attack."  value = kgNpcShown (valueAt (kgNpc, "Checks.Resist.Value", 4), valueAt (kgNpc, "Checks.Resist.Fixed", 0))  valuedice = kgNpcDefend (valueAt (kgNpc, "Checks.Resist.Fixed", 0))  defend = true  editable = none }
+    }
+
+    'Attack Options' = list
+    {
+        description = "Its attacks: Accuracy or Invocation, Rank, the damage added to the highest die times Rank, and range."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Claws" }
+            Check = string { default = "Accuracy"  keys = ["Accuracy", "Invocation"] }
+            Kind = string { default = "Physical"  keys = ["Physical", "Magical"] }
+            Rank = integer { default = 1  minvalue = 1 }
+            Power = integer { default = 3 }
+            Range = string { default = "Engagement"  keys = kgRanges }
+            Hit = modifier { value = kgNpcShown (valueAt (kgNpc, "Checks." + Check + ".Value", 4), valueAt (kgNpc, "Checks." + Check + ".Fixed", 0))  valuedice = kgNpcAttack (valueAt (kgNpc, "Checks." + Check + ".Fixed", 0), Rank, Power, Kind)  action = kgKind (kgMeters (Range))  reach = 2  range = kgMeters (Range)  editable = none }
+            Effect = string { default = "" }
+        }
+    }
+
+    Abilities = list
+    {
+        description = "Its other abilities, with their timing."
+        tableLayout = layout { size = wide }
+        singular = "Ability"
+        editable = character
+        valueType = nameAndDescription
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+kgTalentStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Talent.Source }
+        filters = [
+            filter { name = "Source" prefix = "" filter = Talent.Source },
+            filter { name = "Group" prefix = "" filter = Talent.Group },
+            filter { name = "Timing" prefix = "" filter = Talent.Timing }
+        ]
+    }
+    Talent = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Source = string { default = "Facet"  keys = ["Ancestry", "Facet", "General", "Latent"] }
+        Group = string { description = "Which Ancestry or Facet (and Type) it belongs to."  default = "" }
+        Timing = string { default = "Attack"  keys = ["Start", "Prep", "Attack", "Defense", "Damage Calculation", "End", "Constant", "Free", "Unique"] }
+        Range = string { default = "Weapon" }
+        Target = string { default = "Single" }
+        Cost = string { description = "Spirit dice paid: a number, Odd, Even, Doubles, Steps, a mix such as 4 4, or none."  default = "" }
+        Limit = string { description = "Such as once per round or once per scenario."  default = "" }
+        Effect = string { multiline = true  default = "" }
+    }
+    Roll = table
+    {
+        description = "How the sheet rolls it. A talent marked Attack gets a row in Attacks."
+        tableLayout = layout { columns = 4  size = wide }
+        Use = string { default = "None"  keys = ["None", "Attack"] }
+        'Check With' = string { default = "Accuracy"  keys = ["Accuracy", "Invocation"] }
+        'Damage Kind' = string { default = "Physical"  keys = ["Physical", "Magical"] }
+        Rank = integer { description = "The highest die is multiplied by the Rank."  default = 1  minvalue = 1  maxvalue = 10 }
+        'Damage Bonus' = integer { default = 0 }
+        'Extra Dice' = integer { default = 0 }
+        Range = string { description = "Weapon uses the first weapon's range, accuracy and damage."  default = "Weapon"  keys = kgTalentRanges }
+    }
+}
+
+kgWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Weapon.Form }
+        filters = [
+            filter { name = "Form" prefix = "" filter = Weapon.Form },
+            filter { name = "Grip" prefix = "" filter = Weapon.Grip }
+        ]
+    }
+    Weapon = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Form = string { default = "Swords"  keys = ["Swords", "Spears", "Axes", "Hammers", "Ranged", "Magical"] }
+        Grip = string { default = "One handed"  keys = ["One handed", "Two handed", "Switch"] }
+        'Damage Kind' = string { default = "Physical"  keys = ["Physical", "Magical"] }
+        Range = string { default = "Engagement"  keys = kgRanges }
+        Accuracy = integer { default = 0 }
+        Damage = integer { default = 0 }
+        Initiative = integer { default = 0 }
+        Price = integer { default = 0  minvalue = 0 }
+        Element = string { default = "" }
+        'Add ons' = string { default = "" }
+        Materials = string { description = "Materials fused into it."  default = "" }
+        Ability = string { multiline = true  default = "" }
+    }
+}
+
+kgArmourStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "" sort = Armour.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Armour.Category }]
+    }
+    Armour = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Category = string { default = "Armour"  keys = ["Armour", "Shield", "Accessory"] }
+        Guard = integer { default = 0 }
+        Ward = integer { default = 0 }
+        Accuracy = integer { default = 0 }
+        Evasion = integer { default = 0 }
+        Initiative = integer { default = 0 }
+        Price = integer { default = 0  minvalue = 0 }
+        Effect = string { multiline = true  default = "" }
+    }
+}
+
+kgItemStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Item.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Item.Kind }]
+    }
+    Item = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Consumable"  keys = ["Sacrament", "Consumable", "Material", "Valuable", "Other"] }
+        Price = integer { default = 0  minvalue = 0 }
+        Timing = string { default = "" }
+        Effect = string { multiline = true  default = "" }
+    }
+}
+
+kgNameSetting = nameSetting
+{
+    name = "God Hunters"
+    characters = [generator { library = "God Hunters" variant = "Hunter" }, generator { library = "God Hunters" variant = "Codename" }]
+    creatures = [generator { library = "God Hunters" variant = "Mononoke" }, generator { library = "God Hunters" variant = "Hunter" }]
+    Location = [generator { library = "God Hunters" variant = "Place" }, generator { library = "God Hunters" variant = "Shrine" }]
+    Weapons = generator { library = "God Hunters" variant = "Arms" }
+}
+
+'A fresh hunter' = test
+{
+    holds = kgStat (characterTable, "Strength") == 3 and characterTable.'Main Stats'.Strength.Check == 3 and characterTable.Vitals.'Max HP' == 9 and characterTable.Vitals.HP == 9 and characterTable.Soul.Crest == 22 and characterTable.Soul.Bonds == 2 and characterTable.Status.Initiative == 8 and characterTable.Status.'Full Move' == 13 and characterTable.Status.'Combat Move' == 5
+}
+
+'Action values add the stat Facet gear and bonus' = test
+{
+    given = { 'Main Stats' = { Strength = { Value = 5 }  Will = { Value = 2 } }  'Action Values' = { Accuracy = { Facet = 2  Bonus = 1 }  Resist = { Facet = 1 } } }
+    holds = kgActionTotal (characterTable, "Accuracy") == 8 and characterTable.'Action Values'.Accuracy.Total == 8 and characterTable.'Action Values'.Resist.Total == 3 and characterTable.'Action Values'.Accuracy.Stat == "STR" and characterTable.Defence.'Resist Check' == 3
+}
+
+'Battle values from the stats' = test
+{
+    given = { 'Main Stats' = { Strength = { Value = 5 }  Intellect = { Value = 4 }  Agility = { Value = 4 }  Will = { Value = 2 } }  'Battle Values' = { PD = { Facet = 1 }  Guard = { Bonus = 2 }  HP = { Facet = 6 } }  Vitals = { Level = 3 } }
+    holds = kgBattleTotal (characterTable, "PD") == 4 and kgBattleTotal (characterTable, "MD") == 2 and kgBattleTotal (characterTable, "Init") == 9 and kgBattleTotal (characterTable, "Guard") == 2 and characterTable.Vitals.'Max HP' == 22 and characterTable.Status.'Full Move' == 14 and characterTable.Status.'Combat Move' == 5
+}
+
+'Unarmed when no weapon' = test
+{
+    given = { 'Main Stats' = { Strength = { Value = 5 } } }
+    holds = count (characterTable.Attacks) == 1 and first (characterTable.Attacks).Name == "Unarmed" and first (characterTable.Attacks).Hit == 5 and first (characterTable.Attacks).Range == "Engagement" and first (characterTable.Attacks).Damage == "Die x1 +3 Physical"
+}
+
+'An item with nothing stored uses the defaults' = test
+{
+    holds = kgWeaponKind ({ Name = "Bare"  data = {} }) == "Physical" and kgWeaponStat ({ Name = "Bare"  data = {} }, "Range", "Engagement") == "Engagement" and kgTalentStat ({ Name = "Bare"  data = {} }, "Use", "None") == "None" and (kgTalentAttack (characterTable, { Name = "Bare"  data = {} })).Range == "Engagement" and (kgTalentAttack (characterTable, { Name = "Bare"  data = {} })).Check == "Accuracy"
+}
+
+'Ranges read metres' = test
+{
+    holds = kgMeters ("Engagement") == 0 and kgMeters ("20 m") == 20 and kgMeters ("Scene") == 500 and kgKind (0) == "melee" and kgKind (10) == "ranged"
+}
+
+'Two sixes are a critical and all ones a fumble' = test
+{
+    holds = kgCrit ([6, 6]) and kgCrit ([6, 2, 6]) and not (kgCrit ([6, 5])) and kgFumbled ([1, 1]) and not (kgFumbled ([1, 2])) and not (kgFumbled ([]))
+}
+
+'Equal or higher succeeds' = test
+{
+    holds = kgOutcome (9, 9, true, false, false) == "Success" and kgOutcome (8, 9, true, false, false) == "Failure" and kgOutcome (5, 20, true, true, false) == "Critical success" and kgOutcome (12, 5, true, false, true) == "Fumble" and kgOutcome (7, 0, false, false, false) == "Rolled"
+}
+
+'Damage is the highest die times Rank plus power' = test
+{
+    holds = kgDamage ([3, 5], false, 1, 3) == 8 and kgDamage ([3, 5], false, 2, 3) == 13 and kgDamage ([6, 6], true, 2, 3) == 23 and kgDamage ([4, 2], false, 0, 1) == 5
+}
+
+'Influence swaps the lowest die for the best Spirit die' = test
+{
+    holds = kgSwapped ([2, 5], 6) == [5, 6] and kgSwapped ([3, 3, 4], 5) == [3, 4, 5] and kgBestIndex ([3, 6, 0, 6]) == 1 and kgSpent ([3, 6, 0, 6]) == [3, 0, 0, 6] and kgCanInfluence ([2, 5], [4, 0, 0, 0], 0) and not (kgCanInfluence ([2, 5], [4, 0, 0, 0], 1)) and not (kgCanInfluence ([4, 5], [3, 1, 0, 0], 0)) and not (kgCanInfluence ([2, 5], [], 0))
+}
+
+'Recharge fills only the exhausted dice' = test
+{
+    holds = kgRecharged ([4, 0, 2, 0], [6, 1], 0) == 4 and kgRecharged ([4, 0, 2, 0], [6, 1], 1) == 6 and kgRecharged ([4, 0, 2, 0], [6, 1], 3) == 1 and kgExhausted ([4, 0, 2, 0]) == 2
+}
+
+'Physical damage loses Guard and magical damage Ward' = test
+{
+    given = { 'Battle Values' = { Guard = { Bonus = 3 }  Ward = { Bonus = 1 } } }
+    holds = (after (kgTakeDamage (characterTable, 8, "9, Damage 8 (Physical)"))).Vitals.HP == 4 and (after (kgTakeDamage (characterTable, 8, "9, Damage 8 (Magical)"))).Vitals.HP == 2 and (after (kgTakeDamage (characterTable, 2, "1000"))).Vitals.HP == 9
+}
+
+'Reduction is taken off after Guard and HP stops at 0' = test
+{
+    given = { Vitals = { Reduction = 2 } }
+    holds = (after (kgTakeDamage (characterTable, 5, "Damage 5 (Physical)"))).Vitals.HP == 6 and (after (kgTakeDamage (characterTable, 50, "Damage 50 (Physical)"))).Vitals.HP == 0 and (after (kgTakeDamage (characterTable, 50, "Damage 50 (Physical)"))).Vitals.Down == "Downed"
+}
+
+'A Downed hunter refuses more damage' = test
+{
+    given = { Vitals = { HP = 0 } }
+    holds = count (kgTakeDamage (characterTable, 5, "Damage 5 (Physical)")) == 1 and not (has (first (kgTakeDamage (characterTable, 5, "Damage 5 (Physical)")).Field)) and characterTable.Vitals.Down == "Downed"
+}
+
+'Mononoke damage comes off its HP' = test
+{
+    sheet = "creatures"
+    given = { Basics = { 'Max HP' = 40  Guard = 3  Ward = 6 } }
+    holds = (after (kgNpcTakeDamage (kgNpc, 10, "Damage 10 (Physical)"))).Basics.HP == 33 and (after (kgNpcTakeDamage (kgNpc, 10, "Damage 10 (Magical)"))).Basics.HP == 36 and kgNpc.Basics.Down == ""
+}
+
+'A Mononoke with nothing stored uses the defaults' = test
+{
+    sheet = "creatures"
+    holds = kgNpcShown (4, 0) == 4 and kgNpcShown (4, 11) == 11 and kgNpc.Basics.HP == 30 and kgNpc.Defence.Evasion == 4 and kgNpc.Defence.Resist == 4 and count (kgNpc.'Attack Options') == 0 and kgNpc.Checks.Accuracy.Check == 4
+}
+
+'Combat outcomes carry the damage' = test
+{
+    holds = (combatOutcome ({ Text = "10, Damage 8 (Physical)"  Value = 10  Outcome = "Rolled" }, { Text = "9"  Value = 9  Outcome = "Rolled" })).Degree == 8
+        and (combatOutcome ({ Text = "9, Damage 8 (Physical)"  Value = 9  Outcome = "Rolled" }, { Text = "9"  Value = 9  Outcome = "Rolled" })).Outcome == "Dodged"
+        and (combatOutcome ({ Text = "7, critical, Damage 23 (Physical)"  Value = 7  Outcome = "Critical" }, { Text = "11"  Value = 11  Outcome = "Rolled" })).Degree == 23
+        and (combatOutcome ({ Text = "x"  Value = 0  Outcome = "Fumble" }, "")).Outcome == "Miss"
+        and (combatOutcome ({ Text = "5, Damage 4 (Magical)"  Value = 5  Outcome = "Rolled" }, "")).Degree == 4
+}
+
+'End of Episode resets HP and Bonds' = test
+{
+    given = { Vitals = { HP = 2  'Taken Out' = true }  Soul = { Bonds = 6 }  Spirit = { Die1 = 4  Overflow = 2 } }
+    holds = (after (kgEndOfEpisode (characterTable))).Vitals.HP == 9 and (after (kgEndOfEpisode (characterTable))).Soul.Bonds == 2 and not ((after (kgEndOfEpisode (characterTable))).Vitals.'Taken Out') and (after (kgEndOfEpisode (characterTable))).Spirit.Die1 == 0 and (after (kgEndOfEpisode (characterTable))).Spirit.Overflow == 0
+}
+
+'End of Combat clears the Spirit dice only when some are left' = test
+{
+    given = { Spirit = { Die2 = 5  Overflow = 1 } }
+    holds = (after (kgEndOfCombat (characterTable))).Spirit.Die2 == 0 and (after (kgEndOfCombat (characterTable))).Spirit.Overflow == 0 and count (kgEndOfCombat (characterTable with { Spirit = { Die2 = 0  Overflow = 0 } })) == 0
+}
+
+'A new Bond stops at 7' = test
+{
+    given = { Soul = { Bonds = 7 } }
+    holds = count (kgNewBond (characterTable)) == 1 and not (has (first (kgNewBond (characterTable)).Field))
+}
+
+'A new Bond adds one' = test
+{
+    given = { Soul = { Bonds = 3 } }
+    holds = (after (kgNewBond (characterTable))).Soul.Bonds == 4
+}
+
+'Soul Burn costs and Bonds' = test
+{
+    holds = kgBurnBonds (1) == 1 and kgBurnBonds (4) == 4 and kgBurnBonds (5) == 7 and kgBurnDice (3) == 3 and kgBurnDice (4) == 2 and kgBurnDice (5) == 2 and kgBurnDice (0) == 0
+}
+
+'Vital Ignition pays Crest and sets HP to Strength' = test
+{
+    given = { 'Main Stats' = { Strength = { Value = 5 } }  Vitals = { HP = 0 } }
+    holds = (after (kgBurnChanges (4, 22, 7, 5))).Soul.Crest == 15 and (after (kgBurnChanges (4, 22, 7, 5))).Vitals.HP == 5 and (after (kgBurnChanges (1, 22, 3, 5))).Soul.Crest == 19 and (after (kgBurnChanges (1, 22, 3, 5))).Vitals.HP == 0
+}
+
+'Crest recovery rolls half the Bonds' = test
+{
+    holds = kgRecoveryDice (-3, 5) == 3 and kgRecoveryDice (-3, 7) == 4 and kgRecoveryDice (2, 5) == 0 and kgRecoveryDice (-1, 2) == 1
+}
+
+'Kamigakari' = system
+{
+    description = "Kamigakari: God Hunters, modern Japanese urban fantasy: 2D plus a value, Spirit dice that bend rolls, and a Soul Crest that burns"
+    characters = kgChar
+    creatures = kgNpc
+    Talents = kgTalentStats
+    Weapons = kgWeaponStats
+    Armour = kgArmourStats
+    Items = kgItemStats
+    secondaryTypes = ["Talents", "Weapons", "Armour", "Items"]
+    itemTypes = ["Weapons", "Armour", "Items"]
+    entityTypeNames = [entityTypeName ("Creature", "Mononoke", "Mononoke")]
+    distanceUnit = "m"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [2d6, 1d6, 4d6]
+    cssFiles = ["/systems/kamigakari/kamigakari.css"]
+    libraries = ["/systems/names/kamigakari.json"]
+    nameSettings = [kgNameSetting]
+    hints = [
+        hint
+        {
+            title = "Making a hunter"
+            topic = "Getting started"
+            text = ["Pick an Ancestry and its stat type, and type the Main Stats the book gives for them, plus one point where you like. Choose two Facets (one Type A, one Type B); the main Facet's bonuses go in the Facet columns of Action Values and Battle Values.", "Add talents, a weapon from the Arms System, armour and items from your library. The sheet works out Accuracy, Evasion, Invocation, Resist, Instinct, PD, MD, Init, Guard, Ward and HP."]
+        },
+        hint
+        {
+            title = "Checks and Spirit dice"
+            topic = "Play"
+            text = ["Roll 2D plus the value against a difficulty: equal or higher succeeds. Two or more 6s is a critical (and the highest die counts as 10 for damage); all 1s is a fumble.", "Roll four Spirit dice at the start of the session and press Recharge for the exhausted ones each round or scene. After a roll, the push button swaps your lowest die for your best Spirit die; at least one rolled die stays."]
+        },
+        hint
+        {
+            title = "Attacks and damage"
+            topic = "Combat"
+            text = ["Attacks roll Accuracy (physical) or Invocation (magical) against the target's Evasion or Resist; the defender wins a tie. Damage is the highest die times the Rank plus PD or MD and the weapon, less the target's Guard or Ward. At 0 HP a hunter is Downed.", "Init is fixed: the highest acts first, and the order is checked every round."]
+        },
+        hint
+        {
+            title = "Soul Crest"
+            topic = "Combat"
+            text = ["Soul Burns need Bonds and cost Crest: Physical Transcendence (1 to 3 extra dice), Vital Ignition (4 Bonds: back up with HP equal to Strength) and Concept Destruction (7 Bonds: +1d6 Rank). If the Crest is still below 0 at the end of the episode, roll Crest Recovery and then Embers of a Soul."]
+        }
+    ]
+}
