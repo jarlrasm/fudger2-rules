@@ -24,3 +24,6 @@ Spending a recovery heals level × recovery die + Con (Con twice from 5th level,
 
 ## Icon relationships
 At the start of each session roll a d6 for each relationship point: a **6** gives a full benefit from that icon in this session, a **5** a benefit with a complication.
+
+## Making and levelling heroes
+The **Create character** wizard follows the book: race and class from the library (they set the racial power, class features, base HP, AC, PD, MD and recovery die), ability scores by the campaign's method (28-point buy or 4d6 drop lowest, set in the campaign settings), the racial and class +2s on different abilities, one unique thing, 3 icon relationship points, 8 background points (5 at most in one), class talents, spells or powers, feats (humans get two) and starting gold. When the group levels, tick **Level up** on the sheet: the Level up wizard raises the level and hit points, three abilities by 1 at 4th, 7th and 10th, an icon point at 5th and 8th, a feat each level, and the talents, spells and powers the class table adds.

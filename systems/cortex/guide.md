@@ -3,6 +3,9 @@
 ## Traits and dice
 Everything a character is good at is a **trait** rated as a die: d4 (weak) through d6, d8, d10 to d12 (exceptional). Characters have **Distinctions** (three short phrases, each d8, or d4 to earn a plot point), **Attributes** and **Skills**. The GM can change the skill list in the campaign.
 
+## Making a character
+The **Create character** wizard follows a default build: a concept, three distinctions at d8, attributes at one d10, two d8 and three d6 (or all d8), skills at one d10, two d8 and five d6 with the rest at d4, one signature asset at d6, any SFX the GM's build gives, and values. Cortex Prime is a toolkit, so a GM with other mods can let players adjust the sheet afterwards. The sheet tracks no experience, so there is no advancement wizard: grow traits by hand when the GM allows.
+
 ## Rolling
 Build a **dice pool**: one die from each prime set (an attribute, a skill, a distinction if it fits), plus any **assets** and complications that apply. Pick the attribute, distinction and asset on the sheet, then roll a skill.
 

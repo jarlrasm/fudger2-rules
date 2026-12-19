@@ -25,3 +25,6 @@ A hit deals the weapon's damage plus the modifier of the skill used for the atta
 Adversaries are minions, rivals or bosses with fixed defenses, skills and attacks. Minions fall at the first hit that damages them.
 
 In a session, an attack on a token is rolled against the target's **Physical** defense without asking for it. Applied damage loses the target's deflect (not for spirit or vital damage) and comes off health; a minion it gets through to falls at once.
+
+## Making and levelling characters
+The **Create character** wizard follows the handbook's order: ancestry (human or singer), two cultures for the first expertises, a heroic starting path (a rank in its skill and its key talent), 12 attribute points with 3 at most in one, 4 more skill ranks with 2 at most in one, one expertise per point of Intellect, talents, purpose and obstacle, connections and a starting kit. Characters level at milestones: tick **Level up** and the Level up wizard adds health (5 a level in tier 1, then 4, 3 and 2, plus Strength at levels 6, 11 and 16), an attribute point at levels 3, 6, 9, 12, 15 and 18, 2 skill ranks (rank cap 2, 3, 4 and 5 by tier) and a talent, with a bonus talent for humans at each new tier.
