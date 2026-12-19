@@ -1,0 +1,782 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+c3hSixes (rolls) = count (filter ((x)->x == 6, rolls))
+
+c3hSuccesses (sixes, zero) = if zero then (if sixes >= 2 then sixes - 1 else 0) else sixes
+
+c3hLevel (successes) =
+    if successes >= 3 then "Critical Success"
+    else if successes >= 1 then "Limited Success"
+    else "Failure"
+
+c3hExtra (successes) = if successes >= 2 then ", " + pluralOf (successes - 1, "extra six", "extra sixes") + " for bonus effects" else ""
+
+c3hPrayText (prayed, npc) =
+    if not (prayed) then ""
+    else if npc then "Rerolled for a Darkness Point: "
+    else "Prayed to the Icons, the GM gains a Darkness Point: "
+
+c3hAttackWord (successes) = if successes >= 1 then "Hit" else "Miss"
+
+c3hText (sixes, zero, prayed, npc, attack) =
+    c3hPrayText (prayed, npc) + pluralOf (sixes, "six", "sixes") + ": "
+    + (if attack then c3hAttackWord (c3hSuccesses (sixes, zero)) else c3hLevel (c3hSuccesses (sixes, zero)))
+    + c3hExtra (c3hSuccesses (sixes, zero))
+    + (if zero then " (zero dice: both dice must be sixes)" else "")
+
+c3hOutcome (successes, attack) =
+    if attack then c3hAttackWord (successes) else c3hLevel (successes)
+
+c3hResult (rolls, kept, zero, canPray, prayerDice, npc, attack) =
+{
+    Text = c3hText (kept + c3hSixes (rolls), zero, not (canPray), npc, attack)
+    Value = c3hSuccesses (kept + c3hSixes (rolls), zero)
+    Outcome = c3hOutcome (c3hSuccesses (kept + c3hSixes (rolls), zero), attack)
+    Push = if canPray and count (rolls) - c3hSixes (rolls) > 0 then c3hPray (kept + c3hSixes (rolls), count (rolls) - c3hSixes (rolls) + prayerDice, zero, npc, attack) else 0
+    PushLabel = if npc then "Reroll for a Darkness Point" else "Pray to the Icons"
+}
+
+c3hPray (kept, rerolled, zero, npc, attack) = ([dice { number = rerolled  sides = 6  label = "Prayer" }],
+    ((baseline, throws)->c3hResult (first (throws).rolls, kept, zero, false, 0, npc, attack)))
+
+c3hPoolDice (pool) = [dice { number = if pool <= 0 then 2 else pool  sides = 6 }]
+
+c3hRoll (pool, prayerDice, npc, attack) = (c3hPoolDice (pool),
+    ((baseline, throws)->c3hResult (first (throws).rolls, 0, pool <= 0, true, prayerDice, npc, attack)))
+
+c3hAsked (pool, prayerDice, npc) = ask ("Modifier dice", 0, (n)->c3hRoll (pool + n, prayerDice, npc, false))
+
+c3hAttackAsked (pool, prayerDice, npc) = ask ("Modifier dice", 0, (n)->c3hRoll (pool + n, prayerDice, npc, true))
+
+c3hUntrained = ([dice { number = 0  sides = 6 }],
+    ((baseline, throws)->{ Text = "Untrained: an advanced skill needs level 1, so the roll fails"  Value = 0  Outcome = "Failure" }))
+
+c3hSkillDice (pool, level, advanced, prayerDice) =
+    if advanced and level < 1 then c3hUntrained else c3hAsked (pool, prayerDice, false)
+
+c3hPrayerDice (choice) =
+    switch choice
+        case "Prepared +1" then 1
+        case "Chapel +2" then 2
+        else 0
+
+c3hArmorRoll (rating) = ([dice { number = max (0, rating)  sides = 6 }],
+    ((baseline, throws)->{ Text = pluralOf (c3hSixes (first (throws).rolls), "point", "points") + " of damage stopped"  Value = c3hSixes (first (throws).rolls) }))
+
+c3hRadiationRoll (points) = ([dice { number = max (0, points)  sides = 6 }],
+    ((baseline, throws)->{ Text = pluralOf (c3hSixes (first (throws).rolls), "point", "points") + " of radiation damage"  Value = c3hSixes (first (throws).rolls)  Outcome = if c3hSixes (first (throws).rolls) > 0 then "Failure" else "Success" }))
+
+c3hPermanenceRoll = ([1d6],
+    ((baseline, throws)->if first (first (throws).rolls) == 6 then { Text = "6: the radiation point becomes permanent"  Value = 6  Outcome = "Failure" } else { Text = toString (first (first (throws).rolls)) + ": the radiation point heals"  Value = first (first (throws).rolls)  Outcome = "Success" }))
+
+c3hInitiativeDice (veteran) = [dice { number = if veteran then 2 else 1  sides = 6 }]
+
+c3hInitiative (veteran) = (c3hInitiativeDice (veteran),
+    ((baseline, throws)->{ Text = toString (baseline + max (first (throws).rolls))  Value = baseline + max (first (throws).rolls) }))
+
+c3hDamageText (total, extra, crit) =
+    pluralOf (total, "point", "points") + " of damage"
+    + (if crit > 0 and extra >= crit then ", or spend " + toString (crit) + " of the extra sixes on a critical injury (roll D66) and the rest on damage" else "")
+
+c3hDamage (damage, crit) = ask ("Extra sixes", 0, ([dice { number = 0  sides = 6 }],
+    ((baseline, throws)->{ Text = c3hDamageText (damage + max (0, asked), max (0, asked), crit)  Value = damage + max (0, asked) })))
+
+c3hHit (net) =
+    if net > 0 then { Outcome = "Hit"  Text = "Hit with " + pluralOf (net, "six", "sixes") + " left: weapon damage" + (if net > 1 then ", and " + pluralOf (net - 1, "extra six", "extra sixes") + " for damage, a critical injury or other effects" else "")  Degree = net - 1 }
+    else { Outcome = "Miss"  Text = "No six gets through: the attack misses"  Degree = 0 }
+
+combatOutcome (strike, guard) = c3hHit (orElse (strike.Value, 0) - (if guard == "" then 0 else orElse (guard.Value, 0)))
+
+c3hAttr (char, name) =
+    switch name
+        case "Strength" then char.Attributes.Strength
+        case "Agility" then char.Attributes.Agility
+        case "Wits" then char.Attributes.Wits
+        else char.Attributes.Empathy
+
+c3hAttributeNames = ["Strength", "Agility", "Wits", "Empathy"]
+
+c3hRanges = ["Close", "Short", "Long", "Extreme"]
+
+c3hRangeYards (rangeName) =
+    switch rangeName
+        case "Close" then 20
+        case "Short" then 100
+        case "Long" then 1760
+        else 3520
+
+c3hSkill (attrName, advanced, parries, what) = custom
+{
+    description = what
+    Level = integer { description = "Skill level, 0 to 5." default = 0  minvalue = 0  maxvalue = 5 }
+    Mod = modifier { description = "Lasting modifier, such as from a critical injury." default = 0  editable = live }
+    Dice = integer { value = c3hAttr (characterTable, attrName) + Level + Mod  valuedice = c3hSkillDice (c3hAttr (characterTable, attrName) + Level + Mod, Level, advanced, c3hPrayerDice (characterTable.Character.'Prayer bonus'))  defend = if parries then kind != "ranged" else false  editable = none }
+}
+
+c3hSkillPool (char, skillName) =
+    if skillName == "Melee Combat" then char.Attributes.Strength + char.'General Skills'.'Melee Combat'.Level + char.'General Skills'.'Melee Combat'.Mod
+    else char.Attributes.Agility + char.'General Skills'.'Ranged Combat'.Level + char.'General Skills'.'Ranged Combat'.Mod
+
+c3hWeaponNumber (weapon, field, fallback) = valueAt (weapon.data, "c3hWeapon.Stats." + field, fallback)
+
+c3hWeaponRange (weapon) = valueAt (weapon.data, "c3hWeapon.Stats.Range", "Short")
+
+c3hAttack (name, pool, init, damage, crit, rangeName, prayerDice) = custom
+{
+    Name = name
+    Dice = integer { value = pool  valuedice = c3hAttackAsked (pool, prayerDice, false)  action = if rangeName == "Close" then "melee" else "ranged"  reach = 2  range = c3hRangeYards (rangeName)  editable = none }
+    Init = modifier { value = init  editable = none }
+    Damage = integer { description = "Weapon damage; each extra six can add 1." value = damage  valuedice = c3hDamage (damage, crit)  editable = none }
+    Crit = integer { description = "Extra sixes needed for a critical injury." value = crit  editable = none }
+    Range = rangeName
+}
+
+c3hAttackFor (char, weapon) =
+    c3hAttack (
+        weapon.Name,
+        c3hSkillPool (char, if c3hWeaponRange (weapon) == "Close" then "Melee Combat" else "Ranged Combat") + c3hWeaponNumber (weapon, "Bonus", 0),
+        c3hWeaponNumber (weapon, "Init", 0),
+        c3hWeaponNumber (weapon, "Damage", 1),
+        c3hWeaponNumber (weapon, "Crit", 2),
+        c3hWeaponRange (weapon),
+        c3hPrayerDice (char.Character.'Prayer bonus'))
+
+c3hArmorRating (char) = max (map ((a)->valueAt (a.data, "c3hArmor.Stats.Rating", 1), char.Armor))
+
+c3hHasTalent (char, talentName) = any ((t)->toLower (t.Name) == talentName, char.Talents)
+
+c3hState (char) =
+    if char.Trauma.Dead then "Dead"
+    else if char.Trauma.'Hit Points' <= 0 then "Broken"
+    else ""
+
+c3hMindState (char) = if char.Trauma.'Mind Points' <= 0 then "Breakdown" else ""
+
+c3hRestHour (char) =
+    if char.Trauma.Dead then refused ("The dead don't recover")
+    else combine (
+        if char.Trauma.'Hit Points' > 0 and char.Trauma.'Hit Points' < char.Trauma.'Max HP' then changes { (root.Trauma.'Hit Points') = char.Trauma.'Hit Points' + 1 } else changes {},
+        if char.Trauma.'Mind Points' > 0 and char.Trauma.'Mind Points' < char.Trauma.'Max MP' then changes { (root.Trauma.'Mind Points') = char.Trauma.'Mind Points' + 1 } else changes {})
+
+c3hFullRest (char) =
+    if char.Trauma.Dead then refused ("The dead don't recover")
+    else combine (
+        if char.Trauma.'Hit Points' > 0 and char.Trauma.'Hit Points' < char.Trauma.'Max HP' then changes { (root.Trauma.'Hit Points') = char.Trauma.'Max HP' } else changes {},
+        if char.Trauma.'Mind Points' > 0 and char.Trauma.'Mind Points' < char.Trauma.'Max MP' then changes { (root.Trauma.'Mind Points') = char.Trauma.'Max MP' } else changes {})
+
+c3hRadiationDay (char) =
+    if char.Radiation.'Radiation Points' > char.Radiation.Permanent then changes { (root.Radiation.'Radiation Points') = char.Radiation.'Radiation Points' - 1 }
+    else changes {}
+
+c3hTakeDamage (current, dead, amount) =
+    if dead then refused ("Already dead")
+    else if current <= 0 then refused ("Already broken: more damage has no effect, only critical injuries can still land")
+    else changes { (root.Trauma.'Hit Points') = max (0, current - amount) }
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Trauma, Attacks, 'General Skills']
+        kind = Character.Concept
+        movement = 10
+        dash = 30
+        takeDamage = c3hTakeDamage (Trauma.'Hit Points', Trauma.Dead, amount)
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Background = string { description = "Firstcome, the old settlers, or Zenithian, descended from the arkship's crew." default = "Firstcome"  keys = ["Firstcome", "Zenithian"] }
+        Upbringing = string { description = "Plebeian, Stationary or Privileged; it sets the starting points, Reputation and birr." default = "Stationary"  keys = ["Plebeian", "Stationary", "Privileged"] }
+        Concept = string { description = "Your role in the group, such as Pilot, Soldier or Data Spider; it sets your key attribute." default = "" }
+        'Sub concept' = string { default = "" }
+        'Group Concept' = string { description = "What the crew is: Free Traders, Mercenaries, Agents, Explorers or Pilgrims. It gives a group talent." default = "Free Traders"  keys = ["Free Traders", "Mercenaries", "Agents", "Explorers", "Pilgrims"] }
+        Icon = string { description = "The Icon who watched over your birth; it gives an Icon talent." default = "The Lady of Tears"  keys = ["The Lady of Tears", "The Dancer", "The Gambler", "The Merchant", "The Deckhand", "The Traveler", "The Messenger", "The Judge", "The Faceless One"] }
+        'Personal Problem' = string { description = "What drives or troubles you; the GM can spend a Darkness Point to make it act up." default = "" }
+        'Crew Position' = string { description = "Your post on the ship in space combat." default = "Captain"  keys = ["Captain", "Engineer", "Pilot", "Sensor Operator", "Gunner"] }
+        Reputation = integer { description = "Social standing. In manipulation, +1 die for each step above the opponent, -1 for each below." default = 4  minvalue = 0  maxvalue = 12 }
+        Birr = integer { description = "Money." default = 1000  minvalue = 0  editable = live }
+        Experience = integer { description = "Earned at the end of each session and spent on skills and talents." default = 0  minvalue = 0  editable = live }
+        'Prayer bonus' = string { description = "Preparatory prayer gives +1 die to rerolls when you pray to the same Icon this session, +2 if you prayed in a chapel." default = "None"  keys = ["None", "Prepared +1", "Chapel +2"]  editable = live }
+    }
+
+    Attributes = table
+    {
+        description = "Four attributes rated 1 to 5. A skill test rolls the attribute plus the skill level in d6s."
+        tableLayout = layout { columns = 2 }
+        Strength = integer { description = "Muscle and toughness: force and melee combat." default = 3  minvalue = 1  maxvalue = 5 }
+        Agility = integer { description = "Speed and coordination: dexterity, infiltration, ranged combat and pilot." default = 3  minvalue = 1  maxvalue = 5 }
+        Wits = integer { description = "Perception and reasoning: observation, survival, data djinn, medicurgy, science and technology." default = 3  minvalue = 1  maxvalue = 5 }
+        Empathy = integer { description = "Charm and understanding: manipulation, command, culture and mystic powers." default = 3  minvalue = 1  maxvalue = 5 }
+    }
+
+    Appearance = table
+    {
+        tableLayout = layout { columns = 2 }
+        Face = string { default = "" }
+        Clothing = string { default = "" }
+    }
+
+    Trauma = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Max HP' = integer { description = "Strength plus Agility, plus talent bonuses." value = Attributes.Strength + Attributes.Agility + 'HP bonus'  editable = none }
+        'Hit Points' = integer { description = "At 0 you are broken: you cannot act until first aid gets you up." default = 'Max HP'  minvalue = 0  maxvalue = 'Max HP'  editable = live }
+        'Max MP' = integer { description = "Wits plus Empathy, plus talent bonuses." value = Attributes.Wits + Attributes.Empathy + 'MP bonus'  editable = none }
+        'Mind Points' = integer { description = "Lost to stress. At 0 you break down and cannot roll dice." default = 'Max MP'  minvalue = 0  maxvalue = 'Max MP'  editable = live }
+        'HP bonus' = integer { description = "Extra hit points from talents." default = 0 }
+        'MP bonus' = integer { description = "Extra mind points from talents." default = 0 }
+        Dead = bool { description = "Killed by a critical injury." default = false  editable = live }
+        State = string { value = c3hState (characterTable)  visible = none  indicator = "#d64545" }
+        'Mind State' = string { value = c3hMindState (characterTable)  visible = none  indicator = "#8e5cc4" }
+        'Rest an hour' = button { description = "An hour of rest: 1 HP and 1 MP back, unless broken or broken down." editable = live  onClick = c3hRestHour (characterTable) }
+        'Rest until recovered' = button { description = "Hours of rest: hit points and mind points back to their maximum, unless broken or broken down." editable = live  onClick = c3hFullRest (characterTable) }
+    }
+
+    Relationships = list
+    {
+        singular = "Relationship"
+        editable = character
+        valueType = custom
+        {
+            PC = string { default = "" }
+            Relationship = string { default = "" }
+            Buddy = bool { default = false }
+        }
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    'Critical Injuries' = list
+    {
+        singular = "Critical injury"
+        editable = live
+        valueType = custom
+        {
+            Injury = string { default = "" }
+            Effect = string { default = "" }
+            'Heal time' = string { default = "" }
+            Fatal = bool { default = false }
+        }
+    }
+
+    Radiation = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Radiation Points' = integer { description = "Each new point: roll a die per point you carry, each six is 1 damage. Heals 1 a day away from radiation." default = 0  minvalue = 0  maxvalue = 10  editable = live  indicator = "#3fa34d"  valuedice = c3hRadiationRoll ('Radiation Points') }
+        Permanent = integer { description = "Points that never heal." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Healing check' = integer { description = "Roll before a point heals: a six makes it permanent." value = 0  valuedice = c3hPermanenceRoll  editable = none }
+        'A day away from radiation' = button { description = "Heal one radiation point; roll the healing check first." editable = live  onClick = c3hRadiationDay (characterTable) }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 2 }
+        Initiative = integer { description = "A d6 when the fight starts; higher acts first. Combat Veteran rolls two and keeps the best." value = 0  valuedice = c3hInitiative (c3hHasTalent (characterTable, "combat veteran"))  editable = none }
+        'Armor Rating' = integer { description = "The best armor carried; one suit at a time." value = c3hArmorRating (characterTable)  editable = none }
+        Cover = integer { description = "Cover adds its rating to the armor roll against ranged attacks." default = 0  minvalue = 0  editable = live }
+        'Armor roll' = integer { description = "A die per point of armor and cover; each six stops 1 damage." value = 'Armor Rating' + Cover  valuedice = c3hArmorRoll ('Armor Rating' + Cover)  editable = none }
+    }
+
+    'General Skills' = table
+    {
+        description = "Anyone can test a general skill: with level 0 you roll the attribute alone."
+        tableLayout = layout { columns = 1 }
+        Dexterity = c3hSkill ("Agility", false, false, "Jumping, climbing, sprinting and acrobatics (Agility).")
+        Force = c3hSkill ("Strength", false, false, "Lifting, carrying and overpowering (Strength).")
+        Infiltration = c3hSkill ("Agility", false, false, "Sneaking, sneak attacks and ambushes; opposed by observation (Agility).")
+        Manipulation = c3hSkill ("Empathy", false, false, "Persuading, lying and threatening; opposed by manipulation (Empathy).")
+        'Melee Combat' = c3hSkill ("Strength", false, true, "Close combat attacks and defending against them (Strength).")
+        Observation = c3hSkill ("Wits", false, false, "Spotting danger and studying things at a distance (Wits).")
+        'Ranged Combat' = c3hSkill ("Agility", false, false, "Firearms, thrown weapons and ship guns (Agility).")
+        Survival = c3hSkill ("Wits", false, false, "Finding the way, food, water and shelter (Wits).")
+    }
+
+    'Advanced Skills' = table
+    {
+        description = "An advanced skill can only be tested at level 1 or more."
+        tableLayout = layout { columns = 1 }
+        Command = c3hSkill ("Empathy", true, false, "Leading others: help gives a die per six rolled (Empathy).")
+        Culture = c3hSkill ("Empathy", true, false, "Peoples, faiths and customs of the Horizon (Empathy).")
+        'Data Djinn' = c3hSkill ("Wits", true, false, "Computers, hacking and ship sensors (Wits).")
+        Medicurgy = c3hSkill ("Wits", true, false, "First aid, healing and treating the mind (Wits).")
+        'Mystic Powers' = c3hSkill ("Empathy", true, false, "Activating a mystic power; each use gives the GM a Darkness Point (Empathy).")
+        Pilot = c3hSkill ("Agility", true, false, "Flying ships and driving vehicles (Agility).")
+        Science = c3hSkill ("Wits", true, false, "Scientific knowledge and artifacts (Wits).")
+        Technology = c3hSkill ("Wits", true, false, "Machines, repairs and explosives (Wits).")
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        source = concat ([c3hAttack ("Unarmed", c3hSkillPool (characterTable, "Melee Combat"), 0, 1, 3, "Close", c3hPrayerDice (Character.'Prayer bonus'))], map ((weapon)->c3hAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = c3hAttack
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Cabin = string { description = "Your cabin on the ship and what you keep there." multiline = true }
+        Background = string { multiline = true }
+    }
+}
+
+c3hNpcState (npc) = if npc.Stats.'Hit Points' <= 0 then "Broken" else ""
+
+c3hNpcTakeDamage (current, amount) =
+    if current <= 0 then refused ("Already broken: more damage has no effect, only critical injuries can still land")
+    else changes { (root.Stats.'Hit Points') = max (0, current - amount) }
+
+c3hNpcAttr (npc, attrName) =
+    switch attrName
+        case "Strength" then npc.Stats.Strength
+        case "Agility" then npc.Stats.Agility
+        case "Wits" then npc.Stats.Wits
+        else npc.Stats.Empathy
+
+c3hNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Attacks]
+        movement = 10
+        dash = 30
+        takeDamage = c3hNpcTakeDamage (Stats.'Hit Points', amount)
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Strength = integer { default = 3  minvalue = 1 }
+        Agility = integer { default = 3  minvalue = 1 }
+        Wits = integer { default = 3  minvalue = 1 }
+        Empathy = integer { default = 3  minvalue = 1 }
+        'Max HP' = integer { default = 6  minvalue = 1 }
+        'Hit Points' = integer { default = 'Max HP'  minvalue = 0  maxvalue = 'Max HP'  editable = live }
+        'Mind Points' = integer { default = 6  minvalue = 0  editable = live }
+        Armor = integer { description = "A die per point when hit; each six stops 1 damage." default = 0  minvalue = 0  valuedice = c3hArmorRoll (Armor) }
+        'Melee Combat' = integer { description = "Skill level." default = 0  minvalue = 0 }
+        'Ranged Combat' = integer { description = "Skill level." default = 0  minvalue = 0 }
+        Defend = integer { description = "Strength plus melee combat. An NPC defends only when the GM spends a Darkness Point." value = Strength + 'Melee Combat'  valuedice = c3hAsked (Strength + 'Melee Combat', 0, true)  defend = kind != "ranged"  editable = none }
+        Initiative = integer { value = 0  valuedice = c3hInitiative (false)  editable = none }
+        Down = string { value = c3hNpcState (c3hNpc)  visible = none  indicator = "#d64545" }
+    }
+    Skills = keyvalues
+    {
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Observation"]
+        valueType = custom
+        {
+            Attribute = string { default = "Wits"  keys = c3hAttributeNames }
+            Level = integer { default = 2  minvalue = 0 }
+            Dice = integer { value = c3hNpcAttr (c3hNpc, Attribute) + Level  valuedice = c3hAsked (c3hNpcAttr (c3hNpc, Attribute) + Level, 0, true)  editable = none }
+        }
+    }
+    Attacks = keyvalues
+    {
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Hands"]
+        valueType = custom
+        {
+            Dice = integer { value = (if Range == "Close" then c3hNpc.Stats.Strength + c3hNpc.Stats.'Melee Combat' else c3hNpc.Stats.Agility + c3hNpc.Stats.'Ranged Combat') + Bonus  valuedice = c3hAttackAsked ((if Range == "Close" then c3hNpc.Stats.Strength + c3hNpc.Stats.'Melee Combat' else c3hNpc.Stats.Agility + c3hNpc.Stats.'Ranged Combat') + Bonus, 0, true)  action = if Range == "Close" then "melee" else "ranged"  reach = 2  range = c3hRangeYards (Range)  editable = none }
+            Bonus = integer { default = 0 }
+            Damage = integer { default = 1  minvalue = 0 }
+            'Damage roll' = integer { value = Damage  valuedice = c3hDamage (Damage, Crit)  visible = none  editable = none }
+            Crit = integer { default = 3  minvalue = 0 }
+            Range = string { default = "Close"  keys = c3hRanges }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Talents = string { description = "Talents and powers, some fuelled by Darkness Points." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+c3hShipState (ship) = if ship.Stats.Hull <= 0 then "Wrecked" else ""
+
+c3hShipTakeDamage (current, amount) =
+    if current <= 0 then refused ("The ship is already wrecked")
+    else changes { (root.Stats.Hull) = max (0, current - amount) }
+
+c3hCrewRoll (pool) = c3hAsked (pool, 0, false)
+
+c3hEpInUse (modules) = sum (map ((m)->orElse (m.EP, 1), modules))
+
+c3hShip = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/coriolis3h/spaceship-entity.svg"
+        important = [Stats, Crew, Modules]
+        takeDamage = c3hShipTakeDamage (Stats.Hull, amount)
+    }
+    Ship = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Class = string { description = "Size class, from small courier ships up." default = "I"  keys = ["I", "II", "III", "IV", "V"] }
+        Type = string { default = "" }
+        Shipyard = string { default = "" }
+        Problem = string { description = "The ship's flaw; the GM can spend a Darkness Point to make it act up." default = "" }
+        Debt = integer { description = "Birr still owed on the ship." default = 0  minvalue = 0  editable = live }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Hull Points' = integer { description = "How much damage the hull takes before the ship is wrecked." default = 10  minvalue = 1 }
+        Hull = integer { description = "Hull points left." default = 'Hull Points'  minvalue = 0  maxvalue = 'Hull Points'  editable = live }
+        'Energy Points' = integer { description = "What the engineer shares out between the systems each round." default = 6  minvalue = 0 }
+        'EP in use' = integer { description = "Energy points the modules below take." value = c3hEpInUse (Modules)  editable = none }
+        Armor = integer { description = "A die per point when hit; each six stops 1 damage." default = 2  minvalue = 0  valuedice = c3hArmorRoll (Armor) }
+        Signature = integer { description = "How easily sensors find the ship." default = 0 }
+        Maneuverability = integer { description = "Modifier to the pilot's rolls." default = 0 }
+        Speed = integer { default = 0  minvalue = 0 }
+        State = string { value = c3hShipState (c3hShip)  visible = none  indicator = "#d64545" }
+    }
+    Crew = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Captain = string { default = "" }
+        'Captain dice' = integer { description = "Empathy plus command." default = 4  minvalue = 0  valuedice = c3hCrewRoll ('Captain dice') }
+        Engineer = string { default = "" }
+        'Engineer dice' = integer { description = "Wits plus technology." default = 4  minvalue = 0  valuedice = c3hCrewRoll ('Engineer dice') }
+        Pilot = string { default = "" }
+        'Pilot dice' = integer { description = "Agility plus pilot; the roll adds the ship's maneuverability." default = 4  minvalue = 0  valuedice = c3hCrewRoll ('Pilot dice' + Stats.Maneuverability) }
+        'Sensor Operator' = string { default = "" }
+        'Sensor dice' = integer { description = "Wits plus data djinn." default = 4  minvalue = 0  valuedice = c3hCrewRoll ('Sensor dice') }
+        Gunner = string { default = "" }
+        'Gunner dice' = integer { description = "Agility plus ranged combat; the weapon's bonus is added on the module." default = 4  minvalue = 0  valuedice = c3hCrewRoll ('Gunner dice') }
+    }
+    Modules = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Module"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = integer { description = "Gunner dice plus the weapon's bonus." value = c3hShip.Crew.'Gunner dice' + Bonus  valuedice = c3hAttackAsked (c3hShip.Crew.'Gunner dice' + Bonus, 0, false)  action = if Damage > 0 then "ranged" else ""  editable = none }
+            EP = integer { description = "Energy points it needs." default = 1  minvalue = 0 }
+            Bonus = integer { default = 0 }
+            Damage = integer { description = "Weapon damage; 0 for modules that are not weapons." default = 0  minvalue = 0  valuedice = c3hDamage (Damage, Crit) }
+            Crit = integer { default = 2  minvalue = 0 }
+        }
+    }
+    Features = list
+    {
+        singular = "Feature"
+        editable = character
+        valueType = nameAndDescription
+    }
+    'Critical Damage' = list
+    {
+        singular = "Critical damage"
+        editable = live
+        valueType = nameAndDescription
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Logbook = string { description = "Journeys, cargo and debts." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+c3hWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "Damage" sort = Stats.Damage }
+        filters = [filter { name = "Range" prefix = "" filter = Stats.Range }, filter { name = "Weight" prefix = "" filter = Stats.Weight }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Bonus = integer { description = "Gear bonus: extra dice on the attack." default = 0 }
+        Init = integer { description = "Added to initiative in a turn you attack with it." default = 0 }
+        Damage = integer { default = 1  minvalue = 0 }
+        Crit = integer { description = "Extra sixes needed for a critical injury." default = 2  minvalue = 0 }
+        Range = string { description = "Close weapons are used in melee." default = "Short"  keys = c3hRanges }
+        Weight = string { default = "Normal"  keys = ["Light", "Normal", "Heavy"] }
+        Features = string { description = "Such as Automatic fire, Silent or Small." default = "" }
+        Cost = integer { description = "In birr." default = 0  minvalue = 0 }
+    }
+}
+
+c3hArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Rating" sort = Stats.Rating }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Armor dice rolled when hit." default = 1  minvalue = 0 }
+        Comment = string { description = "Such as Bulky." default = "" }
+        Cost = integer { description = "In birr." default = 0  minvalue = 0 }
+    }
+}
+
+c3hGear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Bonus = integer { description = "Gear bonus: extra dice on the rolls it helps." default = 0 }
+        Weight = string { default = "Normal"  keys = ["Tiny", "Light", "Normal", "Heavy"] }
+        Cost = integer { description = "In birr." default = 0  minvalue = 0 }
+    }
+}
+
+c3hTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Category" prefix = "" filter = Talent.Category }]
+    }
+    Talent = table
+    {
+        Category = string { default = "General"  keys = ["Group", "Icon", "General", "Humanite", "Cybernetic", "Bionic sculpt", "Mystic power"] }
+        'Group Concept' = string { description = "For group talents." default = "" }
+    }
+}
+
+'Unarmed attack rolls strength plus melee combat' = test
+{
+    given = { Attributes = { Strength = 4 }  'General Skills' = { 'Melee Combat' = { Level = 2 } } }
+    holds = first (characterTable.Attacks).Dice == 6
+}
+
+'Max HP is strength plus agility' = test
+{
+    given = { Attributes = { Strength = 4  Agility = 2 }  Trauma = { 'HP bonus' = 1 } }
+    holds = characterTable.Trauma.'Max HP' == 7
+}
+
+'Max MP is wits plus empathy' = test
+{
+    given = { Attributes = { Wits = 4  Empathy = 5 } }
+    holds = characterTable.Trauma.'Max MP' == 9
+}
+
+'Skill dice add attribute level and modifier' = test
+{
+    given = { Attributes = { Agility = 4 }  'General Skills' = { 'Ranged Combat' = { Level = 3  Mod = -2 } } }
+    holds = characterTable.'General Skills'.'Ranged Combat'.Dice == 5
+}
+
+'Advanced skills use their attribute' = test
+{
+    given = { Attributes = { Wits = 5 }  'Advanced Skills' = { Medicurgy = { Level = 2 } } }
+    holds = characterTable.'Advanced Skills'.Medicurgy.Dice == 7
+}
+
+'Resting an hour gives back a point of each' = test
+{
+    given = { Trauma = { 'Hit Points' = 3  'Mind Points' = 2 } }
+    holds = (after (c3hRestHour (characterTable))).Trauma.'Hit Points' == 4 and (after (c3hRestHour (characterTable))).Trauma.'Mind Points' == 3
+}
+
+'Resting an hour does not lift a broken character' = test
+{
+    given = { Trauma = { 'Hit Points' = 0  'Mind Points' = 2 } }
+    holds = (after (c3hRestHour (characterTable))).Trauma.'Hit Points' == 0
+}
+
+'Resting an hour changes nothing when unhurt' = test
+{
+    holds = count (c3hRestHour (characterTable)) == 0
+}
+
+'Full rest restores hit and mind points' = test
+{
+    given = { Trauma = { 'Hit Points' = 2  'Mind Points' = 1 } }
+    holds = (after (c3hFullRest (characterTable))).Trauma.'Hit Points' == 6 and (after (c3hFullRest (characterTable))).Trauma.'Mind Points' == 6
+}
+
+'Full rest does not lift a broken character' = test
+{
+    given = { Trauma = { 'Hit Points' = 0  'Mind Points' = 0 } }
+    holds = count (c3hFullRest (characterTable)) == 0
+}
+
+'New modules count their shown energy points' = test
+{
+    sheet = "Spaceships"
+    holds = c3hEpInUse ([{ Name = "Gun" }, { Name = "Shield"  EP = 3 }]) == 4
+}
+
+'The dead do not rest' = test
+{
+    given = { Trauma = { 'Hit Points' = 0  Dead = true } }
+    holds = has (first (c3hFullRest (characterTable)).Refused)
+}
+
+'Damage lowers hit points to zero at most' = test
+{
+    given = { Trauma = { 'Hit Points' = 3 } }
+    holds = (after (c3hTakeDamage (3, false, 5))).Trauma.'Hit Points' == 0
+}
+
+'Damage on a broken character is refused' = test
+{
+    holds = has (first (c3hTakeDamage (0, false, 2)).Refused)
+}
+
+'Broken at zero hit points' = test
+{
+    given = { Trauma = { 'Hit Points' = 0 } }
+    holds = characterTable.Trauma.State == "Broken"
+}
+
+'Breakdown at zero mind points' = test
+{
+    given = { Trauma = { 'Mind Points' = 0 } }
+    holds = characterTable.Trauma.'Mind State' == "Breakdown"
+}
+
+'A day away from radiation heals a point' = test
+{
+    given = { Radiation = { 'Radiation Points' = 3  Permanent = 1 } }
+    holds = (after (c3hRadiationDay (characterTable))).Radiation.'Radiation Points' == 2
+}
+
+'Permanent radiation does not heal' = test
+{
+    given = { Radiation = { 'Radiation Points' = 2  Permanent = 2 } }
+    holds = count (c3hRadiationDay (characterTable)) == 0
+}
+
+'NPC melee attack adds strength melee combat and bonus' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Strength = 4  'Melee Combat' = 2 }  Attacks = { Hands = { Bonus = 1 } } }
+    holds = c3hNpc.Attacks.Hands.Dice == 7
+}
+
+'NPC damage stops at broken' = test
+{
+    sheet = "creatures"
+    given = { Stats = { 'Hit Points' = 2 } }
+    holds = (after (c3hNpcTakeDamage (2, 4))).Stats.'Hit Points' == 0
+}
+
+'NPC defend rolls strength plus melee combat' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Strength = 5  'Melee Combat' = 3 } }
+    holds = c3hNpc.Stats.Defend == 8
+}
+
+'Ship damage lowers the hull' = test
+{
+    sheet = "Spaceships"
+    given = { Stats = { Hull = 6 } }
+    holds = (after (c3hShipTakeDamage (6, 4))).Stats.Hull == 2
+}
+
+'A wrecked ship takes no more damage' = test
+{
+    sheet = "Spaceships"
+    holds = has (first (c3hShipTakeDamage (0, 4)).Refused)
+}
+
+'Prayer bonus dice' = test
+{
+    holds = c3hPrayerDice ("Chapel +2") == 2 and c3hPrayerDice ("None") == 0
+}
+
+CoriolisTheThirdHorizon = system
+{
+    hints = [
+        hint
+        {
+            title = "Characters"
+            topic = "Getting started"
+            text = ["Pick a background, upbringing, concept, group concept, Icon and personal problem. Attributes run 1 to 5 and skills 0 to 5. Hit points are Strength plus Agility, mind points Wits plus Empathy.", "Talents, weapons, armor and gear are library items: make your campaign's own in the library and attach them. Fudger ships no item list from the book."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["A skill test rolls the attribute plus the skill level in d6s; the roll asks for modifier dice (difficulty, gear, help). One or two sixes is a limited success, three or more a critical success. Advanced skills need level 1 to roll at all. At zero dice or fewer you roll two and need both to be sixes.", "Pray to the Icons to reroll every die that is not a six, once per roll. Each prayer gives the GM a Darkness Point. Set the prayer bonus for a preparatory prayer (+1) or one in a chapel (+2)."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Roll a d6 for initiative; higher acts first. A hit deals the weapon's damage, and each extra six adds 1 damage or buys an effect; spending as many extra sixes as the weapon's Crit inflicts a critical injury.", "Melee attacks can be defended with melee combat: each defending six cancels one of the attacker's. When hit, roll the armor dice: each six stops 1 damage. At 0 hit points you are broken."]
+        },
+        hint
+        {
+            title = "Ships"
+            topic = "Ships"
+            text = ["Spaceships keep hull, energy points, armor and modules. Enter each crew member's dice for their post (attribute plus skill); weapon modules roll the gunner's dice plus their bonus."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 2
+    characters = characterTable
+    creatures = c3hNpc
+    Spaceships = c3hShip
+    Weapons = c3hWeapon
+    Armor = c3hArmor
+    Gear = c3hGear
+    Talents = c3hTalent
+    secondaryTypes = ["Weapons", "Armor", "Gear", "Talents"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "spaceship", true, "/systems/coriolis3h/spaceship-entity.svg", [])]
+    description = "Coriolis: The Third Horizon: Arabian Nights in space, Year Zero dice, prayers to the Icons and the Darkness between the stars"
+    initiativeCompare (item1, item2) = compare (numberIn (toString (item1)), numberIn (toString (item2)))
+    quickdice = [1d6, 2d6, 3d6, 4d6, 5d6, 6d6, 8d6]
+    cssFiles = ["/systems/coriolis3h/coriolis3h.css"]
+    libraries = ["/systems/yze/yze.json", "/systems/names/desert.json", "/systems/names/scifi.json"]
+    nameSettings = [c3hNameSetting, spaceNameSetting]
+}
+
+c3hNameSetting = nameSetting
+{
+    name = "Third Horizon"
+    characters = [generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }]
+    creatures = [generator { library = "Desert realms" variant = "Man" }, generator { library = "Desert realms" variant = "Woman" }, generator { library = "Galaxy people" variant = "Alien" }]
+    Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Desert realms" variant = "City-state" }]
+    Spaceships = [generator { library = "Galaxy ships" variant = "Freighter" }, generator { library = "Galaxy ships" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Warship" }]
+}

@@ -1,0 +1,479 @@
+#include "/systems/common.frules"
+
+qySeasons = ["Spring", "Summer", "Autumn", "Winter"]
+
+qySuits = ["Hearts", "Diamonds", "Clubs", "Spades"]
+
+qyRanks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
+
+qyRankName (rank) = switch rank
+    case "A" then "Ace"
+    case "J" then "Jack"
+    case "Q" then "Queen"
+    case "K" then "King"
+    else rank
+
+qySeasonLength (short) = if short then 9 else 13
+
+qyYearLength (short) = 4 * qySeasonLength (short)
+
+qySeasonIndex (week, short) = min (3, week / qySeasonLength (short))
+
+qySeasonName (week, short) = item (qySeasonIndex (week, short), qySeasons)
+
+qySuitName (week, short) = item (qySeasonIndex (week, short), qySuits)
+
+qyCardsLeft (week, short) = if week >= qyYearLength (short) then 0 else qySeasonLength (short) - mod (week, qySeasonLength (short))
+
+qyDrawnList (text) = filter ((r)->r != "", split (" ", orElse (text, "")))
+
+qyKingKept (seasonIdx, short) = not (seasonIdx == 3 or (short and seasonIdx == 1))
+
+qyCandidates (seasonIdx, drawn, short) = filter ((r)->not (any ((d)->d == r, drawn)) and (r != "K" or qyKingKept (seasonIdx, short)), qyRanks)
+
+qyCardPool (seasonIdx, drawn, short) =
+    if count (qyCandidates (seasonIdx, drawn, short)) > 0 then qyCandidates (seasonIdx, drawn, short)
+    else filter ((r)->r != "K" or qyKingKept (seasonIdx, short), qyRanks)
+
+qyCardName (rank, suit) = "{qyRankName (rank)} of {suit}"
+
+qyAppend (old, entry) = if orElse (old, "") == "" then entry else old + " / " + entry
+
+qyOver (c) = c.Year.Over or c.Year.Week >= qyYearLength (c.Year.'Short game')
+
+qyMarkWeek (c, rank, king) =
+    let week = c.Year.Week
+        short = c.Year.'Short game'
+        next = week + 1
+        suit = qySuitName (week, short)
+        name = qyCardName (rank, suit)
+        newSeason = qySeasonIndex (next, short) != qySeasonIndex (week, short)
+        drawnNow = if king or newSeason then "" else join (" ", concat (qyDrawnList (c.Year.'Drawn this season'), [rank]))
+    in
+    if qyOver (c) then refused ("The year is over: the Frost Shepherds have come")
+    else changes
+    {
+    (root.Year.Week) = next
+    (root.Year.'Last card') = name
+    (root.Year.'Drawn this season') = drawnNow
+    (root.Year.'Card log') = qyAppend (c.Year.'Card log', "Week {next}: {name}")
+    (root.Year.Over) = king
+    }
+
+qyNoDice = [dice { number = 0  sides = 6 }]
+
+qyMarkPush (c, rank, king) = (qyNoDice, ((baseline, throws)->{ Text = "Week {c.Year.Week + 1} marked: {qyCardName (rank, qySuitName (c.Year.Week, c.Year.'Short game'))}." }))
+
+qyDrawResult (c, kingRoll, cardRoll) =
+    let week = c.Year.Week
+        short = c.Year.'Short game'
+        seasonIdx = qySeasonIndex (week, short)
+        season = qySeasonName (week, short)
+        left = qyCardsLeft (week, short)
+        pool = qyCardPool (seasonIdx, qyDrawnList (c.Year.'Drawn this season'), short)
+        king = seasonIdx == 3 and (left <= 1 or kingRoll == left)
+        rank = if king then "K" else orElse (item (cardRoll - 1, pool), first (pool))
+        name = qyCardName (rank, qySuitName (week, short))
+    in
+    if qyOver (c) then { Text = "The year is over: the Frost Shepherds have come. Talk freely about what happened to the community."  Outcome = "The end" }
+    else if king then
+    {
+        Text = "Week {week + 1}, Winter: King of Spades. The Frost Shepherds arrive and the game ends at once."
+        Outcome = "The Frost Shepherds"
+        Color = "#3a5a7a"
+        Push = qyMarkPush (c, rank, true)
+        PushLabel = "Mark the end"
+        PushSets = qyMarkWeek (c, rank, true)
+    }
+    else
+    {
+        Text = "Week {week + 1}, {season}: {name}. Read its prompt in the book and pick one of its choices, then count down the project dice and take one action."
+        Outcome = season
+        Push = qyMarkPush (c, rank, false)
+        PushLabel = "Mark the week"
+        PushSets = qyMarkWeek (c, rank, false)
+    }
+
+qyDraw (c) =
+    let week = c.Year.Week
+        short = c.Year.'Short game'
+        seasonIdx = qySeasonIndex (week, short)
+        left = qyCardsLeft (week, short)
+        pool = qyCardPool (seasonIdx, qyDrawnList (c.Year.'Drawn this season'), short)
+        frost = if seasonIdx == 3 and left > 1 and not (qyOver (c)) then 1 else 0
+        cardDice = if qyOver (c) then 0 else 1
+    in
+    ([dice { number = frost  sides = max (1, left)  label = "Frost"  color = "blue" }, dice { number = cardDice  sides = max (1, count (pool))  label = "Card" }],
+        ((baseline, throws)->qyDrawResult (c, firstOr (item (0, throws).rolls, 0), firstOr (item (1, throws).rolls, 1))))
+
+qySeasonText (week, short, over) =
+    if over or week >= qyYearLength (short) then "The year is over"
+    else "{qySeasonName (week, short)} ({qySuitName (week, short)}), week {mod (week, qySeasonLength (short)) + 1} of {qySeasonLength (short)}"
+
+qyTick (w) = max (0, w - 1)
+
+qyDone (name, w) = if w == 1 and orElse (name, "") != "" then [name] else []
+
+qyFinished (c) = concat (concat (concat (qyDone (c.Projects.'Project 1', c.Projects.'Weeks 1'), qyDone (c.Projects.'Project 2', c.Projects.'Weeks 2')), concat (qyDone (c.Projects.'Project 3', c.Projects.'Weeks 3'), qyDone (c.Projects.'Project 4', c.Projects.'Weeks 4'))), concat (qyDone (c.Projects.'Project 5', c.Projects.'Weeks 5'), qyDone (c.Projects.'Project 6', c.Projects.'Weeks 6')))
+
+qyKeepName (name, w) = if w == 1 then "" else orElse (name, "")
+
+qyDiceOut (c) = c.Projects.'Weeks 1' + c.Projects.'Weeks 2' + c.Projects.'Weeks 3' + c.Projects.'Weeks 4' + c.Projects.'Weeks 5' + c.Projects.'Weeks 6'
+
+qyCountDown (c) =
+    if qyDiceOut (c) == 0 then changes {}
+    else changes
+    {
+    (root.Projects.'Weeks 1') = qyTick (c.Projects.'Weeks 1')
+    (root.Projects.'Weeks 2') = qyTick (c.Projects.'Weeks 2')
+    (root.Projects.'Weeks 3') = qyTick (c.Projects.'Weeks 3')
+    (root.Projects.'Weeks 4') = qyTick (c.Projects.'Weeks 4')
+    (root.Projects.'Weeks 5') = qyTick (c.Projects.'Weeks 5')
+    (root.Projects.'Weeks 6') = qyTick (c.Projects.'Weeks 6')
+    (root.Projects.'Project 1') = qyKeepName (c.Projects.'Project 1', c.Projects.'Weeks 1')
+    (root.Projects.'Project 2') = qyKeepName (c.Projects.'Project 2', c.Projects.'Weeks 2')
+    (root.Projects.'Project 3') = qyKeepName (c.Projects.'Project 3', c.Projects.'Weeks 3')
+    (root.Projects.'Project 4') = qyKeepName (c.Projects.'Project 4', c.Projects.'Weeks 4')
+    (root.Projects.'Project 5') = qyKeepName (c.Projects.'Project 5', c.Projects.'Weeks 5')
+    (root.Projects.'Project 6') = qyKeepName (c.Projects.'Project 6', c.Projects.'Weeks 6')
+    (root.Projects.Finished) = if count (qyFinished (c)) == 0 then orElse (c.Projects.Finished, "") else qyAppend (c.Projects.Finished, "Week {c.Year.Week}: " + join (", ", qyFinished (c)))
+    }
+
+qyFixed (resultOf) = (qyNoDice, ((baseline, throws)->resultOf (asked, answered)))
+
+qyDiscover = qyFixed ((a, given)->{ Text = "Discover something new: add a problem, an opportunity or both to the map, drawn small. Name anyone new on the community's Names list."  Outcome = "Discovery" })
+
+qyDiscussionResult (kind, given) =
+    if not (given) then { Text = "Hold a discussion: open with a question or a declaration about something already on the map. Each other player answers once, briefly. Nothing is decided. Mark the topic on the map with a dot." }
+    else if kind == 1 then { Text = "Hold a discussion: you ask a question. Going round the table, each other player answers once in a sentence or two, and you answer last. Nothing is decided; mark the topic on the map with a dot."  Outcome = "Discussion" }
+    else { Text = "Hold a discussion: you make a declaration. Going round the table, each other player answers once in a sentence or two, and you don't speak again. Nothing is decided; mark the topic on the map with a dot."  Outcome = "Discussion" }
+
+qyDiscussion = ask ("You open with", ["A question", "A declaration"], 1, qyFixed ((a, given)->qyDiscussionResult (a, given)))
+
+qyProjectResult (weeks, given) =
+    if not (given) or weeks < 1 then { Text = "Start a project: say what the community does about a situation on the map, with no discussion first. The table quickly agrees how long it takes, 1 to 6 weeks; split longer work into stages. Put a die showing the weeks on the map." }
+    else { Text = "Start a project that takes {pluralOf (min (6, weeks), "week", "weeks")}: put a die showing {min (6, weeks)} where it happens on the map, and write it on the community's Projects. It counts down from next week."  Outcome = "Project" }
+
+qyProject = ask ("How long it takes", ["1 week", "2 weeks", "3 weeks", "4 weeks", "5 weeks", "6 weeks"], 1, qyFixed ((w, given)->qyProjectResult (w, given)))
+
+qyTakeToken (c) =
+    if c.Contempt.Tokens >= 20 then refused ("All 20 contempt tokens are already out")
+    else changes { (root.Contempt.Tokens) = c.Contempt.Tokens + 1 }
+
+qyDiscardToken (c) =
+    if c.Contempt.Tokens <= 0 then changes {}
+    else changes { (root.Contempt.Tokens) = c.Contempt.Tokens - 1 }
+
+'A draw names the season and suit' = test
+{
+    holds = qySeasonName (0, false) == "Spring" and qySuitName (12, false) == "Hearts" and qySuitName (13, false) == "Diamonds" and qySeasonName (39, false) == "Winter" and qySeasonName (51, false) == "Winter" and qySeasonName (9, true) == "Summer" and qySeasonName (60, false) == "Winter"
+}
+
+'Cards left count down to the end of each season' = test
+{
+    holds = qyCardsLeft (0, false) == 13 and qyCardsLeft (12, false) == 1 and qyCardsLeft (13, false) == 13 and qyCardsLeft (51, false) == 1 and qyCardsLeft (52, false) == 0 and qyCardsLeft (35, true) == 1 and qyCardsLeft (36, true) == 0
+}
+
+'Drawn cards leave the pool' = test
+{
+    holds = count (qyCandidates (0, qyDrawnList ("7 Q A"), false)) == 10 and not (any ((r)->r == "Q", qyCandidates (0, qyDrawnList ("7 Q A"), false))) and count (qyCandidates (3, [], false)) == 12 and count (qyCandidates (1, [], true)) == 12 and count (qyCandidates (1, [], false)) == 13 and count (qyDrawnList ("")) == 0
+}
+
+'An empty pool falls back to the whole suit' = test
+{
+    holds = count (qyCardPool (0, qyRanks, false)) == 13 and count (qyCardPool (3, qyRanks, false)) == 12
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Contempt, 'Your week'] }
+
+    'The player' = table
+    {
+        label = "At the table"
+        description = "You are not one character: you speak for the whole community, and for whoever in it the moment needs."
+        tableLayout = layout { columns = 2  size = wide }
+        Player = string { description = "Who you are at the table."  default = "" }
+        'Resource you named' = string { description = "At the start each player names one resource the community needs. The table makes one an Abundance and the rest Scarcities."  default = "" }
+        'Terrain you drew' = string { description = "The feature of the land you added to the map at the start."  default = "" }
+        'What you care about' = string { description = "What you want for the community this year. It may change as the seasons turn."  default = ""  multiline = true  editable = live }
+    }
+
+    Contempt = table
+    {
+        description = "Take a token instead of arguing when you feel unheard, ignored or slighted. Tokens stay in front of you as a record of the community's tensions."
+        tableLayout = layout { columns = 1 }
+        Tokens = integer { label = "Contempt tokens"  description = "Contempt tokens in front of you. There are 20 in all. Discard one by acting selfishly against the community, or by doing something that truly mends trust."  default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#8e5cc4"  indicatorLabel = "Contempt" }
+        'Take a token' = button { description = "Silently take a contempt token from the centre."  editable = live  onClick = qyTakeToken (characterTable) }
+        'Discard a token' = button { description = "Return a token to the centre after a selfish act, or after mending trust."  editable = live  onClick = qyDiscardToken (characterTable) }
+        Why = string { label = "Why you took them"  description = "What each token stands for."  default = ""  multiline = true  editable = live }
+    }
+
+    'Your week' = table
+    {
+        label = "Your week"
+        description = "On your turn draw a card from the community's Year (it gives the week's prompt), count down the project dice, then take exactly one of these actions."
+        tableLayout = layout { columns = 1  size = wide }
+        Discover = integer { label = "Discover something new"  description = "Add a problem, an opportunity or both to the map."  value = 0  render = "Act"  editable = none  valuedice = qyDiscover }
+        Discussion = integer { label = "Hold a discussion"  description = "Open with a question or a declaration; everyone else answers once and nothing is decided."  value = 0  render = "Ask"  editable = none  valuedice = qyDiscussion }
+        Project = integer { label = "Start a project"  description = "Say what the community does about a situation; it takes 1 to 6 weeks, shown by a die on the map."  value = 0  render = "Ask"  editable = none  valuedice = qyProject }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1  size = wide }
+        Notes = string { default = ""  multiline = true  editable = live }
+    }
+}
+
+'A fresh player holds no contempt' = test
+{
+    holds = characterTable.Contempt.Tokens == 0 and count (qyDiscardToken (characterTable)) == 0 and (after (qyTakeToken (characterTable))).Contempt.Tokens == 1
+}
+
+'Discarding returns a token to the centre' = test
+{
+    given = { Contempt = { Tokens = 3 } }
+    holds = (after (qyDiscardToken (characterTable))).Contempt.Tokens == 2 and (after (qyTakeToken (characterTable))).Contempt.Tokens == 4
+}
+
+'No more than twenty tokens' = test
+{
+    given = { Contempt = { Tokens = 20 } }
+    holds = item (0, qyTakeToken (characterTable)).Refused == "All 20 contempt tokens are already out"
+}
+
+qyNamed = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/character.svg"  important = [Person] }
+
+    Person = table
+    {
+        label = "Named"
+        description = "Someone in the community who has been given a name. Any player may speak for them; the game stays on the community, not on their story."
+        tableLayout = layout { columns = 2  size = wide }
+        Who = string { description = "Who they are to the community."  default = "" }
+        Where = string { label = "Where on the map"  description = "Where they are usually found."  default = "" }
+        Wants = string { description = "What they want for the community or for themselves."  default = "" }
+        'First named' = string { label = "Named in"  description = "The week and season they were first named."  default = "" }
+        Gone = bool { description = "Tick if they have died or left the community."  default = false  editable = live  indicator = "#555555" }
+        Notes = string { default = ""  multiline = true  editable = live }
+    }
+}
+
+'A named person starts present' = test
+{
+    sheet = "creatures"
+    holds = qyNamed.Person.Gone == false and qyNamed.Person.Who == ""
+}
+
+qyCommunity = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/quietyear/community-entity.svg"  important = [Year, Projects] }
+
+    Community = table
+    {
+        label = "The community"
+        description = "The community at the heart of the game: a few dozen people trying to rebuild after something fell apart. It is drawn large on the map."
+        tableLayout = layout { columns = 2  size = wide }
+        'What it is' = string { description = "What the community is and what it lives in, in a line."  default = "" }
+        People = string { description = "How many live there; usually 60 to 80."  default = "60 to 80"  editable = live }
+        Land = string { label = "The land around it"  description = "The terrain each player added to the map at the start."  default = ""  multiline = true }
+        Strangeness = string { description = "How strange the world is. Settle it by the middle of Summer."  keys = ["Not decided", "Ordinary", "A little strange", "Very strange"]  default = "Not decided"  editable = live }
+        Players = integer { description = "2 to 4 players."  default = 3  minvalue = 2  maxvalue = 4 }
+    }
+
+    Year = table
+    {
+        label = "The year"
+        description = "One card is one week. The suits are the seasons: Spring is Hearts, Summer Diamonds, Autumn Clubs, Winter Spades. The game ends when the King of Spades comes up."
+        tableLayout = layout { columns = 2  size = wide }
+        Season = string { label = "Next card"  value = qySeasonText (Week, 'Short game', Over)  editable = none }
+        Draw = integer { label = "Draw a card"  description = "Draws the week's card from what is left of the season. Mark the week from the roll window to record it."  value = 0  render = "Draw"  editable = none  valuedice = qyDraw (qyCommunity) }
+        Week = integer { label = "Weeks played"  description = "Cards drawn so far."  default = 0  minvalue = 0  maxvalue = 52  editable = live }
+        'Short game' = bool { description = "Four cards are taken out of each suit (the King of Diamonds among them, never the King of Spades): 9 weeks a season."  default = false }
+        'Last card' = string { description = "The card drawn last week."  default = ""  editable = live }
+        'Drawn this season' = string { description = "Ranks drawn this season, such as 7 Q A. Cleared when the season turns."  default = ""  editable = live }
+        Over = bool { label = "Frost Shepherds came"  description = "The King of Spades was drawn and the year is over."  default = false  editable = live }
+        Frost = string { value = if Over then "Frost Shepherds" else ""  editable = none  visible = none  indicator = "#3a7bd5" }
+        'Card log' = string { description = "Every card drawn this year, week by week."  default = ""  multiline = true  editable = live }
+    }
+
+    Abundances = list
+    {
+        description = "What the community has plenty of. Draw them on the map as symbols."
+        singular = "Abundance"
+        editable = live
+        valueType = string
+    }
+
+    Scarcities = list
+    {
+        description = "What the community lacks. Draw them on the map as symbols."
+        singular = "Scarcity"
+        editable = live
+        valueType = string
+    }
+
+    Names = list
+    {
+        description = "Everyone who has been given a name. Add them as named people too if you want notes on them."
+        singular = "Name"
+        editable = live
+        valueType = string
+    }
+
+    Projects = table
+    {
+        description = "There are six project dice. A die shows the weeks left; each week, after the card, every die goes down by one, and a project reaching 0 is complete: whoever started it says how it turned out and changes the map."
+        tableLayout = layout { columns = 2  size = wide }
+        'Project 1' = string { label = "Project"  default = ""  editable = live }
+        'Weeks 1' = integer { label = "Weeks left"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'Project 2' = string { label = "Project"  default = ""  editable = live }
+        'Weeks 2' = integer { label = "Weeks left"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'Project 3' = string { label = "Project"  default = ""  editable = live }
+        'Weeks 3' = integer { label = "Weeks left"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'Project 4' = string { label = "Project"  default = ""  editable = live }
+        'Weeks 4' = integer { label = "Weeks left"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'Project 5' = string { label = "Project"  default = ""  editable = live }
+        'Weeks 5' = integer { label = "Weeks left"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'Project 6' = string { label = "Project"  default = ""  editable = live }
+        'Weeks 6' = integer { label = "Weeks left"  default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'Count down' = button { description = "Take one week off every project die, after this week's card. Projects that reach 0 are complete and move to Finished."  editable = live  onClick = qyCountDown (qyCommunity) }
+        Finished = string { description = "Projects completed, by week."  default = ""  multiline = true  editable = live }
+    }
+
+    'Map notes' = list
+    {
+        description = "What is on the map, for anyone who can't see the paper: terrain, discoveries, discussions marked with a dot, and projects."
+        singular = "Map note"
+        editable = live
+        valueType = custom
+        {
+            Place = string { default = "" }
+            Kind = string { keys = ["Terrain", "Resource", "Discovery", "Discussion", "Project", "Other"]  default = "Discovery" }
+            Note = string { default = "" }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 1  size = wide }
+        Notes = string { default = ""  multiline = true  editable = live }
+    }
+}
+
+'A fresh community waits for the first card of Spring' = test
+{
+    sheet = "Communities"
+    holds = qyCommunity.Year.Season == "Spring (Hearts), week 1 of 13" and qyCommunity.Year.Frost == "" and count (qyCountDown (qyCommunity)) == 0 and qyCommunity.Community.People == "60 to 80"
+}
+
+'Marking a week records the card' = test
+{
+    sheet = "Communities"
+    given = { Year = { Week = 4  'Drawn this season' = "7 Q A 2" } }
+    holds = (after (qyMarkWeek (qyCommunity, "J", false))).Year.Week == 5
+        and (after (qyMarkWeek (qyCommunity, "J", false))).Year.'Drawn this season' == "7 Q A 2 J"
+        and (after (qyMarkWeek (qyCommunity, "J", false))).Year.'Last card' == "Jack of Hearts"
+        and (after (qyMarkWeek (qyCommunity, "J", false))).Year.'Card log' == "Week 5: Jack of Hearts"
+        and (after (qyMarkWeek (qyCommunity, "J", false))).Year.Season == "Spring (Hearts), week 6 of 13"
+}
+
+'The last card of a season clears the drawn ranks' = test
+{
+    sheet = "Communities"
+    given = { Year = { Week = 12  'Drawn this season' = "A 2 3 4 5 6 7 8 9 10 J Q"  'Card log' = "Earlier" } }
+    holds = (after (qyMarkWeek (qyCommunity, "K", false))).Year.'Drawn this season' == ""
+        and (after (qyMarkWeek (qyCommunity, "K", false))).Year.Season == "Summer (Diamonds), week 1 of 13"
+        and (after (qyMarkWeek (qyCommunity, "K", false))).Year.'Card log' == "Earlier / Week 13: King of Hearts"
+}
+
+'The King of Spades ends the year' = test
+{
+    sheet = "Communities"
+    given = { Year = { Week = 44 } }
+    holds = (after (qyMarkWeek (qyCommunity, "K", true))).Year.Over == true
+        and (after (qyMarkWeek (qyCommunity, "K", true))).Year.Frost == "Frost Shepherds"
+        and (after (qyMarkWeek (qyCommunity, "K", true))).Year.Season == "The year is over"
+        and item (0, qyMarkWeek ((after (qyMarkWeek (qyCommunity, "K", true))), "A", false)).Refused == "The year is over: the Frost Shepherds have come"
+}
+
+'A short game has nine weeks a season' = test
+{
+    sheet = "Communities"
+    given = { Year = { Week = 9  'Short game' = true } }
+    holds = qyCommunity.Year.Season == "Summer (Diamonds), week 1 of 9"
+}
+
+'Project dice count down and finish' = test
+{
+    sheet = "Communities"
+    given = { Year = { Week = 7 }  Projects = { 'Project 1' = "Dig a well"  'Weeks 1' = 1  'Project 2' = "Raise a palisade"  'Weeks 2' = 4  'Weeks 3' = 1 } }
+    holds = (after (qyCountDown (qyCommunity))).Projects.'Weeks 1' == 0
+        and (after (qyCountDown (qyCommunity))).Projects.'Project 1' == ""
+        and (after (qyCountDown (qyCommunity))).Projects.'Weeks 2' == 3
+        and (after (qyCountDown (qyCommunity))).Projects.'Project 2' == "Raise a palisade"
+        and (after (qyCountDown (qyCommunity))).Projects.'Weeks 3' == 0
+        and (after (qyCountDown (qyCommunity))).Projects.Finished == "Week 7: Dig a well"
+}
+
+qyAfterTheFall = nameSetting
+{
+    name = "After the fall"
+    characters = generator { library = "Wasteland" variant = "Survivor" }
+    creatures = [generator { library = "Wasteland" variant = "Survivor" }, generator { library = "Wasteland" variant = "Mutant" }]
+    Location = [generator { library = "Wasteland" variant = "Settlement" }, generator { library = "Wasteland" variant = "Ruin" }]
+    Communities = generator { library = "Wasteland" variant = "Settlement" }
+}
+
+qyFrontier = nameSetting
+{
+    name = "Frontier village"
+    characters = generator { library = "Fantasy folk" variant = "Human" }
+    creatures = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Fantasy folk" variant = "Halfling" }]
+    Location = [generator { library = "Fantasy places" variant = "Village" }, generator { library = "Fantasy places" variant = "Town" }]
+    Communities = [generator { library = "Fantasy places" variant = "Village" }, generator { library = "Fantasy places" variant = "Town" }]
+}
+
+'The Quiet Year' = system
+{
+    hints = [
+        hint
+        {
+            title = "No gamemaster, a deck of seasons"
+            topic = "Getting started"
+            text = ["The Quiet Year is a map-drawing game for 2 to 4 players with no gamemaster. You need the book's 52 prompt cards: the sheet draws the card for you (rank and suit) and you read its prompt in the book.", "Add one Community (from the Communities type) for the table. Each player gets a player sheet for their contempt tokens and their actions."]
+        },
+        hint
+        {
+            title = "Setting up"
+            topic = "Getting started"
+            text = ["Talk briefly about where you are, then each player adds a feature of the land to the map and the community is drawn large in the middle. Each player names one resource; together you make one an Abundance and the rest Scarcities, and draw them as symbols.", "Tick Short game on the community for the shorter year of 9 weeks a season."]
+        },
+        hint
+        {
+            title = "A week"
+            topic = "Play"
+            text = ["Turns go clockwise, one week each. Draw a card from the community's Year and read its prompt, then Mark the week in the roll window. Press Count down to take a week off every project die. Then take one action from your sheet: Discover something new, Hold a discussion, or Start a project (1 to 6 weeks).", "When you feel unheard, take a contempt token instead of arguing. The game ends when the King of Spades comes up in Winter: the Frost Shepherds arrive."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["The Quiet Year has no combat and no initiative. Turns go clockwise. The d6 quick die is a project die."]
+        }
+    ]
+    characters = characterTable
+    creatures = qyNamed
+    Communities = qyCommunity
+    extraEntityTypes = [entityTypeDescription ("Communities", "community", false, "/systems/quietyear/community-entity.svg", [])]
+    entityTypeNames = [entityTypeName ("Character", "Player", "Players"), entityTypeName ("Creature", "Named person", "Named people")]
+    description = "The Quiet Year by Avery Alder: a GM-less map-drawing game of a community through four seasons, with weekly cards, projects, discussions and contempt"
+    distanceUnit = "m"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    quickdice = [1d6]
+    cssFiles = ["/systems/quietyear/quietyear.css"]
+    libraries = ["/systems/names/wasteland.json", "/systems/names/fantasy.json"]
+    nameSettings = [qyAfterTheFall, qyFrontier]
+}
