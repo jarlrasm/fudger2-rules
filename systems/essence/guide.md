@@ -34,3 +34,6 @@ Exalted Essence is the streamlined Exalted: the same world of Creation and the s
 ## Antagonists
 
 Antagonists have three pools: Primary for what they exist to do, Secondary for what they do well, Desperate for the rest. Each rolls with a bonus and a Difficulty. Their Attacks roll against Defense and their Damage rolls decisive damage.
+
+## Creating a character
+The **Create character** wizard walks through it: Exalt type, concept and caste, attributes 4, 3 and 2, abilities rated 5, 4, 3, 3, 3, 2, 2 and 1, caste abilities and the supernal one, Charms (one more than four per Essence dot: Ox-Body or an Excellency and the rest), merits, intimacies and the Limit trigger. The gamemaster sets the starting Essence in the campaign settings. Essence advances through milestones the gamemaster awards, so there is no advancement wizard: raise the sheet by hand.

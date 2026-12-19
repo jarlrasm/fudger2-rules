@@ -38,3 +38,7 @@ Each runs 0 to 10 in ranks and points. Honor Rank is added to rolls against fear
 
 ## Magic and techniques
 Shugenja (tick Spellcaster) cast with **Ring + School Rank, keep the Ring** against TN 5 + 5 x the spell's Mastery Level (a cast on a token is also given the target's TN, but only the spell's own TN counts), and have spell slots per element equal to the ring, plus Void slots for any element. Kata are martial stances, kiho are monks' ki techniques; school techniques come one per school rank.
+
+## Wizards
+- **Create character** follows the book: clan; family (its trait +1; "Other" for one the player writes in); school (its trait +1, starting Honor, skills with their emphases plus any it lets the player choose, rank 1 technique, affinity and starting spells for a shugenja, and the outfit; "Other" for a school the player writes in); then 40 experience points: disadvantages give at most 10, advantages cost their points, traits 4 times each new rank and Void 6 times (nothing above 4), skills each new rank, emphases 2, kata and kiho their Mastery. What is left stays as Experience.
+- **Spend experience** shows above the sheet while the character has experience: raise traits, Void and skills and add emphases, kata and kiho on the sheet; the wizard takes the cost off Experience. When Insight Rank rises, it raises the school rank and asks for the school's next technique. Advantages bought later come off Experience by hand.
