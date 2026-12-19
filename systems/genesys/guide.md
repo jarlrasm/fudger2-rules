@@ -21,3 +21,6 @@ Initiative is a Cool check (if ready) or Vigilance check (if surprised). Sort by
 
 ## Style
 The dice tell a story, so ask the players to describe what their advantages, threats, Triumphs and Despairs mean. Genesys fits any setting; choose one and add your own talents and gear.
+
+## Wizards
+Character (wizard) makes a character in the book's order: setting, archetype (the four core archetypes or your own), career with its eight career skills, four free career skill ranks (two more non-career ones for an average human), then the starting experience. It charges 10 XP times the new rating for characteristics (only at creation, at most 5), 5 times the new rank for skills (5 more out of career, at most 2 at creation) and 5 times the tier for talents, and keeps the talent pyramid. It then sets the wound and strain thresholds. Spend experience shows above the sheet while the character has 5 XP or more, for skills (up to 5) and talents.
