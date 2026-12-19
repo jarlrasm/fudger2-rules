@@ -10,7 +10,7 @@ Agree on the show together: its premise, the network it airs on (which sets how 
 
 Each protagonist sheet holds a **Concept** (one line), an **Issue** (what they struggle with inside), an **Impulse** (the unhealthy thing they do when the Issue wins), three **Traits** (Edges: what they have or can do; Connections: people they can turn to), a **Personal set** and maybe a **Nemesis**.
 
-**Screen presence** (1, 2 or 3) says how much an episode is about a character and how many cards they draw. Plan it in the **Season arc** before play: in five episodes two 1s, two 2s and one 3; in nine episodes five 1s, three 2s and one 3. The 3 is the character's spotlight episode. The pilot (Episode 0) gives everyone 2. Set **Episode** on the Spotlight block (or press **Next episode**) and screen presence follows the arc.
+**Screen presence** (1, 2 or 3) says how much an episode is about a character and how many cards they draw. Plan it in the **Season arc** before play: in five episodes two 1s, two 2s and one 3; in nine episodes five 1s, three 2s and one 3. The 3 is the character's spotlight episode. The pilot (Episode 0) gives everyone 2. Set **Episode** on the Spotlight block (or press **Next episode**, which stops at the last episode of the season length) and screen presence follows the arc.
 
 ## Scenes
 
@@ -21,7 +21,7 @@ The producer opens each act with a scene. Then the players ask for scenes in ord
 1. Say what is at stake for the protagonists in the conflict.
 2. The producer spends budget, at most 5 in a conflict, with **Producer draw** on the Shows sheet: one card, plus one per budget point. Press the push button to take the budget off and put it in the audience pool. Supporting characters have an **Opposition draw** that does the same without tracking budget.
 3. On each protagonist in the conflict, set **Producer reds** and **Producer high card** from that draw.
-4. Each player draws with **Plot scene** or **Character scene**: one card per screen presence, one per trait that matters (first question) and one per fan mail spent (second question, at most what you hold). Press the push button to pay the fan mail.
+4. Each player draws with **Plot scene** or **Character scene**: one card per screen presence, one per trait that matters (first question, at most the traits on the sheet) and one per fan mail spent (second question, at most what you hold). Press the push button to pay the fan mail.
 5. Hearts and diamonds are red. Read the result:
    - **Plot scene**: more reds than the producer and the protagonists get what they want. A higher high card than the producer's and the character keeps it together; a lower one and their Impulse is provoked.
    - **Character scene**: more reds and the character keeps it together; otherwise they give in to their Impulse. A higher high card gives a silver lining, a lower one consequences.
