@@ -25,3 +25,7 @@ Each character has Karma equal to their rank. Spend one to gain an edge on a rol
 
 ## Powers
 Powers come from power sets and list their action, cost (often Focus) and effect. Traits and tags shape what a hero can do outside combat.
+
+## Making and advancing a hero
+- **Create hero** (Hero (wizard) in the add menu): rank 1 to 6, then 5 ability points per rank with no score above rank + 3 and none below -3 (a score below 0 gives its points back), origin, occupation, traits (those of the origin and occupation, plus one per rank), tags, and up to four powers per rank, one more for each power set fewer than the rank (the Basic set doesn't count). It sets Health, Focus, Karma and Run speed.
+- **Rank up**: ranks come with milestones the Narrator sets. Tick **Rank up** on the sheet; the button above the sheet raises the rank, then asks for 5 more ability points within the new cap, up to four new powers and one new trait, and refills Health and Focus.
