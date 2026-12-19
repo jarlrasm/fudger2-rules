@@ -1,0 +1,504 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+lbMaxPool = 10
+
+lbStartPool = 7
+
+lbHits (rolls) = count (filter ((r)->r >= 4, rolls))
+
+lbUsed (wanted, pool) = max (0, min (wanted, pool))
+
+lbDifficultyOf (obstacle) = max (1, toInt (obstacle))
+
+lbDifficultyName (difficulty) = switch difficulty
+    case 2 then "Easy 2"
+    case 3 then "Difficult 3"
+    case 4 then "Challenging 4"
+    case 5 then "Extreme 5"
+    else "difficulty " + toString (difficulty)
+
+lbHitsText (hits) = pluralOf (hits, "hit", "hits")
+
+lbPoolDiceText (used) = toString (used) + " pool " + (if used == 1 then "die" else "dice")
+
+lbPassText (used) =
+    if used > 0 then " Discard the dice you rolled, including your " + lbPoolDiceText (used) + "."
+    else " Discard the dice you rolled."
+
+lbFailText (used, pool) =
+    (if used > 0 then " Keep your " + lbPoolDiceText (used) + " and add a die to your pool" else " Add a die to your pool")
+    + (if pool >= lbMaxPool then " (it is already full at 10)" else "")
+    + ". The GM escalates the situation; you may try again."
+
+lbNoPush = 0
+
+lbPoolPush (passed, used, pool) =
+    if passed and used > 0 then ([dice { number = 0  sides = 6 }], ((b, t)->{ Text = "Your pool goes down to " + toString (pool - used) + " dice." }))
+    else if not (passed) and pool < lbMaxPool then ([dice { number = 0  sides = 6 }], ((b, t)->{ Text = "Your pool goes up to " + toString (pool + 1) + " dice." }))
+    else lbNoPush
+
+lbPoolLabel (passed, used) =
+    if passed then "Discard " + lbPoolDiceText (used)
+    else "Add a die to your pool"
+
+lbPoolChange (passed, used, pool) =
+    if passed and used > 0 then changes { (root.Dice.Pool) = pool - used }
+    else if not (passed) and pool < lbMaxPool then changes { (root.Dice.Pool) = pool + 1 }
+    else changes {}
+
+lbResult (hits, difficulty, used, pool) =
+    let passed = hits >= difficulty
+    in
+    {
+        Text = lbHitsText (hits) + " against " + lbDifficultyName (difficulty) + (if passed then ": you pass." + lbPassText (used) else ": not yet." + lbFailText (used, pool))
+        Value = hits
+        Outcome = if passed then "Success" else "Failure"
+        Push = lbPoolPush (passed, used, pool)
+        PushLabel = lbPoolLabel (passed, used)
+        PushSets = lbPoolChange (passed, used, pool)
+    }
+
+lbDice (base, extra, used, pool, difficulty, groupName) =
+    ([dice { number = max (1, base + max (0, extra))  sides = 6  label = groupName }, dice { number = used  sides = 6  color = "blue"  label = "Pool" }],
+        ((baseline, throws)->lbResult (lbHits (concat (first (throws).rolls, item (1, throws).rolls)), difficulty, used, pool)))
+
+lbTraitRoll (pool, difficulty) =
+    ask ("Tags and help dice", 0, (t)->ask ("Pool dice", 0, (p)->lbDice (2, t, lbUsed (p, pool), pool, difficulty, "Trait and tags")))
+
+lbPlainRoll (pool, difficulty) =
+    ask ("Pool dice", 0, (p)->lbDice (1, 0, lbUsed (p, pool), pool, difficulty, "Start die"))
+
+'Hits are dice showing 4 or more' = test
+{
+    holds = lbHitsText (1) == "1 hit" and lbHitsText (3) == "3 hits" and lbPoolDiceText (1) == "1 pool die" and lbPoolDiceText (2) == "2 pool dice" and lbHits ([1, 4, 6, 3, 5]) == 3 and lbHits ([]) == 0 and lbHits ([1, 2, 3]) == 0
+}
+
+'Pool dice used are capped at the pool' = test
+{
+    holds = lbUsed (3, 7) == 3 and lbUsed (9, 4) == 4 and lbUsed (-2, 7) == 0
+}
+
+'A pass needs hits equal to the difficulty' = test
+{
+    holds = lbResult (3, 3, 2, 7).Outcome == "Success" and lbResult (2, 3, 2, 7).Outcome == "Failure" and lbResult (5, 5, 0, 7).Outcome == "Success" and lbResult (4, 3, 1, 7).Value == 4
+}
+
+'A pass discards the pool dice used and a failure adds one' = test
+{
+    holds = item (0, lbPoolChange (true, 3, 7)).Value == 4 and item (0, lbPoolChange (false, 3, 7)).Value == 8 and count (lbPoolChange (true, 0, 7)) == 0 and count (lbPoolChange (false, 2, 10)) == 0
+}
+
+'The difficulty comes from the obstacle chosen' = test
+{
+    holds = lbDifficultyOf ("4") == 4 and lbDifficultyOf ("") == 1 and lbDifficultyName (2) == "Easy 2" and lbDifficultyName (5) == "Extreme 5" and characterTable.Rolls.Obstacle == "3"
+}
+
+lbTakeXp (char) =
+    if char.Dice.XP + 1 >= 5 then changes
+        {
+        (root.Dice.XP) = 0
+        (root.Dice.Advances) = char.Dice.Advances + 1
+        }
+    else changes { (root.Dice.XP) = char.Dice.XP + 1 }
+
+lbTakePoolDie (char) =
+    if char.Dice.Pool >= lbMaxPool then changes {}
+    else changes { (root.Dice.Pool) = char.Dice.Pool + 1 }
+
+lbBuyoff (char) = changes { (root.Dice.Advances) = char.Dice.Advances + 2 }
+
+lbSpendAdvance (char) =
+    if char.Dice.Advances <= 0 then changes {}
+    else changes { (root.Dice.Advances) = char.Dice.Advances - 1 }
+
+lbGiveHelp (char) =
+    if char.Dice.Pool <= 0 then changes {}
+    else changes { (root.Dice.Pool) = char.Dice.Pool - 1 }
+
+lbRefresh (char) =
+    if char.Dice.Pool >= lbStartPool then changes {}
+    else changes { (root.Dice.Pool) = lbStartPool }
+
+'A fresh character has 7 pool dice and nothing to refresh' = test
+{
+    holds = characterTable.Dice.Pool == 7 and characterTable.Dice.XP == 0 and count (lbRefresh (characterTable)) == 0 and count (lbSpendAdvance (characterTable)) == 0
+}
+
+'Hitting a key gives XP and the fifth XP becomes an advance' = test
+{
+    given = { Dice = { XP = 4  Advances = 1 } }
+    holds = (after (lbTakeXp (characterTable))).Dice.XP == 0 and (after (lbTakeXp (characterTable))).Dice.Advances == 2
+}
+
+'One XP short of an advance just adds the XP' = test
+{
+    given = { Dice = { XP = 2 } }
+    holds = (after (lbTakeXp (characterTable))).Dice.XP == 3 and (after (lbTakeXp (characterTable))).Dice.Advances == 0
+}
+
+'A key can add a pool die up to 10' = test
+{
+    given = { Dice = { Pool = 9 } }
+    holds = (after (lbTakePoolDie (characterTable))).Dice.Pool == 10 and count (lbTakePoolDie (characterTable with { Dice = { Pool = 10 } })) == 0
+}
+
+'A buyoff gives two advances and spending takes one' = test
+{
+    given = { Dice = { Advances = 1 } }
+    holds = (after (lbBuyoff (characterTable))).Dice.Advances == 3 and (after (lbSpendAdvance (characterTable))).Dice.Advances == 0
+}
+
+'A refreshment scene brings the pool back to 7' = test
+{
+    given = { Dice = { Pool = 2 } }
+    holds = (after (lbRefresh (characterTable))).Dice.Pool == 7 and (after (lbGiveHelp (characterTable))).Dice.Pool == 1
+}
+
+'A refreshment scene keeps a pool above 7' = test
+{
+    given = { Dice = { Pool = 9 } }
+    holds = count (lbRefresh (characterTable)) == 0
+}
+
+lbMarked (marks) = count (filter ((x)->x, marks))
+
+lbDownState (dead) = if dead then "Presumed dead" else ""
+
+'Conditions are counted and Dead shows as presumed dead' = test
+{
+    given = { Conditions = { Injured = true  Dead = true } }
+    holds = characterTable.Conditions.Marked == 2 and characterTable.Conditions.State == "Presumed dead"
+}
+
+lbItemTags (item) = valueAt (item.data, "lbTrait.Trait.Tags", "")
+
+lbItemToBuy (item) = valueAt (item.data, "lbTrait.Trait.ToBuy", "")
+
+lbTagLine (tags, buy) =
+    if buy == "" then tags
+    else if tags == "" then "To buy: " + buy
+    else tags + ". To buy: " + buy
+
+lbTraitRow (item) = custom
+{
+    Trait = item.Name
+    Tags = lbTagLine (lbItemTags (item), lbItemToBuy (item))
+}
+
+'A trait row shows its tags and the tags to buy' = test
+{
+    holds = lbTagLine ("Run, Duels", "Pistol") == "Run, Duels. To buy: Pistol" and lbTagLine ("", "Fly") == "To buy: Fly" and lbTagLine ("Run", "") == "Run" and lbItemTags ({ Name = "Charm"  data = { lbTrait = { Trait = { Unset = 0 } } } }) == "" and lbItemToBuy ({ Name = "Charm"  data = { lbTrait = { Trait = { ToBuy = "Soldiers" } } } }) == "Soldiers"
+}
+
+lbSources = ["Lady Blackbird", "Naomi Bishop", "Cyrus Vance", "Kale Arkam", "Snargle", "New"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Dice, Rolls, Conditions]
+        kind = Character.Concept
+    }
+
+    Character = table
+    {
+        description = "A character of the Wild Blue: one of the five pregenerated characters, or one of your own."
+        tableLayout = layout { columns = 2  size = wide }
+        Player = string { default = "" }
+        Concept = string { description = "Who you are in a line, such as an Imperial noble in disguise or a goblin sky-sailor."  default = "" }
+    }
+
+    Dice = table
+    {
+        label = "Pool and advances"
+        description = "Your pool starts at 7 dice and holds at most 10. Pool dice you roll are lost when you pass and kept when you fail, and a failure adds a die."
+        tableLayout = layout { columns = 3 }
+        Pool = integer { description = "Dice you can add to any roll. Starts at 7, at most 10."  default = 7  minvalue = 0  maxvalue = 10  editable = live }
+        XP = integer { description = "Experience from hitting your keys. At 5 XP you earn an advance."  default = 0  minvalue = 0  maxvalue = 4  editable = live }
+        Advances = integer { label = "Unspent advances"  description = "Spend an advance on a new trait, a tag for a trait, a new key or a secret, at any time, even mid-battle. A buyoff gives two."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Upkeep = table
+    {
+        label = "Keys, advances and refreshment"
+        description = "Hit a key for 1 XP or 1 pool die, 2 if it took you into danger. Five XP make an advance."
+        tableLayout = layout { columns = 3  rowTitle = hidden }
+        'Key hit XP' = button { description = "You hit one of your keys: take 1 XP. Click twice when the key took you into danger."  editable = live  onClick = lbTakeXp (characterTable) }
+        'Key hit pool die' = button { description = "You hit one of your keys: add a die to your pool instead of XP, up to 10."  editable = live  onClick = lbTakePoolDie (characterTable) }
+        Buyoff = button { description = "A key's buyoff happened and you remove the key: take two advances. Remove the key from the list yourself."  editable = live  onClick = lbBuyoff (characterTable) }
+        'Spend an advance' = button { description = "Take one unspent advance off, then add the trait, tag, key or secret you bought."  editable = live  onClick = lbSpendAdvance (characterTable) }
+        'Give a die to help' = button { description = "Give another character a die from your pool and say how you help. Add it back by hand if their roll fails."  editable = live  onClick = lbGiveHelp (characterTable) }
+        'Refreshment scene' = button { description = "A refreshment scene with another character brings your pool back to 7. It may also clear a condition or give back a used secret."  editable = live  onClick = lbRefresh (characterTable) }
+    }
+
+    Rolls = table
+    {
+        description = "Start with one die, add one for a trait that helps and one for each of its tags that apply, then any pool dice. Each 4 or more is a hit; you pass with hits equal to the difficulty."
+        tableLayout = layout { columns = 3  size = wide }
+        Obstacle = selector { description = "How hard the obstacle is, as the GM says: usually Difficult 3."  options = ["2", "3", "4", "5"]  labels = ["Easy 2", "Difficult 3", "Challenging 4", "Extreme 5"]  colors = ["green", "white", "", "red"]  hold = ["", "", "", ""]  default = "3"  editable = live  save = nosave }
+        'With a trait' = integer { description = "Roll the start die and a trait die, plus a die for each tag that applies and each die another character gives you, plus the pool dice you choose."  value = 2  render = "Trait"  valuedice = lbTraitRoll (Dice.Pool, lbDifficultyOf (Obstacle))  editable = none }
+        'Without a trait' = integer { description = "No trait helps: roll the start die and the pool dice you choose. Trying what you are not trained for is an obstacle in itself."  value = 1  render = "Start die"  valuedice = lbPlainRoll (Dice.Pool, lbDifficultyOf (Obstacle))  editable = none }
+    }
+
+    Traits = list
+    {
+        description = "Broad things you are good at, each with tags. Open a trait's details to change its tags when you buy one with an advance."
+        source = secondary.Traits
+        singular = "Trait"
+        editable = character
+        visible = editor
+        tableLayout = layout { size = wide }
+    }
+
+    'Traits and tags' = list
+    {
+        description = "Each trait that helps adds a die, and each of its tags that applies adds another. Tags still to buy cost an advance each."
+        source = map ((item)->lbTraitRow (item), secondary.Traits)
+        singular = "Trait"
+        editable = none
+        tableLayout = layout { size = wide }
+        valueType = lbTraitRow
+    }
+
+    Keys = list
+    {
+        description = "What drives you. Hit a key to take an XP or a pool die, two if it took you into danger. If its buyoff happens you may remove it for two advances."
+        source = secondary.Keys
+        singular = "Key"
+        editable = character
+        tableLayout = layout { size = wide }
+    }
+
+    Secrets = list
+    {
+        description = "Special abilities. One used once per session comes back next session, or in a refreshment scene."
+        source = secondary.Secrets
+        singular = "Secret"
+        editable = character
+        tableLayout = layout { size = wide }
+    }
+
+    Conditions = table
+    {
+        description = "The GM imposes a condition when events warrant, above all on a failed roll. Mark it and say how it comes about. A refreshment scene may clear one."
+        tableLayout = layout { columns = 4  size = wide }
+        Injured = bool { description = "Hurt: others notice, and dangers smell blood."  default = false  editable = live  indicator = "#d64545" }
+        Dead = bool { description = "Presumed dead, unless you say otherwise."  default = false  editable = live }
+        Tired = bool { description = "Worn out, slow and sleepy."  default = false  editable = live  indicator = "#d4b106" }
+        Angry = bool { description = "Furious at someone or something: play it up."  default = false  editable = live  indicator = "#8e5cc4" }
+        Lost = bool { description = "Separated from the others, or with no idea where you are."  default = false  editable = live  indicator = "#3a7bd5" }
+        Hunted = bool { description = "Someone is after you."  default = false  editable = live  indicator = "#8e5cc4" }
+        Trapped = bool { description = "Caught, held or locked in."  default = false  editable = live  indicator = "#e8913a" }
+        Marked = integer { value = lbMarked ([Injured, Dead, Tired, Angry, Lost, Hunted, Trapped])  editable = none  visible = none }
+        State = string { value = lbDownState (Dead)  visible = none  indicator = "#555555" }
+    }
+
+    Notes = table
+    {
+        description = "Who you are, how you came aboard The Owl, and what you think of the others."
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+lbObstacle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat, Obstacles]
+        kind = Threat.Kind
+    }
+
+    Threat = table
+    {
+        description = "A person, monster, ship or situation in the way. The GM never rolls: it sets obstacles for the players' rolls and escalates when they fail."
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { keys = ["People", "Monster", "Ship", "Weather", "Situation"]  default = "People" }
+        Wants = string { description = "What it is after, and what happens if nobody stops it."  default = "" }
+        Escalation = string { description = "How things get worse when a roll fails, often by imposing a condition."  multiline = true  default = "" }
+        Notes = string { multiline = true  default = "" }
+    }
+
+    Obstacles = list
+    {
+        description = "What the characters must overcome to deal with it, each with its difficulty: 2 easy, 3 difficult, 4 challenging, 5 extreme. Automatic means no roll."
+        singular = "Obstacle"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Obstacle = string { default = "" }
+            Difficulty = integer { default = 3  minvalue = 0  maxvalue = 10 }
+        }
+    }
+
+    Conditions = table
+    {
+        description = "Conditions the players' successes impose on it."
+        tableLayout = layout { columns = 5  size = wide }
+        Injured = bool { default = false  editable = live  indicator = "#d64545" }
+        Tired = bool { default = false  editable = live  indicator = "#d4b106" }
+        Angry = bool { default = false  editable = live  indicator = "#8e5cc4" }
+        Lost = bool { default = false  editable = live  indicator = "#3a7bd5" }
+        Trapped = bool { default = false  editable = live  indicator = "#e8913a" }
+        Marked = integer { value = lbMarked ([Injured, Tired, Angry, Lost, Trapped])  editable = none  visible = none }
+    }
+}
+
+'An obstacle counts its conditions' = test
+{
+    sheet = "creatures"
+    given = { Conditions = { Lost = true  Trapped = true } }
+    holds = lbObstacle.Conditions.Marked == 2
+}
+
+lbShip = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/ladyblackbird/skyship-entity.svg"
+        important = ['Ship conditions', Ship]
+    }
+
+    Ship = table
+    {
+        description = "A skyship of the Wild Blue. The defaults are those of The Owl, a refitted Sky Hauler C9 smuggler."
+        tableLayout = layout { columns = 2  size = wide }
+        Class = string { default = "Sky Hauler C9 refit" }
+        Length = string { default = "48 metres" }
+        Crew = string { default = "2 to 3" }
+        Berths = string { default = "6: 2 crew, 4 passengers" }
+        Cargo = string { default = "30,000 pounds in 6 cargo pods, and hidden smuggling compartments" }
+        Powerplant = string { default = "Tri-valve reciprocal steam drive, two twin-coil induction thrusters" }
+        'Cruise speed' = string { default = "160 knots" }
+        'Flank speed' = string { default = "310 knots under boost" }
+        Weapons = string { default = "Top-mounted external gun turret" }
+        Wireless = string { default = "Midrange multi-band with signal mask" }
+        Sensors = string { default = "Short-range sonar, atmosphere and pressure analyzer" }
+        Hull = string { default = "Treated to resist the corrosive Lower Depths for up to 4 hours" }
+        Notes = string { multiline = true  default = "" }
+    }
+
+    'Ship conditions' = table
+    {
+        description = "The GM imposes conditions on the ship as events warrant. The Owl begins play needing fuel."
+        tableLayout = layout { columns = 5  size = wide }
+        'Need fuel' = bool { default = false  editable = live  indicator = "#d4b106" }
+        'Need supplies' = bool { default = false  editable = live  indicator = "#d4b106" }
+        'Busted and leaking' = bool { label = "Busted & leaking"  default = false  editable = live  indicator = "#d64545" }
+        Slowed = bool { default = false  editable = live  indicator = "#e8913a" }
+        Crippled = bool { default = false  editable = live  indicator = "#555555" }
+        Marked = integer { value = lbMarked (['Need fuel', 'Need supplies', 'Busted and leaking', Slowed, Crippled])  editable = none  visible = none }
+    }
+}
+
+'A ship counts its conditions' = test
+{
+    sheet = "Spaceships"
+    given = { 'Ship conditions' = { 'Need fuel' = true  Crippled = true } }
+    holds = lbShip.'Ship conditions'.Marked == 2
+}
+
+lbTrait = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Trait.Source }
+        filters = [filter { name = "Source" prefix = "" filter = Trait.Source }]
+    }
+    Trait = table
+    {
+        Tags = string { description = "Tags you have. Each one that applies adds a die."  default = "" }
+        ToBuy = string { label = "Tags to buy"  description = "Tags you don't have yet (in brackets in the book). Buy one with an advance, then move it to Tags."  default = "" }
+        Source = string { description = "Whose trait it is in the book, or New for the extra traits."  keys = lbSources  default = "New" }
+    }
+}
+
+lbKey = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/key.svg"
+        sortedBy = sort { prefix = "" sort = Key.Source }
+        filters = [filter { name = "Source" prefix = "" filter = Key.Source }]
+    }
+    Key = table
+    {
+        Buyoff = string { description = "If this happens you may remove the key and take two advances."  default = "" }
+        Source = string { keys = lbSources  default = "New" }
+    }
+}
+
+lbSecret = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Secret.Source }
+        filters = [filter { name = "Source" prefix = "" filter = Secret.Source }, filter { name = "Once per session" prefix = "" filter = if Secret.'Once per session' then "Once per session" else "Always" }]
+    }
+    Secret = table
+    {
+        'Once per session' = bool { description = "Can be used once per session, and again after a refreshment scene that gives it back."  default = false }
+        Requires = string { description = "What you need before you can learn it with an advance."  default = "" }
+        Source = string { keys = lbSources  default = "New" }
+    }
+}
+
+lbNameSetting = nameSetting
+{
+    name = "The Wild Blue"
+    characters = [generator { library = "Gaslight" variant = "Lady" }, generator { library = "Gaslight" variant = "Gentleman" }, generator { library = "High seas" variant = "Pirate" }, generator { library = "Gaslight" variant = "Urchin" }]
+    creatures = [generator { library = "High seas" variant = "Pirate" }, generator { library = "High seas" variant = "Captain" }, generator { library = "Gaslight" variant = "Gentleman" }]
+    Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "High seas" variant = "Port" }, generator { library = "Galaxy places" variant = "Moon" }, generator { library = "Gaslight" variant = "Street" }]
+    Spaceships = [generator { library = "High seas" variant = "Ship" }, generator { library = "Galaxy ships" variant = "Freighter" }, generator { library = "Galaxy ships" variant = "Warship" }]
+}
+
+'Lady Blackbird' = system
+{
+    hints = [
+        hint
+        {
+            title = "The characters"
+            topic = "Getting started"
+            text = ["Lady Blackbird comes with five characters: Lady Blackbird, her bodyguard Naomi Bishop, Captain Cyrus Vance, Kale Arkam and the goblin pilot Snargle. Each player takes one and attaches its traits, keys and secrets from the built-in library (filter by Source).", "Make one Spaceships entity for The Owl; its defaults are The Owl's. Mark Need fuel: it begins play that way."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Set the Obstacle to the difficulty the GM names (usually Difficult 3), then roll With a trait: it asks how many tags and help dice apply and how many pool dice you add. Each die of 4 or more is a hit, and hits equal to the difficulty pass.", "After a pass the roll window offers to discard the pool dice you used; after a failure, to add a die to your pool. The GM escalates and imposes conditions when rolls fail."]
+        },
+        hint
+        {
+            title = "Keys and advances"
+            topic = "Play"
+            text = ["When you hit a key, click Key hit for 1 XP or 1 pool die (twice if it took you into danger). Five XP make an advance; spend it on a trait, a tag, a key or a secret. A buyoff gives two advances.", "A refreshment scene with another character refills your pool to 7."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["Lady Blackbird has no initiative or combat rounds: the GM asks questions, moves the spotlight and sets obstacles, and fights are rolls against obstacles like any other."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = lbObstacle
+    Spaceships = lbShip
+    Traits = lbTrait
+    Keys = lbKey
+    Secrets = lbSecret
+    secondaryTypes = ["Traits", "Keys", "Secrets"]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "skyship", false, "/systems/ladyblackbird/skyship-entity.svg", [])]
+    description = "Lady Blackbird: John Harper's skyship adventure; d6 pools of a start die, a trait, its tags and pool dice, 4 or more is a hit, with keys, secrets and conditions"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6, 3d6, 5d6]
+    cssFiles = ["/systems/ladyblackbird/ladyblackbird.css"]
+    libraries = ["/systems/ladyblackbird/ladyblackbird.json", "/systems/names/victorian.json", "/systems/names/pirates.json", "/systems/names/scifi.json"]
+    nameSettings = [lbNameSetting]
+}
