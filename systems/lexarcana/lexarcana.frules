@@ -7,10 +7,18 @@ lexIndexes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 
 
 lexOne (f) = { Num = 1  Faces = f  Ok = true }
 
+lexSingleDie (points) =
+    if points >= 20 then [20]
+    else if points >= 12 then [12]
+    else if points >= 10 then [10]
+    else if points >= 8 then [8]
+    else if points >= 1 then [min (6, points)]
+    else []
+
 lexFaces (points) =
     if points <= 0 then []
     else if points <= 6 then [points]
-    else if points >= 40 then [20, 20]
+    else if points >= 40 then concat ([20, 20], lexSingleDie (min (20, points - 40)))
     else if points >= 38 then [20, 12, 6]
     else if points >= 25 then concat ([20], lexFaces (points - 20))
     else switch points
@@ -53,7 +61,11 @@ lexValid (groups, points) = lexWellFormed (groups) and lexCountOf (groups) <= 3 
 
 lexStandard (points) = map ((f)->lexOne (f), lexFaces (points))
 
-lexGroups (points, choice) = if choice != "" and lexValid (lexParsed (choice), points) then lexParsed (choice) else lexStandard (points)
+lexWithRest (groups, points) =
+    if lexCountOf (groups) + count (lexFaces (points - lexPointsOf (groups))) <= 3 then concat (groups, lexStandard (points - lexPointsOf (groups)))
+    else lexStandard (points)
+
+lexGroups (points, choice) = if choice != "" and lexValid (lexParsed (choice), points) then lexWithRest (lexParsed (choice), points) else lexStandard (points)
 
 lexDieText (g) = (if g.Num > 1 then toString (g.Num) else "") + "d" + toString (g.Faces)
 
@@ -65,7 +77,7 @@ lexDiceOf (groups) = map ((g)->dice { number = g.Num  sides = g.Faces }, groups)
 
 lexSum (throws) = sum (map ((t)->sum (t.rolls), throws))
 
-lexAllMax (throws) = count (filter ((t)->count (t.rolls) > 0, throws)) > 0 and all ((t)->all ((r)->r == t.sides, t.rolls), throws)
+lexAllMax (throws) = count (filter ((t)->count (t.rolls) > 0 and t.sides > 1, throws)) > 0 and all ((t)->all ((r)->r == t.sides, t.rolls), throws)
 
 lexCapped (points, cap) = if cap > 0 then min (points, cap) else points
 
@@ -92,7 +104,7 @@ lexResult (total, groups, fate, dt, judged, maxed, note, cost, pietas) =
     Text = toString (total) + (if judged then " vs DT " + toString (dt) + ": " + lexJudged (total, dt) else "") + note + lexFateNote (fate and maxed)
     Value = total
     Outcome = if judged then lexOutcome (total, dt) else ""
-    Push = if fate and maxed then lexFatePush (total, groups, fate, note, cost, pietas)
+    Push = if fate and maxed then lexFatePush (total, groups, fate, dt, judged, note, cost, pietas)
         else if cost > 0 then lexPayPush (total, groups, dt, judged, note, cost)
         else 0
     PushLabel = if fate and maxed then "Fate roll" else "Pay " + toString (cost) + " Pietas"
@@ -105,8 +117,8 @@ lexSpend (cost, pietas) =
     if pietas < cost then refused ("Not enough Pietas: " + toString (pietas) + " left")
     else changes { (root.Pietas.Current) = pietas - cost }
 
-lexFatePush (sofar, groups, fate, note, cost, pietas) =
-    (lexDiceOf (groups), ((baseline, throws)->lexResult (sofar + lexSum (throws), groups, fate, asked, answered, lexAllMax (throws), note, cost, pietas)))
+lexFatePush (sofar, groups, fate, dt, judged, note, cost, pietas) =
+    (lexDiceOf (groups), ((baseline, throws)->lexResult (sofar + lexSum (throws), groups, fate, dt, judged, lexAllMax (throws), note, cost, pietas)))
 
 lexPayPush (total, groups, dt, judged, note, cost) =
     ([dice { number = 0  sides = 6 }], ((baseline, throws)->lexResult (total, groups, false, dt, judged, false, note + lexPaid (cost), 0, 0)))
@@ -447,14 +459,19 @@ lexCondition (wording) = bool { description = wording  default = false  editable
 
 lexTakeDamage (char, dealt) =
     if char.'Hit Points'.Damage >= char.'Hit Points'.Maximum then refused ("Already at 0 Hit Points and dying")
-    else changes { (root.'Hit Points'.Damage) = min (char.'Hit Points'.Maximum, char.'Hit Points'.Damage + max (0, dealt)) }
+    else changes
+    {
+        (root.'Hit Points'.Damage) = min (char.'Hit Points'.Maximum, char.'Hit Points'.Damage + max (0, dealt))
+        (root.'Hit Points'.Treated) = false
+    }
 
 lexBeastTakes (beast, dealt) =
     if beast.Stats.Damage >= beast.Stats.'Hit points' then refused ("Already at 0 Hit Points")
     else changes { (root.Stats.Damage) = min (beast.Stats.'Hit points', beast.Stats.Damage + max (0, dealt)) }
 
 lexRestorePietas (char) =
-    if char.Pietas.Current >= char.Pietas.Maximum then changes {}
+    if char.'Spiritual Conditions'.Sacrilegious then refused ("Sacrilegious: atone before Pietas comes back")
+    else if char.Pietas.Current >= char.Pietas.Maximum then changes {}
     else changes { (root.Pietas.Current) = char.Pietas.Maximum }
 
 characterTable = ruleset
@@ -707,7 +724,7 @@ characterTable = ruleset
         Current = integer { description = "Pietas left. Invocations and rituals spend it." default = Maximum  minvalue = 0  editable = live  checks = [ check { holds = Current <= Maximum  message = "Pietas can't be above its maximum" } ] }
         'Restore Pietas' = button
         {
-            description = "At the end of an adventure, or by divine favour, Pietas returns to its maximum."
+            description = "At the end of an adventure, or by divine favour, Pietas returns to its maximum. Not while Sacrilegious."
             editable = live
             onClick = lexRestorePietas (characterTable)
         }
@@ -1075,7 +1092,17 @@ lexNameSetting = nameSetting
 
 'A chosen split is used only when it fits the points' = test
 {
-    holds = lexComboText (lexGroups (16, "d12+d4")) == "d12+d4" and lexComboText (lexGroups (16, "2d8")) == "2d8" and lexComboText (lexGroups (16, "d20")) == "d10+d6" and lexComboText (lexGroups (16, "d4+d4+d4+d4")) == "d10+d6" and lexComboText (lexGroups (16, "D6 + d6")) == "d6+d6" and lexComboText (lexGroups (16, "twelve")) == "d10+d6" and lexRender (14, "") == "14 (d10+d4)"
+    holds = lexComboText (lexGroups (16, "d12+d4")) == "d12+d4" and lexComboText (lexGroups (16, "2d8")) == "2d8" and lexComboText (lexGroups (16, "d20")) == "d10+d6" and lexComboText (lexGroups (16, "d4+d4+d4+d4")) == "d10+d6" and lexComboText (lexGroups (16, "D6 + d6")) == "d6+d6+d4" and lexComboText (lexGroups (16, "twelve")) == "d10+d6" and lexRender (14, "") == "14 (d10+d4)"
+}
+
+'Points above a chosen split are rolled as one more die' = test
+{
+    holds = lexComboText (lexGroups (14, "d12")) == "d12+d2" and lexComboText (lexGroups (15, "d12")) == "d12+d3" and lexComboText (lexGroups (19, "d12")) == "d12+d4+d3" and lexComboText (lexGroups (17, "d6+d6+d4")) == "d12+d5" and lexComboText (lexGroups (12, "d12")) == "d12" and lexComboText (lexGroups (10, "d12")) == "d10"
+}
+
+'Pools above 40 points get a third die' = test
+{
+    holds = lexComboText (lexStandard (40)) == "d20+d20" and lexComboText (lexStandard (48)) == "d20+d20+d8" and lexComboText (lexStandard (60)) == "d20+d20+d20" and lexComboText (lexStandard (75)) == "d20+d20+d20" and lexComboText (lexStandard (43)) == "d20+d20+d3"
 }
 
 'Fatigue caps the points but never below three' = test
@@ -1124,6 +1151,12 @@ lexNameSetting = nameSetting
 {
     given = { Curriculum = { 'Mos Arcanorum' = { Points = 250  Spent = 210 } } }
     holds = characterTable.Custos.Rank == "Beneficiarius" and characterTable.Curriculum.'Mos Arcanorum'.Left == 40 and lexRank (99) == "Gregarius" and lexRank (750) == "Protector"
+}
+
+'A new wound can be given first aid again' = test
+{
+    given = { 'Hit Points' = { Damage = 3  Treated = true } }
+    holds = (after (lexTakeDamage (characterTable, 2))).'Hit Points'.Treated == false and (after (lexTakeDamage (characterTable, 2))).'Hit Points'.Damage == 5
 }
 
 'Damage is taken off the Hit Points and refused at zero' = test
@@ -1178,6 +1211,12 @@ lexNameSetting = nameSetting
 {
     given = { Pietas = { Current = 4 } }
     holds = (after (lexRestorePietas (characterTable))).Pietas.Current == 20 and lexFate (characterTable)
+}
+
+'A sacrilegious Custos regains no Pietas' = test
+{
+    given = { Pietas = { Current = 4 }  'Spiritual Conditions' = { Sacrilegious = true } }
+    holds = count (filter ((c)->has (c.Refused), lexRestorePietas (characterTable))) == 1
 }
 
 'Paying Pietas is refused when there is too little' = test

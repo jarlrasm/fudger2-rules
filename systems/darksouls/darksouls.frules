@@ -95,20 +95,31 @@ dsAbilityModifier (char, key) =
 dsWithDisadvantage (mode, dis) =
     if dis then (if mode == "Advantage" then "Normal" else "Disadvantage") else mode
 
+dsAdvantaged (mode, adv, dis) =
+    if (mode == "Advantage" or adv) and (mode == "Disadvantage" or dis) then "Normal"
+    else if mode == "Advantage" or adv then "Advantage"
+    else if mode == "Disadvantage" or dis then "Disadvantage"
+    else "Normal"
+
+dsBruteAdvantage (char, ability) = ability == "STR" and char.Character.Origin == "Brute" and char.Position.Bloodied
+
+dsAbilityCheckMode (char, ability) =
+    dsAdvantaged (char.Character.Roll, dsBruteAdvantage (char, ability), char.Conditions.Poisoned or char.Conditions.Frightened or char.Conditions.Exhaustion > 0)
+
 dsCheckMode (char) =
     dsWithDisadvantage (char.Character.Roll, char.Conditions.Poisoned or char.Conditions.Frightened or char.Conditions.Exhaustion > 0)
 
 dsAttackMode (char, melee, weak) =
-    dsWithDisadvantage (char.Character.Roll, weak or char.Conditions.Poisoned or char.Conditions.Frightened or (melee and char.Conditions.Prone) or char.Conditions.Blinded or char.Conditions.Restrained or char.Conditions.Exhaustion > 2)
+    dsWithDisadvantage (char.Character.Roll, weak or char.Conditions.Poisoned or char.Conditions.Frightened or char.Conditions.Prone or char.Conditions.Blinded or char.Conditions.Restrained or char.Conditions.Exhaustion > 2)
 
 dsSaveMode (char, ability) =
-    dsWithDisadvantage (char.Character.Roll, char.Conditions.Exhaustion > 2 or (ability == "DEX" and char.Conditions.Restrained))
+    dsAdvantaged (char.Character.Roll, dsBruteAdvantage (char, ability), char.Conditions.Exhaustion > 2 or (ability == "DEX" and char.Conditions.Restrained))
 
 dsCreatureCheckMode (creature) =
     dsWithDisadvantage (creature.'Stat block'.Roll, creature.Conditions.Poisoned or creature.Conditions.Frightened or creature.Conditions.Exhaustion > 0)
 
 dsCreatureAttackMode (creature, melee) =
-    dsWithDisadvantage (creature.'Stat block'.Roll, creature.Conditions.Poisoned or creature.Conditions.Frightened or (melee and creature.Conditions.Prone) or creature.Conditions.Blinded or creature.Conditions.Restrained or creature.Conditions.Exhaustion > 2)
+    dsWithDisadvantage (creature.'Stat block'.Roll, creature.Conditions.Poisoned or creature.Conditions.Frightened or creature.Conditions.Prone or creature.Conditions.Blinded or creature.Conditions.Restrained or creature.Conditions.Exhaustion > 2)
 
 dsCreatureSaveMode (creature, ability) =
     dsWithDisadvantage (creature.'Stat block'.Roll, creature.Conditions.Exhaustion > 2 or (ability == "DEX" and creature.Conditions.Restrained))
@@ -154,6 +165,8 @@ dsPay (char, spent) = changes { (root.Position.Current) = max (0, char.Position.
 
 dsPaid = ([dice { number = 0  sides = 4 }], ((baseline, throws)->{ Text = "Position paid"  Value = 0 }))
 
+dsGained = ([dice { number = 0  sides = 4 }], ((baseline, throws)->{ Text = "Added to your Position"  Value = 0 }))
+
 dsSpentFor (char, n) = max (0, min (n, char.Position.Current))
 
 dsSpentText (spent) = if spent > 0 then ", " + toString (spent) + " Position spent" else ""
@@ -172,7 +185,9 @@ dsRoll (kind, mode, spent, char) = ([dice { number = 1  sides = 20 },
         dice { number = if mode == "Advantage" or mode == "Disadvantage" then 1 else 0  sides = 20  color = if mode == "Advantage" then "green" else "red"  label = if mode == "Advantage" then "Advantage" else if mode == "Disadvantage" then "Disadvantage" else "" }],
     ((baseline, throws)->dsResult (kind, baseline + spent + dsKept (mode, throws), dsKept (mode, throws), asked, spent, char)))
 
-dsCheck (char) = ask ("Position to spend", 0, (n)->ask ("DC", [5, 10, 15, 20, 25, 30], dsRoll ("check", dsCheckMode (char), dsSpentFor (char, n), char)))
+dsCheckFor (char, ability) = ask ("Position to spend", 0, (n)->ask ("DC", [5, 10, 15, 20, 25, 30], dsRoll ("check", dsAbilityCheckMode (char, ability), dsSpentFor (char, n), char)))
+
+dsCheck (char) = dsCheckFor (char, "")
 
 dsSave (char, ability) = ask ("Position to spend", 0, (n)->ask ("DC", [10, 12, 13, 14, 15, 18], dsRoll ("save", dsSaveMode (char, ability), dsSpentFor (char, n), char)))
 
@@ -267,7 +282,7 @@ dsPoolResult (total, char) =
 {
     Text = "+" + toString (total) + " Position for this fight"
     Value = total
-    Push = if total > 0 then dsPaid else 0
+    Push = if total > 0 then dsGained else 0
     PushLabel = "Add it to your Position"
     PushSets = dsStartFight (char, total)
 }
@@ -288,11 +303,12 @@ dsPositionState (current, start) =
     else ""
 
 dsEndFight (char) =
-    if char.Position.'Fight start' < 1 and char.Position.Current <= char.Position.Base then changes {}
+    if char.Position.'Fight start' < 1 and char.Position.Current <= char.Position.Base and not (char.Combat.Parrying) then changes {}
     else changes
     {
         (root.Position.Current) = min (char.Position.Current, char.Position.Base)
         (root.Position.'Fight start') = 0
+        (root.Combat.Parrying) = false
     }
 
 dsEstusCap (char) = if char.Position.'Fight start' > char.Position.Base then char.Position.'Fight start' else char.Position.Base
@@ -398,7 +414,8 @@ dsBankSouls (char) =
     }
 
 dsLevelUp (char) =
-    if char.Character.Level >= 20 then refused ("Already at level 20")
+    if char.Position.Current < 1 then refused ("Dead: respawn at a bonfire first")
+    else if char.Character.Level >= 20 then refused ("Already at level 20")
     else if max (0, char.Souls.Carried) + max (0, char.Souls.Banked) < dsLevelCost (char.Character.Level) then changes {}
     else changes
     {
@@ -492,12 +509,14 @@ dsWeaponAttack (char, weapon) =
         dsAbilityModifier (char, dsWeaponAbility (char, weapon)) + dsWeaponStat (weapon, "Bonus", 0),
         dsWeaponStat (weapon, "Damage type", "Slashing"))
 
+dsThrownRange (weapon) = if dsWeaponRange (weapon) > 0 then dsWeaponRange (weapon) else 60
+
 dsThrownAttack (char, weapon) =
     dsAttackRow (weapon.Name + " thrown",
         char.Character.'Proficiency bonus' + dsAbilityModifier (char, dsThrownAbility (char, weapon)) + dsWeaponStat (weapon, "Bonus", 0),
         dsAttackMode (char, false, dsWeaponWeak (char, weapon)),
         "ranged",
-        dsWeaponRange (weapon),
+        dsThrownRange (weapon),
         dsWeaponDamage (weapon),
         dsAbilityModifier (char, dsThrownAbility (char, weapon)) + dsWeaponStat (weapon, "Bonus", 0),
         dsWeaponStat (weapon, "Damage type", "Slashing"))
@@ -567,7 +586,7 @@ dsAbility (key, about) = custom
 {
     description = about
     Score = integer { description = "The score your origin gave you, raised as you grow."  default = dsOriginScore (Character.Origin, key)  minvalue = 1  maxvalue = 30 }
-    Modifier = modifier { description = "Half the score minus 5, added to checks with this attribute."  value = Score / 2 - 5  valuedice = dsCheck (dsCharacter)  editable = none }
+    Modifier = modifier { description = "Half the score minus 5, added to checks with this attribute."  value = Score / 2 - 5  valuedice = dsCheckFor (dsCharacter, key)  editable = none }
     Proficient = bool { description = "Proficient in this save. Your class sets two; the Deprived picks any two."  default = dsClassSave (Character.Class, key) }
     Save = modifier { description = "The modifier, plus your proficiency bonus if you are proficient."  value = Score / 2 - 5 + (if Proficient then Character.'Proficiency bonus' else 0)  valuedice = dsSave (dsCharacter, key)  editable = none }
 }
@@ -576,7 +595,7 @@ dsBoostedAbility (key, about) = custom
 {
     description = about
     Score = integer { description = "The score your origin gave you, raised as you grow. Your origin raises it by 2 while you are bloodied."  default = dsOriginScore (Character.Origin, key)  minvalue = 1  maxvalue = 30 }
-    Modifier = modifier { description = "Half the score minus 5, added to checks with this attribute. Counts the bloodied bonus."  value = (Score + dsBloodiedScoreBonus (Character.Origin, key, Position.Bloodied)) / 2 - 5  valuedice = dsCheck (dsCharacter)  editable = none }
+    Modifier = modifier { description = "Half the score minus 5, added to checks with this attribute. Counts the bloodied bonus."  value = (Score + dsBloodiedScoreBonus (Character.Origin, key, Position.Bloodied)) / 2 - 5  valuedice = dsCheckFor (dsCharacter, key)  editable = none }
     Proficient = bool { description = "Proficient in this save. Your class sets two; the Deprived picks any two."  default = dsClassSave (Character.Class, key) }
     Save = modifier { description = "The modifier, plus your proficiency bonus if you are proficient."  value = (Score + dsBloodiedScoreBonus (Character.Origin, key, Position.Bloodied)) / 2 - 5 + (if Proficient then Character.'Proficiency bonus' else 0)  valuedice = dsSave (dsCharacter, key)  editable = none }
 }
@@ -595,7 +614,7 @@ dsConditions = table
     Paralyzed = bool { description = "Incapacitated and can't move or speak. Fails STR and DEX saves, and close hits are critical."  default = false  editable = live  indicator = "#8e5cc4" }
     Petrified = bool { description = "Turned to stone: incapacitated, fails STR and DEX saves and resists all damage."  default = false  editable = live  indicator = "#555555" }
     Poisoned = bool { description = "Disadvantage on attack rolls and ability checks."  default = false  editable = live  indicator = "#3fa34d" }
-    Prone = bool { description = "On the ground. Disadvantage on its attacks; close attackers have advantage, far ones disadvantage."  default = false  editable = live  indicator = "#e8913a" }
+    Prone = bool { description = "On the ground. Disadvantage on all its attacks; close attackers have advantage, far ones disadvantage."  default = false  editable = live  indicator = "#e8913a" }
     Restrained = bool { description = "Speed 0, disadvantage on attacks and DEX saves, and attacks against it have advantage."  default = false  editable = live  indicator = "#e8913a" }
     Stunned = bool { description = "Incapacitated and can't move. Fails STR and DEX saves, and attacks against it have advantage."  default = false  editable = live  indicator = "#d4b106" }
     Unconscious = bool { description = "Incapacitated, prone and unaware. Fails STR and DEX saves, and close hits are critical."  default = false  editable = live  indicator = "#555555" }
@@ -656,7 +675,7 @@ dsCharacter = ruleset
         {
         Proficient = bool { description = "Add your proficiency bonus to checks with this skill."  default = false }
         Expertise = bool { description = "Add your proficiency bonus twice."  default = false }
-        Modifier = modifier { description = "The attribute modifier, plus your proficiency bonus if proficient, twice with expertise."  value = dsAbilityModifier (dsCharacter, dsSkillAbility (Key)) + (if Expertise then 2 * dsCharacter.Character.'Proficiency bonus' else if Proficient then dsCharacter.Character.'Proficiency bonus' else 0)  valuedice = dsCheck (dsCharacter)  editable = none }
+        Modifier = modifier { description = "The attribute modifier, plus your proficiency bonus if proficient, twice with expertise."  value = dsAbilityModifier (dsCharacter, dsSkillAbility (Key)) + (if Expertise then 2 * dsCharacter.Character.'Proficiency bonus' else if Proficient then dsCharacter.Character.'Proficiency bonus' else 0)  valuedice = dsCheckFor (dsCharacter, dsSkillAbility (Key))  editable = none }
         Ability = dsSkillAbility (Key)
         }
     }
@@ -671,7 +690,7 @@ dsCharacter = ruleset
         Bloodied = bool { description = "At half your starting Position or less in a fight. Your origin gives you its bloodied benefits."  value = 'Fight start' > 0 and Current > 0 and Current * 2 <= 'Fight start'  editable = none }
         'Bloodied benefits' = string { description = "What your origin gives you while you are bloodied."  value = dsBloodiedBenefits (Character.Origin)  editable = none }
         'Position bonus' = integer { description = "Extra Position from rings, items or features."  default = 0 }
-        'End fight' = button { description = "After the fight: your Position goes back down to your base if it is above it, and the fight's start is cleared."  editable = live  onClick = dsEndFight (dsCharacter) }
+        'End fight' = button { description = "After the fight: your Position goes back down to your base if it is above it, the fight's start is cleared and Parrying is unticked."  editable = live  onClick = dsEndFight (dsCharacter) }
         State = string { value = dsPositionState (Current, 'Fight start')  visible = none  indicator = "#d64545" }
     }
     Estus = table
@@ -688,7 +707,7 @@ dsCharacter = ruleset
         description = "Defence, initiative and movement."
         tableLayout = layout { columns = 2 }
         'Armour Class' = integer { description = "What an attack must reach to hit you: from worn armour and shield, or 10 plus DEX unarmoured. Brutes get +3 while bloodied, Casters and Jacks of all Trades +2."  value = dsArmourClass (dsCharacter) + dsBloodiedArmour (Character.Origin, Position.Bloodied) + 'AC bonus'  editable = none }
-        Parrying = bool { description = "Tick when you spend your reaction to parry: +2 AC against a melee attack."  default = false  editable = live  indicator = "#3a7bd5" }
+        Parrying = bool { description = "Tick when you spend your reaction to parry: +2 AC against a melee attack. End fight unticks it."  default = false  editable = live  indicator = "#3a7bd5" }
         Initiative = modifier { description = "A DEX check at the start of a fight against the enemies' initiative DC: at or over it you act before them, under it after."  value = Attributes.DEX.Modifier + 'Initiative bonus'  valuedice = dsInitiativeRoll (dsCharacter)  editable = none }
         'Fast or slow' = modifier { description = "Your initiative check against the enemies' initiative DC, which the gamemaster gives."  value = Attributes.DEX.Modifier + 'Initiative bonus'  valuedice = dsFastOrSlow (dsCharacter)  editable = none }
         Speed = integer { description = "30 feet; 10 less in armour or a shield you lack the STR for. Exhaustion 2 halves it and 5 stops you. You can spend Position for more."  value = dsSpeed (dsCharacter, 'Speed bonus')  render = distance (dsSpeed (dsCharacter, 'Speed bonus'))  editable = none }
@@ -814,7 +833,7 @@ dsCreatureKind (text) = if contains (text, "Melee") then "melee" else "ranged"
 
 dsCreatureReach (text) = max (5, bonusWithValue ([[text]], "reach ([0-9]+)"))
 
-dsCreatureRange (text) = bonusWithValue ([[text]], "range [0-9]+/([0-9]+)") + (if contains (text, "/") then 0 else bonusWithValue ([[text]], "range ([0-9]+)"))
+dsCreatureRange (text) = bonusWithValue ([[text]], "range [0-9]+/([0-9]+)") + bonusWithValue ([[text]], "range ([0-9]+)[^/0-9]")
 
 dsCreatureDiceCount (text) = bonusWithValue ([[text]], "Hit:\s*[0-9]+\s*\(([0-9]+)d[0-9]+")
 
@@ -1212,6 +1231,31 @@ dsNameSetting = nameSetting
     holds = (after (dsDrinkEstus (dsCharacter))).Position.Current == 10 and has (first (dsDrinkEstus (dsCharacter with { Estus = { Used = { realvalue = 3 } } })).Refused) and count (dsDrinkEstus (dsCharacter with { Position = { Current = 10 } })) == 0
 }
 
+'A bloodied Brute has advantage on STR checks and saves only' = test
+{
+    given = { Character = { Origin = "Brute" }  Position = { Current = 10  'Fight start' = 20 } }
+    holds = dsAbilityCheckMode (dsCharacter, "STR") == "Advantage" and dsSaveMode (dsCharacter, "STR") == "Advantage" and dsAbilityCheckMode (dsCharacter, "DEX") == "Normal" and dsSaveMode (dsCharacter, "CON") == "Normal"
+        and dsAbilityCheckMode (dsCharacter with { Conditions = { Poisoned = true } }, "STR") == "Normal"
+        and dsAbilityCheckMode (dsCharacter with { Character = { Origin = "Fencer" } }, "STR") == "Normal"
+}
+
+'A Brute who is not bloodied rolls STR normally' = test
+{
+    given = { Character = { Origin = "Brute" }  Position = { Current = 15  'Fight start' = 20 } }
+    holds = dsAbilityCheckMode (dsCharacter, "STR") == "Normal" and dsSaveMode (dsCharacter, "STR") == "Normal"
+}
+
+'Advantage and disadvantage cancel out' = test
+{
+    holds = dsAdvantaged ("Advantage", false, true) == "Normal" and dsAdvantaged ("Normal", true, true) == "Normal" and dsAdvantaged ("Disadvantage", true, false) == "Normal" and dsAdvantaged ("Disadvantage", false, false) == "Disadvantage" and dsAdvantaged ("Normal", false, false) == "Normal"
+}
+
+'End fight unticks Parrying' = test
+{
+    given = { Combat = { Parrying = true } }
+    holds = (after (dsEndFight (dsCharacter))).Combat.Parrying == false and dsCharacter.Combat.Parrying
+}
+
 'End fight brings Position down to the base' = test
 {
     given = { Position = { Current = 20  'Fight start' = 25 } }
@@ -1296,6 +1340,24 @@ dsNameSetting = nameSetting
     holds = dsDamageSpend (dsCharacter, 4) == 0 and dsDamageSpend (dsCharacter, 5) == 5 and dsDamageSpend (dsCharacter, 12) == 8 and dsSpentFor (dsCharacter, 20) == 8
 }
 
+'Prone gives disadvantage on ranged attacks too' = test
+{
+    given = { Conditions = { Prone = true } }
+    holds = dsAttackMode (dsCharacter, false, false) == "Disadvantage" and dsAttackMode (dsCharacter, true, false) == "Disadvantage"
+}
+
+'The dead cannot level up' = test
+{
+    given = { Position = { Current = 0 }  Souls = { Carried = 400 } }
+    holds = has (first (dsLevelUp (dsCharacter)).Refused)
+}
+
+'A thrown weapon without a written range throws 60 feet' = test
+{
+    holds = dsThrownRange ({ Name = "Dagger"  data = { dsWeaponStats = { Stats = { Properties = "Finesse, Thrown" } } } }) == 60
+        and dsThrownRange ({ Name = "Javelin"  data = { dsWeaponStats = { Stats = { Properties = "Thrown (range 30/120)" } } } }) == 120
+}
+
 'Fast characters go before an enemy of the same number' = test
 {
     holds = dsInitiativeKey ("12") > dsInitiativeKey ("DC 12") and dsInitiativeKey ("DC 12") > dsInitiativeKey ("11")
@@ -1315,4 +1377,6 @@ dsNameSetting = nameSetting
         and dsCreatureDamageBonus ("Melee Weapon Attack: +5 to hit, reach 10 ft. Hit: 8 (1d10 + 3) bludgeoning damage.") == 3
         and dsCreatureRange ("Ranged Weapon Attack: +4 to hit, range 80/320 ft. Hit: 6 (1d8 + 2) piercing damage.") == 320
         and dsCreatureKind ("Ranged Weapon Attack: +4 to hit, range 80/320 ft. Hit: 6 (1d8 + 2) piercing damage.") == "ranged"
+        and dsCreatureRange ("Ranged Spell Attack: +5 to hit, range 120 ft. Hit: 10 (3d6) fire damage. Usable 1/day.") == 120
+        and dsCreatureRange ("Melee Weapon Attack: +5 to hit, reach 5 ft. Hit: 7 (1d8 + 3) slashing damage.") == 0
 }
