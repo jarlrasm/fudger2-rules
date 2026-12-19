@@ -13,7 +13,7 @@ Steam, sorcery and black powder in western Immoren: mercenaries, investigators, 
 
 - **Initiative**: 2d6 + INIT (SPD + PRW + PER); highest goes first.
 - **Attacks**: 2d6 + MAT (PRW + melee weapon skill) or RAT (POI + ranged skill) against the target's DEF (SPD + AGL + PER and armour). All 1s miss; all 6s hit. Doubles on a roll that hits are a critical hit and trigger a weapon's critical effect. Magic attacks use ARC.
-- **Damage**: 2d6 + POW, plus STR for melee and thrown weapons (P+S). Every point over the target's ARM (PHY + armour) is 1 damage. Mighty characters roll an extra die on melee damage. Intellectuals, and allies in their command range, get +1 to attack and damage. In automatic combat the damage roll isn't boosted; boost it on the sheet or adjust the amount.
+- **Damage**: 2d6 + POW, plus STR for melee and thrown weapons (P+S). Every point over the target's ARM (PHY + armour) is 1 damage. Mighty characters roll an extra die on melee damage. Intellectuals, and allies in their command range, get +1 to attack and damage. In automatic combat the damage roll asks for boost and extra dice too.
 - The damage roll also rolls a black die for the life spiral branch (or warjack column). The target's sheet takes off its own ARM and marks the rest, so apply the damage roll's total as it is.
 - Melee reaches 0.5 inch, reach weapons 2 inches. One inch is 6 feet on the map. Knocked down or stationary targets have DEF 5.
 
