@@ -472,6 +472,72 @@ def one_use_items():
     return result
 
 
+# Races and classes for the creation and level up wizards, from the SRD's
+# race chapter, the Starting Stats for 1st Level Characters chart and each
+# class's Level Progression table. Level-keyed counts are "level:total" pairs:
+# the total from that level on.
+RACES = [
+    ("Human", "Any", ["Quick to Fight"], 1, "Adaptable and everywhere. +2 to any ability and a second feat at 1st level."),
+    ("Dwarf", "Con, Wis", ["That’s Your Best Shot?"], 0, "Stubborn folk of the mountains, who heal when an enemy hits them."),
+    ("Dark Elf", "Dex, Cha", ["Cruel"], 0, "Elves of the underworld, who leave wounds that keep bleeding."),
+    ("High Elf", "Int, Cha", ["Highblood Teleport"], 0, "Proud elves of the courts, who step through space once a battle."),
+    ("Wood Elf", "Dex, Wis", ["Elven Grace"], 0, "Elves of the forests, who may gain extra actions as the fight goes on."),
+    ("Gnome", "Dex, Int", ["Confounding (Racial Power)", "Minor Illusions"], 0, "Small tricksters with a knack for illusions and dazing their foes."),
+    ("Half-Elf", "Con, Cha", ["Surprising"], 0, "Between two peoples, able to nudge a roll once a battle."),
+    ("Half-Orc", "Str, Dex", ["Lethal"], 0, "Fierce fighters who can reroll a melee attack once a battle."),
+    ("Halfling", "Con, Dex", ["Evasive"], 0, "Small and lucky, making an enemy reroll a hit once a battle."),
+    ("Dragonic", "Str, Cha", ["Breath Weapon (Dragonic/Dragonspawn)"], 0, "Dragon-blooded, with a breath weapon once a battle."),
+    ("Holy One", "Wis, Cha", ["Halo"], 0, "Touched by the gods, wrapped in a protective halo once a battle."),
+    ("Forgeborn", "Str, Con", ["Never Say Die (Forgeborn/Dwarf-forged)"], 0, "Made in the forges, hard to drop when hit points run out."),
+    ("Tiefling", "Str, Int", ["Curse of Chaos"], 0, "Demon-touched, able to turn an enemy's bad roll into disaster."),
+]
+
+CLASS_STATS = [
+    # name, HP, AC, PD, MD, recovery die, ability bonus, bonus count, talents, spells, powers, power kind, summary
+    ("Barbarian", 7, 12, 11, 10, "d10", "Str, Con", 1, "1:3, 5:4, 8:5", "", "", "", "A raging warrior who rolls two d20s to hit while the rage lasts."),
+    ("Bard", 7, 12, 10, 11, "d8", "Dex, Cha", 1, "1:3", "1:2, 2:3, 4:4, 5:5, 7:6, 9:7", "1:2, 3:3, 6:4, 8:5, 10:6", "battle cries", "Songs, spells and battle cries that lift allies on natural rolls."),
+    ("Chaos Mage", 6, 10, 10, 11, "d6", "Int, Cha", 1, "1:3", "", "", "", "Casts a random kind of spell each turn and draws on high weirdness."),
+    ("Cleric", 7, 14, 11, 11, "d8", "Str, Wis", 1, "1:3", "1:4, 2:5, 4:6, 6:7, 8:8, 10:9", "", "", "A healer and holy warrior whose domains shape their gifts."),
+    ("Commander", 7, 12, 10, 12, "d8", "Str, Cha", 1, "1:3, 5:4", "", "1:4, 2:5, 3:6, 4:7, 6:8, 8:9, 10:10", "commands and tactics", "Leads from the front, spending command points to let allies act."),
+    ("Druid", 6, 10, 11, 11, "d6", "Str, Dex, Wis", 1, "1:3", "", "", "", "A wild magic user whose talents decide its spells and forms."),
+    ("Fighter", 8, 15, 10, 10, "d10", "Str, Con", 1, "1:3, 6:4", "", "1:3, 2:4, 4:5, 6:6, 8:7, 10:8", "maneuvers", "A weapon master who triggers maneuvers on the attack roll."),
+    ("Monk", 7, 10, 11, 11, "d8", "Str, Dex, Wis", 2, "1:3, 6:4, 9:5", "", "1:2, 3:3, 5:4, 8:5, 10:6", "forms", "An unarmed fighter flowing through jab, punch and kick forms."),
+    ("Necromancer", 6, 10, 10, 11, "d6", "Int, Cha", 1, "1:3", "1:4, 2:5, 3:6, 5:7, 7:8, 9:9", "", "", "Calls on death magic and the undead, wasting away as it goes."),
+    ("Occultist", 6, 11, 10, 11, "d6", "Int, Wis", 1, "1:4, 5:5, 8:6", "1:4, 2:5, 4:6, 6:7, 7:8, 8:9, 10:10", "", "", "A singular seer who bends the battle with focused spells."),
+    ("Paladin", 8, 16, 10, 12, "d10", "Str, Cha", 1, "1:3, 5:4, 8:5", "", "", "", "A heavily armored champion who smites evil."),
+    ("Ranger", 7, 14, 11, 10, "d8", "Str, Dex, Wis", 1, "1:3, 5:4, 8:5", "", "", "", "A hunter with bow or blades, whose talents may add an animal companion."),
+    ("Rogue", 6, 12, 12, 10, "d8", "Dex, Cha", 1, "1:3", "", "1:4, 2:5, 4:6, 6:7, 8:8, 10:9", "powers", "Sneak attacks and momentum, slipping in and out of trouble."),
+    ("Sorcerer", 6, 10, 11, 10, "d6", "Cha, Con", 1, "1:3", "1:4, 2:5, 3:6, 5:7, 7:8, 9:9", "", "", "Gathers power for doubled spells, with a chaotic benefit each time."),
+    ("Wizard", 6, 10, 10, 12, "d6", "Int, Wis", 1, "1:3", "1:5, 2:6, 3:7, 4:8, 5:9, 6:10, 8:11, 9:12", "", "", "The scholar of magic, with cantrips, rituals and daily spells."),
+]
+
+
+def races_and_classes():
+    result = []
+    for name, bonus, powers, feats, summary in RACES:
+        ability = "+2 to any ability" if bonus == "Any" else "+2 " + " or ".join(bonus.split(", "))
+        result.append({
+            "type": "Races", "name": name,
+            "description": f"*Race. {ability}. Racial power: {', '.join(p.split(' (')[0] for p in powers)}.*\n\n{summary}",
+            "images": {},
+            "rulesets": [{"system": SYSTEM, "implementation": {"raceStats": {"Stats": {
+                "Ability bonus": bonus, "Racial powers": ", ".join(powers), "Bonus feats": feats}}}}],
+            "references": [],
+        })
+    for name, hp, ac, pd, md, die, bonus, bonuses, talents, spells, powers, kind, summary in CLASS_STATS:
+        result.append({
+            "type": "Classes", "name": name,
+            "description": f"*Class. HP {hp} + Con, AC {ac}, PD {pd}, MD {md}, recovery die {die}. +2 {' or '.join(bonus.split(', '))}.*\n\n{summary}",
+            "images": {},
+            "rulesets": [{"system": SYSTEM, "implementation": {"classStats": {"Stats": {
+                "HP": hp, "AC": ac, "PD": pd, "MD": md, "Recovery die": die,
+                "Ability bonus": bonus, "Class bonuses": bonuses,
+                "Talents": talents, "Spells": spells, "Powers": powers, "Power kind": kind}}}}],
+            "references": [],
+        })
+    return result
+
+
 seen, entities = set(), []
 for name, page, body in blocks():
     if name.lower() in seen:
@@ -479,7 +545,7 @@ for name, page, body in blocks():
     seen.add(name.lower())
     entities.append(monster(name, page, body))
 powers, talents, cantrips = class_material()
-entities += spells() + cantrips + powers + talents + magic_items() + one_use_items()
+entities += spells() + cantrips + powers + talents + magic_items() + one_use_items() + races_and_classes()
 
 # Some classes share a spell or feature name; tell those apart by class.
 names = {}
@@ -490,13 +556,27 @@ for e in entities:
     if names[(e["type"], e["name"])] > 1 and owner:
         e["name"] = f"{e['name']} ({owner})"
 
+# Pictures and tokens are added later by tools/library_images.py and
+# creature_tokens.py; keep them when the library is made again.
+try:
+    previous = {(e["type"], e["name"]): e for e in json.load(open(OUT, encoding="utf-8"))["entities"]}
+except (OSError, ValueError, KeyError):
+    previous = {}
+for i, e in enumerate(entities):
+    old = previous.get((e["type"], e["name"]))
+    if old:
+        kept = {k: old[k] for k in ("images", "token") if k in old}
+        fresh = {k: v for k, v in e.items() if k not in ("images", "token")}
+        entities[i] = {k: (kept[k] if k in kept else fresh[k]) for k in list(old) if k in kept or k in fresh}
+        entities[i].update({k: v for k, v in fresh.items() if k not in entities[i]})
+
 library = {
     "name": "13th Age Archmage Engine",
-    "description": "Monsters, class spells, powers, talents and features, racial powers, feats and magic items from the 13th Age Archmage Engine SRD (version 3.0) by Fire Opal Media and Pelgrane Press, game mechanics only, Open Game Content under the Open Game License v1.0a. See LICENSE-13thage.md next to this library.",
+    "description": "Monsters, races, classes, class spells, powers, talents and features, racial powers, feats and magic items from the 13th Age Archmage Engine SRD (version 3.0) by Fire Opal Media and Pelgrane Press, game mechanics only, Open Game Content under the Open Game License v1.0a. See LICENSE-13thage.md next to this library.",
     "url": URL,
     "gamemaster": "",
     "documents": [{"key": "srd", "name": "13th Age Archmage Engine SRD", "url": "/systems/13thage/13thAgeArchmageEngineSRD.pdf", "public": True}],
     "entities": entities,
 }
 json.dump(library, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-print(len(entities), "entities:", {t: sum(1 for e in entities if e["type"] == t) for t in ["Creature", "Spells", "Class Powers", "Talents and Feats", "Magic Items"]})
+print(len(entities), "entities:", {t: sum(1 for e in entities if e["type"] == t) for t in ["Creature", "Spells", "Class Powers", "Talents and Feats", "Magic Items", "Races", "Classes"]})

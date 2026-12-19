@@ -10,6 +10,11 @@ Characters have four attributes rated as dice: **Dexterity**, **Insight**, **Mig
 
 Fudger keeps a Checks list on the sheet; add any pair you need. A failed check offers to invoke a Trait: it spends a Fabula Point and rerolls both dice. A fumble can't be rerolled.
 
+## Making and levelling a character
+The **Create character** wizard goes through identity, origin and theme, one to three classes (each class's first level gives its free benefits: more HP, MP or IP, martial gear or rituals), five skill levels spread over those classes, an attribute spread (all d8; d10, d8, d8, d6; or d10, d10, d6, d6), up to 500 zenit of basic gear and bonds. Class levels come from the skills: each skill row names its Class and its level.
+
+With 10 experience points the **Level up** wizard shows above the sheet: it spends 10 EXP, adds a level in an old or new class and one skill level in it, and at levels 20 and 40 raises an attribute one die size.
+
 ## Statuses
 Status effects step attribute dice down (never below d6): **Slow** (Dex), **Dazed** (Ins), **Weak** (Mig), **Shaken** (Wlp), **Enraged** (Dex and Ins), **Poisoned** (Mig and Wlp). The sheet shows the current die.
 
