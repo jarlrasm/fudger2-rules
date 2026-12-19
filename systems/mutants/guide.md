@@ -21,7 +21,11 @@ Roll **d20 + Initiative** at the start of a conflict; act from highest to lowest
 4. Minions are taken out by any failed resistance check.
 
 ## Power points
-Heroes get **15 power points per power level**. Abilities cost 2 per rank, defences 1 per rank, skills 1 per 2 ranks, advantages 1 per rank, and powers by effect. The sheet adds up the points spent. Power level caps attack plus effect, Dodge or Parry plus Toughness, and Fortitude plus Will at twice the PL.
+Heroes get **15 power points per power level**. Abilities cost 2 per rank, defences 1 per rank, skills 1 per 2 ranks, advantages 1 per rank, and powers by effect. The sheet adds up the points spent. Power level caps attack plus effect, Dodge or Parry plus Toughness, and Fortitude plus Will at twice the PL, and a skill's bonus at PL + 10.
+
+## Wizards
+- **Create hero** goes through the book's order: concept and power level, abilities, skills, advantages, powers (with attacks under Offense), defenses and at least two complications, one per line. Each step stops when the hero spends more points than they have or breaks a power level limit, and says what to lower.
+- **Spend power points**: award power points after an adventure (usually 1 a session) by raising **Earned Points**. While the hero has earned points left to spend, the button shows above the sheet; it walks through abilities, skills and advantages, powers and defenses with the same checks. About every 15 earned points, consider raising the power level by 1 and taking 15 off Earned Points.
 
 ## Powers
 Each power is an **effect** with a rank, extras and flaws. The library holds the effects and advantages for reference; write each hero's powers in the Powers list with their cost.
