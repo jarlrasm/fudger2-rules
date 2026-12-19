@@ -26,3 +26,8 @@ Deckers hack with Cracking and Electronics; technomancers use Resonance; mages c
 
 ## Style
 Professional criminals doing dangerous jobs for people who would sell them out. Plan, run, get paid, and expect betrayal.
+
+## Making and improving a runner
+*Runner (wizard)* in the add menu walks through the priority table: A to E for metatype, attributes, Magic or Resonance, skills and resources, each used once. Then the metatype, magic or Resonance, adjustment points (Edge, Magic or Resonance and the metatype's strong attributes), attribute points (only one attribute at the metatype maximum), skill points (no skill above 6, only one at 6, a specialization costs 1), spells (twice the priority's Magic), qualities from 50 karma, karma turned into nuyen at 2,000 each, gear (5,000 nuyen at most carries over) and contacts (Charisma x 6 points).
+
+*Spend karma* shows above the sheet while the runner has 5 karma or more. Raise things on the sheet; it charges 5 x the new rating for attributes and skills, 5 for a specialization and 5 for a spell.
