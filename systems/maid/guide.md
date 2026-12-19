@@ -33,7 +33,7 @@ Favor buys: 1 Stress removed per point, +1 to a die for 1d6, a random event for 
 
 ## Making a maid
 
-The Creation block rolls the book's tables: 2d6 divided by 3 for each attribute (write them onto the sheet with the push), two Maid Types, d66 for colours, two Special Qualities, Roots, Weapon and Stress Explosion (read the result on the book's tables), and 1d6 for a Maid Power on the table of her highest attribute. With an attribute total of 9 or less she gets two powers. Finish with the profile questions, answered in her own voice.
+The Creation block rolls the book's tables: 2d6 divided by 3 for each attribute (a butler rolls Will as 2d6, Luck as 2d6 divided by 3 and the others as 2d6 divided by 2; write them onto the sheet with the push), two Maid Types, d66 for colours, two Special Qualities, Roots, Weapon and Stress Explosion (read the result on the book's tables), and 1d6 for a Maid Power on the table of her highest attribute. With an attribute total of 9 or less she gets two powers. Finish with the profile questions, answered in her own voice.
 
 ## No initiative
 

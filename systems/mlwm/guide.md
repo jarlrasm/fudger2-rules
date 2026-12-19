@@ -43,7 +43,7 @@ After a roll, the roll window offers a button (Gain Love, Gain Self-loathing, Ga
 
 ## The Endgame
 
-When a minion resists a command with Love greater than Fear + Weariness, tick **Endgame** (the button does it). From then on the Master's Fear is no longer added to the minions' own rolls, the minions and townspeople turn on the Master, and the minion who triggered it faces the Master: **Strike at the Master** rolls Love + Self-loathing against Fear + Weariness. The Master almost always dies; how and by whose hand is for the story.
+When a minion resists a command with Love greater than Fear + Weariness, tick **Endgame** (the button does it). From then on the Master's Fear is no longer added to the minions' own rolls, the minions and townspeople turn on the Master, and the minion who triggered it faces the Master: **Strike at the Master** rolls Love - Weariness against Fear + Self-loathing, the same pools as resisting a command. The Master almost always dies; how and by whose hand is for the story.
 
 Then each minion gets an epilogue, guided by **Fate in the Endgame**, the first of these that fits:
 
@@ -63,4 +63,4 @@ Then each minion gets an epilogue, guided by **Fate in the Endgame**, the first 
 
 ## Approximations
 
-Written from reviews and a fan formula sheet, not from the book. Check against the rulebook: ties, how bonus dice and 4s combine, whether More than Human and Less than Human add dice, the Strike at the Master pool, the overture never revealing the horror, the epilogue conditions and their order, and the Endgame checking only when a command is resisted.
+Written from reviews and a fan formula sheet, not from the book. Check against the rulebook: ties, how bonus dice and 4s combine, whether More than Human and Less than Human add dice, the overture never revealing the horror, the epilogue conditions and their order, and the Endgame checking only when a command is resisted.
