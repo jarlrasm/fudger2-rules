@@ -51,12 +51,16 @@ cxOneResult (label, score, r) = cxResultFor (label, score + cxOneDrop (r), r, cx
 cxRuleOfOne (label, score) = ([dice { number = 1  sides = 10  label = "Rule of 1" }], ((baseline, throws)->
     cxOneResult (label, score, firstOr (first (throws).rolls, 0))))
 
-cxRoll = ([dice { number = 1  sides = 10  explode = 10 }], ((baseline, throws)->
-    cxResult ("", baseline + asked, first (throws).rolls)))
+cxRollLess (pen) = ([dice { number = 1  sides = 10  explode = 10 }], ((baseline, throws)->
+    cxResult ("", baseline + asked - pen, first (throws).rolls)))
+
+cxRoll = cxRollLess (0)
 
 cxModifiers = [-6, -4, -3, -2, -1, 1, 2, 3, 4]
 
 cxCheck = ask ("Modifier", cxModifiers, 0, cxRoll)
+
+cxCheckLess (pen) = ask ("Modifier", cxModifiers, 0, cxRollLess (pen))
 
 cxTestName (level) = if level == 1 then "Difficult test " else "Simple test "
 
@@ -68,6 +72,10 @@ cxAttributeRoll (bonus) = ([dice { number = 1  sides = 10  explode = 10 }], ((ba
 cxAttributeDice (pen) = ask ("Modifier", 0, (n)->ask ("Test", ["Simple", "Difficult"], 0, cxAttributeRoll (n - pen)))
 
 cxInitiative = ([1d10], ((baseline, throws)->baseline + firstOr (first (throws).rolls, 0)))
+
+cxDefensiveSkills = ["dodge", "brawling", "martial arts", "hand weapon"]
+
+cxDefensive (name) = count (filter ((s)->s == cxSkillBase (toLower (name)), cxDefensiveSkills)) > 0
 
 'Success Levels go up by two points to Excellent and then by three' = test
 {
@@ -318,10 +326,18 @@ cxPowerKind (power) = if cxPowerStat (power, "Harms", false) then "ranged" else 
 
 cxPowerRange (power) = if numberIn (cxPowerStat (power, "Range", "")) > 0 then numberIn (cxPowerStat (power, "Range", "")) else 50
 
+cxPowerSpends (char, essenceCost, enduranceCost) =
+    if essenceCost <= 0 and enduranceCost <= 0 then []
+    else [{ Name = "{essenceCost} Essence, {enduranceCost} Endurance"  Changes = changes
+    {
+        (root.'Secondary Attributes'.Essence) = max (-100, char.'Secondary Attributes'.Essence - essenceCost)
+        (root.'Secondary Attributes'.'Endurance Points') = max (-50, char.'Secondary Attributes'.'Endurance Points' - enduranceCost)
+    } }]
+
 cxPowerUse (char, power) = custom
 {
     Name = power.Name
-    Test = integer { description = "Willpower (Intelligence for rituals) plus the power's level, less penalties. Rolled with d10 against 9; resisted powers compare Success Levels."  value = cxPowerScore (char, power)  valuedice = cxCheck  action = cxPowerKind (power)  range = cxPowerRange (power)  editable = none }
+    Test = integer { description = "Willpower (Intelligence for rituals) plus the power's level, less penalties. Rolled with d10 against 9; resisted powers compare Success Levels."  value = cxPowerScore (char, power)  valuedice = cxCheck  action = cxPowerKind (power)  range = cxPowerRange (power)  spends = cxPowerSpends (char, cxPowerStat (power, "Essence", 0), cxPowerStat (power, "Endurance", 0))  editable = none }
     Damage = integer { value = cxDamageTimes (cxPowerStat (power, "Damage", ""), char.Attributes.Str, char.Attributes.Wil)  valuedice = if cxPowerStat (power, "Damage", "") == "" then 0 else cxDamage (cxDamageSides (cxPowerStat (power, "Damage", "")), cxDamageTimes (cxPowerStat (power, "Damage", ""), char.Attributes.Str, char.Attributes.Wil), "Other")  render = cxDamageRender (cxPowerStat (power, "Damage", ""), char.Attributes.Str, char.Attributes.Wil)  editable = none }
     Essence = integer { value = cxPowerStat (power, "Essence", 0) }
     Endurance = integer { value = cxPowerStat (power, "Endurance", 0) }
@@ -354,6 +370,7 @@ combatOutcome (attack, defence) =
 
 cxTakeDamage (char, points, damageText) =
     if char.Wounds.Dead then refused ("Already dead")
+    else if char.'Secondary Attributes'.'Life Points' <= -100 then refused ("Already at -100 Life Points: tick Dead")
     else changes { (root.'Secondary Attributes'.'Life Points') = max (-100, char.'Secondary Attributes'.'Life Points' - cxThrough (points, damageText, cxWornAverage (char))) }
 
 cxIsDead (char) = char.Wounds.Dead
@@ -451,7 +468,23 @@ cxNewWeek (char) =
 'Exhaustion and drained Essence take off from every roll' = test
 {
     given = { 'Secondary Attributes' = { 'Endurance Points' = 4  Essence = 1  'Life Points' = -12 } }
-    holds = cxPenalty (characterTable) == 5 and characterTable.Wounds.Condition == "Survival Test" and characterTable.Wounds.State == "Survival Test" and characterTable.Wounds.Tired == "Exhausted" and characterTable.Wounds.'Essence State' == "Essence drained" and characterTable.Wounds.'Stay Conscious' == -8 and characterTable.Wounds.'Survival Test' == 3 and characterTable.ESP.Ken.Test == -3 and characterTable.Wounds.'Fear Test' == -1
+    holds = cxPenalty (characterTable) == 5 and characterTable.Wounds.Condition == "Survival Test" and characterTable.Wounds.State == "Survival Test" and characterTable.Wounds.Tired == "Exhausted" and characterTable.Wounds.'Essence State' == "Essence drained" and characterTable.Wounds.'Stay Conscious' == -13 and characterTable.Wounds.'Survival Test' == -2 and characterTable.Character.Initiative == -3 and characterTable.ESP.Ken.Test == -3 and characterTable.Wounds.'Fear Test' == -1
+}
+
+'At minus 100 Life Points more damage is refused' = test
+{
+    given = { 'Secondary Attributes' = { 'Life Points' = -100 } }
+    holds = valueOr (first (cxTakeDamage (characterTable, 5, "5 damage")), "Refused", "") == "Already at -100 Life Points: tick Dead"
+}
+
+'Only Dodge Brawling Martial Arts and Hand Weapon defend' = test
+{
+    holds = cxDefensive ("Dodge") and cxDefensive ("Hand Weapon (Knife)") and cxDefensive ("martial arts") and not (cxDefensive ("Guns (Handgun)")) and not (cxDefensive ("Notice")) and not (cxDefensive ("Dodgeball"))
+}
+
+'A harming power pays its Essence and Endurance' = test
+{
+    holds = count (cxPowerSpends (characterTable, 0, 0)) == 0 and (after (first (cxPowerSpends (characterTable, 3, 2)).Changes)).'Secondary Attributes'.Essence == 9 and (after (first (cxPowerSpends (characterTable, 3, 2)).Changes)).'Secondary Attributes'.'Endurance Points' == 21
 }
 
 cxEsp (what) = custom
@@ -481,7 +514,7 @@ characterTable = ruleset
         Concept = string { description = "One line about who the operative is."  default = "" }
         'Experience Spent' = integer { description = "Experience points already spent."  default = 0  minvalue = 0 }
         'Experience Unspent' = integer { description = "Experience points to spend on attributes, skills, qualities and powers."  default = 0  minvalue = 0  editable = live }
-        Initiative = integer { description = "d10 plus Dex at the start of each turn. Highest acts first."  value = Attributes.Dex  valuedice = cxInitiative  editable = none }
+        Initiative = integer { description = "d10 plus Dex at the start of each turn, less the penalties for exhaustion and drained Essence. Highest acts first."  value = Attributes.Dex - cxPenalty (characterTable)  valuedice = cxInitiative  editable = none }
     }
 
     Attributes = table
@@ -521,8 +554,8 @@ characterTable = ruleset
         tableLayout = layout { columns = 2 }
         Condition = string { description = "Badly hurt at 5 Life Points or less, down at 0 or less, Survival Test at -10 or less."  value = cxLifeState ('Secondary Attributes'.'Life Points', Dead) }
         'Fear Test' = integer { description = "A Simple Willpower test when the impossible shows itself or the bullets fly. A failure means freezing, fleeing or worse."  value = Attributes.Wil * 2 - cxPenalty (characterTable)  valuedice = cxCheck  editable = none }
-        'Stay Conscious' = integer { description = "Con plus Willpower, less the Life Points below 0, to stay awake when down."  value = Attributes.Con + Attributes.Wil + min (0, 'Secondary Attributes'.'Life Points')  valuedice = cxCheck  editable = none }
-        'Survival Test' = integer { description = "Con plus Willpower plus Hard to Kill, -1 for every full 10 Life Points below 0. A failure means death."  value = Attributes.Con + Attributes.Wil + 'Secondary Attributes'.'Hard to Kill' - cxSurvivalPenalty ('Secondary Attributes'.'Life Points')  valuedice = cxCheck  editable = none }
+        'Stay Conscious' = integer { description = "Con plus Willpower, less the Life Points below 0 and the penalties for exhaustion and drained Essence, to stay awake when down."  value = Attributes.Con + Attributes.Wil + min (0, 'Secondary Attributes'.'Life Points') - cxPenalty (characterTable)  valuedice = cxCheck  editable = none }
+        'Survival Test' = integer { description = "Con plus Willpower plus Hard to Kill, -1 for every full 10 Life Points below 0, less the penalties for exhaustion and drained Essence. A failure means death."  value = Attributes.Con + Attributes.Wil + 'Secondary Attributes'.'Hard to Kill' - cxSurvivalPenalty ('Secondary Attributes'.'Life Points') - cxPenalty (characterTable)  valuedice = cxCheck  editable = none }
         'Essence State' = string { description = "How low the Essence Pool is."  value = cxEssenceState ('Secondary Attributes'.Essence, 'Secondary Attributes'.'Max Essence')  indicator = "#3a7bd5" }
         Corruption = integer { description = "Taint from Seepage and alien influence. The gamemaster says what it does."  default = 0  minvalue = 0  editable = live  indicator = "#3fa34d" }
         Frightened = bool { description = "Failed a Fear Test and is not acting freely."  default = false  editable = live  indicator = "#8e5cc4" }
@@ -584,13 +617,12 @@ characterTable = ruleset
         tableLayout = layout { size = wide }
         singular = "Skill"
         editable = character
-        defend = kind != "ranged"
         valueType = custom
         {
             Name = string { default = "" }
             Level = integer { default = 1  minvalue = 0  maxvalue = 10 }
             Attribute = string { default = "Dex"  keys = ["Str", "Dex", "Con", "Int", "Per", "Wil"] }
-            Total = integer { description = "Attribute plus level, less the penalties for exhaustion and drained Essence."  value = cxAttr (characterTable, Attribute) + Level - cxPenalty (characterTable)  valuedice = cxCheck  editable = none }
+            Total = integer { description = "Attribute plus level, less the penalties for exhaustion and drained Essence."  value = cxAttr (characterTable, Attribute) + Level - cxPenalty (characterTable)  valuedice = cxCheck  editable = none  defend = kind != "ranged" and cxDefensive (Name) }
         }
     }
 
@@ -614,7 +646,7 @@ characterTable = ruleset
 
     'Power Uses' = list
     {
-        description = "Tests for each psychic power. Take the Essence and Endurance it costs off by hand."
+        description = "Tests for each psychic power. A harming power used on the battlemap takes its Essence and Endurance off; otherwise take them off by hand."
         tableLayout = layout { size = wide }
         source = map ((power)->cxPowerUse (characterTable, power), characterTable.'Psychic Powers')
         singular = "Power"
@@ -682,16 +714,30 @@ characterTable = ruleset
     holds = cxCreature.Creature.'Max Points' == 26 and cxCreature.Creature.State == "" and (after (cxRestore (cxCreature))).Creature.'Points left' == 26 and (after (cxCreatureDamage (cxCreature, 10, "10 damage, x2 after armour"))).Creature.'Points left' == 8 and count (cxCreatureDamage (cxCreature with { Creature = { Destroyed = true } }, 10, "10 damage")) == 1
 }
 
+'A destroyed creature is not restored' = test
+{
+    sheet = "creatures"
+    given = { Creature = { 'Points left' = 3  Destroyed = true } }
+    holds = valueOr (first (cxRestore (cxCreature)), "Refused", "") == "Destroyed: untick Destroyed to bring it back" and valueOr (first (cxCreatureDamage (cxCreature with { Creature = { Destroyed = false  'Points left' = -100 } }, 5, "5 damage")), "Refused", "") == "Already at -100 points: tick Destroyed"
+}
+
+'A tired creature rolls less' = test
+{
+    sheet = "creatures"
+    given = { Creature = { Endurance = 4  Essence = 1 }  Attributes = { Dex = 3 } }
+    holds = cxCreature.Creature.Penalty == 5 and cxCreature.Creature.Initiative == 0 - 2
+}
+
 cxRestore (creature) =
-    if creature.Creature.'Points left' >= creature.Creature.'Max Points' and not (creature.Creature.Destroyed) then changes {}
-    else changes
-    {
-        (root.Creature.'Points left') = creature.Creature.'Max Points'
-        (root.Creature.Destroyed) = false
-    }
+    if creature.Creature.Destroyed then refused ("Destroyed: untick Destroyed to bring it back")
+    else if creature.Creature.'Points left' >= creature.Creature.'Max Points' then changes {}
+    else changes { (root.Creature.'Points left') = creature.Creature.'Max Points' }
+
+cxCreaturePenalty (creature) = cxTired (creature.Creature.Endurance) + cxDrained (creature.Creature.Essence)
 
 cxCreatureDamage (creature, points, damageText) =
     if creature.Creature.Destroyed then refused ("Already destroyed")
+    else if creature.Creature.'Points left' <= -100 then refused ("Already at -100 points: tick Destroyed")
     else changes { (root.Creature.'Points left') = max (-100, creature.Creature.'Points left' - cxThrough (points, damageText, creature.Creature.'Armor Value')) }
 
 cxCreature = ruleset
@@ -713,7 +759,8 @@ cxCreature = ruleset
         Endurance = integer { description = "Endurance Points: (Str + Con + Wil) x 3 + 5."  default = (Attributes.Str + Attributes.Con + Attributes.Wil) * 3 + 5  minvalue = -50  editable = live }
         Essence = integer { description = "Its Essence Pool, spent on psychic powers."  default = Attributes.Str + Attributes.Dex + Attributes.Con + Attributes.Int + Attributes.Per + Attributes.Wil  minvalue = -100  editable = live }
         Speed = integer { description = "Miles per hour at a run."  default = (Attributes.Con + Attributes.Dex) * 2  minvalue = 0 }
-        Initiative = integer { description = "d10 plus Dex."  value = Attributes.Dex  valuedice = cxInitiative  editable = none }
+        Initiative = integer { description = "d10 plus Dex, less its penalty."  value = Attributes.Dex - Penalty  valuedice = cxInitiative  editable = none }
+        Penalty = integer { description = "Taken off every roll: 2 at 5 Endurance or less, 3 at 1 Essence or less."  value = cxCreaturePenalty (cxCreature)  editable = none }
         'Armor Value' = integer { description = "The average of its armour roll, as the bracketed number in a stat block. Taken off damage before doubling."  default = 0  minvalue = 0 }
         Armor = string { description = "Its armour roll, such as D8 x 2 + 17."  default = "" }
         Destroyed = bool { description = "Dead, destroyed or gone for good."  default = false  editable = live }
@@ -724,12 +771,12 @@ cxCreature = ruleset
     Attributes = table
     {
         tableLayout = layout { columns = 3  size = wide }
-        Str = cxAttribute ("Strength.", 0)
-        Dex = cxAttribute ("Dexterity.", 0)
-        Con = cxAttribute ("Constitution.", 0)
-        Int = cxAttribute ("Intelligence. Greys and Atlanteans are often far above human.", 0)
-        Per = cxAttribute ("Perception.", 0)
-        Wil = cxAttribute ("Willpower. Psychic beings resist and use powers with it.", 0)
+        Str = cxAttribute ("Strength.", cxCreaturePenalty (cxCreature))
+        Dex = cxAttribute ("Dexterity.", cxCreaturePenalty (cxCreature))
+        Con = cxAttribute ("Constitution.", cxCreaturePenalty (cxCreature))
+        Int = cxAttribute ("Intelligence. Greys and Atlanteans are often far above human.", cxCreaturePenalty (cxCreature))
+        Per = cxAttribute ("Perception.", cxCreaturePenalty (cxCreature))
+        Wil = cxAttribute ("Willpower. Psychic beings resist and use powers with it.", cxCreaturePenalty (cxCreature))
     }
 
     Attacks = list
@@ -737,11 +784,10 @@ cxCreature = ruleset
         tableLayout = layout { size = wide }
         singular = "Attack"
         editable = character
-        defend = kind != "ranged"
         valueType = custom
         {
             Name = string { default = "Pistol" }
-            Score = integer { description = "Dex plus the attack skill, rolled with d10 against 9."  default = 4  valuedice = cxCheck  action = if Ranged then "ranged" else "melee"  reach = 2  range = Range }
+            Score = integer { description = "Dex plus the attack skill, rolled with d10 against 9, less the creature's penalty. A melee attack can parry blows."  default = 4  valuedice = cxCheckLess (cxCreaturePenalty (cxCreature))  defend = kind != "ranged" and not (Ranged)  action = if Ranged then "ranged" else "melee"  reach = 2  range = Range }
             Ranged = bool { default = true }
             Range = integer { description = "Longest range in yards."  default = 100  minvalue = 0 }
             'Damage Dice' = string { description = "Such as D6 x 4 or D4 x Str."  default = "D6 x 4" }
@@ -758,7 +804,7 @@ cxCreature = ruleset
         valueType = custom
         {
             Name = string { default = "Notice" }
-            Score = integer { description = "Attribute plus skill, rolled with d10 against 9."  default = 4  valuedice = cxCheck }
+            Score = integer { description = "Attribute plus skill, rolled with d10 against 9, less the creature's penalty. Dodge, Brawling, Martial Arts and Hand Weapon defend against blows."  default = 4  valuedice = cxCheckLess (cxCreaturePenalty (cxCreature))  defend = kind != "ranged" and cxDefensive (Name) }
         }
     }
 
@@ -771,7 +817,7 @@ cxCreature = ruleset
         valueType = custom
         {
             Name = string { default = "" }
-            Test = integer { description = "The score its power is rolled with, d10 against 9."  default = 4  valuedice = cxCheck }
+            Test = integer { description = "The score its power is rolled with, d10 against 9, less the creature's penalty."  default = 4  valuedice = cxCheckLess (cxCreaturePenalty (cxCreature)) }
             Essence = integer { default = 0  minvalue = 0 }
             Effect = string { default = "" }
         }
@@ -813,7 +859,7 @@ cxCell = ruleset
         Leader = string { default = "" }
         'Resource Points' = integer { description = "The points the cell's Influence has bought it, to spend on facilities, staff and equipment."  default = 0  minvalue = 0  editable = live }
         'Points Spent' = integer { description = "Resource Points cost times quantity, borrowed items left out."  value = cxResourcesSpent (cxCell) }
-        'Points left' = integer { value = 'Resource Points' - 'Points Spent' }
+        'Points left' = integer { value = 'Resource Points' - 'Points Spent'  checks = [check { holds = 'Points left' >= 0  message = "More Resource Points spent than the cell has" }] }
         Security = string { description = "How safe the base is, and from whom."  default = "" }
         Status = string { keys = ["Secure", "Watched", "Compromised", "Abandoned"]  default = "Secure"  editable = live }
     }
