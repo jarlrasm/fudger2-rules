@@ -33,3 +33,6 @@ The **scene tracker** has Green, Yellow and Red boxes; tick one (Next round) aft
 
 ## Turn order
 No initiative roll: whoever acts picks who goes next, hero or villain, and the environment acts once per round.
+
+## Making a hero
+**Create hero** (Hero (wizard) in the add menu) follows the book's seven steps, guided or constructed. Guided creation rolls two d10s for the background; the background's dice are rolled for the power source, the power source's dice for the archetype, and two d10s for the personality. At each roll the hero may take the number on any one die or two dice added up. Then come two Red abilities, one retcon (swap two powers or two qualities, change a principle, move an ability, add a d6, a better Red die or a third Red ability), and health: 8 + the Red status die + the best Athletic power or Mental quality (4 if none) + a d8 or 4. Backgrounds, power sources and archetypes in the library can carry the dice for the next roll ("Next roll") and personalities their status dice; without them the player writes the dice in. There are no levels: heroes grow through collections and story, so there is no advancement wizard.
