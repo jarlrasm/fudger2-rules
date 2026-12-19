@@ -1,0 +1,1212 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+lexDTs = [3, 6, 9, 12, 15, 18]
+
+lexIndexes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+lexOne (f) = { Num = 1  Faces = f  Ok = true }
+
+lexFaces (points) =
+    if points <= 0 then []
+    else if points <= 6 then [points]
+    else if points >= 40 then [20, 20]
+    else if points >= 38 then [20, 12, 6]
+    else if points >= 25 then concat ([20], lexFaces (points - 20))
+    else switch points
+        case 7 then [4, 3]
+        case 8 then [8]
+        case 9 then [6, 3]
+        case 10 then [10]
+        case 11 then [6, 5]
+        case 12 then [6, 6]
+        case 13 then [10, 3]
+        case 14 then [10, 4]
+        case 15 then [10, 5]
+        case 16 then [10, 6]
+        case 17 then [12, 5]
+        case 18 then [6, 6, 6]
+        case 19 then [10, 6, 3]
+        case 20 then [10, 10]
+        case 21 then [10, 6, 5]
+        case 22 then [12, 10]
+        case 23 then [10, 10, 3]
+        else [12, 12]
+
+lexTerm (term) =
+    let bits = split ("d", term) in
+    {
+        Num = if first (bits) == "" then 1 else toInt (first (bits))
+        Faces = toInt (firstOr (reverse (bits), "0"))
+        Ok = count (bits) == 2
+    }
+
+lexParsed (choice) = map ((t)->lexTerm (t), split ("+", replace (" ", "", toLower (choice))))
+
+lexPointsOf (groups) = sum (map ((g)->g.Num * g.Faces, groups))
+
+lexCountOf (groups) = sum (map ((g)->g.Num, groups))
+
+lexWellFormed (groups) = all ((g)->g.Ok and g.Num >= 1 and g.Faces >= 2, groups)
+
+lexValid (groups, points) = lexWellFormed (groups) and lexCountOf (groups) <= 3 and lexPointsOf (groups) <= points and lexPointsOf (groups) > 0
+
+lexStandard (points) = map ((f)->lexOne (f), lexFaces (points))
+
+lexGroups (points, choice) = if choice != "" and lexValid (lexParsed (choice), points) then lexParsed (choice) else lexStandard (points)
+
+lexDieText (g) = (if g.Num > 1 then toString (g.Num) else "") + "d" + toString (g.Faces)
+
+lexComboText (groups) = if count (groups) == 0 then "no dice" else join ("+", map ((g)->lexDieText (g), groups))
+
+lexRender (points, choice) = toString (points) + " (" + lexComboText (lexGroups (points, choice)) + ")"
+
+lexDiceOf (groups) = map ((g)->dice { number = g.Num  sides = g.Faces }, groups)
+
+lexSum (throws) = sum (map ((t)->sum (t.rolls), throws))
+
+lexAllMax (throws) = count (filter ((t)->count (t.rolls) > 0, throws)) > 0 and all ((t)->all ((r)->r == t.sides, t.rolls), throws)
+
+lexCapped (points, cap) = if cap > 0 then min (points, cap) else points
+
+lexDegree (margin) =
+    if margin >= 7 then "Extraordinary success (DoS III)"
+    else if margin >= 4 then "Regular success (DoS II)"
+    else "Marginal success (DoS I)"
+
+lexJudged (total, dt) =
+    if total > dt then lexDegree (total - dt)
+    else if total == dt then "Failure (a tie fails)"
+    else "Failure"
+
+lexOutcome (total, dt) =
+    if total > dt then (if total - dt >= 7 then "Extraordinary success" else "Success")
+    else "Failure"
+
+lexFateNote (fated) = if fated then ", every die at its maximum: Fate roll" else ""
+
+lexPaid (cost) = ", " + toString (cost) + " Pietas paid"
+
+lexResult (total, groups, fate, dt, judged, maxed, note, cost, pietas) =
+{
+    Text = toString (total) + (if judged then " vs DT " + toString (dt) + ": " + lexJudged (total, dt) else "") + note + lexFateNote (fate and maxed)
+    Value = total
+    Outcome = if judged then lexOutcome (total, dt) else ""
+    Push = if fate and maxed then lexFatePush (total, groups, fate, note, cost, pietas)
+        else if cost > 0 then lexPayPush (total, groups, dt, judged, note, cost)
+        else 0
+    PushLabel = if fate and maxed then "Fate roll" else "Pay " + toString (cost) + " Pietas"
+    PushSets = if fate and maxed then changes {}
+        else if cost > 0 then lexSpend (cost, pietas)
+        else changes {}
+}
+
+lexSpend (cost, pietas) =
+    if pietas < cost then refused ("Not enough Pietas: " + toString (pietas) + " left")
+    else changes { (root.Pietas.Current) = pietas - cost }
+
+lexFatePush (sofar, groups, fate, note, cost, pietas) =
+    (lexDiceOf (groups), ((baseline, throws)->lexResult (sofar + lexSum (throws), groups, fate, asked, answered, lexAllMax (throws), note, cost, pietas)))
+
+lexPayPush (total, groups, dt, judged, note, cost) =
+    ([dice { number = 0  sides = 6 }], ((baseline, throws)->lexResult (total, groups, false, dt, judged, false, note + lexPaid (cost), 0, 0)))
+
+lexDice (points, choice, fate, cost, pietas) =
+    (lexDiceOf (lexGroups (points, choice)), ((baseline, throws)->lexResult (lexSum (throws), lexGroups (points, choice), fate, asked, answered, lexAllMax (throws), "", cost, pietas)))
+
+lexNoted (points, choice, fate, note) =
+    (lexDiceOf (lexGroups (points, choice)), ((baseline, throws)->lexResult (lexSum (throws), lexGroups (points, choice), fate, 0, false, lexAllMax (throws), note, 0, 0)))
+
+lexCheckFull (points, choice, fate, cap, cost, pietas) =
+    ask ("Bonus or penalty points", 0, (n)->ask ("Difficulty", lexDTs, lexDice (lexCapped (points + n, cap), choice, fate, cost, pietas)))
+
+lexCheck (points, choice, fate, cap) = lexCheckFull (points, choice, fate, cap, 0, 0)
+
+lexRitualCheck (points, choice, fate, cap, dt, cost, pietas) =
+    ask ("Bonus or penalty points", 0, (n)->ask ("Difficulty", lexDTs, dt, lexDice (lexCapped (points + n, cap), choice, fate, cost, pietas)))
+
+lexPlain (points, choice, fate, cap, note) = ask ("Bonus or penalty points", 0, (n)->lexNoted (lexCapped (points + n, cap), choice, fate, note))
+
+lexParryNote (parry) = if parry > 0 then ", shield Parry " + toString (parry) else ""
+
+lexMultiplier (ap) = if ap <= 0 then 0 else min (6, (ap + 2) / 3)
+
+lexAttackText (total, defender, judged, need, fated) =
+    toString (total)
+    + (if need > 0 and total <= need then ": below the weapon's difficulty " + toString (need) + ", no hit"
+       else if judged then
+           (if total > defender then " vs " + toString (defender) + ": Attack Potential " + toString (total - defender) + ", damage x" + toString (lexMultiplier (total - defender)) + " before the shield"
+            else " vs " + toString (defender) + ": no hit, the defender wins the exchange")
+       else "")
+    + lexFateNote (fated)
+
+lexAttackResult (total, groups, fate, defender, judged, maxed, need) =
+{
+    Text = lexAttackText (total, defender, judged, need, fate and maxed)
+    Value = total
+    Outcome = if need > 0 and total <= need then "Miss" else if judged then (if total > defender then "Hit" else "Miss") else ""
+    Push = if fate and maxed then (lexDiceOf (groups), ((baseline, throws)->lexAttackResult (total + lexSum (throws), groups, fate, asked, answered, lexAllMax (throws), need))) else 0
+    PushLabel = "Fate roll"
+}
+
+lexAttackDice (points, choice, fate, need) =
+    (lexDiceOf (lexGroups (points, choice)), ((baseline, throws)->lexAttackResult (lexSum (throws), lexGroups (points, choice), fate, asked, answered, lexAllMax (throws), need)))
+
+lexAttack (points, choice, fate, cap, need) =
+    ask ("Bonus or penalty points", 0, (n)->ask ("Defender's roll", lexAttackDice (lexCapped (points + n, cap), choice, fate, need)))
+
+lexDamageGroups (points, choice, mult) =
+    if choice != "" and lexValid (lexParsed (choice), 1000) then map ((g)->{ Num = g.Num * mult  Faces = g.Faces  Ok = true }, lexParsed (choice))
+    else lexStandard (points * mult)
+
+lexPartSum (throws, k, armour) = sum (map ((i)->sum (item (i, throws).rolls), filter ((i)->(if armour then i >= k else i < k) and i < count (throws), lexIndexes)))
+
+lexPartMax (throws, k) = lexAllMax (map ((i)->item (i, throws), filter ((i)->i < k, lexIndexes)))
+
+lexDamageText (dealt, rolled, armour, protection, mult, fated) =
+    toString (dealt) + " damage"
+    + " (" + toString (rolled) + " rolled at x" + toString (mult)
+    + (if protection > 0 then ", Protection roll " + toString (armour) else "") + ")"
+    + lexFateNote (fated)
+
+lexDamageResult (rolled, armour, groups, protection, mult, fate, maxed) =
+{
+    Text = lexDamageText (max (0, rolled - armour), rolled, armour, protection, mult, fate and maxed)
+    Value = max (0, rolled - armour)
+    Push = if fate and maxed then (lexDiceOf (groups), ((baseline, throws)->lexDamageResult (rolled + lexSum (throws), armour, groups, protection, mult, fate, lexAllMax (throws)))) else 0
+    PushLabel = "Fate roll"
+}
+
+lexDamageDice (points, choice, mult, protection, fate) =
+    let groups = lexDamageGroups (points, choice, mult)
+        armourGroups = lexStandard (protection)
+    in
+    (concat (lexDiceOf (groups), map ((g)->dice { number = g.Num  sides = g.Faces  color = "white"  label = "Protection" }, armourGroups)),
+        ((baseline, throws)->lexDamageResult (lexPartSum (throws, count (groups), false), lexPartSum (throws, count (groups), true), groups, protection, mult, fate, lexPartMax (throws, count (groups)))))
+
+lexDamage (points, choice, fate) =
+    ask ("Damage multiplier", 1, (m)->ask ("Target's Protection", 0, (p)->lexDamageDice (points, choice, max (1, m), max (0, p), fate)))
+
+lexParryIn (text) = if contains (text, "Parry ") then numberIn (item (1, split ("Parry ", text))) else 0
+
+lexHit (attackValue, defenceValue, parry, who) =
+    if attackValue - defenceValue - parry <= 0 then { Outcome = "Miss"  Text = toString (attackValue) + " against " + toString (defenceValue) + ": the shield (Parry " + toString (parry) + ") stops the blow"  Degree = 0 }
+    else
+    {
+        Outcome = "Hit"
+        Text = who + toString (attackValue) + " against " + toString (defenceValue) + lexParryNote (parry) + ": Attack Potential " + toString (attackValue - defenceValue - parry) + ", damage x" + toString (lexMultiplier (attackValue - defenceValue - parry))
+        Degree = lexMultiplier (attackValue - defenceValue - parry)
+    }
+
+combatOutcome (attack, defence) =
+    if contains (attack.Text, "weapon's difficulty") then { Outcome = "Miss"  Text = "The attack roll does not beat the weapon's difficulty"  Degree = 0 }
+    else if defence == "" then lexHit (attack.Value, 0, 0, "Undefended: ")
+    else if attack.Value <= defence.Value then { Outcome = "Miss"  Text = toString (attack.Value) + " against " + toString (defence.Value) + ": the defender wins the exchange and may strike back"  Degree = 0 }
+    else lexHit (attack.Value, defence.Value, lexParryIn (defence.Text), "")
+
+lexHealResult (total, groups, fate, maxed, firstAid, damage, treated) =
+{
+    Text = toString (total) + " vs DT 6: " + (if total > 6 then "heals " + toString (min (damage, total - 6)) + " Hit Points" else "no healing") + lexFateNote (fate and maxed)
+    Value = total
+    Outcome = if total > 6 then "Success" else "Failure"
+    Push = if fate and maxed then (lexDiceOf (groups), ((baseline, throws)->lexHealResult (total + lexSum (throws), groups, fate, lexAllMax (throws), firstAid, damage, treated)))
+        else if total > 6 then ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = toString (total) + " vs DT 6: healed " + toString (min (damage, total - 6)) + " Hit Points"  Value = total  Outcome = "Success" }))
+        else 0
+    PushLabel = if fate and maxed then "Fate roll" else "Heal " + toString (min (damage, total - 6))
+    PushSets = if fate and maxed then changes {}
+        else if total <= 6 then changes {}
+        else lexHealing (total - 6, firstAid, damage, treated)
+}
+
+lexHealing (margin, firstAid, damage, treated) =
+    if damage <= 0 then refused ("No damage to heal")
+    else if firstAid and treated then refused ("First aid has already treated these wounds")
+    else changes
+    {
+        (root.'Hit Points'.Damage) = max (0, damage - margin)
+        (root.'Hit Points'.Treated) = firstAid
+    }
+
+lexHeal (points, choice, fate, cap, firstAid, damage, treated) =
+    ask ("Bonus or penalty points", 0, (n)->(lexDiceOf (lexGroups (lexCapped (points + n, cap), choice)), ((baseline, throws)->lexHealResult (lexSum (throws), lexGroups (lexCapped (points + n, cap), choice), fate, lexAllMax (throws), firstAid, damage, treated))))
+
+lexInitiativeOrder (text) = numberIn (text)
+
+lexAges = ["Iuvenis", "Adultus", "Maturus"]
+
+lexAgeBonus (age, virtus) =
+    if age == "Adultus" then (switch virtus case "Vigor", "Coordinatio" then 2 case "Auctoritas", "Ratio" then 4 else 3)
+    else if age == "Maturus" then (switch virtus case "Vigor", "Coordinatio" then 1 case "Auctoritas", "Ratio" then 5 else 3)
+    else 3
+
+lexOffices = ["Fighter", "Explorer", "Augur", "Scholar", "Diplomat"]
+
+lexOfficeHP (office) = switch office case "Fighter", "Explorer" then 2 case "Diplomat" then 1 else 0
+
+lexOfficePietas (office) = switch office case "Augur", "Scholar" then 2 case "Diplomat" then 1 else 0
+
+lexOfficeGod (office) = switch office case "Fighter" then "Mars" case "Explorer" then "Diana" case "Augur" then "Apollo" case "Scholar" then "Minerva" else "Mercury"
+
+lexRank (spent) =
+    if spent >= 750 then "Protector"
+    else if spent >= 600 then "Electus"
+    else if spent >= 460 then "Decanus"
+    else if spent >= 330 then "Veteranus"
+    else if spent >= 210 then "Beneficiarius"
+    else if spent >= 100 then "Duplicarius"
+    else "Gregarius"
+
+lexVirtusOf (char, name) =
+    switch name
+        case "Coordinatio" then char.Virtutes.Coordinatio.Value
+        case "Auctoritas" then char.Virtutes.Auctoritas.Value
+        case "Ratio" then char.Virtutes.Ratio.Value
+        case "Vigor" then char.Virtutes.Vigor.Value
+        case "Ingenium" then char.Virtutes.Ingenium.Value
+        case "Sensibilitas" then char.Virtutes.Sensibilitas.Value
+        else 0
+
+lexVirtusDice (char, name) =
+    switch name
+        case "Coordinatio" then char.Virtutes.Coordinatio.Dice
+        case "Auctoritas" then char.Virtutes.Auctoritas.Dice
+        case "Ratio" then char.Virtutes.Ratio.Dice
+        case "Vigor" then char.Virtutes.Vigor.Dice
+        case "Ingenium" then char.Virtutes.Ingenium.Dice
+        case "Sensibilitas" then char.Virtutes.Sensibilitas.Dice
+        else ""
+
+lexPeritiaOf (char, name) =
+    switch name
+        case "De Bello" then char.Peritiae.'De Bello'.Total
+        case "De Corpore" then char.Peritiae.'De Corpore'.Total
+        case "De Magia" then char.Peritiae.'De Magia'.Total
+        case "De Natura" then char.Peritiae.'De Natura'.Total
+        case "De Scientia" then char.Peritiae.'De Scientia'.Total
+        case "De Societate" then char.Peritiae.'De Societate'.Total
+        else 0
+
+lexPeritiaDice (char, name) =
+    switch name
+        case "De Bello" then char.Peritiae.'De Bello'.Dice
+        case "De Corpore" then char.Peritiae.'De Corpore'.Dice
+        case "De Magia" then char.Peritiae.'De Magia'.Dice
+        case "De Natura" then char.Peritiae.'De Natura'.Dice
+        case "De Scientia" then char.Peritiae.'De Scientia'.Dice
+        case "De Societate" then char.Peritiae.'De Societate'.Dice
+        else ""
+
+lexPeritiaeNames = ["De Bello", "De Corpore", "De Magia", "De Natura", "De Scientia", "De Societate"]
+
+lexVirtutesNames = ["Coordinatio", "Auctoritas", "Ratio", "Vigor", "Ingenium", "Sensibilitas"]
+
+lexSameName (a, b) = toLower (replace (" ", "", a)) == toLower (replace (" ", "", b))
+
+lexSpecialityBonus (char, peritia, speciality) =
+    if speciality == "" then 0
+    else sum (map ((s)->s.Points, filter ((s)->s.Peritia == peritia and lexSameName (s.Speciality, speciality), char.Specialities)))
+
+lexFate (char) = char.Pietas.Current > 0
+
+lexFatigued (char) = char.Conditions.Fatigued or char.'Hit Points'.Damage + char.'Combat Ability'.'Total ENC' >= char.'Hit Points'.Maximum
+
+lexCap (char) = if lexFatigued (char) then max (3, char.'Hit Points'.Maximum - char.'Hit Points'.Damage) else 0
+
+lexDownState (left) = if left <= 0 then "Dying" else ""
+
+lexHasTrait (traits, trait) = any ((t)->lexSameName (t, trait), split (",", traits))
+
+lexRangeMetres (band) = switch band case "Short" then 10 case "Medium" then 30 case "Long" then 100 else 0
+
+lexWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "lexWeapon.Stats." + field, fallback)
+
+lexEnc (items, path, fallback) = sum (map ((i)->valueAt (i.data, path, fallback), items))
+
+lexBest (items, path, fallback) = max (map ((i)->valueAt (i.data, path, fallback), items))
+
+lexAttackRow (rowName, pool, choice, fate, cap, need, kind, rangeMetres, damagePoints) = custom
+{
+    Name = rowName
+    Attack = integer { description = "De Bello plus the combat speciality, rolled against the defender's roll." value = pool  valuedice = lexAttack (pool, choice, fate, cap, need)  render = lexRender (lexCapped (pool, cap), choice)  action = kind  reach = 1.5 m  range = rangeMetres  editable = none }
+    Damage = integer { description = "The weapon's damage points times the multiplier, split into dice; the target's Protection roll comes off." value = damagePoints  valuedice = lexDamage (damagePoints, "", fate)  editable = none }
+    Difficulty = need
+}
+
+lexMeleeBonus (char) = lexSpecialityBonus (char, "De Bello", "Close Combat")
+
+lexRangedBonus (char) = lexSpecialityBonus (char, "De Bello", "Ranged Combat")
+
+lexWeaponNeed (weapon) = if lexWeaponStat (weapon, "Expertus", false) then 0 else lexWeaponStat (weapon, "Difficulty", 0)
+
+lexWeaponRanged (weapon) = lexWeaponStat (weapon, "Range", "Melee") != "Melee"
+
+lexWeaponRow (char, weapon, thrown) =
+    lexAttackRow (
+        if thrown then weapon.Name + " thrown" else weapon.Name,
+        char.Peritiae.'De Bello'.Total + (if thrown or lexWeaponRanged (weapon) then lexRangedBonus (char) else lexMeleeBonus (char)),
+        char.Peritiae.'De Bello'.Dice,
+        lexFate (char),
+        lexCap (char),
+        lexWeaponNeed (weapon),
+        if thrown or lexWeaponRanged (weapon) then "ranged" else "melee",
+        if thrown then 10 else lexRangeMetres (lexWeaponStat (weapon, "Range", "Melee")),
+        lexWeaponStat (weapon, "Damage", 4))
+
+lexAttacksFor (char) =
+    concat (
+        [lexAttackRow ("Unarmed", char.Peritiae.'De Bello'.Total + lexMeleeBonus (char), char.Peritiae.'De Bello'.Dice, lexFate (char), lexCap (char), 0, "melee", 0, 1)],
+        concat (
+            map ((w)->lexWeaponRow (char, w, false), char.Weapons),
+            map ((w)->lexWeaponRow (char, w, true), filter ((w)->not (lexWeaponRanged (w)) and lexHasTrait (lexWeaponStat (w, "Traits", ""), "Throwing"), char.Weapons))))
+
+lexRitualRow (char, ritual) = custom
+{
+    Name = ritual.Name
+    Perform = integer
+    {
+        description = "De Magia plus the ritual's speciality, against the ritual's Difficulty. Pay the Pietas cost after the roll."
+        value = char.Peritiae.'De Magia'.Total + lexSpecialityBonus (char, "De Magia", valueAt (ritual.data, "lexRitual.Stats.Speciality", "Divination"))
+        valuedice = lexRitualCheck (char.Peritiae.'De Magia'.Total + lexSpecialityBonus (char, "De Magia", valueAt (ritual.data, "lexRitual.Stats.Speciality", "Divination")), char.Peritiae.'De Magia'.Dice, lexFate (char), lexCap (char), valueAt (ritual.data, "lexRitual.Stats.Difficulty", 9), valueAt (ritual.data, "lexRitual.Stats.Cost", 1), char.Pietas.Current)
+        editable = none
+    }
+    Difficulty = valueAt (ritual.data, "lexRitual.Stats.Difficulty", 9)
+    Cost = valueAt (ritual.data, "lexRitual.Stats.Cost", 1)
+}
+
+lexInvokeText (god, cost) = "Invokes " + god + (if cost > 0 then ", costs " + toString (cost) + " Pietas" else "")
+
+lexInvokeResult (god, cost, pietas, paid) =
+{
+    Text = lexInvokeText (god, cost) + (if paid then lexPaid (cost) else "")
+    Value = 0
+    Push = if paid or cost <= 0 then 0 else ([dice { number = 0  sides = 6 }], ((baseline, throws)->lexInvokeResult (god, cost, pietas, true)))
+    PushLabel = "Pay " + toString (cost) + " Pietas"
+    PushSets = if paid or cost <= 0 then changes {} else lexSpend (cost, pietas)
+}
+
+lexInvokeOnly (god, cost, pietas) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->lexInvokeResult (god, cost, pietas, false)))
+
+lexInvokeRow (char, invocation) = custom
+{
+    Name = invocation.Name
+    Invoke = integer
+    {
+        description = "An Office god answers without a roll; other gods need the Virtus named on the invocation against a Difficulty set by the distance from Rome. Pay the Pietas after the roll."
+        value = lexVirtusOf (char, valueAt (invocation.data, "lexInvocation.Stats.Virtus", "None"))
+        valuedice = if valueAt (invocation.data, "lexInvocation.Stats.Virtus", "None") == "None" then lexInvokeOnly (valueAt (invocation.data, "lexInvocation.Stats.God", "Mars"), valueAt (invocation.data, "lexInvocation.Stats.Cost", 3), char.Pietas.Current)
+            else lexCheckFull (lexVirtusOf (char, valueAt (invocation.data, "lexInvocation.Stats.Virtus", "None")), lexVirtusDice (char, valueAt (invocation.data, "lexInvocation.Stats.Virtus", "None")), lexFate (char), lexCap (char), valueAt (invocation.data, "lexInvocation.Stats.Cost", 3), char.Pietas.Current)
+        editable = none
+    }
+    God = valueAt (invocation.data, "lexInvocation.Stats.God", "Mars")
+    Cost = valueAt (invocation.data, "lexInvocation.Stats.Cost", 3)
+}
+
+lexVirtus (vName, wording) = custom
+{
+    description = wording
+    Rolled = integer { description = "The 2d6 rolled for this Virtus when the character was made." default = 7  minvalue = 2  maxvalue = 12 }
+    Age = integer { description = "The bonus for the character's age." value = lexAgeBonus (characterTable.Custos.Age, vName)  editable = none }
+    Advances = integer { description = "Points added later through benefits." default = 0  minvalue = 0 }
+    Value = integer
+    {
+        description = "The Virtus in dice points: rolled plus age plus advances."
+        value = Rolled + Age + Advances
+        valuedice = lexCheck (Rolled + Age + Advances, Dice, lexFate (characterTable), lexCap (characterTable))
+        render = lexRender (lexCapped (Rolled + Age + Advances, lexCap (characterTable)), Dice)
+        editable = none
+    }
+    Dice = string { description = "Your own split of the points into 1 to 3 dice, such as d6+d4. Leave it empty for the standard split." default = "" }
+}
+
+lexPeritia (up, down, wording) = custom
+{
+    description = wording
+    Base = integer { description = "Half of each of the two Virtutes next to it." value = (lexVirtusOf (characterTable, up) + 1) / 2 + lexVirtusOf (characterTable, down) / 2  editable = none }
+    Points = integer { description = "Province bonus and points bought with experience." default = 0 }
+    Total = integer
+    {
+        description = "The Peritia in dice points."
+        value = Base + Points
+        valuedice = lexCheck (Base + Points, Dice, lexFate (characterTable), lexCap (characterTable))
+        render = lexRender (lexCapped (Base + Points, lexCap (characterTable)), Dice)
+        editable = none
+    }
+    Dice = string { description = "Your own split of the points into 1 to 3 dice, such as d12+d4. Leave it empty for the standard split." default = "" }
+}
+
+lexCurriculum (wording) = custom
+{
+    description = wording
+    Multiplier = integer { description = "The Office's experience multiplier for this category." default = 1  minvalue = 0 }
+    Points = integer { description = "Points earned: experience times the multiplier." default = 0  minvalue = 0  editable = live }
+    Spent = integer { description = "Points spent on improvements." default = 0  minvalue = 0  editable = live }
+    Left = integer { value = Points - Spent  editable = none }
+}
+
+lexCondition (wording) = bool { description = wording  default = false  editable = live  indicator = "#8e5cc4" }
+
+lexTakeDamage (char, dealt) =
+    if char.'Hit Points'.Damage >= char.'Hit Points'.Maximum then refused ("Already at 0 Hit Points and dying")
+    else changes { (root.'Hit Points'.Damage) = min (char.'Hit Points'.Maximum, char.'Hit Points'.Damage + max (0, dealt)) }
+
+lexBeastTakes (beast, dealt) =
+    if beast.Stats.Damage >= beast.Stats.'Hit points' then refused ("Already at 0 Hit Points")
+    else changes { (root.Stats.Damage) = min (beast.Stats.'Hit points', beast.Stats.Damage + max (0, dealt)) }
+
+lexRestorePietas (char) =
+    if char.Pietas.Current >= char.Pietas.Maximum then changes {}
+    else changes { (root.Pietas.Current) = char.Pietas.Maximum }
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = ['Hit Points', Pietas, 'Combat Ability', Conditions, 'Attack Rolls']
+        kind = Custos.Office
+        opposedRolls = true
+        takeDamage = lexTakeDamage (characterTable, amount)
+    }
+
+    Custos = table
+    {
+        tableLayout = layout { columns = 2 }
+        Province = string { description = "Where the character comes from. It gives a bonus to some Peritiae and the languages spoken." default = "" }
+        Languages = string { default = "Latin" }
+        Age = string { description = "Young, adult or mature: it adds a bonus to each Virtus." default = "Iuvenis"  keys = lexAges }
+        Years = integer { default = 20  minvalue = 14 }
+        Sex = string { default = "" }
+        Office = string { description = "The character's role among the Custodes. It sets the bonus to Hit Points and Pietas, the patron god and the experience multipliers." default = "Fighter"  keys = lexOffices }
+        Rank = string { description = "Rank in the Cohors Auxiliaria Arcana, from the Mos Arcanorum points spent." value = lexRank (Curriculum.'Mos Arcanorum'.Spent)  editable = none }
+        'Tutelary Deity' = string { description = "The god who watches over the character." value = lexOfficeGod (Office)  editable = none }
+    }
+
+    Virtutes = table
+    {
+        description = "The six Virtues, in dice points. Roll them alone for reflexes, toughness, charisma, ideas, willpower and perception."
+        tableLayout = layout { columns = 2 }
+        Coordinatio = lexVirtus ("Coordinatio", "Coordination: agility and reflexes.")
+        Auctoritas = lexVirtus ("Auctoritas", "Authority: presence, charisma and command.")
+        Ratio = lexVirtus ("Ratio", "Reason: willpower and clear thinking.")
+        Vigor = lexVirtus ("Vigor", "Vigour: strength and toughness.")
+        Ingenium = lexVirtus ("Ingenium", "Intellect: memory, learning and ideas.")
+        Sensibilitas = lexVirtus ("Sensibilitas", "Sensibility: perception, intuition and feeling for the divine.")
+    }
+
+    Peritiae = table
+    {
+        description = "The six areas of expertise. Each starts at half of the two Virtutes next to it; add the Province bonus and later advances as Points."
+        tableLayout = layout { columns = 3  size = wide }
+        'De Bello' = lexPeritia ("Vigor", "Auctoritas", "War: fighting, battle, intimidation.")
+        'De Corpore' = lexPeritia ("Coordinatio", "Vigor", "The body: athletics, brawling, stealth and larceny.")
+        'De Magia' = lexPeritia ("Ingenium", "Sensibilitas", "Magic: divination, rituals, cults and folklore.")
+        'De Natura' = lexPeritia ("Sensibilitas", "Coordinatio", "Nature: travel, riding, hunting and scouting.")
+        'De Scientia' = lexPeritia ("Ratio", "Ingenium", "Knowledge: learning, crafts, medicine and inspection.")
+        'De Societate' = lexPeritia ("Auctoritas", "Ratio", "Society: decorum, intrigue, performance and persuasion.")
+    }
+
+    Specialities = list
+    {
+        description = "Specialities add their points to the Peritia when they fit the task. Close Combat and Ranged Combat add to weapon attacks."
+        singular = "Speciality"
+        editable = character
+        tableLayout = layout { size = wide }
+        valueType = custom
+        {
+            Peritia = string { default = "De Bello"  keys = lexPeritiaeNames }
+            Speciality = string { default = ""  autocomplete = ["Battle", "Intimidation", "Close Combat", "Ranged Combat", "Athletics", "Brawl", "Stealth", "Larceny", "Divination", "Folklore", "Imperial Cult", "Foreign Cults", "Travel", "Ride", "Hunting", "Scouting", "Erudition", "Crafts", "Medicine", "Inspect", "Decorum", "Intrigue", "Performance", "Persuasion"] }
+            Points = integer { default = 2  minvalue = 0 }
+            Total = integer
+            {
+                value = lexPeritiaOf (characterTable, Peritia) + Points
+                valuedice = lexCheck (lexPeritiaOf (characterTable, Peritia) + Points, lexPeritiaDice (characterTable, Peritia), lexFate (characterTable), lexCap (characterTable))
+                render = lexRender (lexCapped (lexPeritiaOf (characterTable, Peritia) + Points, lexCap (characterTable)), lexPeritiaDice (characterTable, Peritia))
+                editable = none
+            }
+        }
+    }
+
+    Conditions = table
+    {
+        description = "Physical conditions. Fatigue also comes on its own when damage plus encumbrance reach the Hit Points: rolls are then capped at the Hit Points left."
+        tableLayout = layout { columns = 2 }
+        Blinded = bool { default = false  editable = live  indicator = "#555555" }
+        Dazzled = bool { default = false  editable = live  indicator = "#d4b106" }
+        Debilitated = bool { default = false  editable = live  indicator = "#d64545" }
+        Fatigued = bool { description = "Worn out: rolls are capped at the Hit Points left, but never below 3." default = false  editable = live  indicator = "#d4b106" }
+        Poisoned = bool { default = false  editable = live  indicator = "#3fa34d" }
+        Sick = bool { default = false  editable = live  indicator = "#3fa34d" }
+        Exhaustion = string { value = if lexFatigued (characterTable) and not (Fatigued) then "Fatigued" else ""  visible = none  indicator = "#d4b106" }
+    }
+
+    'Hit Points' = table
+    {
+        description = "Vigor plus Coordinatio plus the Office bonus. At 0 the character is dying."
+        tableLayout = layout { columns = 2 }
+        Maximum = integer { value = characterTable.Virtutes.Vigor.Value + characterTable.Virtutes.Coordinatio.Value + lexOfficeHP (characterTable.Custos.Office) + Bonus  editable = none }
+        Bonus = integer { description = "Extra Hit Points from benefits." default = 0  minvalue = 0 }
+        Damage = integer { description = "Damage taken." default = 0  minvalue = 0  editable = live }
+        Left = integer { value = Maximum - Damage  editable = none }
+        Treated = bool { description = "First aid has been given for these wounds; it works once." default = false  editable = live }
+        State = string { value = lexDownState (Maximum - Damage)  visible = none  indicator = "#d64545" }
+        'Natural healing' = integer
+        {
+            description = "A period of rest: roll De Corpore against 6 and heal the margin."
+            value = characterTable.Peritiae.'De Corpore'.Total
+            valuedice = lexHeal (characterTable.Peritiae.'De Corpore'.Total, characterTable.Peritiae.'De Corpore'.Dice, lexFate (characterTable), lexCap (characterTable), false, Damage, Treated)
+            editable = none
+        }
+        'First aid' = integer
+        {
+            description = "Once, right after the wound: roll De Scientia against 6 and heal the margin."
+            value = characterTable.Peritiae.'De Scientia'.Total + lexSpecialityBonus (characterTable, "De Scientia", "Medicine")
+            valuedice = lexHeal (characterTable.Peritiae.'De Scientia'.Total + lexSpecialityBonus (characterTable, "De Scientia", "Medicine"), characterTable.Peritiae.'De Scientia'.Dice, lexFate (characterTable), lexCap (characterTable), true, Damage, Treated)
+            editable = none
+        }
+    }
+
+    Multipliers = table
+    {
+        description = "Attack Potential (the attack roll less the defender's roll and shield Parry) sets the damage multiplier."
+        tableLayout = layout { columns = 2 }
+        'AP 1 to 3' = "x1"
+        'AP 4 to 6' = "x2"
+        'AP 7 to 9' = "x3"
+        'AP 10 to 12' = "x4"
+        'AP 13 to 15' = "x5"
+        'AP 16 or more' = "x6"
+    }
+
+    'Combat Ability' = table
+    {
+        description = "In each tempus both sides roll De Bello; the higher strikes. Against missiles the target rolls De Corpore."
+        tableLayout = layout { columns = 3  size = wide }
+        Talent = string { description = "The Office's combat talent." default = "" }
+        Parry = integer { description = "The best shield carried: it comes off the Attack Potential of blows against the character." value = lexBest (characterTable.Shields, "lexShield.Stats.Parry", 1)  editable = none }
+        Protection = integer
+        {
+            description = "The best armour worn: roll it as dice points and take it off the damage."
+            value = lexBest (characterTable.Armour, "lexArmour.Stats.Protection", 3)
+            valuedice = lexPlain (lexBest (characterTable.Armour, "lexArmour.Stats.Protection", 3), "", lexFate (characterTable), 0, "")
+            render = lexRender (lexBest (characterTable.Armour, "lexArmour.Stats.Protection", 3), "")
+            editable = none
+        }
+        'Total ENC' = integer { description = "Encumbrance of weapons, shields, armour and equipment." value = lexEnc (characterTable.Weapons, "lexWeapon.Stats.Enc", 1) + lexEnc (characterTable.Shields, "lexShield.Stats.Enc", 2) + lexEnc (characterTable.Armour, "lexArmour.Stats.Enc", 2) + lexEnc (characterTable.Equipment, "lexGear.Stats.Enc", 0)  editable = none }
+        'Melee defence' = integer
+        {
+            description = "De Bello against a blow; the shield's Parry is counted when the exchange is judged."
+            value = characterTable.Peritiae.'De Bello'.Total
+            valuedice = lexPlain (characterTable.Peritiae.'De Bello'.Total, characterTable.Peritiae.'De Bello'.Dice, lexFate (characterTable), lexCap (characterTable), lexParryNote (Parry))
+            render = lexRender (lexCapped (characterTable.Peritiae.'De Bello'.Total, lexCap (characterTable)), characterTable.Peritiae.'De Bello'.Dice)
+            defend = kind != "ranged"
+            editable = none
+        }
+        'Ranged defence' = integer
+        {
+            description = "De Corpore against arrows, slings and thrown weapons."
+            value = characterTable.Peritiae.'De Corpore'.Total
+            valuedice = lexPlain (characterTable.Peritiae.'De Corpore'.Total, characterTable.Peritiae.'De Corpore'.Dice, lexFate (characterTable), lexCap (characterTable), lexParryNote (Parry))
+            render = lexRender (lexCapped (characterTable.Peritiae.'De Corpore'.Total, lexCap (characterTable)), characterTable.Peritiae.'De Corpore'.Dice)
+            defend = kind != "melee"
+            editable = none
+        }
+        Initiative = integer
+        {
+            description = "Lex Arcana has no initiative: both sides roll at once. For the tracker, Coordinatio is rolled; highest first."
+            value = characterTable.Virtutes.Coordinatio.Value
+            valuedice = lexPlain (characterTable.Virtutes.Coordinatio.Value, characterTable.Virtutes.Coordinatio.Dice, lexFate (characterTable), lexCap (characterTable), "")
+            editable = none
+        }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+        tableLayout = layout { size = wide }
+    }
+
+    Shields = list
+    {
+        source = secondary.Shields
+        singular = "Shield"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    'Attack Rolls' = list
+    {
+        description = "De Bello plus Close Combat or Ranged Combat. Enter the defender's roll to see the Attack Potential. Expertus weapons ignore their Difficulty."
+        tableLayout = layout { size = wide }
+        source = lexAttacksFor (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = lexAttackRow
+    }
+
+    Curriculum = table
+    {
+        description = "Experience: each category earns the experience times the Office's multiplier, spent to improve it. Mos Arcanorum sets the Rank."
+        tableLayout = layout { size = wide }
+        Experience = integer { description = "Experience earned in all." default = 0  minvalue = 0  editable = live }
+        'De Bello' = lexCurriculum ("Points for De Bello.")
+        'De Corpore' = lexCurriculum ("Points for De Corpore.")
+        'De Magia' = lexCurriculum ("Points for De Magia.")
+        'De Natura' = lexCurriculum ("Points for De Natura.")
+        'De Scientia' = lexCurriculum ("Points for De Scientia.")
+        'De Societate' = lexCurriculum ("Points for De Societate.")
+        'Mos Arcanorum' = lexCurriculum ("Career in the Cohors: its spent points set the Rank.")
+        'Pax Deorum' = lexCurriculum ("The bond with the gods: Pietas and invocations.")
+    }
+
+    Benefits = list
+    {
+        description = "Benefits of rank: a higher Virtus, better equipment, an assistant or an animal."
+        singular = "Benefit"
+        editable = character
+        valueType = string
+    }
+
+    Equipment = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Background = string { multiline = true  default = "" }
+    }
+
+    'Spiritual Conditions' = table
+    {
+        tableLayout = layout { columns = 2 }
+        Afflicted = lexCondition ("Struck by grief or a divine burden.")
+        Bewildered = lexCondition ("Confused by the uncanny.")
+        Cursed = lexCondition ("Under a curse.")
+        Insane = lexCondition ("The mind has given way.")
+        Sacrilegious = lexCondition ("Has offended the gods: Pietas can't be regained until atoned.")
+        Shocked = lexCondition ("Shaken by horror.")
+    }
+
+    Pietas = table
+    {
+        description = "Ratio plus Sensibilitas plus the Office bonus. While there is Pietas left, a roll with every die at its maximum is rolled again and added (the Fate roll)."
+        tableLayout = layout { columns = 2 }
+        Maximum = integer { value = characterTable.Virtutes.Ratio.Value + characterTable.Virtutes.Sensibilitas.Value + lexOfficePietas (characterTable.Custos.Office) + Bonus  editable = none }
+        Bonus = integer { description = "Extra Pietas from Pax Deorum." default = 0  minvalue = 0 }
+        Current = integer { description = "Pietas left. Invocations and rituals spend it." default = Maximum  minvalue = 0  editable = live  checks = [ check { holds = Current <= Maximum  message = "Pietas can't be above its maximum" } ] }
+        'Restore Pietas' = button
+        {
+            description = "At the end of an adventure, or by divine favour, Pietas returns to its maximum."
+            editable = live
+            onClick = lexRestorePietas (characterTable)
+        }
+    }
+
+    Invocations = list
+    {
+        source = secondary.Invocations
+        singular = "Invocation"
+        editable = character
+    }
+
+    Rituals = list
+    {
+        source = secondary.Rituals
+        singular = "Ritual"
+        editable = character
+    }
+
+    'Invocation Rolls' = list
+    {
+        description = "Invocations (Indigitamenta). An Office god answers without a roll; pay the Pietas with the button in the roll window."
+        tableLayout = layout { size = wide }
+        source = map ((i)->lexInvokeRow (characterTable, i), characterTable.Invocations)
+        singular = "Invocation"
+        editable = none
+        valueType = lexInvokeRow
+    }
+
+    'Ritual Rolls' = list
+    {
+        description = "Divination rituals: De Magia plus the ritual's speciality against its Difficulty. Pay the Pietas with the button in the roll window."
+        tableLayout = layout { size = wide }
+        source = map ((r)->lexRitualRow (characterTable, r), characterTable.Rituals)
+        singular = "Ritual"
+        editable = none
+        valueType = lexRitualRow
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+}
+
+lexBeastDice (beast) = numberIn (beast.Stats.'Dice value')
+
+lexPool (n, faces) = max (0, n) * faces
+
+lexPoolChoice (n, faces) = if n <= 0 then "" else toString (n) + "d" + toString (faces)
+
+lexBeastDamageChoice (diceCount, weapon, faces) = if weapon > 0 then "" else lexPoolChoice (diceCount, faces)
+
+lexBeastDamagePoints (diceCount, weapon, faces) = if weapon > 0 then weapon else lexPool (diceCount, faces)
+
+lexBeast = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Combat, Attacks]
+        kind = Profile.Kind
+        opposedRolls = true
+        takeDamage = lexBeastTakes (lexBeast, amount)
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "Beast"  keys = ["Beast", "Human", "Monster", "Spirit", "Undead", "Other"] }
+        Size = string { default = "Medium"  keys = ["Small", "Medium", "Large", "Huge", "Gigantic"] }
+        Danger = integer { description = "How dangerous it is, for the Demiurge's planning." default = 1  minvalue = 0 }
+        Knowledge = string { description = "What a Custos may know about it: a De Natura, De Scientia or De Magia roll reveals more with each Degree of Success." multiline = true  default = "" }
+    }
+
+    Stats = table
+    {
+        description = "A creature rolls one size of die for everything, as many as each line says."
+        tableLayout = layout { columns = 3  size = wide }
+        'Dice value' = string { description = "The die the creature rolls for all its stats." default = "d6"  keys = ["d4", "d6", "d8", "d10", "d12", "d20"] }
+        'Fate roll' = bool { description = "The special power to roll again and add when every die shows its maximum." default = false }
+        'Hit points' = integer { default = 12  minvalue = 1 }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Left = integer { value = 'Hit points' - Damage  editable = none }
+        State = string { value = lexDownState ('Hit points' - Damage)  visible = none  indicator = "#d64545" }
+        Protection = integer
+        {
+            description = "Armour or hide, rolled as dice points against damage."
+            default = 0
+            minvalue = 0
+            valuedice = lexPlain (Protection, "", 'Fate roll', 0, "")
+        }
+        Parry = integer { description = "A shield's Parry, if it carries one." default = 0  minvalue = 0 }
+    }
+
+    Combat = table
+    {
+        description = "Number of dice for each roll, of the creature's Dice value."
+        tableLayout = layout { columns = 3  size = wide }
+        'De Bello' = integer { default = 2  minvalue = 0  maxvalue = 3  valuedice = lexCheck (lexPool ('De Bello', lexBeastDice (lexBeast)), lexPoolChoice ('De Bello', lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0)  render = lexPoolChoice ('De Bello', lexBeastDice (lexBeast)) }
+        'De Corpore' = integer { default = 2  minvalue = 0  maxvalue = 3  valuedice = lexCheck (lexPool ('De Corpore', lexBeastDice (lexBeast)), lexPoolChoice ('De Corpore', lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0)  render = lexPoolChoice ('De Corpore', lexBeastDice (lexBeast)) }
+        'Melee defence' = integer
+        {
+            value = 'De Bello'
+            valuedice = lexPlain (lexPool ('De Bello', lexBeastDice (lexBeast)), lexPoolChoice ('De Bello', lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0, lexParryNote (lexBeast.Stats.Parry))
+            render = lexPoolChoice ('De Bello', lexBeastDice (lexBeast))
+            defend = kind != "ranged"
+            editable = none
+        }
+        'Ranged defence' = integer
+        {
+            value = 'De Corpore'
+            valuedice = lexPlain (lexPool ('De Corpore', lexBeastDice (lexBeast)), lexPoolChoice ('De Corpore', lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0, lexParryNote (lexBeast.Stats.Parry))
+            render = lexPoolChoice ('De Corpore', lexBeastDice (lexBeast))
+            defend = kind != "melee"
+            editable = none
+        }
+        Initiative = integer
+        {
+            value = 'De Corpore'
+            valuedice = lexPlain (lexPool ('De Corpore', lexBeastDice (lexBeast)), lexPoolChoice ('De Corpore', lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0, "")
+            render = lexPoolChoice ('De Corpore', lexBeastDice (lexBeast))
+            editable = none
+        }
+    }
+
+    Abilities = keyvalues
+    {
+        description = "Other Peritiae and Virtutes the creature rolls, as a number of dice."
+        singular = "Ability"
+        editablekeys = character
+        keys = ["De Natura", "Sensibilitas"]
+        valueType = custom
+        {
+            Dice = integer
+            {
+                default = 1
+                minvalue = 0
+                maxvalue = 3
+                valuedice = lexCheck (lexPool (Dice, lexBeastDice (lexBeast)), lexPoolChoice (Dice, lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0)
+                render = lexPoolChoice (Dice, lexBeastDice (lexBeast))
+            }
+        }
+    }
+
+    Attacks = keyvalues
+    {
+        description = "Attack: dice of De Bello. Damage: dice of the Dice value, or the weapon's damage points when Weapon is set."
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Bite"]
+        valueType = custom
+        {
+            Attack = integer
+            {
+                default = 2
+                minvalue = 0
+                maxvalue = 3
+                valuedice = lexAttack (lexPool (Attack, lexBeastDice (lexBeast)), lexPoolChoice (Attack, lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll', 0, 0)
+                render = lexPoolChoice (Attack, lexBeastDice (lexBeast))
+                action = if Range > 0 then "ranged" else "melee"
+                reach = 1.5 m
+                range = Range
+            }
+            Dice = integer { description = "Damage dice of the Dice value." default = 1  minvalue = 0 }
+            Weapon = integer { description = "A weapon's damage points; 0 to use the dice." default = 0  minvalue = 0 }
+            Range = integer { description = "Range in metres; 0 for melee." default = 0  minvalue = 0 }
+            Damage = integer
+            {
+                value = lexBeastDamagePoints (Dice, Weapon, lexBeastDice (lexBeast))
+                valuedice = lexDamage (lexBeastDamagePoints (Dice, Weapon, lexBeastDice (lexBeast)), lexBeastDamageChoice (Dice, Weapon, lexBeastDice (lexBeast)), lexBeast.Stats.'Fate roll')
+                editable = none
+            }
+        }
+    }
+
+    Powers = table
+    {
+        tableLayout = layout { size = wide }
+        'Special powers' = string { description = "Charge, Crushing, Disease, Immortality, Toxic and the like." multiline = true  default = "" }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+lexWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Range }
+        filters = [filter { name = "Range" prefix = "" filter = Stats.Range }, filter { name = "Damage" prefix = "Damage " filter = Stats.Damage }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Damage = integer { description = "Damage in dice points, multiplied by the Attack Potential." default = 4  minvalue = 0 }
+        Difficulty = integer { description = "The attack roll must beat this, unless the wielder is Expertus with the weapon." default = 0  minvalue = 0 }
+        Enc = integer { description = "Encumbrance." default = 1  minvalue = 0 }
+        Range = string { description = "Melee, or the range of a missile weapon." default = "Melee"  keys = ["Melee", "Short", "Medium", "Long"] }
+        Traits = string { description = "Slow, Throwing, Two-handed, Versatile, separated by commas." default = "" }
+        Expertus = bool { description = "Trained with this weapon: its Difficulty doesn't apply." default = false }
+    }
+}
+
+lexArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Protection " sort = Stats.Protection }
+        filters = [filter { name = "Protection" prefix = "Protection " filter = Stats.Protection }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Protection = integer { description = "Rolled as dice points against each wound." default = 3  minvalue = 0 }
+        Enc = integer { default = 2  minvalue = 0 }
+    }
+}
+
+lexShield = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Parry " sort = Stats.Parry }
+        filters = [filter { name = "Parry" prefix = "Parry " filter = Stats.Parry }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Parry = integer { description = "Taken off the Attack Potential of blows against the bearer." default = 1  minvalue = 0 }
+        Enc = integer { default = 2  minvalue = 0 }
+    }
+}
+
+lexGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Enc" prefix = "Enc " filter = Stats.Enc }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Enc = integer { default = 0  minvalue = 0 }
+        Cost = string { default = "" }
+    }
+}
+
+lexRitual = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/ritual.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Discipline }
+        filters = [filter { name = "Discipline" prefix = "" filter = Stats.Discipline }, filter { name = "Difficulty" prefix = "DT " filter = Stats.Difficulty }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Discipline = string { default = "Clairvoyance"  keys = ["Clairvoyance", "Retrocognition", "Precognition", "Favour of the Gods", "Omens", "Dreams", "Other"] }
+        Speciality = string { description = "The De Magia speciality that adds to the roll." default = "Divination" }
+        Difficulty = integer { default = 9  minvalue = 0 }
+        Cost = integer { description = "Pietas spent." default = 1  minvalue = 0 }
+        Duration = string { default = "One hour" }
+    }
+}
+
+lexInvocation = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/scroll.svg"
+        sortedBy = sort { prefix = "" sort = Stats.God }
+        filters = [filter { name = "God" prefix = "" filter = Stats.God }, filter { name = "Office" prefix = "" filter = Stats.Office }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        God = string { default = "Mars" }
+        Office = string { description = "The Office whose god this is; Any for the Di Indigetes." default = "Any"  keys = ["Any", "Fighter", "Explorer", "Augur", "Scholar", "Diplomat"] }
+        Virtus = string { description = "The Virtus rolled to be heard; None for an Office god, who answers without a roll." default = "None"  keys = ["None", "Coordinatio", "Auctoritas", "Ratio", "Vigor", "Ingenium", "Sensibilitas"] }
+        Cost = integer { description = "Pietas spent." default = 3  minvalue = 0 }
+    }
+}
+
+lexTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Office" prefix = "" filter = Stats.Office }]
+    }
+    Stats = table
+    {
+        Office = string { default = "Any"  keys = ["Any", "Fighter", "Explorer", "Augur", "Scholar", "Diplomat"] }
+    }
+}
+
+lexNameSetting = nameSetting
+{
+    name = "Imperium Romanum"
+    characters = [generator { library = "Imperium Romanum" variant = "Roman man" }, generator { library = "Imperium Romanum" variant = "Roman woman" }, generator { library = "Imperium Romanum" variant = "Provincial" }]
+    creatures = [generator { library = "Imperium Romanum" variant = "Barbarian" }, generator { library = "Imperium Romanum" variant = "Provincial" }, generator { library = "Imperium Romanum" variant = "Roman man" }]
+    Location = [generator { library = "Imperium Romanum" variant = "Town" }, generator { library = "Imperium Romanum" variant = "Wild place" }]
+}
+
+'Lex Arcana' = system
+{
+    hints = [
+        hint
+        {
+            title = "Custodes of the Empire"
+            topic = "Getting started"
+            text = ["Roll 2d6 six times and place them on the Virtutes, then pick an age for its bonuses. Each Peritia starts at half of its two neighbouring Virtutes; add the Province bonus as Points. Pick an Office: it sets the patron god and the bonuses to Hit Points and Pietas."]
+        },
+        hint
+        {
+            title = "Dice points"
+            topic = "Play"
+            text = ["Every score is a number of dice points, rolled as one to three dice whose sizes add up to it: 10 is a d10, 12 is 2d6, 16 is d10+d6. Write your own split in Dice, such as d12+d4, or leave it for the standard one.", "Add the dice; beat the Difficulty (3 easy, 6 normal, 9 challenging, 12 hard, 15 very hard, 18 extreme). A tie fails. The margin gives the Degree of Success: 1 to 3 marginal, 4 to 6 regular, 7 or more extraordinary.", "When every die shows its maximum and the Custos has Pietas left, roll them again and add: the Fate roll."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Each tempus both sides roll De Bello; against missiles the target rolls De Corpore. The higher roll strikes. Attack Potential is the difference less the shield's Parry; every 3 points of it raise the damage multiplier.", "Damage is the weapon's damage points times the multiplier, rolled as dice; the target rolls its armour's Protection and takes the rest off its Hit Points."]
+        },
+        hint
+        {
+            title = "Pietas and the gods"
+            topic = "Play"
+            text = ["Pietas pays for invocations and divination rituals, and keeps the Fate roll alive. It comes back at the end of an adventure with the Restore Pietas button."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 1.5 m
+    characters = characterTable
+    creatures = lexBeast
+    Weapons = lexWeapon
+    Armour = lexArmour
+    Shields = lexShield
+    Gear = lexGear
+    Rituals = lexRitual
+    Invocations = lexInvocation
+    Talents = lexTalent
+    secondaryTypes = ["Weapons", "Shields", "Armour", "Gear", "Invocations", "Rituals", "Talents"]
+    itemTypes = ["Weapons", "Shields", "Armour", "Gear"]
+    description = "Lex Arcana: the Custodes of the Cohors Auxiliaria Arcana guard the Roman Empire against the uncanny; dice points split into one to three dice, the Fate roll, Pietas and the gods"
+    initiativeCompare (item1, item2) = compare (lexInitiativeOrder (item1), lexInitiativeOrder (item2))
+    quickdice = [1d4, 1d6, 1d8, 1d10, 1d12, 1d20]
+    cssFiles = ["/systems/lexarcana/lexarcana.css"]
+    libraries = ["/systems/names/lexarcana.json"]
+    nameSettings = [lexNameSetting]
+}
+
+'Scores split into the standard dice' = test
+{
+    holds = lexComboText (lexStandard (16)) == "d10+d6" and lexComboText (lexStandard (7)) == "d4+d3" and lexComboText (lexStandard (12)) == "d6+d6" and lexComboText (lexStandard (5)) == "d5" and lexComboText (lexStandard (0)) == "no dice" and lexComboText (lexStandard (30)) == "d20+d10" and lexComboText (lexStandard (24)) == "d12+d12" and lexCountOf (lexStandard (18)) == 3
+}
+
+'A chosen split is used only when it fits the points' = test
+{
+    holds = lexComboText (lexGroups (16, "d12+d4")) == "d12+d4" and lexComboText (lexGroups (16, "2d8")) == "2d8" and lexComboText (lexGroups (16, "d20")) == "d10+d6" and lexComboText (lexGroups (16, "d4+d4+d4+d4")) == "d10+d6" and lexComboText (lexGroups (16, "D6 + d6")) == "d6+d6" and lexComboText (lexGroups (16, "twelve")) == "d10+d6" and lexRender (14, "") == "14 (d10+d4)"
+}
+
+'Fatigue caps the points but never below three' = test
+{
+    holds = lexCapped (14, 0) == 14 and lexCapped (14, 5) == 5 and lexCapped (2, 3) == 2
+}
+
+'The margin gives the Degree of Success' = test
+{
+    holds = lexJudged (9, 6) == "Marginal success (DoS I)" and lexJudged (10, 6) == "Regular success (DoS II)" and lexJudged (13, 6) == "Extraordinary success (DoS III)" and lexJudged (6, 6) == "Failure (a tie fails)" and lexOutcome (5, 6) == "Failure"
+}
+
+'Attack Potential sets the multiplier' = test
+{
+    holds = lexMultiplier (0) == 0 and lexMultiplier (1) == 1 and lexMultiplier (3) == 1 and lexMultiplier (4) == 2 and lexMultiplier (12) == 4 and lexMultiplier (16) == 6 and lexMultiplier (40) == 6
+}
+
+'The higher roll hits and the shield cuts the Attack Potential' = test
+{
+    holds = (combatOutcome ({ Value = 15  Text = "15"  Outcome = "" }, { Value = 8  Text = "8, shield Parry 2"  Outcome = "" })).Degree == 2
+        and (combatOutcome ({ Value = 15  Text = "15"  Outcome = "" }, { Value = 8  Text = "8, shield Parry 2"  Outcome = "" })).Outcome == "Hit"
+        and (combatOutcome ({ Value = 10  Text = "10"  Outcome = "" }, { Value = 9  Text = "9, shield Parry 3"  Outcome = "" })).Outcome == "Miss"
+        and (combatOutcome ({ Value = 9  Text = "9"  Outcome = "" }, { Value = 9  Text = "9"  Outcome = "" })).Outcome == "Miss"
+        and (combatOutcome ({ Value = 7  Text = "7"  Outcome = "" }, "")).Degree == 3
+        and (combatOutcome ({ Value = 12  Text = "12: below the weapon's difficulty 12, no hit"  Outcome = "Miss" }, "")).Outcome == "Miss"
+}
+
+'A fresh Custos has Hit Points Pietas and Peritiae from the Virtutes' = test
+{
+    holds = characterTable.Virtutes.Vigor.Value == 10 and characterTable.'Hit Points'.Maximum == 22 and characterTable.Pietas.Maximum == 20 and characterTable.Pietas.Current == 20 and characterTable.Peritiae.'De Bello'.Total == 10 and characterTable.Custos.Rank == "Gregarius" and characterTable.Custos.'Tutelary Deity' == "Mars"
+}
+
+'Age and Office change Virtutes Hit Points and Pietas' = test
+{
+    given = { Custos = { Age = "Maturus"  Office = "Augur" }  Virtutes = { Auctoritas = { Rolled = 9 }  Vigor = { Rolled = 8 } } }
+    holds = characterTable.Virtutes.Auctoritas.Value == 14 and characterTable.Virtutes.Vigor.Value == 9 and characterTable.'Hit Points'.Maximum == 17 and characterTable.Pietas.Maximum == 24 and characterTable.Peritiae.'De Bello'.Base == 12 and characterTable.Custos.'Tutelary Deity' == "Apollo"
+}
+
+'Peritiae share each odd Virtus between its neighbours' = test
+{
+    given = { Virtutes = { Vigor = { Rolled = 8 } } }
+    holds = characterTable.Peritiae.'De Bello'.Base == 11 and characterTable.Peritiae.'De Corpore'.Base == 10 and characterTable.Peritiae.'De Bello'.Base + characterTable.Peritiae.'De Corpore'.Base == characterTable.Virtutes.Vigor.Value + characterTable.Virtutes.Coordinatio.Value
+}
+
+'Mos Arcanorum points spent set the Rank' = test
+{
+    given = { Curriculum = { 'Mos Arcanorum' = { Points = 250  Spent = 210 } } }
+    holds = characterTable.Custos.Rank == "Beneficiarius" and characterTable.Curriculum.'Mos Arcanorum'.Left == 40 and lexRank (99) == "Gregarius" and lexRank (750) == "Protector"
+}
+
+'Damage is taken off the Hit Points and refused at zero' = test
+{
+    given = { 'Hit Points' = { Damage = 18 } }
+    holds = (after (lexTakeDamage (characterTable, 3))).'Hit Points'.Damage == 21 and (after (lexTakeDamage (characterTable, 9))).'Hit Points'.Damage == 22 and (after (lexTakeDamage (characterTable, 9))).'Hit Points'.State == "Dying" and characterTable.'Hit Points'.State == ""
+}
+
+'A dying Custos takes no more damage' = test
+{
+    given = { 'Hit Points' = { Damage = 22 } }
+    holds = count (filter ((c)->has (c.Refused), lexTakeDamage (characterTable, 3))) == 1
+}
+
+'A creature takes damage until it falls' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Damage = 10 } }
+    holds = (after (lexBeastTakes (lexBeast, 5))).Stats.Damage == 12 and (after (lexBeastTakes (lexBeast, 1))).Stats.Left == 1 and count (filter ((c)->has (c.Refused), lexBeastTakes (lexBeast with { Stats = { Damage = 12 } }, 1))) == 1
+}
+
+'A fresh creature rolls its dice value' = test
+{
+    sheet = "creatures"
+    given = { Stats = { 'Dice value' = "d12" } }
+    holds = lexBeastDice (lexBeast) == 12 and lexPoolChoice (2, 12) == "2d12" and lexBeastDamagePoints (1, 0, 12) == 12 and lexBeastDamageChoice (1, 0, 12) == "1d12" and lexBeastDamageChoice (1, 6, 12) == "" and lexBeastDamagePoints (1, 6, 12) == 6
+}
+
+'Damage dice repeat a chosen die once per multiplier step' = test
+{
+    holds = lexComboText (lexDamageGroups (12, "1d12", 3)) == "3d12" and lexComboText (lexDamageGroups (6, "", 2)) == "d6+d6" and lexComboText (lexDamageGroups (8, "", 3)) == "d12+d12"
+}
+
+'Healing takes the margin off the damage' = test
+{
+    given = { 'Hit Points' = { Damage = 5 } }
+    holds = (after (lexHealing (3, false, 5, false))).'Hit Points'.Damage == 2 and (after (lexHealing (7, true, 5, false))).'Hit Points'.Damage == 0 and (after (lexHealing (7, true, 5, false))).'Hit Points'.Treated and count (filter ((c)->has (c.Refused), lexHealing (2, true, 5, true))) == 1
+}
+
+'Fatigue comes from damage and encumbrance' = test
+{
+    given = { 'Hit Points' = { Damage = 20 }  Conditions = { Fatigued = true } }
+    holds = lexFatigued (characterTable) and lexCap (characterTable) == 3 and characterTable.Conditions.Exhaustion == ""
+}
+
+'Unhurt Custodes are not fatigued' = test
+{
+    holds = not (lexFatigued (characterTable)) and lexCap (characterTable) == 0 and characterTable.Conditions.Exhaustion == ""
+}
+
+'Restoring Pietas fills it to the maximum' = test
+{
+    given = { Pietas = { Current = 4 } }
+    holds = (after (lexRestorePietas (characterTable))).Pietas.Current == 20 and lexFate (characterTable)
+}
+
+'Paying Pietas is refused when there is too little' = test
+{
+    given = { Pietas = { Current = 2 } }
+    holds = (after (lexSpend (2, 2))).Pietas.Current == 0 and count (filter ((c)->has (c.Refused), lexSpend (3, 2))) == 1
+}
+
+'Specialities add their points by exact name' = test
+{
+    holds = lexSpecialityBonus ({ Specialities = [{ Peritia = "De Bello"  Speciality = "Close Combat"  Points = 3 }, { Peritia = "De Corpore"  Speciality = "Close Combat"  Points = 5 }] }, "De Bello", "close combat") == 3
+        and lexSpecialityBonus ({ Specialities = [{ Peritia = "De Bello"  Speciality = "Close Combat Mastery"  Points = 3 }] }, "De Bello", "Close Combat") == 0
+}
+
+'Weapons read their defaults when nothing is stored' = test
+{
+    holds = (lexWeaponRow (characterTable, { Name = "Gladius"  data = { Unset = 0 } }, false)).Damage == 4
+        and (lexWeaponRow (characterTable, { Name = "Gladius"  data = { lexWeapon = { Stats = { Unset = 0 } } } }, false)).Difficulty == 0
+        and (lexWeaponRow (characterTable, { Name = "Bow"  data = { lexWeapon = { Stats = { Range = "Long"  Damage = 6  Difficulty = 8 } } } }, false)).Difficulty == 8
+        and (lexWeaponRow (characterTable, { Name = "Bow"  data = { lexWeapon = { Stats = { Range = "Long"  Damage = 6  Difficulty = 8  Expertus = true } } } }, false)).Difficulty == 0
+        and lexHasTrait ("Slow, Throwing", "throwing") and not (lexHasTrait ("Throwing axe", "Throwing"))
+}
+
+'A fresh Custos can punch' = test
+{
+    holds = (first (characterTable.'Attack Rolls')).Name == "Unarmed" and (first (characterTable.'Attack Rolls')).Attack == 10 and (first (characterTable.'Attack Rolls')).Damage == 1 and characterTable.'Combat Ability'.Parry == 0 and characterTable.'Combat Ability'.'Total ENC' == 0
+}
+
+'Initiative sorts by the number rolled' = test
+{
+    holds = lexInitiativeOrder ("14, every die at its maximum: Fate roll") == 14 and compare (lexInitiativeOrder ("14"), lexInitiativeOrder ("9")) == -1
+}
