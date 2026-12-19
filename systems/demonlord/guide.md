@@ -23,3 +23,6 @@ Horror adds **Insanity**; when it reaches your Will, you go mad for a while. Dar
 
 ## Magic
 Magicians and priests learn spells from **traditions**. **Power** sets how many castings each spell rank gets per rest. Attack spells use an attack roll, usually Intellect or Will against a defense or attribute.
+
+## Making and levelling characters
+The **Create character** wizard makes a level 0 character: ancestry (which sets attributes, Health, Defense, Perception, Size, Speed and languages), the human +1, moving one attribute point if wanted, background, two professions, and wealth rolled on 3d6 for starting gear. The group levels together after adventures: tick **Level up** and the Level up wizard takes the novice path at 1, the expert path at 3 and the master path at 7; +1 to two attributes at levels 1 and 3 and to three at 7; the novice path's Health, Power and talents at levels 1, 2, 5 and 8 and its magic choices; the ancestry's level 4 benefit; and asks for the expert and master paths' benefits, which are entered on the sheet.
