@@ -23,3 +23,6 @@ Track Corruption for exposure to the warp, and Faith for heroes with the faith k
 
 ## Style
 The galaxy is grim and hostile; heroes are rare and their deeds matter. Give every mission a clear objective and a darker truth underneath.
+
+## Building and advancing characters
+Characters are built with 100 XP per tier. Species cost XP (Aeldari and Orks 10, Space Marines 50, Primaris 100) and limit attributes; archetypes above tier 1 cost 10 XP per tier above 1 for their ability. Attributes are bought from 1 (4 XP for 2, then 6, 10, 15, 20 and 5 more per step) and skills from 0 (twice the new rating per step); no skill may be higher than the number of skills rated 1 or more. Talents and psychic powers cost what they list. The Create character wizard walks through this; unspent XP is kept under XP. After play, the gamemaster awards XP; the Spend experience wizard charges the same costs. Rank rises every 40 XP earned, and the gamemaster decides when the Tier rises.
