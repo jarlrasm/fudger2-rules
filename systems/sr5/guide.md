@@ -36,3 +36,8 @@ Stun heals with rest (Body + Willpower per hour); Physical takes days (Body + Wi
 
 ## Style
 Professional criminals doing deniable jobs for megacorps, dragons and worse. Plan, do the legwork, run, get paid, and expect betrayal.
+
+## Making and improving a runner
+*Runner (wizard)* in the add menu walks through the priority table: A to E for metatype, attributes, Magic or Resonance, skills and resources, each used once. Then the metatype (attributes start at its minimums), magic or Resonance, special attribute points (Edge, Magic, Resonance), attribute points (only one physical or mental attribute at its maximum), the free skills of the magic priority, skill and skill group points (nothing above 6), knowledge points ((Intuition + Logic) x 2), spells, complex forms and powers, qualities (25 karma each way), contacts (Charisma x 3 free, more from karma), karma turned into nuyen (2,000 each, 10 at most), the lifestyle, gear (5,000 nuyen at most carries over) and the cash in hand roll.
+
+*Spend karma* shows above the sheet while the runner has karma. Raise things on the sheet; it charges 5 x the new rating for attributes, 2 x for active skills (2 for a new one), 5 x for skill groups, the new rating for knowledge skills, 7 for a specialization, 5 for a spell and 4 for a complex form.
