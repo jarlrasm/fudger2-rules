@@ -359,6 +359,7 @@ When an attack is used on a token in a running session, Fudger can carry it thro
 - `defence = <expr>` in `rulesetConfiguration`: the number, as the sheet writes it, that answers the attack roll's last `ask`, so the attacker is not asked for it. A roll with two asks asks only the first. When the attacker can't see it, the question is left unanswered (`answered` is false) and the gamemaster's pop-up judges the roll. It can read `kind` ("melee" or "ranged", or "" when unknown) and `action` (the attack's name) when the number depends on the attack: `defence = if kind == "ranged" then Defences.Dodge else Defences.Parry`. Where each attack goes against its own defence, the attack field names it with `targets = <expr>` (`Attack = integer { ... action = "ranged"  targets = Defense }`), and `defence` reads it as `targets`. D&D: `defence = Basics.'Armour Class'`.
 - `defend = true` on a rolled field makes it a defence. When the gamemaster lets the target defend, whoever plays the target picks one of them and rolls it, named after the field; inside a `custom` (like a skill) it is named after the custom field, and inside a list row after the row and field ("Broadsword parry"). On a `keyvalues` or `list` section it makes every rolled row a defence. It may be an expression: `defend = kind == "melee"`. When a sheet's rules resolve attacks (`takeDamage`) without a fixed `defence`, its meta view has a **Defence** tick on each row: when a sheet has ticks, exactly the ticked rows are its defences; with none, the rules' defences are used.
 - `takeDamage = changes { (root.Table.Field) = expr ... }` in `rulesetConfiguration`, or any expression that gives changes: what damage does to the target. Inside it, `amount` is the damage the gamemaster applies, `outcome` the confirmed outcome (such as "Hit" or "Critical"), `attack` the attack roll's text, for hit locations, and `damage` the damage roll's text, for damage types such as "9 cut". Every target starts with `root.`. The pop-up previews the changes before they are applied. `refused ("Ghosts can't be hurt by normal weapons")` shows the reason instead, and the damage can't be applied.
+- `hitLocation = <expr>` in `rulesetConfiguration`: where a hit lands, as the name of a field in the ruleset's `bodymap` table ("Left Arm"), or `""` for nowhere. It is worked out with the same `amount`, `outcome`, `attack` and `damage` as `takeDamage`, usually by the function `takeDamage` already uses to find the location: `hitLocation = struckLocation (attack)`. The damage pop-up says "Hits the Left Arm" and lights that part of the target's body map.
 - `damageRolls = [Table.Field, ...]` in the attacker's `rulesetConfiguration`: rolls the attacker chooses from after a hit, when the attack row has no damage of its own. The roll's first `ask` is answered with the relative degree (`Degree`) and any further question is asked as usual. They take precedence over `automaticDamage`, so an extension can bring back rolled damage. Fudge's Combat options lists its Situational, Stunning and Min Mid Max rolls.
 - `damageDiceCount = <expr>` in the attacker's `rulesetConfiguration`: how many dice each group of the damage roll rolls, from `dice` (the number it has) and `outcome`. D&D doubles them on a critical: `damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice`.
 - `opposedRolls = true` in `rulesetConfiguration`: attacks on this target and its defences roll without asking for a difficulty, and `combatOutcome` compares the two rolls. Fudge uses it.
@@ -967,12 +968,28 @@ characterTable = ruleset { Hitpoints = hitpoints {} }
 |---|---|
 | `editable` | `character` (default; the player edits in the editor), `campaign`, `live` (edited during play), `none` (never) |
 | `visible` | `editor` (editor only), `live` (play view only), `none` (hidden), anything else is visible. Can be an expression, e.g. a function returning `visible` or `none`. |
-| `tableLayout = layout { }` | `columns` (1 to 5), `rowTitle = hidden`, `size = wide` |
+| `tableLayout = layout { }` | `columns` (1 to 5), `rowTitle = hidden`, `size = wide`, `bodymap` (see below) |
 | `singular` | Label for one entry, used on add buttons |
 | `description` | Hover text on the field's or section's name, e.g. `description = "Raw physical power."`. One short sentence, in our own words. |
 | `label` | The name shown on the sheet and read by screen readers, when it should differ from the field's name, e.g. `Fudgepoints = integer { label = "Fudge points" }`. Stored values keep the field's name, so adding a label to an existing field is safe. |
 | `checks` | Rules the section or field must keep, as a list of `check { holds = …  message = "…" }`. See [Checks](#checks). |
 | `reference` | A book page, `["srd", 6]`, or a list of them, `[["srd", 6], ["Core", 12]]`. The key is a `documents` key in a library the campaign has, including the system's built-in `libraries`; it opens that PDF at the page. Any other key is shown as text ("Core p. 12"). Shown when the reader turns on Page references. |
+
+A table of hit locations can show a body diagram beside it with `bodymap` in its layout. Each field it names becomes a part of the figure, shown with the field's value; clicking a part goes to its row.
+
+```
+Armour = table
+{
+    tableLayout = layout { columns = 4  bodymap = bodymap { Head = "head"  'Right Arm' = "rightArm"  'Left Arm' = "leftArm"  Body = "torso"  'Right Leg' = "rightLeg"  'Left Leg' = "leftLeg" } }
+    Head = integer { default = 0 }
+    ...
+}
+```
+
+- Places: `head`, `chest`, `abdomen`, `torso` (chest and abdomen), `rightArm`, `leftArm`, `arms` (both), `rightLeg`, `leftLeg`, `legs` (both). A list such as `["chest", "abdomen"]` covers several.
+- A number field with a `maxvalue` (Deadlands' wound levels) is shaded by how close it is to it.
+- For a `custom` row per location, `wounds = "Damage"  limit = "Max"` name its damage and hit point fields: the part shows the points left ("3/5") and is shaded by the damage. Without them it shows the row's first number.
+- Only a `table` takes it. Give the ruleset a `hitLocation` (see [Attacks](#attacks-defences-and-damage)) so the damage pop-up lights up the place that was hit.
 
 `default` and `value` can reference other fields, e.g. `default = Max`.
 
