@@ -1,0 +1,806 @@
+#include "/systems/common.frules"
+
+ppDifficulties = [0, 1, 2, 3, 4, 5, 6, 9, 12]
+
+ppSixesTwice (rule) = rule != "Count once"
+
+ppSuccesses (rolls, sixesTwice) = count (filter ((x)->mod (x, 2) == 0, rolls)) + (if sixesTwice then count (filter ((x)->x == 6, rolls)) else 0)
+
+ppDifficultyName (difficulty) =
+    if difficulty <= 0 then "Easy"
+    else if difficulty == 1 then "Average"
+    else if difficulty == 2 then "Hard"
+    else if difficulty == 3 then "Daunting"
+    else if difficulty == 4 then "Brutal"
+    else if difficulty == 5 then "Inhuman"
+    else if difficulty <= 8 then "Superhuman"
+    else if difficulty <= 11 then "Legendary"
+    else "Godlike"
+
+ppOutcome (net) =
+    if net <= -2 then "Complete failure"
+    else if net <= 0 then "Failure with a silver lining"
+    else if net <= 2 then "Success with a complication"
+    else "Complete success"
+
+ppNarration (net) =
+    if net <= -2 then "the GM narrates"
+    else if net <= 0 then "the GM narrates, you add a detail"
+    else if net <= 2 then "you narrate, the GM adds a twist"
+    else "you narrate and add a flourish"
+
+ppCheckText (successes, difficulty, wasAnswered) =
+    if wasAnswered then "{pluralOf (successes, "success", "successes")} vs {ppDifficultyName (difficulty)} {difficulty}: net {withSign (successes - difficulty)}, {ppOutcome (successes - difficulty)}: {ppNarration (successes - difficulty)}"
+    else pluralOf (successes, "success", "successes")
+
+ppCheckResult (successes, difficulty, wasAnswered) =
+{
+    Text = ppCheckText (successes, difficulty, wasAnswered)
+    Value = successes
+    Outcome = if wasAnswered then ppOutcome (successes - difficulty) else ""
+}
+
+ppPoolDice (pool) = [dice { number = max (0, pool)  sides = 6 }]
+
+ppSpendResolve (resolve) = if resolve > 0 then changes { (root.Resolve.Points) = resolve - 1 } else refused ("No Resolve left to spend")
+
+ppWithReroll (result, rerollDice, resolve) =
+    if resolve < 0 then result
+    else result with { Push = rerollDice  PushLabel = "Reroll for 1 Resolve"  PushSets = ppSpendResolve (resolve) }
+
+ppCheckDice (pool, sixesTwice, difficulty, wasAnswered) = (ppPoolDice (pool), ((baseline, throws)->ppCheckResult (ppSuccesses (first (throws).rolls, sixesTwice), difficulty, wasAnswered)))
+
+ppPool (pool, sixesTwice, resolve) = (ppPoolDice (pool), ((baseline, throws)->ppWithReroll (ppCheckResult (ppSuccesses (first (throws).rolls, sixesTwice), asked, answered), ppCheckDice (pool, sixesTwice, asked, answered), if pool > 0 then resolve else -1)))
+
+ppCheck (pool, sixesTwice, resolve) = ask ("Bonus dice", 0, (n)->ask ("Difficulty", ppDifficulties, ppPool (pool + n, sixesTwice, resolve)))
+
+ppDamageWord (lethal) = if lethal then "lethal" else "nonlethal"
+
+ppAttackText (successes, defence, wasAnswered, lethal) =
+    pluralOf (successes, "success", "successes")
+    + (if wasAnswered then " vs " + toString (defence) + " defence: " + (if successes > defence then "Hit, " + toString (successes - defence) + " " + ppDamageWord (lethal) + " damage" else "Miss") else ", " + ppDamageWord (lethal))
+
+ppAttackResult (successes, defence, wasAnswered, lethal) =
+{
+    Text = ppAttackText (successes, defence, wasAnswered, lethal)
+    Value = successes
+    Outcome = if wasAnswered then (if successes > defence then "Hit" else "Miss") else ""
+}
+
+ppAttackDice (pool, lethal, sixesTwice, defence, wasAnswered) = (ppPoolDice (pool), ((baseline, throws)->ppAttackResult (ppSuccesses (first (throws).rolls, sixesTwice), defence, wasAnswered, lethal)))
+
+ppAttackPool (pool, lethal, sixesTwice, resolve) = (ppPoolDice (pool), ((baseline, throws)->ppWithReroll (ppAttackResult (ppSuccesses (first (throws).rolls, sixesTwice), asked, answered, lethal), ppAttackDice (pool, lethal, sixesTwice, asked, answered), if pool > 0 then resolve else -1)))
+
+ppAttack (pool, lethal, sixesTwice, resolve) = ask ("Bonus dice", 0, (n)->ask ("Defence successes", ppAttackPool (pool + n, lethal, sixesTwice, resolve)))
+
+ppDefenceResult (successes, kind) = { Text = pluralOf (successes, "success", "successes") + (if kind == "" then "" else " (" + kind + ")")  Value = successes }
+
+ppDefenceDice (pool, sixesTwice, kind) = (ppPoolDice (pool), ((baseline, throws)->ppDefenceResult (ppSuccesses (first (throws).rolls, sixesTwice), kind)))
+
+ppDefencePool (pool, sixesTwice, resolve, kind) = (ppPoolDice (pool), ((baseline, throws)->ppWithReroll (ppDefenceResult (ppSuccesses (first (throws).rolls, sixesTwice), kind), ppDefenceDice (pool, sixesTwice, kind), if pool > 0 then resolve else -1)))
+
+ppDefence (pool, sixesTwice, resolve) = ppNamedDefence (pool, sixesTwice, resolve, "")
+
+ppNamedDefence (pool, sixesTwice, resolve, kind) = ask ("Bonus dice", 0, (n)->ppDefencePool (pool + n, sixesTwice, resolve, kind))
+
+ppNet (attack, defence) = attack.Value - defence.Value
+
+ppIsLethal (attackText) = contains (attackText, ", lethal") or contains (attackText, " lethal damage")
+
+ppWrongSoak (attack, defence) = ppIsLethal (attack.Text) and contains (defence.Text, "(Soak)")
+
+combatOutcome (attack, defence) =
+    if defence == "" then
+        (if attack.Value > 0 then { Outcome = "Hit"  Text = "Not defended: " + pluralOf (attack.Value, "point", "points") + " of damage"  Degree = attack.Value }
+         else { Outcome = "Miss"  Text = "Not defended, but no successes"  Degree = 0 })
+    else if ppWrongSoak (attack, defence) and attack.Value > 0 then { Outcome = "Hit"  Text = "Soak can't stop a lethal attack (roll Soak lethal or armor): " + pluralOf (attack.Value, "point", "points") + " of damage"  Degree = attack.Value }
+    else if ppNet (attack, defence) > 0 then { Outcome = "Hit"  Text = toString (attack.Value) + " against " + toString (defence.Value) + ": " + pluralOf (ppNet (attack, defence), "point", "points") + " of damage"  Degree = ppNet (attack, defence) }
+    else { Outcome = "Defended"  Text = toString (attack.Value) + " against " + toString (defence.Value) + ": the defence holds"  Degree = 0 }
+
+ppInitiativeResult (score, edge, rolled) =
+{
+    Text = if rolled then pluralOf (score, "success", "successes") + " (Edge " + toString (edge) + ")" else "Edge " + toString (edge)
+    Value = score
+}
+
+ppInitiative (edge, rule, sixesTwice) =
+    if rule == "Rolled" then (ppPoolDice (edge), ((baseline, throws)->ppInitiativeResult (ppSuccesses (first (throws).rolls, sixesTwice), edge, true)))
+    else (ppPoolDice (0), ((baseline, throws)->ppInitiativeResult (edge, edge, false)))
+
+ppInitiativeOrder (text) = numberIn (text) * 100 + bonusWithValue ([[text]], "Edge ([0-9]+)")
+
+ppHealth (toughness, might, willpower) = max ((toughness + might + 1) / 2, (toughness + willpower + 1) / 2)
+
+ppHalf (n) = (max (0, n) + 1) / 2
+
+ppGear (trait, bonus) = min (6, trait) + bonus
+
+ppHealthState (current, maximum) = if current <= 0 then "Out of the fight" else if current < maximum then "Hurt" else ""
+
+ppHurt (current, amount) = if current <= 0 then refused ("Already out of the fight") else changes { (root.Vitals.Health) = max (0, current - amount) }
+
+ppRecover (char) = if char.Vitals.Health >= char.Vitals.'Max Health' then changes {} else changes { (root.Vitals.Health) = char.Vitals.'Max Health' }
+
+ppNewSession (char) = if char.Resolve.Points == char.Resolve.Starting then changes {} else changes { (root.Resolve.Points) = char.Resolve.Starting }
+
+ppSpendOne (char) = if char.Resolve.Points <= 0 then changes {} else changes { (root.Resolve.Points) = char.Resolve.Points - 1 }
+
+ppGainOne (char) = changes { (root.Resolve.Points) = char.Resolve.Points + 1 }
+
+ppPackageCost (package) = switch package case "Civilian" then 35 case "Hero" then 40 case "Superhero" then 50 else 0
+
+ppPackageAbilities (package) = switch package case "Civilian" then 2 case "Hero", "Superhero" then 3 else 0
+
+ppPackageTalents (package) = switch package case "Civilian", "Hero" then 2 case "Superhero" then 3 else 0
+
+ppAbove (values, base) = sum (map ((v)->max (0, v - base), values))
+
+ppAbilityValues (char) = [char.Abilities.Agility, char.Abilities.Intellect, char.Abilities.Might, char.Abilities.Perception, char.Abilities.Toughness, char.Abilities.Willpower]
+
+ppTalentValues (char) = [char.Talents.Academics, char.Talents.Charm, char.Talents.Command, char.Talents.Covert, char.Talents.Investigation, char.Talents.Medicine, char.Talents.Professional, char.Talents.Science, char.Talents.Streetwise, char.Talents.Survival, char.Talents.Technology, char.Talents.Vehicles]
+
+ppPowerStat (power, field, fallback) = valueAt (power.data, "ppPower.Stats." + field, fallback)
+
+ppPowerCost (power) = max (1, ppPowerStat (power, "Rank", 4) * ppPowerStat (power, "Cost", 1))
+
+ppPerkCost (perk) = valueAt (perk.data, "ppPerk.Stats.Cost", 1)
+
+ppSpent (char, package) =
+    ppPackageCost (package)
+    + ppAbove (ppAbilityValues (char), ppPackageAbilities (package))
+    + ppAbove (ppTalentValues (char), ppPackageTalents (package))
+    + sum (map ((p)->ppPowerCost (p), char.Powers))
+    + sum (map ((p)->ppPerkCost (p), char.Perks))
+
+ppPowerAction (use, rangeName) =
+    if use != "Attack" and use != "Lethal attack" then ""
+    else if rangeName == "Touch" or rangeName == "Self" then "melee"
+    else "ranged"
+
+ppPowerRange (rangeName) = if rangeName == "Ranged" or rangeName == "Zone" or rangeName == "Special" then 100 else 0
+
+ppPowerRoll (rank, use, sixesTwice, resolve) =
+    if use == "Attack" or use == "Lethal attack" then ppAttack (rank, use == "Lethal attack", sixesTwice, resolve)
+    else if use == "Defence" then ppDefence (rank, sixesTwice, resolve)
+    else ppCheck (rank, sixesTwice, resolve)
+
+ppUseRow (powerName, rank, use, rangeName, sixesTwice, resolve) = custom
+{
+    Name = powerName
+    Rank = integer { value = rank  valuedice = ppPowerRoll (rank, use, sixesTwice, resolve)  action = ppPowerAction (use, rangeName)  reach = 2  range = ppPowerRange (rangeName)  defend = use == "Defence"  editable = none }
+    Use = use
+    Range = rangeName
+}
+
+ppPowerRow (power, sixesTwice, resolve) = ppUseRow (power.Name, ppPowerStat (power, "Rank", 4), ppPowerStat (power, "Use", "Other"), ppPowerStat (power, "Range", "Self"), sixesTwice, resolve)
+
+ppWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "ppWeapon.Stats." + field, fallback)
+
+ppAttackRow (weaponName, pool, kind, lethal, rangeMetres, sixesTwice, resolve) = custom
+{
+    Name = weaponName
+    Dice = integer { value = pool  valuedice = ppAttack (pool, lethal, sixesTwice, resolve)  action = kind  reach = 2  range = rangeMetres  editable = none }
+    Damage = ppDamageWord (lethal)
+}
+
+ppWeaponRow (char, weapon, sixesTwice) =
+    ppAttackRow (
+        weapon.Name,
+        ppGear (if ppWeaponStat (weapon, "Kind", "Melee") == "Ranged" then char.Abilities.Agility else char.Abilities.Might, ppWeaponStat (weapon, "Bonus", 1)),
+        if ppWeaponStat (weapon, "Kind", "Melee") == "Ranged" then "ranged" else "melee",
+        ppWeaponStat (weapon, "Damage", "Lethal") == "Lethal",
+        if ppWeaponStat (weapon, "Kind", "Melee") == "Ranged" then ppWeaponStat (weapon, "Range", 50) else 0,
+        sixesTwice,
+        char.Resolve.Points)
+
+ppArmourBonus (armours) = max (map ((a)->valueAt (a.data, "ppArmor.Stats.Bonus", 2), armours))
+
+ppGroupBonus (members) =
+    if members <= 1 then 0
+    else 2 + (if members >= 3 then 2 else 0) + (if members >= 6 then 2 else 0) + (if members >= 9 then 2 else 0)
+
+ppMinionsHit (members, amount) = if members <= 0 then refused ("The group is already beaten") else changes { (root.Group.Count) = max (0, members - amount) }
+
+ppVehicleHit (current, amount) = if current <= 0 then refused ("The vehicle is already wrecked") else changes { (root.Vehicle.Health) = max (0, current - amount) }
+
+ppRepair (vehicle) = if vehicle.Vehicle.Health >= vehicle.Vehicle.'Max Health' then changes {} else changes { (root.Vehicle.Health) = vehicle.Vehicle.'Max Health' }
+
+ppSources = ["Innate", "Magic", "Psychic", "Super", "Tech", "Trained"]
+
+ppUses = ["Attack", "Lethal attack", "Defence", "Movement", "Sense", "Other"]
+
+ppRanges = ["Self", "Touch", "Ranged", "Zone", "Special"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Vitals, Resolve, Defences, Abilities, 'Power rolls', Attacks]
+        kind = Hero.Origin
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = ppHurt (Vitals.Health, amount)
+    }
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string { default = "" }
+        'Real name' = string { description = "The name behind the mask." default = "" }
+        Identity = string { description = "Whether the world knows who the hero really is." default = "Secret"  keys = ["Secret", "Public", "None"] }
+        Origin = string { description = "Where the hero's powers come from." default = "Super"  keys = ppSources }
+        Group = string { description = "The team the hero belongs to, if any." default = "" }
+        Motivation = string { description = "Why the hero puts on the costume." default = "" }
+        'Power level' = string { description = "The series' power level, set by the GM for all heroes." default = "" }
+        Quote = string { default = "" }
+    }
+
+    Abilities = table
+    {
+        description = "Innate traits. Roll as many dice as the rank: each 2 or 4 is a success and each 6 counts twice."
+        Agility = integer { description = "Speed, balance and aim: dodging and ranged attacks." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Agility, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Intellect = integer { description = "Reasoning, memory and quick thinking. Adds to Edge when better than Agility." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Intellect, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Might = integer { description = "Raw strength: lifting, breaking and hitting hard. Adds to Health." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Might, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Perception = integer { description = "Noticing danger and detail. The base of Edge." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Perception, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Toughness = integer { description = "Endurance and resisting harm: rolled to soak attacks. The base of Health." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Toughness, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Willpower = integer { description = "Determination and resisting mental attacks. Adds to Health." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Willpower, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+    }
+
+    Talents = table
+    {
+        description = "Trained skills, rolled on their own like abilities."
+        tableLayout = layout { columns = 2 }
+        Academics = integer { description = "History, languages, the humanities." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Academics, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Charm = integer { description = "Persuading, deceiving and winning people over." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Charm, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Command = integer { description = "Leading, intimidating and giving orders." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Command, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Covert = integer { description = "Stealth, locks, disguise and sleight of hand." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Covert, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Investigation = integer { description = "Searching, tracking clues and research." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Investigation, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Medicine = integer { description = "First aid, diagnosis and surgery." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Medicine, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Professional = integer { description = "A trade or career: law, business, journalism." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Professional, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Science = integer { description = "Physics, chemistry, biology and the like." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Science, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Streetwise = integer { description = "Knowing the streets, the gangs and the black market." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Streetwise, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Survival = integer { description = "Living off the land and finding the way." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Survival, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Technology = integer { description = "Computers, electronics and machines." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Technology, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+        Vehicles = integer { description = "Driving and piloting anything with an engine." default = 2  minvalue = 0  maxvalue = 30  valuedice = ppCheck (Vehicles, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points) }
+    }
+
+    Vitals = table
+    {
+        description = "Health, Edge and conditions."
+        'Max Health' = integer { description = "Half of Toughness plus Might, or of Toughness plus Willpower, whichever is more, rounded up." value = ppHealth (Abilities.Toughness, Abilities.Might, Abilities.Willpower) + 'Health bonus'  editable = none }
+        'Health bonus' = integer { description = "Extra Health from a perk or power, or less for a frail hero." default = 0 }
+        Health = integer { description = "Each net success of an attack takes a point off. At 0 the hero is out of the fight." default = 'Max Health'  minvalue = 0  editable = live }
+        Edge = integer { description = "Perception plus the better of Agility and Intellect: who acts first." value = Abilities.Perception + max (Abilities.Agility, Abilities.Intellect) + 'Edge bonus'  editable = none }
+        'Edge bonus' = integer { description = "From Danger Sense, Lightning Reflexes, Super Speed and the like." default = 0 }
+        Initiative = integer { description = "Edge sets the order, highest first; with rolled initiative, roll Edge dice." value = Edge  valuedice = ppInitiative (Edge, campaignRule ("Initiative"), ppSixesTwice (campaignRule ("Sixes")))  editable = none }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Grappled = bool { default = false  editable = live  indicator = "#e8913a" }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        State = string { value = ppHealthState (Health, 'Max Health')  visible = none  indicator = "#d64545" }
+        Recover = button { description = "After the fight, catch your breath: Health back to full." editable = live  onClick = ppRecover (characterTable) }
+    }
+
+    Defences = table
+    {
+        description = "Roll one against each attack. Every attack success over yours is a point of damage."
+        Dodge = integer { description = "Agility: get out of the way." value = Abilities.Agility  valuedice = ppDefence (Abilities.Agility, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points)  defend = true  editable = none }
+        Soak = integer { description = "Toughness: shrug off a nonlethal blow." value = Abilities.Toughness  valuedice = ppNamedDefence (Abilities.Toughness, ppSixesTwice (campaignRule ("Sixes")), Resolve.Points, "Soak")  defend = true  editable = none }
+        'Soak lethal' = integer { description = "Half Toughness, rounded up: against bullets, blades and other lethal attacks." value = ppHalf (Abilities.Toughness)  valuedice = ppNamedDefence (ppHalf (Abilities.Toughness), ppSixesTwice (campaignRule ("Sixes")), Resolve.Points, "Soak lethal")  defend = true  editable = none }
+        'Armor soak' = integer { description = "Toughness (at most 6) plus the best armour's bonus dice." value = ppGear (Abilities.Toughness, ppArmourBonus (characterTable.Armor))  valuedice = ppNamedDefence (ppGear (Abilities.Toughness, ppArmourBonus (characterTable.Armor)), ppSixesTwice (campaignRule ("Sixes")), Resolve.Points, "Armor soak")  defend = ppArmourBonus (characterTable.Armor) > 0  editable = none  visible = visibleIf (ppArmourBonus (characterTable.Armor) > 0) }
+    }
+
+    Resolve = table
+    {
+        description = "Spend Resolve for bonus dice (one each), to reroll a whole roll, for lucky breaks and power stunts. Flaws that cause trouble earn it."
+        Points = integer { description = "Resolve left to spend." default = Starting  minvalue = 0  editable = live }
+        Starting = integer { description = "Resolve at the start of each session." default = 3  minvalue = 0 }
+        'Spend one' = button { description = "Spend a point of Resolve, such as for a bonus die." editable = live  onClick = ppSpendOne (characterTable) }
+        'Gain one' = button { description = "A flaw got the hero into trouble, or the GM rewards good play." editable = live  onClick = ppGainOne (characterTable) }
+        'New session' = button { description = "Resolve goes back to its starting value." editable = live  onClick = ppNewSession (characterTable) }
+    }
+
+    'Hero Points' = table
+    {
+        description = "Points the hero is built and improved with."
+        tableLayout = layout { columns = 2 }
+        Package = string { description = "A starting package raises every ability and talent for a set price: Civilian 35 (2 and 2), Hero 40 (3 and 2), Superhero 50 (3 and 3)." default = "Civilian"  keys = ["None", "Civilian", "Hero", "Superhero"] }
+        Budget = integer { description = "Starting Hero Points for the series' power level." default = 125  minvalue = 0 }
+        Earned = integer { description = "Hero Points earned in play." default = 0  minvalue = 0  editable = live }
+        Spent = integer { description = "The package, ranks above it, powers and perks." value = ppSpent (characterTable, Package)  editable = none }
+        Left = integer { value = Budget + Earned - Spent  editable = none }
+    }
+
+    Powers = list
+    {
+        description = "Powers from the library. Set each power's rank, use and range on the power."
+        tableLayout = layout { size = wide }
+        source = secondary.Powers
+        singular = "Power"
+        editable = character
+    }
+
+    'Power rolls' = list
+    {
+        description = "Roll a power's rank. Attacks ask for the target's defence successes; defence powers can be rolled against attacks."
+        tableLayout = layout { size = wide }
+        source = map ((power)->ppPowerRow (power, ppSixesTwice (campaignRule ("Sixes")), characterTable.Resolve.Points), characterTable.Powers)
+        singular = "Power"
+        editable = none
+        valueType = ppUseRow
+    }
+
+    Attacks = list
+    {
+        description = "Unarmed blows roll Might. Gear adds its bonus to Might for melee or Agility for ranged, counting at most 6 of the trait."
+        tableLayout = layout { size = wide }
+        source = concat ([ppAttackRow ("Unarmed", Abilities.Might, "melee", false, 0, ppSixesTwice (campaignRule ("Sixes")), characterTable.Resolve.Points)], map ((weapon)->ppWeaponRow (characterTable, weapon, ppSixesTwice (campaignRule ("Sixes"))), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = ppAttackRow
+    }
+
+    Perks = list
+    {
+        source = secondary.Perks
+        singular = "Perk"
+        editable = character
+    }
+
+    Flaws = list
+    {
+        source = secondary.Flaws
+        singular = "Flaw"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Background = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Origin = string { label = "Origin story"  multiline = true }
+        Connections = string { description = "Friends, family, rivals and contacts." multiline = true }
+        Description = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+ppVillain = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Abilities, Attacks]
+        kind = Profile.Kind
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = if Stats.Health <= 0 then refused ("Already out of the fight") else changes { (root.Stats.Health) = max (0, Stats.Health - amount) }
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Tier = string { description = "A villain has full Health; a foe, a lesser named enemy, has half." default = "Villain"  keys = ["Villain", "Foe"] }
+        Kind = string { default = "Supervillain" }
+        Motivation = string { default = "" }
+    }
+    Abilities = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Agility = integer { default = 3  minvalue = 0  valuedice = ppCheck (Agility, ppSixesTwice (campaignRule ("Sixes")), -1) }
+        Intellect = integer { default = 3  minvalue = 0  valuedice = ppCheck (Intellect, ppSixesTwice (campaignRule ("Sixes")), -1) }
+        Might = integer { default = 3  minvalue = 0  valuedice = ppCheck (Might, ppSixesTwice (campaignRule ("Sixes")), -1) }
+        Perception = integer { default = 3  minvalue = 0  valuedice = ppCheck (Perception, ppSixesTwice (campaignRule ("Sixes")), -1) }
+        Toughness = integer { default = 3  minvalue = 0  valuedice = ppCheck (Toughness, ppSixesTwice (campaignRule ("Sixes")), -1) }
+        Willpower = integer { default = 3  minvalue = 0  valuedice = ppCheck (Willpower, ppSixesTwice (campaignRule ("Sixes")), -1) }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Max Health' = integer { description = "As for heroes, halved for a foe." value = if Profile.Tier == "Foe" then ppHalf (ppHealth (Abilities.Toughness, Abilities.Might, Abilities.Willpower)) else ppHealth (Abilities.Toughness, Abilities.Might, Abilities.Willpower)  editable = none }
+        Health = integer { default = 'Max Health'  minvalue = 0  editable = live }
+        Edge = integer { value = Abilities.Perception + max (Abilities.Agility, Abilities.Intellect) + 'Edge bonus'  editable = none }
+        'Edge bonus' = integer { default = 0 }
+        Initiative = integer { value = Edge  valuedice = ppInitiative (Edge, campaignRule ("Initiative"), ppSixesTwice (campaignRule ("Sixes")))  editable = none }
+        Armor = integer { description = "Extra dice when soaking." default = 0  minvalue = 0 }
+        Dodge = integer { value = Abilities.Agility  valuedice = ppDefence (Abilities.Agility, ppSixesTwice (campaignRule ("Sixes")), -1)  defend = true  editable = none }
+        Soak = integer { value = Abilities.Toughness + Armor  valuedice = ppNamedDefence (Abilities.Toughness + Armor, ppSixesTwice (campaignRule ("Sixes")), -1, "Soak")  defend = true  editable = none }
+        'Soak lethal' = integer { value = ppHalf (Abilities.Toughness) + Armor  valuedice = ppNamedDefence (ppHalf (Abilities.Toughness) + Armor, ppSixesTwice (campaignRule ("Sixes")), -1, "Soak lethal")  defend = true  editable = none }
+        Shield = integer { description = "A defence power such as Force Field, rolled instead of Dodge or Soak." default = 0  minvalue = 0  valuedice = ppDefence (Shield, ppSixesTwice (campaignRule ("Sixes")), -1)  defend = true }
+        State = string { value = ppHealthState (Health, 'Max Health')  visible = none  indicator = "#d64545" }
+    }
+    Attacks = keyvalues
+    {
+        description = "Each attack's dice, lethal or not, and its range in metres (0 for melee)."
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Punch"]
+        valueType = custom
+        {
+            Dice = integer { default = 4  minvalue = 0  valuedice = ppAttack (Dice, Damage == "Lethal", ppSixesTwice (campaignRule ("Sixes")), -1)  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range }
+            Damage = string { default = "Nonlethal"  keys = ["Nonlethal", "Lethal"] }
+            Range = integer { default = 0  minvalue = 0 }
+        }
+    }
+    Powers = keyvalues
+    {
+        description = "Other powers and their ranks."
+        singular = "Power"
+        editablekeys = character
+        keys = ["Flight"]
+        valueType = custom
+        {
+            Rank = integer { default = 4  minvalue = 0  valuedice = ppCheck (Rank, ppSixesTwice (campaignRule ("Sixes")), -1) }
+            Notes = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Talents = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+ppMinions = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/prowlers/minions-entity.svg"
+        important = [Group]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = ppMinionsHit (Group.Count, amount)
+    }
+    Group = table
+    {
+        description = "A group of minions shares one Threat rating. Each point of damage takes one out."
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Thugs" }
+        Threat = integer { description = "The dice minions roll for everything." default = 2  minvalue = 0  valuedice = ppCheck (Threat, ppSixesTwice (campaignRule ("Sixes")), -1) }
+        Count = integer { description = "Minions still standing." default = 5  minvalue = 0  editable = live }
+        'Group bonus' = integer { description = "A group attacking together: 2 dice, 2 more at 3, 6 and 9 members." value = ppGroupBonus (Count)  editable = none }
+        Attack = integer { value = Threat + 'Group bonus'  valuedice = ppAttack (Threat + 'Group bonus', Damage == "Lethal", ppSixesTwice (campaignRule ("Sixes")), -1)  action = if Range > 0 then "ranged" else "melee"  reach = 2  range = Range  editable = none }
+        Damage = string { default = "Nonlethal"  keys = ["Nonlethal", "Lethal"] }
+        Range = integer { description = "Range in metres, 0 for melee." default = 0  minvalue = 0 }
+        Defence = integer { value = Threat  valuedice = ppDefence (Threat, ppSixesTwice (campaignRule ("Sixes")), -1)  defend = true  editable = none }
+        Edge = integer { default = 4  minvalue = 0 }
+        Initiative = integer { value = Edge  valuedice = ppInitiative (Edge, campaignRule ("Initiative"), ppSixesTwice (campaignRule ("Sixes")))  editable = none }
+        State = string { value = if Count <= 0 then "Beaten" else ""  visible = none  indicator = "#555555" }
+        Notes = string { multiline = true }
+    }
+}
+
+ppVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/prowlers/vehicle-entity.svg"
+        important = [Vehicle]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = ppVehicleHit (Vehicle.Health, amount)
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Car"  keys = ["Car", "Motorcycle", "Truck", "Boat", "Plane", "Helicopter", "Jet", "Spacecraft", "Other"] }
+        Body = integer { description = "Rolled to soak hits, like Toughness." default = 6  minvalue = 0  valuedice = ppDefence (Body, ppSixesTwice (campaignRule ("Sixes")), -1)  defend = true }
+        Control = integer { description = "Dice added to the driver's Vehicles talent for manoeuvres." default = 0 }
+        Weapons = integer { description = "Mounted weapons' attack dice; 0 if unarmed." default = 0  minvalue = 0  valuedice = ppAttack (Weapons, true, ppSixesTwice (campaignRule ("Sixes")), -1)  action = if Weapons > 0 then "ranged" else ""  range = 200 }
+        'Land speed' = integer { default = 4  minvalue = 0 }
+        'Air speed' = integer { default = 0  minvalue = 0 }
+        'Sea speed' = integer { default = 0  minvalue = 0 }
+        'Max Health' = integer { default = 10  minvalue = 1 }
+        Health = integer { default = 'Max Health'  minvalue = 0  editable = live }
+        Edge = integer { default = 4  minvalue = 0 }
+        Initiative = integer { value = Edge  valuedice = ppInitiative (Edge, campaignRule ("Initiative"), ppSixesTwice (campaignRule ("Sixes")))  editable = none }
+        State = string { value = if Health <= 0 then "Wrecked" else if Health < 'Max Health' then "Damaged" else ""  visible = none  indicator = "#d64545" }
+        Repair = button { description = "Time in the garage: back to full Health." editable = live  onClick = ppRepair (ppVehicle) }
+        Notes = string { multiline = true }
+    }
+}
+
+ppPower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Use }
+        filters = [filter { name = "Use" prefix = "" filter = Stats.Use }, filter { name = "Source" prefix = "" filter = Stats.Source }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Rank = integer { description = "Dice rolled for the power." default = 4  minvalue = 1  maxvalue = 30 }
+        Use = string { description = "What rolling the power does: an attack, a defence against attacks, or anything else." default = "Other"  keys = ppUses }
+        Range = string { default = "Self"  keys = ppRanges }
+        Source = string { default = "Super"  keys = ppSources }
+        Cost = integer { description = "Hero Points per rank, after pros and cons." default = 1  minvalue = 0 }
+        Pros = string { description = "Enhancements that make the power better and cost more." default = "" }
+        Cons = string { description = "Limits that make the power cheaper." default = "" }
+    }
+}
+
+ppPerk = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Cost }
+    }
+    Stats = table
+    {
+        Cost = integer { description = "Hero Points." default = 1  minvalue = 0 }
+    }
+}
+
+ppFlaw = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/flaw.svg" }
+    Stats = table
+    {
+        Trouble = string { description = "When the flaw causes trouble and earns Resolve." default = "" }
+    }
+}
+
+ppWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Damage" prefix = "" filter = Stats.Damage }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Kind = string { default = "Melee"  keys = ["Melee", "Ranged"] }
+        Bonus = integer { description = "Dice added to Might (melee) or Agility (ranged), which count at most 6." default = 1  minvalue = 0 }
+        Damage = string { default = "Lethal"  keys = ["Lethal", "Nonlethal"] }
+        Range = integer { description = "Range in metres for a ranged weapon." default = 50  minvalue = 0 }
+    }
+}
+
+ppArmor = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/clothing.svg" }
+    Stats = table
+    {
+        Bonus = integer { description = "Dice added to Toughness (at most 6) when soaking." default = 2  minvalue = 0 }
+    }
+}
+
+ppGearItem = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Bonus = string { description = "What the item adds, such as +2 dice to Technology." default = "" }
+    }
+}
+
+ppNameSetting = nameSetting
+{
+    name = "Prowlers city"
+    characters = [generator { library = "Superheroes" variant = "Hero" }, generator { library = "Superheroes" variant = "Civilian" }]
+    creatures = [generator { library = "Superheroes" variant = "Villain" }, generator { library = "Superheroes" variant = "Civilian" }]
+    Minions = [generator { library = "Superheroes" variant = "Organisation" }, generator { library = "Superheroes" variant = "Villain" }]
+    Location = [generator { library = "Superheroes" variant = "Team" }, generator { library = "Superheroes" variant = "Organisation" }]
+}
+
+ProwlersParagons = system
+{
+    hints = [
+        hint
+        {
+            title = "Heroes"
+            topic = "Getting started"
+            text = ["Pick a package (Civilian, Hero or Superhero) to raise every ability and talent, then spend the rest of the Hero Points on more ranks, powers and perks. The GM sets the budget for the series' power level.", "Flaws earn Resolve in play rather than points."]
+        },
+        hint
+        {
+            title = "Rolling dice"
+            topic = "Play"
+            text = ["Roll as many d6 as the trait's rank. Each 2 or 4 is a success and each 6 is two. Take away the difficulty, from Easy 0 to Godlike 12: 3 or more net is a complete success, 1 or 2 a success with a twist, -1 or 0 a failure with a silver lining, worse a complete failure.", "Enter bonus dice before rolling: a point of Resolve buys one. After the roll, Resolve can reroll the whole pool."]
+        },
+        hint
+        {
+            title = "Fighting"
+            topic = "Combat"
+            text = ["The attacker rolls a power, Might or a weapon; the target rolls a defence: Dodge, Soak, a defence power or armour. Each attack success over the defence is a point of damage off Health. Against a lethal attack, soak with half Toughness.", "Foes have half Health. Minions share one Threat rating, gain group dice when they attack together and lose one member per point of damage."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Highest Edge acts first. The GM can switch the campaign to rolled initiative, where everyone rolls Edge dice."]
+        }
+    ]
+    campaignRules = [
+        campaignRule
+        {
+            name = "Initiative"
+            text = "How the turn order is set."
+            options = [{ name = "Fixed"  text = "Highest Edge acts first." }, { name = "Rolled"  text = "Roll Edge dice; most successes act first." }]
+        },
+        campaignRule
+        {
+            name = "Sixes"
+            text = "How many successes a 6 is worth."
+            options = [{ name = "Count twice"  text = "A 6 is two successes." }, { name = "Count once"  text = "Every even die is one success, for less swingy rolls." }]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = ppVillain
+    Minions = ppMinions
+    Vehicles = ppVehicle
+    Powers = ppPower
+    Perks = ppPerk
+    Flaws = ppFlaw
+    Weapons = ppWeapon
+    Armor = ppArmor
+    Gear = ppGearItem
+    secondaryTypes = ["Powers", "Perks", "Flaws", "Weapons", "Armor", "Gear"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Minions", "minion group", true, "/systems/prowlers/minions-entity.svg", []), entityTypeDescription ("Vehicles", "vehicle", true, "/systems/prowlers/vehicle-entity.svg", [])]
+    description = "Prowlers & Paragons Ultimate Edition: comic book superheroes with d6 pools where 2s and 4s are a success and 6s count twice, narrative control by net successes, Resolve, powers bought with Hero Points, villains, foes and minion groups"
+    initiativeCompare (item1, item2) = compare (ppInitiativeOrder (item1), ppInitiativeOrder (item2))
+    quickdice = [1d6, 3d6, 5d6, 8d6]
+    cssFiles = ["/systems/prowlers/prowlers.css"]
+    libraries = ["/systems/names/heroes.json"]
+    nameSettings = [ppNameSetting]
+}
+
+'Twos and fours are one success and sixes two' = test
+{
+    holds = ppSuccesses ([2, 4, 6, 1, 3, 5], true) == 4 and ppSuccesses ([2, 4, 6, 1, 3, 5], false) == 3 and ppSuccesses ([], true) == 0
+}
+
+'Net successes give the four outcomes' = test
+{
+    holds = ppOutcome (-2) == "Complete failure" and ppOutcome (0) == "Failure with a silver lining" and ppOutcome (-1) == "Failure with a silver lining" and ppOutcome (1) == "Success with a complication" and ppOutcome (2) == "Success with a complication" and ppOutcome (3) == "Complete success"
+}
+
+'Difficulties are named by their number' = test
+{
+    holds = ppDifficultyName (0) == "Easy" and ppDifficultyName (3) == "Daunting" and ppDifficultyName (7) == "Superhuman" and ppDifficultyName (9) == "Legendary" and ppDifficultyName (12) == "Godlike"
+}
+
+'A fresh hero has Health two and Edge four' = test
+{
+    holds = characterTable.Vitals.'Max Health' == 2 and characterTable.Vitals.Health == 2 and characterTable.Vitals.Edge == 4 and characterTable.Vitals.Initiative == 4 and characterTable.Defences.'Soak lethal' == 1 and characterTable.Resolve.Points == 3
+}
+
+'Health is the better average of Toughness with Might or Willpower rounded up' = test
+{
+    given = { Abilities = { Toughness = 5  Might = 2  Willpower = 4 }  Vitals = { 'Health bonus' = 1 } }
+    holds = characterTable.Vitals.'Max Health' == 6 and ppHealth (3, 6, 1) == 5 and ppHalf (5) == 3 and ppHalf (4) == 2
+}
+
+'Edge is Perception plus the better of Agility and Intellect' = test
+{
+    given = { Abilities = { Perception = 3  Agility = 2  Intellect = 5 }  Vitals = { 'Edge bonus' = 6 } }
+    holds = characterTable.Vitals.Edge == 14
+}
+
+'Damage comes off Health and stops at zero' = test
+{
+    given = { Vitals = { Health = 2 } }
+    holds = (after (ppHurt (characterTable.Vitals.Health, 1))).Vitals.Health == 1 and (after (ppHurt (characterTable.Vitals.Health, 5))).Vitals.Health == 0 and (after (ppHurt (characterTable.Vitals.Health, 1))).Vitals.State == "Hurt" and (after (ppHurt (characterTable.Vitals.Health, 5))).Vitals.State == "Out of the fight"
+}
+
+'A hero out of the fight takes no more damage' = test
+{
+    given = { Vitals = { Health = 0 } }
+    holds = count (ppHurt (characterTable.Vitals.Health, 2)) == 1 and has (first (ppHurt (characterTable.Vitals.Health, 2)).Refused)
+}
+
+'Recover brings Health back to full' = test
+{
+    given = { Abilities = { Toughness = 6  Might = 6 }  Vitals = { Health = 1 } }
+    holds = (after (ppRecover (characterTable))).Vitals.Health == 6 and count (ppRecover ({ Vitals = { Health = 3  'Max Health' = 3 } })) == 0
+}
+
+'Resolve is spent gained and reset each session' = test
+{
+    given = { Resolve = { Points = 1  Starting = 4 } }
+    holds = (after (ppSpendOne (characterTable))).Resolve.Points == 0 and (after (ppGainOne (characterTable))).Resolve.Points == 2 and (after (ppNewSession (characterTable))).Resolve.Points == 4 and count (ppSpendOne ({ Resolve = { Points = 0 } })) == 0
+}
+
+'A reroll costs one Resolve' = test
+{
+    given = { Resolve = { Points = 2 } }
+    holds = (after (ppSpendResolve (characterTable.Resolve.Points))).Resolve.Points == 1 and has (first (ppSpendResolve (0)).Refused)
+}
+
+'The Civilian package costs 35 with every trait at 2' = test
+{
+    holds = characterTable.'Hero Points'.Spent == 35 and characterTable.'Hero Points'.Left == 90
+}
+
+'Ranks above the package cost a point each' = test
+{
+    given = { 'Hero Points' = { Package = "Superhero" }  Abilities = { Might = 6  Agility = 2 }  Talents = { Science = 5 } }
+    holds = characterTable.'Hero Points'.Spent == 55 and ppSpent (characterTable, "None") == 43
+}
+
+'A power costs its rank times its cost and at least one' = test
+{
+    holds = ppPowerCost ({ data = { ppPower = { Stats = { Rank = 6  Cost = 2 } } } }) == 12 and ppPowerCost ({ data = { ppPower = { Stats = { Rank = 6  Cost = 0 } } } }) == 1 and ppPowerCost ({ data = { Unset = 0 } }) == 4 and ppPerkCost ({ data = { Unset = 0 } }) == 1
+}
+
+'Power rows read the rank use and range' = test
+{
+    holds = (ppPowerRow ({ Name = "Blast"  data = { ppPower = { Stats = { Rank = 8  Use = "Lethal attack"  Range = "Ranged" } } } }, true, 2)).Rank == 8 and ppPowerAction ("Lethal attack", "Ranged") == "ranged" and ppPowerAction ("Attack", "Touch") == "melee" and ppPowerAction ("Defence", "Self") == "" and ppPowerRange ("Ranged") == 100 and ppPowerRange ("Touch") == 0
+}
+
+'Gear counts at most six of the trait' = test
+{
+    given = { Abilities = { Might = 9  Agility = 3 } }
+    holds = (ppWeaponRow (characterTable, { Name = "Pipe"  data = { ppWeapon = { Stats = { Bonus = 2 } } } }, true)).Dice == 8 and (ppWeaponRow (characterTable, { Name = "Pistol"  data = { ppWeapon = { Stats = { Kind = "Ranged"  Bonus = 2 } } } }, true)).Dice == 5 and (ppWeaponRow (characterTable, { Name = "Knife"  data = { Unset = 0 } }, true)).Damage == "lethal"
+}
+
+'Armor adds its bonus to Toughness up to six' = test
+{
+    holds = ppArmourBonus ([{ data = { ppArmor = { Stats = { Bonus = 3 } } } }, { data = { Unset = 0 } }]) == 3 and ppArmourBonus ([]) == 0 and ppGear (8, 3) == 9
+}
+
+'Minion groups get dice for numbers and lose a member per damage' = test
+{
+    sheet = "Minions"
+    given = { Group = { Count = 6  Threat = 3 } }
+    holds = ppMinions.Group.'Group bonus' == 6 and ppMinions.Group.Attack == 9 and (after (ppMinionsHit (ppMinions.Group.Count, 4))).Group.Count == 2 and (after (ppMinionsHit (ppMinions.Group.Count, 9))).Group.State == "Beaten" and ppGroupBonus (1) == 0 and ppGroupBonus (2) == 2 and ppGroupBonus (9) == 8
+}
+
+'A foe has half the Health of a villain' = test
+{
+    sheet = "creatures"
+    given = { Profile = { Tier = "Foe" }  Abilities = { Toughness = 6  Might = 4 } }
+    holds = ppVillain.Stats.'Max Health' == 3 and ppVillain.Stats.Health == 3 and ppVillain.Stats.Edge == 6
+}
+
+'Vehicles take damage and are repaired' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Health = 3 } }
+    holds = (after (ppVehicleHit (ppVehicle.Vehicle.Health, 5))).Vehicle.State == "Wrecked" and (after (ppRepair (ppVehicle))).Vehicle.Health == 10
+}
+
+'Initiative orders by Edge or successes then Edge' = test
+{
+    holds = ppInitiativeOrder ("Edge 7") == 707 and ppInitiativeOrder ("3 successes (Edge 7)") == 307 and ppInitiativeOrder ("3 successes (Edge 8)") > ppInitiativeOrder ("3 successes (Edge 7)")
+}
+
+'An attack beats the defence by its net successes' = test
+{
+    holds = (combatOutcome ({ Value = 5  Text = "5 successes"  Outcome = "" }, { Value = 2  Text = "2 successes"  Outcome = "" })).Degree == 3 and (combatOutcome ({ Value = 2  Text = "2 successes"  Outcome = "" }, { Value = 2  Text = "2 successes"  Outcome = "" })).Outcome == "Defended" and (combatOutcome ({ Value = 4  Text = "4 successes"  Outcome = "" }, "")).Degree == 4
+}
+
+'Soak against a lethal attack does not count' = test
+{
+    holds = (combatOutcome ({ Value = 4  Text = "4 successes, lethal"  Outcome = "" }, { Value = 3  Text = "3 successes (Soak)"  Outcome = "" })).Degree == 4
+        and (combatOutcome ({ Value = 4  Text = "4 successes, lethal"  Outcome = "" }, { Value = 3  Text = "3 successes (Soak lethal)"  Outcome = "" })).Degree == 1
+        and (combatOutcome ({ Value = 4  Text = "4 successes, nonlethal"  Outcome = "" }, { Value = 3  Text = "3 successes (Soak)"  Outcome = "" })).Degree == 1
+        and (combatOutcome ({ Value = 4  Text = "4 successes, lethal"  Outcome = "" }, { Value = 3  Text = "3 successes (Armor soak)"  Outcome = "" })).Degree == 1
+        and (combatOutcome ({ Value = 0  Text = "0 successes, lethal"  Outcome = "" }, { Value = 0  Text = "0 successes (Soak)"  Outcome = "" })).Outcome == "Defended"
+        and ppIsLethal ("6 successes vs 2 defence: Hit, 4 lethal damage") and not (ppIsLethal ("6 successes vs 2 defence: Hit, 4 nonlethal damage"))
+}

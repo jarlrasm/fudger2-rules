@@ -1,0 +1,1246 @@
+#include "/systems/common.frules"
+
+glFaceList = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+glDiffs = [2, 3, 4, 5, 6, 7, 8, 9]
+
+glStatNames = ["Body", "Coordination", "Sense", "Brains", "Command", "Cool"]
+
+glSkillNames = [
+        "Athletics", "Brawling", "Climb", "Endurance", "Health", "Knife Fighting", "Run", "Swim", "Throw",
+        "Anti Tank Rocket", "Dodge", "Driving", "Flamethrower", "Grenade", "Machine Gun", "Mortar", "Parachuting", "Pilot", "Pistol", "Rifle", "Sailing", "Stealth", "Submachine Gun",
+        "Hearing", "Sight", "Smell", "Taste", "Touch", "Survival",
+        "Cryptography", "Education", "Electronics", "Explosives", "First Aid", "Language", "Map Reading", "Mechanics", "Medicine", "Navigation Land", "Navigation Sea Air", "Radio Operation", "Tactics",
+        "Inspire", "Intimidation", "Leadership", "Perform", "Seduction",
+        "Bluff", "Lie", "Mental Stability"
+    ]
+
+glWeaponSkills = ["Brawling", "Knife Fighting", "Throw", "Grenade", "Pistol", "Rifle", "Submachine Gun", "Machine Gun", "Anti Tank Rocket", "Flamethrower", "Mortar"]
+
+glVehicleKinds = ["Tank", "Armored Car", "Halftrack", "Truck", "Car", "Motorcycle", "Aircraft", "Boat"]
+
+glPlan (d, hd, wd, n, cs, cap) =
+    let csCost = if cs > 0 then 1 else 0
+        pen = max (0, 0 - n) + csCost
+        normal = d + max (0, n)
+        hardOff = min (hd, pen)
+        normalOff = min (normal, pen - hardOff)
+        wiggleOff = min (wd, pen - hardOff - normalOff)
+        wiggleLeft = min (cap, wd - wiggleOff)
+        hardLeft = min (hd - hardOff, cap - wiggleLeft)
+        normalLeft = min (normal - normalOff, cap - hardLeft - wiggleLeft)
+        called = csCost == 1 and normalLeft > 0
+    in {
+        Rolled = if called then normalLeft - 1 else normalLeft
+        Hard = hardLeft
+        Wiggle = wiggleLeft
+        Fixed = if called then [cs] else []
+        Note = if called then " (called shot {cs})" else ""
+    }
+
+glPoolText (d, hd, wd) =
+    if d + hd + wd == 0 then "0d"
+    else join ("+", filter ((t)->t != "", [if d > 0 then "{d}d" else "", if hd > 0 then "{hd}hd" else "", if wd > 0 then "{wd}wd" else ""]))
+
+glThrown (throws) = orElse (first (throws).rolls, [])
+
+glFaces (rolls, plan) = concat (concat (rolls, plan.Fixed), map ((x)->10, filter ((x)->x <= plan.Hard, glFaceList)))
+
+glCounts (faces) = map ((f)->{ H = f  W = count (filter ((r)->r == f, faces)) }, glFaceList)
+
+glWiggleFace (faces, wd, diff) =
+    let cands = filter ((c)->c.W >= 1 and c.H >= diff, glCounts (faces))
+    in if wd <= 0 then 0 else if count (cands) == 0 then 10 else first (reverse (sortBy ((c)->c.W * 100 + c.H, cands))).H
+
+glWithWiggle (faces, wd, face) = concat (faces, map ((x)->face, filter ((x)->x <= wd, glFaceList)))
+
+glSets (faces, diff) = reverse (sortBy ((c)->c.W * 100 + c.H, filter ((c)->c.W >= 2 and c.H >= diff, glCounts (faces))))
+
+glKey (sets) = if count (sets) == 0 then 0 else first (sets).W * 100 + first (sets).H
+
+glSetsText (sets) = if count (sets) == 0 then "No set" else join (", ", map ((s)->"{s.W}x{s.H}", sets))
+
+glDiffText (diff) = if diff > 1 then " vs Difficulty {diff}" else ""
+
+glHardText (plan) = if plan.Hard > 0 then ", {pluralOf (plan.Hard, "Hard die", "Hard dice")} at 10" else ""
+
+glWiggleText (plan, face) = if plan.Wiggle > 0 then ", {pluralOf (plan.Wiggle, "Wiggle die", "Wiggle dice")} set to {face}" else ""
+
+glRead (rolls, plan, diff) =
+    let base = glFaces (rolls, plan)
+        face = glWiggleFace (base, plan.Wiggle, diff)
+        sets = glSets (glWithWiggle (base, plan.Wiggle, face), diff)
+    in { Sets = sets  Face = face  Extra = plan.Note + glHardText (plan) + glWiggleText (plan, face) }
+
+glResult (rolls, plan, diff) =
+    let r = glRead (rolls, plan, diff)
+    in {
+        Text = glSetsText (r.Sets) + glDiffText (diff) + r.Extra
+        Value = glKey (r.Sets)
+        Outcome = if count (r.Sets) > 0 then "Success" else "Failure"
+    }
+
+glNaturalTens (rolls) = count (filter ((r)->r == 10, rolls)) >= 2
+
+glWillPushDice (newWill, wording) = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = wording + ": Will is now {newWill}" }))
+
+glPowerResult (rolls, plan, diff, willNow, willPath) = glPowerOf (rolls, plan, diff, willNow, willPath, false)
+
+glPowerOf (rolls, plan, diff, willNow, willPath, attacking) =
+    let r = glRead (rolls, plan, diff)
+        hit = count (r.Sets) > 0
+        works = willNow > 0 and hit
+        lose = not (hit) and willNow > 0
+        gain = hit and willNow > 0 and glNaturalTens (rolls)
+        newWill = if lose then willNow - 1 else min (50, willNow + 1)
+        wording = if lose then "Lose 1 Will" else "Gain 1 Will"
+    in {
+        Text = (if willNow <= 0 then "No Will left, the power fails: " else "") + (if attacking then glAttackText (r.Sets) else glSetsText (r.Sets)) + glDiffText (diff) + r.Extra + (if lose then "; lose 1 Will" else if gain then "; natural 10s, gain 1 Will" else "")
+        Value = if willNow > 0 then glKey (r.Sets) else 0
+        Outcome = if works then (if attacking then "Hit" else "Success") else if attacking then "Miss" else "Failure"
+        Push = if lose or gain then glWillPushDice (newWill, wording) else 0
+        PushLabel = wording
+        PushSets = if lose or gain then [{ Field = willPath  Value = newWill }] else []
+    }
+
+glLocation (h) =
+    if h >= 10 then "Head"
+    else if h >= 7 then "Torso"
+    else if h >= 5 then "Right Arm"
+    else if h >= 3 then "Left Arm"
+    else if h == 2 then "Right Leg"
+    else "Left Leg"
+
+glSetLocText (s) = "{s.W}x{s.H} {glLocation (s.H)}"
+
+glAttackText (sets) =
+    if count (sets) == 0 then "No set: Miss"
+    else if count (sets) == 1 then glSetLocText (first (sets))
+    else glSetLocText (first (sets)) + ", also " + join (", ", map ((s)->glSetLocText (s), filter ((s)->s.W * 100 + s.H != glKey (sets), sets)))
+
+glAttackResult (rolls, plan, diff) =
+    let r = glRead (rolls, plan, diff)
+    in {
+        Text = glAttackText (r.Sets) + glDiffText (diff) + r.Extra
+        Value = glKey (r.Sets)
+        Outcome = if count (r.Sets) > 0 then "Hit" else "Miss"
+    }
+
+glInitResult (rolls, plan, bonus) =
+    let r = glRead (rolls, plan, 0)
+    in {
+        Text = if count (r.Sets) == 0 then "No set" else "{first (r.Sets).W + bonus}x{first (r.Sets).H}"
+        Value = if count (r.Sets) == 0 then 0 else glKey (r.Sets) + 100 * bonus
+    }
+
+glCheckDice (plan) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->glResult (glThrown (throws), plan, asked)))
+
+glCheck (d, hd, wd) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", glDiffs, glCheckDice (glPlan (d, hd, wd, n, 0, 10))))
+
+glPowerDice (plan, willNow, willPath) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->glPowerResult (glThrown (throws), plan, asked, willNow, willPath)))
+
+glPower (d, hd, wd, willNow, willPath) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", glDiffs, glPowerDice (glPlan (d, hd, wd, n, 0, 10), willNow, willPath)))
+
+glPowerAttackDice (plan, willNow, willPath) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->glPowerOf (glThrown (throws), plan, asked, willNow, willPath, true)))
+
+glPowerAttack (d, hd, wd, cs, willNow, willPath) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", glDiffs, glPowerAttackDice (glPlan (d, hd, wd, n, cs, 10), willNow, willPath)))
+
+glAttackDice (plan, minDiff) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->glAttackResult (glThrown (throws), plan, max (asked, minDiff))))
+
+glAttack (d, hd, wd, cs, cap) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", glDiffs, glAttackDice (glPlan (d, hd, wd, n, cs, cap), 0)))
+
+glInitDice (plan, bonus) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->glInitResult (glThrown (throws), plan, bonus)))
+
+glInitiative (d, hd, wd, bonus) = glInitDice (glPlan (d, hd, wd, 0, 0, 10), bonus)
+
+glInitKey (t) =
+    let parts = split ("x", first (split (" ", toString (t))))
+    in if count (parts) == 2 then toInt (first (parts)) * 100 + toInt (item (1, parts)) else toInt (toString (t))
+
+glDamagePart (formula, word, w) =
+    let part = find ((x)->contains (toLower (x), word), split (",", formula))
+    in if has (part) then max (0, (if contains (toLower (part), "width") then w else 0) + numberIn (part)) else 0
+
+glTyped (formula) = contains (toLower (formula), "killing") or contains (toLower (formula), "shock")
+
+glKillingPart (formula, w) =
+    if glTyped (formula) then glDamagePart (formula, "killing", w)
+    else max (0, (if contains (toLower (formula), "width") then w else 0) + numberIn (formula))
+
+glShockPart (formula, w) =
+    let part = find ((x)->contains (toLower (x), "shock"), split (",", formula))
+    in if not (has (part)) then 0
+    else if contains (toLower (part), "killing") then glDamagePart (formula, "killing", w)
+    else glDamagePart (formula, "shock", w)
+
+glPenText (penetration) = if penetration > 0 then ", Pen {penetration}" else ""
+
+glDamageResult (formula, w, known, penetration) =
+    if not (known) then { Text = formula + glPenText (penetration) + ": give the Width of the set"  Value = 0 }
+    else {
+        Text = "{glKillingPart (formula, w)} Killing, {glShockPart (formula, w)} Shock" + glPenText (penetration)
+        Value = glKillingPart (formula, w) + glShockPart (formula, w)
+    }
+
+glDamageDice (formula, penetration) = ([dice { number = 0  sides = 10 }], ((baseline, throws)->glDamageResult (formula, asked, answered, penetration)))
+
+glDamage (formula, penetration) = ask ("Width", [1, 2, 3, 4, 5, 6], glDamageDice (formula, penetration))
+
+glWidthOf (v) = orElse (v, 0) / 100
+
+glHeightOf (v) = mod (orElse (v, 0), 100)
+
+combatOutcome (attack, defence) =
+    let w = glWidthOf (attack.Value)
+        h = glHeightOf (attack.Value)
+    in if w < 2 then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text  Degree = w }
+    else if glWidthOf (defence.Value) >= 2 and glHeightOf (defence.Value) >= h then
+        (if w - glWidthOf (defence.Value) < 2 then { Outcome = "Miss"  Text = attack.Text + "; gobbled by " + defence.Text  Degree = 0 }
+        else { Outcome = "Hit"  Text = attack.Text + "; narrowed to {w - glWidthOf (defence.Value)}x{h} by " + defence.Text  Degree = w - glWidthOf (defence.Value) })
+    else if glWidthOf (defence.Value) < 2 then { Outcome = "Hit"  Text = attack.Text + "; the defence found no set"  Degree = w }
+    else { Outcome = "Hit"  Text = attack.Text + "; the defence set is too low to gobble"  Degree = w }
+
+glAttackHeight (attack) =
+    let parts = split ("x", first (split (" ", toString (attack))))
+    in if count (parts) == 2 then toInt (item (1, parts)) else 0
+
+glAttackWidth (attack) =
+    let parts = split ("x", first (split (" ", toString (attack))))
+    in if count (parts) == 2 then toInt (first (parts)) else 0
+
+glLoc (c, loc) =
+    switch loc
+        case "Head" then c.Silhouette.Head
+        case "Torso" then c.Silhouette.Torso
+        case "Right Arm" then c.Silhouette.'Right Arm'
+        case "Left Arm" then c.Silhouette.'Left Arm'
+        case "Right Leg" then c.Silhouette.'Right Leg'
+        else c.Silhouette.'Left Leg'
+
+glLocNames = ["Head", "Torso", "Right Arm", "Left Arm", "Right Leg", "Left Leg"]
+
+glLocHit (curS, curK, inS, inK, mx) =
+    let nk = curK + inK
+        ns = curS + inS
+        extra = max (0, ns - max (0, mx - nk))
+        newK = min (nk + extra, mx)
+    in { K = newK  S = max (0, min (ns - extra, mx - newK))  Over = max (0, nk + extra - mx) }
+
+glShockOf (t) = max (0, t.Shock.realvalue)
+
+glKillingOf (t) = max (0, t.Killing.realvalue)
+
+glFull (t) = glShockOf (t) + glKillingOf (t) >= t.Boxes
+
+glDead (c) = glKillingOf (c.Silhouette.Head) >= c.Silhouette.Head.Boxes or glKillingOf (c.Silhouette.Torso) >= c.Silhouette.Torso.Boxes
+
+glOut (c) = glFull (c.Silhouette.Head)
+
+glDazed (c) = glFull (c.Silhouette.Torso)
+
+glAllLocs (c) = [c.Silhouette.Head, c.Silhouette.Torso, c.Silhouette.'Right Arm', c.Silhouette.'Left Arm', c.Silhouette.'Right Leg', c.Silhouette.'Left Leg']
+
+glLimbOut (c) = any ((t)->glFull (t), [c.Silhouette.'Right Arm', c.Silhouette.'Left Arm', c.Silhouette.'Right Leg', c.Silhouette.'Left Leg'])
+
+glHurt (c) = any ((t)->glShockOf (t) + glKillingOf (t) > 0, glAllLocs (c))
+
+glState (c) =
+    if glDead (c) then "Dead"
+    else if glOut (c) then "Knocked out"
+    else if glDazed (c) then "Torso full: Body and Coordination -4"
+    else if glLimbOut (c) then "Limb out"
+    else if glHurt (c) then "Wounded"
+    else ""
+
+glDazePen (c) = if glDazed (c) and not (glDead (c)) then 4 else 0
+
+glHitChanges (c, loc, s, k) =
+    let t = glLoc (c, loc)
+        r = glLocHit (glShockOf (t), glKillingOf (t), s, k, t.Boxes)
+        limb = loc != "Head" and loc != "Torso"
+        tor = glLocHit (glShockOf (c.Silhouette.Torso), glKillingOf (c.Silhouette.Torso), 0, r.Over, c.Silhouette.Torso.Boxes)
+    in concat (
+        [{ Field = "root.Silhouette." + loc + ".Shock.realvalue"  Value = r.S }, { Field = "root.Silhouette." + loc + ".Killing.realvalue"  Value = r.K }],
+        if limb and r.Over > 0 then [{ Field = "root.Silhouette.Torso.Shock.realvalue"  Value = tor.S }, { Field = "root.Silhouette.Torso.Killing.realvalue"  Value = tor.K }] else [])
+
+glLarFor (c, loc) =
+    switch loc
+        case "Head" then c.Armor.Helmet
+        case "Torso" then c.Armor.'Body Armor'
+        else 0
+
+glTakeDamage (c, amount, attack, damage) =
+    let h = glAttackHeight (attack)
+        w = glAttackWidth (attack)
+        loc = if h < 1 then "Torso" else glLocation (h)
+        shockIn = min (max (0, amount), glDamagePart (damage, "shock", 0))
+        killingIn = max (0, amount) - shockIn
+        har = max (0, c.Armor.HAR - glDamagePart (damage, "pen", 0))
+        lar = glLarFor (c, loc)
+        k1 = max (0, killingIn - har)
+        s1 = max (0, shockIn - har)
+        turned = min (lar, k1)
+    in if glDead (c) then refused ("Already dead")
+    else if har > 0 and w > 0 and w <= har then refused ("HAR {har} stops an attack of Width {w}")
+    else if k1 + s1 == 0 then refused ("HAR {har} stops all of it")
+    else glHitChanges (c, loc, s1 + turned, k1 - turned)
+
+glEndFight (c) =
+    let hurt = filter ((loc)->glShockOf (glLoc (c, loc)) > 0, glLocNames)
+    in map ((loc)->{ Field = "root.Silhouette." + loc + ".Shock.realvalue"  Value = glShockOf (glLoc (c, loc)) / 2 }, hurt)
+
+glWeekRest (c) =
+    let hurt = filter ((loc)->glKillingOf (glLoc (c, loc)) > 0, glLocNames)
+    in concat (
+        map ((loc)->{ Field = "root.Silhouette." + loc + ".Killing.realvalue"  Value = glKillingOf (glLoc (c, loc)) - 1 }, hurt),
+        map ((loc)->{ Field = "root.Silhouette." + loc + ".Shock.realvalue"  Value = glShockOf (glLoc (c, loc)) + 1 }, hurt))
+
+glPenalised (n, pen) = if pen > 0 then max (1, n - pen) else n
+
+glStatDice (s, pen) = { D = glPenalised (orElse (s.Dice, 2) + orElse (s.Hyper, 0), pen)  H = orElse (s.Hard, 0)  W = orElse (s.Wiggle, 0) }
+
+glTotalOf (s) = orElse (s.Dice, 2) + orElse (s.Hyper, 0) + orElse (s.Hard, 0) + orElse (s.Wiggle, 0)
+
+glPlus (a, b) = { D = a.D + b.D  H = a.H + b.H  W = a.W + b.W }
+
+glNoDice = { D = 0  H = 0  W = 0 }
+
+glDiceCount (p) = p.D + p.H + p.W
+
+glHyper (c, skillName) =
+    let h = find ((r)->r.Skill == skillName, c.Hyperskills)
+    in if has (h) then { D = orElse (h.Dice, 0)  H = orElse (h.Hard, 0)  W = orElse (h.Wiggle, 0) } else glNoDice
+
+glSkillRec (st, skillDice, c, skillName) = glPlus (glPlus (st, { D = skillDice  H = 0  W = 0 }), glHyper (c, skillName))
+
+glStatOf (c, stat) =
+    switch stat
+        case "Body" then glStatDice (c.Body.Rating, glDazePen (c))
+        case "Coordination" then glStatDice (c.Coordination.Rating, glDazePen (c))
+        case "Sense" then glStatDice (c.Sense.Rating, 0)
+        case "Brains" then glStatDice (c.Brains.Rating, 0)
+        case "Command" then glStatDice (c.Command.Rating, 0)
+        case "Cool" then glStatDice (c.Cool.Rating, 0)
+        else glNoDice
+
+glOtherSkill (c, skillName) = find ((s)->s.Name == skillName, c.'Other Skills')
+
+glSkillPool (c, skillName) =
+    let bo = glStatOf (c, "Body")
+        co = glStatOf (c, "Coordination")
+    in switch skillName
+        case "Brawling" then glSkillRec (bo, c.Body.Brawling.Dice, c, skillName)
+        case "Knife Fighting" then glSkillRec (bo, c.Body.'Knife Fighting'.Dice, c, skillName)
+        case "Throw" then glSkillRec (bo, c.Body.Throw.Dice, c, skillName)
+        case "Athletics" then glSkillRec (bo, c.Body.Athletics.Dice, c, skillName)
+        case "Grenade" then glSkillRec (co, c.Coordination.Grenade.Dice, c, skillName)
+        case "Pistol" then glSkillRec (co, c.Coordination.Pistol.Dice, c, skillName)
+        case "Rifle" then glSkillRec (co, c.Coordination.Rifle.Dice, c, skillName)
+        case "Submachine Gun" then glSkillRec (co, c.Coordination.'Submachine Gun'.Dice, c, skillName)
+        case "Machine Gun" then glSkillRec (co, c.Coordination.'Machine Gun'.Dice, c, skillName)
+        case "Anti Tank Rocket" then glSkillRec (co, c.Coordination.'Anti Tank Rocket'.Dice, c, skillName)
+        case "Flamethrower" then glSkillRec (co, c.Coordination.Flamethrower.Dice, c, skillName)
+        case "Mortar" then glSkillRec (co, c.Coordination.Mortar.Dice, c, skillName)
+        else if has (glOtherSkill (c, skillName)) then glPlus (glStatOf (c, orElse (glOtherSkill (c, skillName).Stat, "Coordination")), { D = orElse (glOtherSkill (c, skillName).Dice, 0)  H = 0  W = 0 })
+        else co
+
+glBodyRaw (c) = glTotalOf (c.Body.Rating)
+
+glCoolRaw (c) = glTotalOf (c.Cool.Rating)
+
+glCoordRaw (c) = glTotalOf (c.Coordination.Rating)
+
+glHyperBoxes (c) = if glBodyRaw (c) >= 6 then 1 else 0
+
+glInitBonus (c) = min (4, max (0, glCoolRaw (c) - 5))
+
+glPunchFormula (body) =
+    if body >= 10 then "Width Shock, 4 Killing"
+    else if body >= 8 then "Width Shock, 3 Killing"
+    else if body >= 6 then "Width Shock, 2 Killing"
+    else if body >= 4 then "Width+1 Shock"
+    else "Width Shock"
+
+glPunchPen (body) = if body >= 8 then 4 else if body >= 7 then 3 else 0
+
+glIsMelee (rangeYd) = rangeYd <= 2
+
+glAttackRow (rowName, pool, cs, formula, penetration, rangeYd, cap) = custom
+{
+    Name = rowName
+    Attack = integer { value = glDiceCount (pool)  render = glPoolText (pool.D, pool.H, pool.W)  valuedice = glAttack (pool.D, pool.H, pool.W, cs, cap)  action = if glIsMelee (rangeYd) then "melee" else "ranged"  reach = max (1, rangeYd)  range = max (1, rangeYd)  editable = none }
+    Damage = integer { value = 0  render = formula + glPenText (penetration)  valuedice = glDamage (formula, penetration)  editable = none }
+    Range = if glIsMelee (rangeYd) then "Melee" else "{rangeYd} yd"
+}
+
+glW (w, field, fallback) = valueAt (w.data, "glWeaponStats.Stats." + field, fallback)
+
+glWeaponRange (w) =
+    let sk = glW (w, "Skill", "Rifle")
+    in if sk == "Brawling" or sk == "Knife Fighting" then max (1, min (2, glW (w, "Range", 300))) else glW (w, "Range", 300)
+
+glWeaponRow (c, w) = glAttackRow (w.Name, glSkillPool (c, glW (w, "Skill", "Rifle")), c.Combat.'Called Shot', glW (w, "Damage", "Width Killing"), glW (w, "Penetration", 0), glWeaponRange (w), 10)
+
+glUnarmed (c) = glAttackRow ("Brawling", glSkillPool (c, "Brawling"), c.Combat.'Called Shot', glPunchFormula (glBodyRaw (c)), glPunchPen (glBodyRaw (c)), 1, 10)
+
+glAttackList (c, weapons) = concat ([glUnarmed (c)], map ((w)->glWeaponRow (c, w), weapons))
+
+glM (m, field, fallback) = valueAt (m.data, "glMiracleStats.Stats." + field, fallback)
+
+glQualityCount (attacks, defends, robust, useful) = (if attacks then 1 else 0) + (if defends then 1 else 0) + (if robust then 1 else 0) + (if useful then 1 else 0)
+
+glPerDie (attacks, defends, robust, useful, extras, flaws) = max (1, 1 + glQualityCount (attacks, defends, robust, useful) + extras - flaws)
+
+glMiraclePerDie (m) = glPerDie (glM (m, "Attacks", false), glM (m, "Defends", false), glM (m, "Robust", false), glM (m, "Useful", true), glM (m, "Extras", 0), glM (m, "Flaws", 0))
+
+glMiracleWill (m) = glMiraclePerDie (m) * (glM (m, "Dice", 4) + 2 * glM (m, "Hard", 0) + 4 * glM (m, "Wiggle", 0))
+
+glQualityText (attacks, defends, robust, useful) =
+    let parts = filter ((t)->t != "", [if attacks then "A" else "", if defends then "D" else "", if robust then "R" else "", if useful then "U" else ""])
+    in if count (parts) == 0 then "-" else join ("", parts)
+
+glMiracleRow (m, cs, willNow, willPath) = custom
+{
+    Name = m.Name
+    Qualities = glQualityText (glM (m, "Attacks", false), glM (m, "Defends", false), glM (m, "Robust", false), glM (m, "Useful", true))
+    Roll = integer {
+        value = glM (m, "Dice", 4) + glM (m, "Hard", 0) + glM (m, "Wiggle", 0)
+        render = glPoolText (glM (m, "Dice", 4), glM (m, "Hard", 0), glM (m, "Wiggle", 0))
+        valuedice = if glM (m, "Attacks", false) then glPowerAttack (glM (m, "Dice", 4), glM (m, "Hard", 0), glM (m, "Wiggle", 0), cs, willNow, willPath) else glPower (glM (m, "Dice", 4), glM (m, "Hard", 0), glM (m, "Wiggle", 0), willNow, willPath)
+        action = if not (glM (m, "Attacks", false)) then "" else if glIsMelee (glM (m, "Range", 50)) then "melee" else "ranged"
+        reach = max (1, glM (m, "Range", 50))
+        range = max (1, glM (m, "Range", 50))
+        defend = glM (m, "Defends", false)
+        editable = none
+    }
+    Damage = integer { value = 0  render = if glM (m, "Attacks", false) then glM (m, "Damage", "Width Shock and Killing") + glPenText (glM (m, "Penetration", 0)) else "-"  valuedice = glDamage (glM (m, "Damage", "Width Shock and Killing"), glM (m, "Penetration", 0))  editable = none }
+    'Will Cost' = glMiracleWill (m)
+}
+
+glMiracleList (miracles, cs, willNow, willPath) = map ((m)->glMiracleRow (m, cs, willNow, willPath), miracles)
+
+glHyperstatWill (s) = orElse (s.Hyper, 0) * 2 + orElse (s.Hard, 0) * 5 + orElse (s.Wiggle, 0) * 10
+
+glHyperskillWill (h) = orElse (h.Dice, 0) + orElse (h.Hard, 0) * 3 + orElse (h.Wiggle, 0) * 7
+
+glStatsOf (c) = [c.Body.Rating, c.Coordination.Rating, c.Sense.Rating, c.Brains.Rating, c.Command.Rating, c.Cool.Rating]
+
+glWillSpent (c, miracles) =
+    sum (map ((s)->glHyperstatWill (s), glStatsOf (c)))
+    + sum (map ((h)->glHyperskillWill (h), c.Hyperskills))
+    + sum (map ((m)->glMiracleWill (m), miracles))
+
+glStatPoints (c) = sum (map ((s)->orElse (s.Dice, 2), glStatsOf (c))) - 6
+
+glSkillDiceOf (c) = [
+        c.Body.Athletics, c.Body.Brawling, c.Body.Climb, c.Body.Endurance, c.Body.Health, c.Body.'Knife Fighting', c.Body.Run, c.Body.Swim, c.Body.Throw,
+        c.Coordination.'Anti Tank Rocket', c.Coordination.Dodge, c.Coordination.Driving, c.Coordination.Flamethrower, c.Coordination.Grenade, c.Coordination.'Machine Gun', c.Coordination.Mortar, c.Coordination.Parachuting, c.Coordination.Pilot, c.Coordination.Pistol, c.Coordination.Rifle, c.Coordination.Sailing, c.Coordination.Stealth, c.Coordination.'Submachine Gun',
+        c.Sense.Hearing, c.Sense.Sight, c.Sense.Smell, c.Sense.Taste, c.Sense.Touch, c.Sense.Survival,
+        c.Brains.Cryptography, c.Brains.Education, c.Brains.Electronics, c.Brains.Explosives, c.Brains.'First Aid', c.Brains.Language, c.Brains.'Map Reading', c.Brains.Mechanics, c.Brains.Medicine, c.Brains.'Navigation Land', c.Brains.'Navigation Sea Air', c.Brains.'Radio Operation', c.Brains.Tactics,
+        c.Command.Inspire, c.Command.Intimidation, c.Command.Leadership, c.Command.Perform, c.Command.Seduction,
+        c.Cool.Bluff, c.Cool.Lie, c.Cool.'Mental Stability'
+    ]
+
+glSkillPoints (c) = sum (map ((s)->orElse (s.Dice, 0), glSkillDiceOf (c))) + sum (map ((s)->orElse (s.Dice, 0), c.'Other Skills'))
+
+glStat (wording, pen) = custom
+{
+    description = wording
+    Dice = integer { description = "Normal dice, 1 to 5; 2 is average, 5 the human peak."  default = 2  minvalue = 1  maxvalue = 5 }
+    Hyper = integer { description = "Extra normal dice from a hyperstat, 2 Will each."  default = 0  minvalue = 0  maxvalue = 9 }
+    Hard = integer { description = "Hard dice from a hyperstat, 5 Will each: always 10."  default = 0  minvalue = 0  maxvalue = 10 }
+    Wiggle = integer { description = "Wiggle dice from a hyperstat, 10 Will each: set after the roll."  default = 0  minvalue = 0  maxvalue = 10 }
+    Pool = integer { value = glPenalised (Dice + Hyper, pen) + Hard + Wiggle  render = glPoolText (glPenalised (Dice + Hyper, pen), Hard, Wiggle)  valuedice = glCheck (glPenalised (Dice + Hyper, pen), Hard, Wiggle)  editable = none }
+}
+
+glSkill (st, skillName, wording) = custom
+{
+    description = wording
+    Dice = integer { default = 0  minvalue = 0  maxvalue = 5 }
+    Pool = integer { value = glDiceCount (glSkillRec (st, Dice, glChar, skillName))  render = glPoolText (glSkillRec (st, Dice, glChar, skillName).D, glSkillRec (st, Dice, glChar, skillName).H, glSkillRec (st, Dice, glChar, skillName).W)  valuedice = glCheck (glSkillRec (st, Dice, glChar, skillName).D, glSkillRec (st, Dice, glChar, skillName).H, glSkillRec (st, Dice, glChar, skillName).W)  editable = none }
+}
+
+glDodge (st, wording) = custom
+{
+    description = wording
+    Dice = integer { default = 0  minvalue = 0  maxvalue = 5 }
+    Pool = integer { value = glDiceCount (glSkillRec (st, Dice, glChar, "Dodge"))  render = glPoolText (glSkillRec (st, Dice, glChar, "Dodge").D, glSkillRec (st, Dice, glChar, "Dodge").H, glSkillRec (st, Dice, glChar, "Dodge").W)  valuedice = glCheck (glSkillRec (st, Dice, glChar, "Dodge").D, glSkillRec (st, Dice, glChar, "Dodge").H, glSkillRec (st, Dice, glChar, "Dodge").W)  defend = kind != "ranged" or glCoordRaw (glChar) >= 7  editable = none }
+}
+
+glLocTable (boxCount, title, hyperBox) = table
+{
+    label = title
+    tableLayout = layout { columns = 1 }
+    Shock = slots { number = Boxes  editable = live }
+    Killing = slots { number = Boxes  editable = live }
+    Boxes = integer { value = boxCount + Silhouette.'Extra Boxes' + (if hyperBox then glHyperBoxes (glChar) else 0)  visible = none }
+}
+
+glWillState (c) = if c.Will.'Current Will' <= 0 then "No Will" else ""
+
+glChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/godlike/soldier.svg"
+        important = [Combat, Will, Silhouette, Attacks, 'Power Rolls']
+        movement = glBodyRaw (glChar)
+        dash = 10 + 2 * glBodyRaw (glChar)
+        takeDamage = glTakeDamage (glChar, amount, attack, damage)
+        opposedRolls = true
+        kind = Character.Kind
+    }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string { default = "" }
+        Kind = string { description = "A Talent has powers bought with Will; a Soldier is an ordinary man or woman."  default = "Talent"  keys = ["Talent", "Soldier"] }
+        Nationality = string { default = "American" }
+        Rank = string { default = "Private" }
+        Unit = string { description = "Squad, company, Talent Operations Group..."  default = "" }
+        Codename = string { description = "The name the papers or the enemy gave the Talent."  default = "" }
+        'Stat Points' = integer { description = "Points over 1 in the six stats (normal dice only). A new character has 6."  value = glStatPoints (glChar)  editable = none }
+        'Skill Points' = integer { description = "Points in skills. A new character has 20, plus the free points of their training (a Talent commando gets one in each of 19 combat skills), plus one Brains skill point for each Brains above 2."  value = glSkillPoints (glChar)  editable = none }
+        'Talent Will' = integer { description = "Will points for hyperstats, hyperskills and miracles: 25 for a starting Talent in the TOG campaign, 0 for a Soldier. What is left adds to Base Will."  default = 25  minvalue = 0 }
+        'Will Spent' = integer { description = "Hyperstats 2, 5 or 10 Will a die (normal, Hard, Wiggle); hyperskills 1, 3 or 7; miracles 1 a die plus 1 for each Quality, plus extras, less flaws, Hard dice twice and Wiggle dice four times that."  value = glWillSpent (glChar, secondary.Miracles)  editable = none  checks = [check { holds = 'Will Spent' <= 'Talent Will'  message = "More Will spent on powers than the Talent Will" }] }
+        XP = integer { description = "Experience points: 1 to 3 a session, spent on stats and skills."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Body = table
+    {
+        description = "Strength, toughness and health. Roll a stat plus a skill in d10s, never more than ten, and read matching dice as sets, Width x Height."
+        Rating = glStat ("Body: strength, health and toughness. Body 4 or 5 adds 1 Width to hand-to-hand damage; a hyperbody of 6 or more adds Killing damage and wound boxes.", glDazePen (glChar))
+        Athletics = glSkill (glStatDice (Rating, glDazePen (glChar)), "Athletics", "Jumping, lifting and feats of strength.")
+        Brawling = glSkill (glStatDice (Rating, glDazePen (glChar)), "Brawling", "Fists, boots and rifle butts: Width in Shock.")
+        Climb = glSkill (glStatDice (Rating, glDazePen (glChar)), "Climb", "Scaling walls, cliffs and ropes.")
+        Endurance = glSkill (glStatDice (Rating, glDazePen (glChar)), "Endurance", "Marching on, holding out against cold, hunger and pain.")
+        Health = glSkill (glStatDice (Rating, glDazePen (glChar)), "Health", "Shaking off illness and healing: a day of rest removes the Width in Shock.")
+        'Knife Fighting' = glSkill (glStatDice (Rating, glDazePen (glChar)), "Knife Fighting", "Fighting with knives and bayonets.")
+        Run = glSkill (glStatDice (Rating, glDazePen (glChar)), "Run", "Sprinting and running long.")
+        Swim = glSkill (glStatDice (Rating, glDazePen (glChar)), "Swim", "Staying afloat and swimming.")
+        Throw = glSkill (glStatDice (Rating, glDazePen (glChar)), "Throw", "Throwing things other than grenades.")
+    }
+
+    Coordination = table
+    {
+        description = "Agility, quickness and hand-eye coordination: every gun is rolled on it."
+        Rating = glStat ("Coordination: agility, reflexes and aim. A hypercoordination of 7 dodges bullets.", glDazePen (glChar))
+        'Anti Tank Rocket' = glSkill (glStatDice (Rating, glDazePen (glChar)), "Anti Tank Rocket", "Bazookas and Panzerschrecks.")
+        Dodge = glDodge (glStatDice (Rating, glDazePen (glChar)), "Getting out of the way: its set gobbles attack dice as high or lower. Only against blows and thrown things, unless Coordination is 7 or more.")
+        Driving = glSkill (glStatDice (Rating, glDazePen (glChar)), "Driving", "Cars, trucks or tanks: name the type in Other Skills.")
+        Flamethrower = glSkill (glStatDice (Rating, glDazePen (glChar)), "Flamethrower", "Aiming a flamethrower.")
+        Grenade = glSkill (glStatDice (Rating, glDazePen (glChar)), "Grenade", "Throwing grenades, and kicking them away.")
+        'Machine Gun' = glSkill (glStatDice (Rating, glDazePen (glChar)), "Machine Gun", "Light and heavy machine guns.")
+        Mortar = glSkill (glStatDice (Rating, glDazePen (glChar)), "Mortar", "Laying and firing a mortar.")
+        Parachuting = glSkill (glStatDice (Rating, glDazePen (glChar)), "Parachuting", "Jumping and landing in one piece.")
+        Pilot = glSkill (glStatDice (Rating, glDazePen (glChar)), "Pilot", "Flying an aircraft of a type.")
+        Pistol = glSkill (glStatDice (Rating, glDazePen (glChar)), "Pistol", "Handguns.")
+        Rifle = glSkill (glStatDice (Rating, glDazePen (glChar)), "Rifle", "Rifles and carbines.")
+        Sailing = glSkill (glStatDice (Rating, glDazePen (glChar)), "Sailing", "Boats and ships of a type.")
+        Stealth = glSkill (glStatDice (Rating, glDazePen (glChar)), "Stealth", "Moving unseen and unheard.")
+        'Submachine Gun' = glSkill (glStatDice (Rating, glDazePen (glChar)), "Submachine Gun", "Thompsons, Stens and MP40s.")
+    }
+
+    Sense = table
+    {
+        description = "Alertness through the five senses. In a fight the lowest Sense declares first."
+        Rating = glStat ("Sense: how sharp the senses are.", 0)
+        Hearing = glSkill (glStatDice (Rating, 0), "Hearing", "Listening.")
+        Sight = glSkill (glStatDice (Rating, 0), "Sight", "Spotting, and seeing through camouflage.")
+        Smell = glSkill (glStatDice (Rating, 0), "Smell", "Smelling.")
+        Taste = glSkill (glStatDice (Rating, 0), "Taste", "Tasting.")
+        Touch = glSkill (glStatDice (Rating, 0), "Touch", "Feeling.")
+        Survival = glSkill (glStatDice (Rating, 0), "Survival", "Living off the land.")
+    }
+
+    Brains = table
+    {
+        description = "Intelligence and learning. Each point of Brains above 2 gives a free point for Brains skills."
+        Rating = glStat ("Brains: intelligence, memory and reasoning.", 0)
+        Cryptography = glSkill (glStatDice (Rating, 0), "Cryptography", "Making and breaking codes.")
+        Education = glSkill (glStatDice (Rating, 0), "Education", "Schooling and general knowledge.")
+        Electronics = glSkill (glStatDice (Rating, 0), "Electronics", "Wiring, valves and radios.")
+        Explosives = glSkill (glStatDice (Rating, 0), "Explosives", "Setting and defusing charges.")
+        'First Aid' = glSkill (glStatDice (Rating, 0), "First Aid", "Patching up a wound within a quarter of an hour.")
+        Language = glSkill (glStatDice (Rating, 0), "Language", "A foreign language; add others under Other Skills.")
+        'Map Reading' = glSkill (glStatDice (Rating, 0), "Map Reading", "Reading maps and terrain.")
+        Mechanics = glSkill (glStatDice (Rating, 0), "Mechanics", "Repairing engines and machines.")
+        Medicine = glSkill (glStatDice (Rating, 0), "Medicine", "Surgery: the Width sets how long, the Height how much Killing turns into Shock.")
+        'Navigation Land' = glSkill (glStatDice (Rating, 0), "Navigation Land", "Finding the way on land.")
+        'Navigation Sea Air' = glSkill (glStatDice (Rating, 0), "Navigation Sea Air", "Finding the way at sea and in the air.")
+        'Radio Operation' = glSkill (glStatDice (Rating, 0), "Radio Operation", "Working a field radio.")
+        Tactics = glSkill (glStatDice (Rating, 0), "Tactics", "Planning and reading a fight.")
+    }
+
+    Command = table
+    {
+        description = "Presence and leadership. Base Will is Command plus Cool."
+        Rating = glStat ("Command: force of personality and leadership. A hypercommand does not add to Base Will.", 0)
+        Inspire = glSkill (glStatDice (Rating, 0), "Inspire", "Rallying the men.")
+        Intimidation = glSkill (glStatDice (Rating, 0), "Intimidation", "Frightening people.")
+        Leadership = glSkill (glStatDice (Rating, 0), "Leadership", "Leading under fire.")
+        Perform = glSkill (glStatDice (Rating, 0), "Perform", "Singing, acting, playing.")
+        Seduction = glSkill (glStatDice (Rating, 0), "Seduction", "Charming someone.")
+    }
+
+    Cool = table
+    {
+        description = "Calm under fire. Base Will is Command plus Cool, and a hypercool adds Width to initiative."
+        Rating = glStat ("Cool: nerve and calm. A hypercool of 6 to 9 adds 1 to 4 Width to initiative.", 0)
+        Bluff = glSkill (glStatDice (Rating, 0), "Bluff", "Bluffing and keeping a straight face.")
+        Lie = glSkill (glStatDice (Rating, 0), "Lie", "Lying convincingly.")
+        'Mental Stability' = glSkill (glStatDice (Rating, 0), "Mental Stability", "Holding together after horror and killing: failing can cost half the Will.")
+    }
+
+    'Other Skills' = list
+    {
+        description = "Typed skills such as Language German, Driving Tank or Pilot Fighter, and any skill the gamemaster adds. A weapon whose Skill names one of these rolls it."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Stat = string { default = "Coordination"  keys = glStatNames }
+            Dice = integer { default = 0  minvalue = 0  maxvalue = 5 }
+            Pool = integer { value = glDiceCount (glStatOf (glChar, Stat)) + Dice  render = glPoolText (glStatOf (glChar, Stat).D + Dice, glStatOf (glChar, Stat).H, glStatOf (glChar, Stat).W)  valuedice = glCheck (glStatOf (glChar, Stat).D + Dice, glStatOf (glChar, Stat).H, glStatOf (glChar, Stat).W)  editable = none }
+        }
+    }
+
+    Hyperskills = list
+    {
+        description = "Talent dice on a skill: extra normal dice for 1 Will each, Hard dice for 3 and Wiggle dice for 7. They roll with the skill. A hyperskill of 7 or more ignores the multiple action penalty."
+        tableLayout = layout { size = wide }
+        singular = "Hyperskill"
+        editable = character
+        valueType = custom
+        {
+            Skill = string { default = "Rifle"  keys = glSkillNames }
+            Dice = integer { default = 0  minvalue = 0  maxvalue = 9 }
+            Hard = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Wiggle = integer { default = 0  minvalue = 0  maxvalue = 10 }
+        }
+    }
+
+    Will = table
+    {
+        description = "Base Will is Command plus Cool, plus Talent Will left over. Will starts there and goes up and down with the Talent's belief in their powers: at 0 no power works."
+        tableLayout = layout { columns = 1 }
+        'Base Will' = integer { description = "Command plus Cool (a hypercool counts, a hypercommand doesn't), plus Talent Will left unspent, plus any adjustment."  value = Command.Rating.Dice + glCoolRaw (glChar) + max (0, Character.'Talent Will' - Character.'Will Spent') + 'Base Will Adjustment'  editable = none }
+        'Current Will' = integer { description = "Each power use risks a point: no set loses it, a natural set of 10s gains one. Contests of Will spend it. At most 50."  default = 'Base Will'  minvalue = 0  maxvalue = 50  editable = live }
+        'Base Will Adjustment' = integer { description = "Base Will gained or lost in play, such as Base Will burnt for Will or spent to raise stats above 4."  default = 0  minvalue = -20  maxvalue = 50 }
+        State = string { value = glWillState (glChar)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Combat = table
+    {
+        description = "Declare lowest Sense first, then everyone rolls; the widest set acts first, ties by Height. Height is the hit location and Width the damage."
+        tableLayout = layout { columns = 1 }
+        Declares = integer { description = "Sense dice: the lowest declares first and so sees the others act."  value = glDiceCount (glStatOf (glChar, "Sense"))  render = "Sense {glDiceCount (glStatOf (glChar, "Sense"))}d"  editable = none }
+        Initiative = integer { description = "Coordination plus Rifle read as a set for the tracker, with the Width a hypercool adds. Replace it with the set of the action really taken when it differs."  value = glDiceCount (glSkillPool (glChar, "Rifle"))  render = glPoolText (glSkillPool (glChar, "Rifle").D, glSkillPool (glChar, "Rifle").H, glSkillPool (glChar, "Rifle").W)  valuedice = glInitiative (glSkillPool (glChar, "Rifle").D, glSkillPool (glChar, "Rifle").H, glSkillPool (glChar, "Rifle").W, glInitBonus (glChar))  editable = none }
+        'Called Shot' = integer { description = "Height every attack aims at until you set it back to 0: 10 head, 7 to 9 torso, 5 or 6 right arm, 3 or 4 left arm, 2 right leg, 1 left leg. It costs a die and sets another to that number."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        Move = integer { description = "Yards a round with no penalty: Body. Running goes 10 plus twice Body yards at -1d."  value = glBodyRaw (glChar)  render = "{glBodyRaw (glChar)} yd, run {10 + 2 * glBodyRaw (glChar)} yd"  editable = none }
+    }
+
+    Armor = table
+    {
+        description = "A helmet's LAR protects the head and body armor's the torso: each point turns a Killing point of the hit into Shock. HAR stops any attack no wider than it and takes its rating off wider ones; Penetration takes that much off the HAR."
+        tableLayout = layout { columns = 3  size = wide }
+        Helmet = integer { description = "LAR of the helmet, on head hits only. A steel helmet is usually 1."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Body Armor' = integer { description = "LAR on torso hits, from a flak vest or a power."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        HAR = integer { description = "Heavy Armor Rating on every location, from a Talent power."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+    }
+
+    Silhouette = table
+    {
+        description = "The roll's Height is the hit location. Shock on a full location turns into Killing, and Killing past a full arm or leg goes to the torso. A full limb is out of use; a full torso costs 4 Body and Coordination; a full head knocks out. Head or torso full of Killing is death."
+        tableLayout = layout { columns = 3  size = wide }
+        Head = glLocTable (4, "Head (10)", false)
+        'Right Arm' = glLocTable (5, "Right arm (5, 6)", true)
+        Torso = glLocTable (10, "Torso (7 to 9)", true)
+        'Left Arm' = glLocTable (5, "Left arm (3, 4)", true)
+        'Right Leg' = glLocTable (5, "Right leg (2)", true)
+        'Left Leg' = glLocTable (5, "Left leg (1)", true)
+        'Extra Boxes' = integer { description = "Boxes added to every location, such as by the Extra Tough miracle. A hyperbody of 6 or more adds one to the torso and limbs by itself."  default = 0  minvalue = 0  maxvalue = 10 }
+        State = string { value = glState (glChar)  editable = none  indicator = "#d64545" }
+        'End of Fight' = button { description = "Rest after the battle removes half the Shock on each location."  editable = live  onClick = glEndFight (glChar) }
+        'Week of Rest' = button { description = "A week of rest without a doctor turns one Killing point on each location into Shock."  editable = live  onClick = glWeekRest (glChar) }
+        Recovery = integer { description = "Body plus Health after a full day's rest: remove the Width in Shock."  value = glDiceCount (glSkillRec (glStatOf (glChar, "Body"), Body.Health.Dice, glChar, "Health"))  render = "Body + Health"  valuedice = glCheck (glSkillRec (glStatOf (glChar, "Body"), Body.Health.Dice, glChar, "Health").D, glSkillRec (glStatOf (glChar, "Body"), Body.Health.Dice, glChar, "Health").H, glSkillRec (glStatOf (glChar, "Body"), Body.Health.Dice, glChar, "Health").W)  editable = none }
+    }
+
+    Attacks = list
+    {
+        description = "Brawling and each weapon roll their skill. The best set's Height is the hit location and its Width the damage. Use Called Shot to aim."
+        tableLayout = layout { size = wide }
+        source = glAttackList (glChar, glChar.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = glAttackRow
+    }
+
+    'Power Rolls' = list
+    {
+        description = "Each miracle rolls its own dice, not a stat. One that Attacks is a battlemap attack, one that Defends a defence. Each use risks a point of Will: the roll offers the change."
+        tableLayout = layout { size = wide }
+        source = glMiracleList (glChar.Miracles, glChar.Combat.'Called Shot', glChar.Will.'Current Will', "root.Will.Current Will")
+        singular = "Miracle"
+        editable = none
+        valueType = glMiracleRow
+    }
+
+    Miracles = list
+    {
+        description = "Talent powers with their own dice. Each costs 1 Will a die plus 1 for each Quality (Attacks, Defends, Robust, Useful), plus extras, less flaws."
+        tableLayout = layout { size = wide }
+        source = secondary.Miracles
+        singular = "Miracle"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Appearance = string { multiline = true  default = "" }
+        History = string { multiline = true  default = "" }
+    }
+}
+
+glNpcLocTable (boxCount, title) = table
+{
+    label = title
+    tableLayout = layout { columns = 1 }
+    Shock = slots { number = Boxes  editable = live }
+    Killing = slots { number = Boxes  editable = live }
+    Boxes = integer { description = "Wound boxes on this location."  default = boxCount  minvalue = 1  maxvalue = 30 }
+}
+
+glIsSquad (c) = c.Squad.Mode == "Squad"
+
+glSquadPool (c) = min (15, c.Squad.Members + min (c.Squad.Elite, c.Squad.Members))
+
+glNpcPool (c, d) = if glIsSquad (c) then glSquadPool (c) else glPenalised (d, glDazePen (c))
+
+glNpcCap (c) = if glIsSquad (c) then 15 else 10
+
+glSquadHit (c) =
+    if c.Squad.Members <= 0 then refused ("The squad is already wiped out")
+    else changes
+    {
+        (root.Squad.Members) = c.Squad.Members - 1
+        (root.Squad.Elite) = min (c.Squad.Elite, c.Squad.Members - 1)
+    }
+
+glNpcTakeDamage (c, amount, attack, damage) = if glIsSquad (c) then glSquadHit (c) else glTakeDamage (c, amount, attack, damage)
+
+glNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Profile, Squad, Silhouette, 'NPC Attacks', 'Power Rolls']
+        movement = glNpc.Stats.Body
+        dash = 10 + 2 * glNpc.Stats.Body
+        takeDamage = glNpcTakeDamage (glNpc, amount, attack, damage)
+        opposedRolls = true
+        kind = Profile.Kind
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Rifleman, officer, SS Talent, partisan..."  default = "" }
+        Side = string { default = "Axis"  keys = ["Axis", "Allies", "Neutral"] }
+        Dodge = integer { description = "Its Coordination plus Dodge: the set gobbles attack dice as high or lower. Against shots only with Coordination 7 or more."  default = 3  minvalue = 0  maxvalue = 10  valuedice = glCheck (glPenalised (Dodge, glDazePen (glNpc)), 0, 0)  defend = kind != "ranged" or Stats.Coordination >= 7 }
+        Initiative = integer { description = "Its first attack pool, read as a set for the tracker."  value = glNpcPool (glNpc, orElse (first (glNpc.'NPC Attacks').Dice, 4))  valuedice = glInitiative (glNpcPool (glNpc, orElse (first (glNpc.'NPC Attacks').Dice, 4)), 0, 0, 0)  editable = none }
+        'Called Shot' = integer { description = "Height every attack aims at until set back to 0; 0 for none."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Base Will' = integer { default = 4  minvalue = 0 }
+        'Current Will' = integer { default = 4  minvalue = 0  maxvalue = 50  editable = live }
+    }
+
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Body = integer { default = 2  minvalue = 1  maxvalue = 10  valuedice = glCheck (glPenalised (Body, glDazePen (glNpc)), 0, 0) }
+        Coordination = integer { default = 2  minvalue = 1  maxvalue = 10  valuedice = glCheck (glPenalised (Coordination, glDazePen (glNpc)), 0, 0) }
+        Sense = integer { default = 2  minvalue = 1  maxvalue = 10  valuedice = glCheck (Sense, 0, 0) }
+        Brains = integer { default = 2  minvalue = 1  maxvalue = 10  valuedice = glCheck (Brains, 0, 0) }
+        Command = integer { default = 2  minvalue = 1  maxvalue = 10  valuedice = glCheck (Command, 0, 0) }
+        Cool = integer { default = 2  minvalue = 1  maxvalue = 10  valuedice = glCheck (Cool, 0, 0) }
+    }
+
+    Armor = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Helmet = integer { description = "LAR on head hits: turns Killing into Shock."  default = 1  minvalue = 0  maxvalue = 10 }
+        'Body Armor' = integer { description = "LAR on torso hits."  default = 0  minvalue = 0  maxvalue = 10 }
+        HAR = integer { description = "Heavy Armor Rating: stops attacks no wider than it, less Penetration."  default = 0  minvalue = 0  maxvalue = 10 }
+    }
+
+    Squad = table
+    {
+        description = "A squad fights as one: it rolls a die for each soldier standing and one more for each elite soldier, up to 15 dice. Each hit takes a soldier out. Single is one foe with hit locations."
+        tableLayout = layout { columns = 3  size = wide }
+        Mode = string { default = "Single"  keys = ["Single", "Squad"] }
+        Members = integer { description = "Soldiers still standing."  default = 9  minvalue = 0  maxvalue = 30  editable = live }
+        Elite = integer { description = "Elite soldiers among them (Stat plus Skill of 6 or more), who add a die each."  default = 0  minvalue = 0  maxvalue = 30  editable = live }
+        Pool = integer { description = "Dice the squad rolls."  value = if glIsSquad (glNpc) then glSquadPool (glNpc) else 0  editable = none }
+        State = string { value = if glIsSquad (glNpc) and Members <= 0 then "Wiped out" else ""  visible = none  indicator = "#555555" }
+    }
+
+    Silhouette = table
+    {
+        visible = visibleIf (Squad.Mode == "Single")
+        description = "Hit locations by Height, with their wound boxes. Killing past a full arm or leg goes to the torso."
+        tableLayout = layout { columns = 3  size = wide }
+        Head = glNpcLocTable (4, "Head (10)")
+        'Right Arm' = glNpcLocTable (5, "Right arm (5, 6)")
+        Torso = glNpcLocTable (10, "Torso (7 to 9)")
+        'Left Arm' = glNpcLocTable (5, "Left arm (3, 4)")
+        'Right Leg' = glNpcLocTable (5, "Right leg (2)")
+        'Left Leg' = glNpcLocTable (5, "Left leg (1)")
+        State = string { value = glState (glNpc)  editable = none  indicator = "#d64545" }
+        'End of Fight' = button { editable = live  onClick = glEndFight (glNpc) }
+    }
+
+    'NPC Attacks' = list
+    {
+        description = "Dice, Hard and Wiggle make the attack pool; a squad rolls its own pool instead. Damage as in the stat block, such as Width Killing; Range in yards, 2 or less for hand-to-hand."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Rifle" }
+            Dice = integer { default = 4  minvalue = 0  maxvalue = 10 }
+            Hard = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Wiggle = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Damage = string { default = "Width Killing" }
+            Penetration = integer { default = 0  minvalue = 0  maxvalue = 20 }
+            Range = integer { description = "Yards."  default = 100  minvalue = 1  maxvalue = 5000 }
+            Attack = integer { value = glNpcPool (glNpc, Dice) + Hard + Wiggle  render = glPoolText (glNpcPool (glNpc, Dice), Hard, Wiggle)  valuedice = glAttack (glNpcPool (glNpc, Dice), Hard, Wiggle, glNpc.Profile.'Called Shot', glNpcCap (glNpc))  action = if glIsMelee (Range) then "melee" else "ranged"  reach = Range  range = Range  editable = none }
+            Roll = integer { label = "Damage roll"  value = 0  render = Damage + glPenText (Penetration)  valuedice = glDamage (Damage, Penetration)  editable = none }
+        }
+    }
+
+    'Power Rolls' = list
+    {
+        tableLayout = layout { size = wide }
+        source = glMiracleList (glNpc.Miracles, glNpc.Profile.'Called Shot', glNpc.Profile.'Current Will', "root.Profile.Current Will")
+        singular = "Miracle"
+        editable = none
+        valueType = glMiracleRow
+    }
+
+    Miracles = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Miracles
+        singular = "Miracle"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Tactics = string { multiline = true  default = "" }
+        Gear = string { multiline = true  default = "" }
+    }
+}
+
+glVehicleState (c) =
+    if max (0, c.Hull.Damage.realvalue) >= c.Hull.Boxes then "Knocked out"
+    else if max (0, c.Hull.Damage.realvalue) * 2 >= c.Hull.Boxes then "Badly damaged"
+    else if max (0, c.Hull.Damage.realvalue) > 0 then "Damaged"
+    else ""
+
+glVehicleTakeDamage (c, amount, attack, damage) =
+    let w = glAttackWidth (attack)
+        killingIn = max (0, amount) - min (max (0, amount), glDamagePart (damage, "shock", 0))
+        har = max (0, c.Hull.HAR - glDamagePart (damage, "pen", 0))
+        k = max (0, killingIn - har)
+        done = max (0, c.Hull.Damage.realvalue)
+    in if done >= c.Hull.Boxes then refused ("Already knocked out")
+    else if har > 0 and w > 0 and w <= har then refused ("HAR {har} stops an attack of Width {w}")
+    else if k == 0 then refused ("Shock does nothing to a machine, and HAR {har} stops the Killing")
+    else changes { (root.Hull.Damage.realvalue) = min (c.Hull.Boxes, done + k) }
+
+glVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/godlike/vehicle-entity.svg"
+        important = [Vehicle, Hull, 'Vehicle Weapons']
+        movement = glVehicle.Vehicle.Speed
+        dash = glVehicle.Vehicle.Speed * 2
+        takeDamage = glVehicleTakeDamage (glVehicle, amount, attack, damage)
+        opposedRolls = true
+        kind = Vehicle.Kind
+    }
+
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Tank"  keys = glVehicleKinds }
+        Nation = string { default = "" }
+        Crew = integer { default = 5  minvalue = 0  maxvalue = 20 }
+        Speed = integer { description = "Yards a round at combat speed; double it flat out."  default = 20  minvalue = 0  maxvalue = 500 }
+        Driver = integer { description = "The driver's Coordination plus Driving or Pilot pool."  default = 4  minvalue = 0  maxvalue = 10  valuedice = glCheck (Driver, 0, 0) }
+        Notes = string { default = "" }
+    }
+
+    Hull = table
+    {
+        description = "Machines take only Killing damage. HAR stops any attack no wider than it and takes its rating off wider ones; Penetration takes that much off the HAR. Side and rear armour is often thinner: lower HAR by hand for such shots."
+        tableLayout = layout { columns = 3  size = wide }
+        HAR = integer { description = "Heavy Armor Rating of the front armour."  default = 5  minvalue = 0  maxvalue = 20 }
+        Boxes = integer { description = "Damage boxes before the machine is knocked out."  default = 10  minvalue = 1  maxvalue = 60 }
+        Damage = slots { number = Boxes  editable = live }
+        State = string { value = glVehicleState (glVehicle)  editable = none  indicator = "#d64545" }
+    }
+
+    'Vehicle Weapons' = list
+    {
+        description = "Each gun rolls its gunner's pool. Damage from the set's Width; Penetration cuts the target's HAR."
+        tableLayout = layout { size = wide }
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Main gun" }
+            Dice = integer { description = "The gunner's Coordination plus skill."  default = 4  minvalue = 0  maxvalue = 10 }
+            Damage = string { default = "Width Shock and Killing" }
+            Penetration = integer { default = 5  minvalue = 0  maxvalue = 20 }
+            Range = integer { description = "Yards."  default = 1000  minvalue = 1  maxvalue = 10000 }
+            Attack = integer { value = Dice  render = glPoolText (Dice, 0, 0)  valuedice = glAttack (Dice, 0, 0, 0, 10)  action = if glIsMelee (Range) then "melee" else "ranged"  reach = Range  range = Range  editable = none }
+            Roll = integer { label = "Damage roll"  value = 0  render = Damage + glPenText (Penetration)  valuedice = glDamage (Damage, Penetration)  editable = none }
+        }
+    }
+}
+
+glMiracleStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.'Will Cost' }
+        filters = [filter { name = "Attacks" prefix = "Attacks" filter = Stats.Attacks }, filter { name = "Defends" prefix = "Defends" filter = Stats.Defends }, filter { name = "Robust" prefix = "Robust" filter = Stats.Robust }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Dice = integer { description = "Normal dice in the miracle's pool."  default = 4  minvalue = 0  maxvalue = 10 }
+        Hard = integer { description = "Hard dice: always 10."  default = 0  minvalue = 0  maxvalue = 10 }
+        Wiggle = integer { description = "Wiggle dice: set to any number after the roll."  default = 0  minvalue = 0  maxvalue = 10 }
+        Range = integer { description = "Yards an attack reaches on the battlemap; 2 or less for a touch."  default = 50  minvalue = 1  maxvalue = 10000 }
+        Attacks = bool { description = "It harms: Width in Shock and Killing unless the Damage says otherwise."  default = false }
+        Defends = bool { description = "It stops attacks: its set gobbles attack dice."  default = false }
+        Robust = bool { description = "It keeps working when the Talent is hurt or distracted."  default = false }
+        Useful = bool { description = "It is useful outside combat."  default = true }
+        Damage = string { description = "Damage of an Attacks miracle, from the set's Width."  default = "Width Shock and Killing" }
+        Penetration = integer { description = "How much of the target's HAR it ignores."  default = 0  minvalue = 0  maxvalue = 20 }
+        Extras = integer { description = "Will a die the extras add, such as +1 for Endless or +2 for Reflexive."  default = 0  minvalue = 0  maxvalue = 20 }
+        Flaws = integer { description = "Will a die the flaws take off, such as 1 for Expensive or 3 for Uncontrollable."  default = 0  minvalue = 0  maxvalue = 20 }
+        'Cost per Die' = integer { description = "1, plus 1 for each Quality, plus extras, less flaws; at least 1."  value = glPerDie (Attacks, Defends, Robust, Useful, Extras, Flaws)  editable = none }
+        'Will Cost' = integer { description = "Cost per die for normal dice, twice that for Hard and four times for Wiggle dice."  value = glPerDie (Attacks, Defends, Robust, Useful, Extras, Flaws) * (Dice + 2 * Hard + 4 * Wiggle)  editable = none }
+    }
+}
+
+glWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The skill it attacks with."  default = "Rifle"  keys = glWeaponSkills }
+        Damage = string { description = "Damage from the set's Width, such as Width Killing, or Width Shock and Killing."  default = "Width Killing" }
+        Penetration = integer { description = "HAR it ignores."  default = 0  minvalue = 0  maxvalue = 20 }
+        Range = integer { description = "Longest range in yards; 1 or 2 for hand-to-hand."  default = 300  minvalue = 1  maxvalue = 10000 }
+        Spray = integer { description = "Spray: extra attacks without the multiple action penalty."  default = 0  minvalue = 0  maxvalue = 10 }
+        Area = integer { description = "Area dice: everyone near takes that much Killing and 2 Shock."  default = 0  minvalue = 0  maxvalue = 20 }
+        Slow = integer { description = "Rounds before it can be used again."  default = 0  minvalue = 0  maxvalue = 10 }
+        Capacity = integer { description = "Rounds in a magazine or belt."  default = 0  minvalue = 0  maxvalue = 500 }
+    }
+}
+
+glGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Quantity }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Quantity = integer { default = 1  minvalue = 0 }
+        Notes = string { default = "" }
+    }
+}
+
+glExtraStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Extra"  keys = ["Extra", "Flaw"] }
+        Cost = modifier { description = "Will a die it adds, or takes off for a flaw."  default = 1  minvalue = -10  maxvalue = 10 }
+    }
+}
+
+glNameSetting = nameSetting
+{
+    name = "World on fire"
+    characters = [generator { library = "World on fire" variant = "American" }, generator { library = "World on fire" variant = "British" }, generator { library = "World on fire" variant = "Soviet" }, generator { library = "World on fire" variant = "French" }, generator { library = "World on fire" variant = "Talent codename" }]
+    creatures = [generator { library = "World on fire" variant = "German" }, generator { library = "World on fire" variant = "Italian" }, generator { library = "World on fire" variant = "Japanese" }, generator { library = "World on fire" variant = "American" }, generator { library = "World on fire" variant = "Talent codename" }]
+    Location = [generator { library = "World on fire" variant = "Village" }, generator { library = "World on fire" variant = "Operation" }]
+    Vehicles = generator { library = "World on fire" variant = "Vehicle nickname" }
+    Miracles = generator { library = "World on fire" variant = "Talent codename" }
+}
+
+Godlike = system
+{
+    hints = [
+        hint
+        {
+            title = "Rolls"
+            topic = "Play"
+            text = ["Roll a stat plus a skill in d10s, never more than ten, and look for matching numbers. A set is written Width x Height: three 7s are 3x7. Width is how fast, Height how well. No set means failure.", "Each roll asks for bonus or penalty dice and then a Difficulty, the lowest Height that counts. Penalty dice take Hard dice first, then normal dice, then Wiggle dice. Hard dice are always 10; Wiggle dice are set after the roll, and the sheet puts them on the best set."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Declare lowest Sense first, then roll: the widest set goes first. The Height is the hit location (10 head, 7 to 9 torso, 5 and 6 right arm, 3 and 4 left arm, 2 right leg, 1 left leg) and the Width the damage: Width Shock for a punch, Width Killing for a rifle.", "Dodge sets gobble dice of an attack set as high or lower, against blows and thrown things only unless Coordination is 7 or more. Helmets turn Killing into Shock; HAR stops narrow attacks unless Penetration cuts through. Squads roll a die for each soldier, up to 15."]
+        },
+        hint
+        {
+            title = "Talents"
+            topic = "Talents"
+            text = ["Talents buy hyperstats, hyperskills and miracles with Will: 25 points for a starting Talent, and what is left adds to Base Will. Miracles are library items with their own dice and the Qualities Attacks, Defends, Robust and Useful.", "Every power use risks a point of Will: no set loses it, a natural set of 10s gains one, and the roll window offers the change. At 0 Will no power works."]
+        }
+    ]
+    distanceUnit = "yd"
+    squareSize = 2
+    characters = glChar
+    creatures = glNpc
+    Vehicles = glVehicle
+    Miracles = glMiracleStats
+    Weapons = glWeaponStats
+    Gear = glGearStats
+    'Extras and Flaws' = glExtraStats
+    secondaryTypes = ["Miracles", "Weapons", "Gear"]
+    itemTypes = ["Weapons", "Gear"]
+    otherLibararyTypes = ["Extras and Flaws"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/godlike/vehicle-entity.svg", [])]
+    description = "Godlike, superhero roleplaying in a world on fire 1936 to 1946, on the One-Roll Engine: d10 pools read for sets by Width and Height, Hard and Wiggle dice, Talents with hyperstats, hyperskills and miracles bought with Will, hit locations with Shock and Killing, squads and tanks"
+    initiativeCompare (item1, item2) = compare (glInitKey (item1), glInitKey (item2))
+    quickdice = [1d10, 2d10, 4d10, 5d10, 6d10, 7d10, 10d10]
+    cssFiles = ["/systems/godlike/godlike.css"]
+    libraries = ["/systems/names/godlike.json"]
+    nameSettings = [glNameSetting]
+}
+
+'A fresh character has 6 stat points and Base Will from Command Cool and unspent Talent Will' = test
+{
+    holds = glChar.Character.'Stat Points' == 6 and glChar.Character.'Skill Points' == 0 and glChar.Character.'Will Spent' == 0 and glChar.Will.'Base Will' == 29 and glChar.Will.'Current Will' == 29 and glChar.Silhouette.State == "" and glChar.Body.Brawling.Pool == 2 and glChar.Silhouette.Torso.Boxes == 10 and glChar.Silhouette.Head.Boxes == 4 and glChar.Silhouette.'Left Leg'.Boxes == 5 and glChar.Combat.Initiative == 2
+}
+
+'Hyperstats and hyperskills cost Will and roll with the stat' = test
+{
+    given = { Body = { Rating = { Hyper = 2  Hard = 1 } }  Coordination = { Rifle = { Dice = 3 } } }
+    holds = glChar.Character.'Will Spent' == 9 and glChar.Will.'Base Will' == 20 and glChar.Body.Rating.Pool == 5 and glChar.Body.Brawling.Pool == 5 and glSkillPool (glChar, "Rifle").D == 5 and glChar.Character.'Skill Points' == 3 and glWillSpent (glChar with { Hyperskills = [{ Skill = "Rifle"  Dice = 1  Hard = 0  Wiggle = 1 }] }, []) == 17 and glSkillPool (glChar with { Hyperskills = [{ Skill = "Rifle"  Dice = 1  Hard = 0  Wiggle = 1 }] }, "Rifle").W == 1 and glSkillPool (glChar with { Hyperskills = [{ Skill = "Rifle"  Dice = 1  Hard = 0  Wiggle = 1 }] }, "Rifle").D == 6
+}
+
+'A hyperbody adds a box to the torso and limbs and Killing to blows' = test
+{
+    given = { Body = { Rating = { Hyper = 4 } } }
+    holds = glChar.Silhouette.Torso.Boxes == 11 and glChar.Silhouette.Head.Boxes == 4 and glChar.Silhouette.'Left Arm'.Boxes == 6 and glPunchFormula (6) == "Width Shock, 2 Killing" and glPunchFormula (4) == "Width+1 Shock" and glPunchFormula (2) == "Width Shock" and glPunchPen (7) == 3 and glPunchPen (8) == 4 and glPunchPen (6) == 0
+}
+
+'Penalties take Hard dice first then normal then Wiggle' = test
+{
+    holds = glPlan (5, 2, 1, -1, 0, 10).Hard == 1 and glPlan (5, 2, 1, -1, 0, 10).Rolled == 5 and glPlan (5, 2, 1, -3, 0, 10).Hard == 0 and glPlan (5, 2, 1, -3, 0, 10).Rolled == 4 and glPlan (1, 0, 2, -2, 0, 10).Rolled == 0 and glPlan (1, 0, 2, -2, 0, 10).Wiggle == 1 and glPlan (8, 0, 0, 4, 0, 10).Rolled == 10 and glPlan (9, 3, 0, 0, 0, 10).Rolled == 7 and glPlan (12, 0, 0, -1, 0, 10).Rolled == 10 and glPlan (14, 0, 0, 0, 0, 15).Rolled == 14 and glPlan (5, 0, 0, 0, 7, 10).Rolled == 3 and first (glPlan (5, 0, 0, 0, 7, 10).Fixed) == 7
+}
+
+'Sets are read by Width then Height' = test
+{
+    holds = glResult ([7, 7, 7, 2, 2, 5], glPlan (6, 0, 0, 0, 0, 10), 0).Text == "3x7, 2x2" and glResult ([7, 7, 7, 2, 2, 5], glPlan (6, 0, 0, 0, 0, 10), 0).Value == 307 and glResult ([1, 2, 9], glPlan (3, 0, 0, 0, 0, 10), 0).Outcome == "Failure" and glResult ([1, 2, 9], glPlan (3, 0, 0, 0, 0, 10), 0).Text == "No set" and glResult ([7, 7, 2, 2], glPlan (4, 0, 0, 0, 0, 10), 5).Text == "2x7 vs Difficulty 5" and glResult ([2, 2, 4], glPlan (3, 0, 0, 0, 0, 10), 3).Outcome == "Failure"
+}
+
+'Hard dice are tens and Wiggle dice join the best set' = test
+{
+    holds = glResult ([3, 4], glPlan (2, 2, 0, 0, 0, 10), 0).Text == "2x10, 2 Hard dice at 10" and glResult ([7, 7, 3], glPlan (3, 0, 1, 0, 0, 10), 0).Text == "3x7, 1 Wiggle die set to 7" and glResult ([2, 3], glPlan (2, 0, 2, 0, 0, 10), 5).Text == "2x10 vs Difficulty 5, 2 Wiggle dice set to 10" and glResult ([4, 8], glPlan (2, 0, 1, 0, 0, 10), 5).Text == "2x8 vs Difficulty 5, 1 Wiggle die set to 8"
+}
+
+'Attacks name the hit location by Height' = test
+{
+    holds = glAttackResult ([7, 7, 7, 3, 3], glPlan (5, 0, 0, 0, 0, 10), 0).Text == "3x7 Torso, also 2x3 Left Arm" and glAttackResult ([1, 4], glPlan (2, 0, 0, 0, 0, 10), 0).Outcome == "Miss" and glLocation (10) == "Head" and glLocation (9) == "Torso" and glLocation (6) == "Right Arm" and glLocation (3) == "Left Arm" and glLocation (2) == "Right Leg" and glLocation (1) == "Left Leg" and glAttackHeight ("3x7 Torso") == 7 and glAttackWidth ("3x7 Torso") == 3
+}
+
+'Damage comes from the Width of the set' = test
+{
+    holds = glDamageResult ("Width Shock and Killing", 3, true, 0).Text == "3 Killing, 3 Shock" and glDamageResult ("Width Killing", 2, true, 2).Text == "2 Killing, 0 Shock, Pen 2" and glDamageResult ("Width+1 Shock", 2, true, 0).Text == "0 Killing, 3 Shock" and glDamageResult ("Width Shock, 2 Killing", 3, true, 0).Text == "2 Killing, 3 Shock" and glDamageResult ("Width Shock, 2 Killing", 3, true, 0).Value == 5 and glDamageResult ("Width Killing", 2, false, 0).Value == 0
+}
+
+'Gobble dice narrow or stop an attack' = test
+{
+    holds = combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, "").Degree == 3 and combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, { Text = "2x8"  Value = 208  Outcome = "Success" }).Outcome == "Miss" and combatOutcome ({ Text = "4x7 Torso"  Value = 407  Outcome = "Hit" }, { Text = "2x9"  Value = 209  Outcome = "Success" }).Degree == 2 and combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, { Text = "2x5"  Value = 205  Outcome = "Success" }).Degree == 3 and combatOutcome ({ Text = "No set: Miss"  Value = 0  Outcome = "Miss" }, "").Outcome == "Miss"
+}
+
+'A hit marks its location' = test
+{
+    holds = (after (glTakeDamage (glChar, 5, "3x7 Torso", "3 Killing, 2 Shock"))).Silhouette.Torso.Killing.realvalue == 3 and (after (glTakeDamage (glChar, 5, "3x7 Torso", "3 Killing, 2 Shock"))).Silhouette.Torso.Shock.realvalue == 2 and (after (glTakeDamage (glChar, 2, "2x10 Head", "2 Killing, 0 Shock"))).Silhouette.Head.Killing.realvalue == 2 and (after (glTakeDamage (glChar, 2, "1000", "2 Killing, 0 Shock"))).Silhouette.Torso.Killing.realvalue == 2
+}
+
+'A helmet turns Killing into Shock on head hits only' = test
+{
+    given = { Armor = { Helmet = 1 } }
+    holds = (after (glTakeDamage (glChar, 2, "2x10 Head", "2 Killing, 0 Shock"))).Silhouette.Head.Killing.realvalue == 1 and (after (glTakeDamage (glChar, 2, "2x10 Head", "2 Killing, 0 Shock"))).Silhouette.Head.Shock.realvalue == 1 and (after (glTakeDamage (glChar, 2, "2x8 Torso", "2 Killing, 0 Shock"))).Silhouette.Torso.Killing.realvalue == 2
+}
+
+'HAR stops narrow attacks and Penetration cuts it' = test
+{
+    given = { Armor = { HAR = 2 } }
+    holds = first (glTakeDamage (glChar, 4, "2x8 Torso", "2 Killing, 2 Shock")).Refused != "" and (after (glTakeDamage (glChar, 6, "3x8 Torso", "3 Killing, 3 Shock"))).Silhouette.Torso.Killing.realvalue == 1 and (after (glTakeDamage (glChar, 6, "3x8 Torso", "3 Killing, 3 Shock"))).Silhouette.Torso.Shock.realvalue == 1 and (after (glTakeDamage (glChar, 4, "2x8 Torso", "2 Killing, 2 Shock, Pen 2"))).Silhouette.Torso.Killing.realvalue == 2
+}
+
+'Killing past a full limb goes to the torso' = test
+{
+    given = { Silhouette = { 'Right Arm' = { Killing = { realvalue = 4 } } } }
+    holds = (after (glTakeDamage (glChar, 3, "2x5 Right Arm", "3 Killing, 0 Shock"))).Silhouette.'Right Arm'.Killing.realvalue == 5 and (after (glTakeDamage (glChar, 3, "2x5 Right Arm", "3 Killing, 0 Shock"))).Silhouette.Torso.Killing.realvalue == 2 and glChar.Silhouette.State == "Wounded"
+}
+
+'A torso full of Shock costs 4 Body and Coordination' = test
+{
+    given = { Silhouette = { Torso = { Shock = { realvalue = 10 } } }  Coordination = { Rating = { Dice = 5 }  Rifle = { Dice = 2 } } }
+    holds = glChar.Silhouette.State == "Torso full: Body and Coordination -4" and glChar.Body.Rating.Pool == 1 and glChar.Coordination.Rating.Pool == 1 and glChar.Coordination.Rifle.Pool == 3 and glSkillPool (glChar, "Rifle").D == 3 and glChar.Sense.Rating.Pool == 2 and first (glChar.Attacks).Attack == 1
+}
+
+'A full head knocks out and full of Killing kills' = test
+{
+    given = { Silhouette = { Head = { Shock = { realvalue = 3 } } } }
+    holds = (after (glTakeDamage (glChar, 2, "2x10 Head", "0 Killing, 2 Shock"))).Silhouette.Head.Killing.realvalue == 1 and (after (glTakeDamage (glChar, 2, "2x10 Head", "0 Killing, 2 Shock"))).Silhouette.State == "Knocked out" and (after (glTakeDamage (glChar, 4, "2x10 Head", "4 Killing, 0 Shock"))).Silhouette.State == "Dead"
+}
+
+'The dead take no more damage' = test
+{
+    given = { Silhouette = { Torso = { Killing = { realvalue = 10 } } } }
+    holds = glChar.Silhouette.State == "Dead" and first (glTakeDamage (glChar, 2, "2x8 Torso", "2 Killing, 0 Shock")).Refused != ""
+}
+
+'Rest halves Shock and a week turns Killing into Shock' = test
+{
+    given = { Silhouette = { Torso = { Shock = { realvalue = 5 }  Killing = { realvalue = 2 } }  'Left Arm' = { Shock = { realvalue = 1 } } } }
+    holds = (after (glEndFight (glChar))).Silhouette.Torso.Shock.realvalue == 2 and (after (glEndFight (glChar))).Silhouette.'Left Arm'.Shock.realvalue == 0 and (after (glWeekRest (glChar))).Silhouette.Torso.Killing.realvalue == 1 and (after (glWeekRest (glChar))).Silhouette.Torso.Shock.realvalue == 6 and (after (glWeekRest (glChar))).Silhouette.'Left Arm'.Shock.realvalue == 1
+}
+
+'Rest does nothing without wounds' = test
+{
+    holds = count (glEndFight (glChar)) == 0 and count (glWeekRest (glChar)) == 0
+}
+
+'Weapons roll their skill and default to a rifle' = test
+{
+    holds = glWeaponRow (glChar, { Name = "M1"  data = { glWeaponStats = { Stats = { Unset = 0 } } } }).Attack == 2 and glWeaponRow (glChar, { Name = "M1"  data = { glWeaponStats = { Stats = { Unset = 0 } } } }).Range == "300 yd" and glWeaponRow (glChar, { Name = "Knife"  data = { glWeaponStats = { Stats = { Skill = "Knife Fighting"  Range = 300 } } } }).Range == "Melee" and first (glChar.Attacks).Name == "Brawling" and glIsMelee (2) and not (glIsMelee (3))
+}
+
+'Miracles cost 1 a die plus 1 per Quality plus extras less flaws' = test
+{
+    holds = glPerDie (true, false, false, false, 0, 0) == 2 and glPerDie (true, true, true, true, 0, 0) == 5 and glPerDie (false, true, false, true, 0, 0) == 3 and glPerDie (false, false, false, true, 0, 4) == 1 and glMiracleWill ({ Name = "Blast"  data = { glMiracleStats = { Stats = { Attacks = true  Useful = false  Dice = 4  Hard = 2 } } } }) == 16 and glMiracleWill ({ Name = "Fly"  data = { glMiracleStats = { Stats = { Unset = 0 } } } }) == 8 and glWillSpent (glChar, [{ Name = "Fly"  data = { glMiracleStats = { Stats = { Unset = 0 } } } }]) == 8
+}
+
+'Every power use risks a point of Will' = test
+{
+    holds = glPowerResult ([1, 2, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will").Text == "No set; lose 1 Will" and first (glPowerResult ([1, 2, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will").PushSets).Value == 4 and glPowerResult ([10, 10, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will").Text == "2x10; natural 10s, gain 1 Will" and first (glPowerResult ([10, 10, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will").PushSets).Value == 6 and glPowerResult ([4, 4, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will").Text == "2x4" and count (glPowerResult ([4, 4, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will").PushSets) == 0 and glPowerResult ([4, 4, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 0, "root.Will.Current Will").Outcome == "Failure"
+}
+
+'Will at zero shows' = test
+{
+    given = { Will = { 'Current Will' = 0 } }
+    holds = glChar.Will.State == "No Will"
+}
+
+'Initiative sorts by Width then Height and a hypercool adds Width' = test
+{
+    given = { Cool = { Rating = { Hyper = 5 } } }
+    holds = glInitKey ("3x2") > glInitKey ("2x10") and glInitKey ("2x9") > glInitKey ("2x8") and glInitKey ("No set") == 0 and glInitResult ([4, 4, 9, 9, 9], glPlan (5, 0, 0, 0, 0, 10), 0).Text == "3x9" and glInitResult ([4, 4, 9, 9, 9], glPlan (5, 0, 0, 0, 0, 10), 2).Text == "5x9" and glInitBonus (glChar) == 2 and glChar.Will.'Base Will' == 24
+}
+
+'A creature helmet turns Killing into Shock' = test
+{
+    sheet = "creatures"
+    holds = (after (glNpcTakeDamage (glNpc, 2, "2x10 Head", "2 Killing, 0 Shock"))).Silhouette.Head.Killing.realvalue == 1 and (after (glNpcTakeDamage (glNpc, 2, "2x10 Head", "2 Killing, 0 Shock"))).Silhouette.Head.Shock.realvalue == 1 and glNpc.Silhouette.State == "" and glNpc.Squad.Pool == 0 and glNpc.Profile.Initiative == 4 and glNpcPool (glNpc, 3) == 3
+}
+
+'A hit takes one soldier out of a squad' = test
+{
+    sheet = "creatures"
+    given = { Squad = { Mode = "Squad"  Members = 5  Elite = 2 } }
+    holds = glNpc.Squad.Pool == 7 and glNpcPool (glNpc, 3) == 7 and (after (glNpcTakeDamage (glNpc, 4, "2x3 Left Arm", ""))).Squad.Members == 4 and (after (glNpcTakeDamage (glNpc, 4, "2x3 Left Arm", ""))).Squad.Elite == 2 and glNpcCap (glNpc) == 15
+}
+
+'A wiped out squad refuses more damage' = test
+{
+    sheet = "creatures"
+    given = { Squad = { Mode = "Squad"  Members = 0 } }
+    holds = glNpc.Squad.State == "Wiped out" and first (glNpcTakeDamage (glNpc, 4, "2x3 Left Arm", "")).Refused != ""
+}
+
+'A vehicle takes only Killing past its HAR' = test
+{
+    sheet = "Vehicles"
+    holds = (after (glVehicleTakeDamage (glVehicle, 6, "6x8 Torso", "6 Killing, 0 Shock, Pen 3"))).Hull.Damage.realvalue == 4 and first (glVehicleTakeDamage (glVehicle, 3, "3x5 Right Arm", "3 Killing, 0 Shock")).Refused != "" and first (glVehicleTakeDamage (glVehicle, 4, "6x8 Torso", "0 Killing, 4 Shock, Pen 5")).Refused != "" and glVehicle.Hull.State == ""
+}
+
+'A vehicle full of damage is knocked out' = test
+{
+    sheet = "Vehicles"
+    given = { Hull = { Damage = { realvalue = 10 } } }
+    holds = glVehicle.Hull.State == "Knocked out" and first (glVehicleTakeDamage (glVehicle, 9, "9x8 Torso", "9 Killing, 0 Shock")).Refused != ""
+}
+
+'An attacking miracle risks Will and fails at zero Will' = test
+{
+    holds = glPowerOf ([1, 2, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will", true).Text == "No set: Miss; lose 1 Will" and glPowerOf ([1, 2, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will", true).Outcome == "Miss" and first (glPowerOf ([1, 2, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will", true).PushSets).Value == 4 and glPowerOf ([7, 7, 7], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will", true).Outcome == "Hit" and glPowerOf ([7, 7, 7], glPlan (3, 0, 0, 0, 0, 10), 0, 5, "root.Will.Current Will", true).Value == 307 and glPowerOf ([7, 7, 7], glPlan (3, 0, 0, 0, 0, 10), 0, 0, "root.Will.Current Will", true).Outcome == "Miss" and glPowerOf ([7, 7, 7], glPlan (3, 0, 0, 0, 0, 10), 0, 0, "root.Will.Current Will", true).Value == 0
+}
+
+'A defending miracle at zero Will gobbles nothing' = test
+{
+    holds = glPowerResult ([8, 8, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 0, "root.Will.Current Will").Value == 0 and combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, glPowerResult ([8, 8, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 0, "root.Will.Current Will")).Degree == 3 and glPowerResult ([8, 8, 3], glPlan (3, 0, 0, 0, 0, 10), 0, 4, "root.Will.Current Will").Value == 208
+}
+
+'A creature with a full torso attacks and dodges with 4 dice less' = test
+{
+    sheet = "creatures"
+    given = { Silhouette = { Torso = { Shock = { realvalue = 10 } } } }
+    holds = glNpc.Silhouette.State == "Torso full: Body and Coordination -4" and glNpcPool (glNpc, 6) == 2 and glNpcPool (glNpc, 3) == 1 and glNpc.Profile.Initiative == 1
+}

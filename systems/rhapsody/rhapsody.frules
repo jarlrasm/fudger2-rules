@@ -1,0 +1,801 @@
+#include "/systems/common.frules"
+
+robPlaybooks = ["The Bonded", "The Mystic", "The Packrat", "The Reckoner", "The Slayer", "The Mastermind", "The Paladin", "The Ritualist", "The Saint", "The Tainted", "Other"]
+
+robBloodlineNames = ["The Half-Damned", "The Hidden Hand", "The Holy Church", "The Legendary Heroes", "The Magi", "Other"]
+
+robAdvantage = ["Disadvantage", "Normal", "Advantage"]
+
+robApproaches = ["Force", "Stealth", "Insight", "Sorcery"]
+
+robHarmBoxes = 5
+
+robContaminationBoxes = 3
+
+robBloodMax = 5
+
+robBand (total) =
+    if total >= 10 then "10+"
+    else if total >= 7 then "7-9"
+    else "6-"
+
+robPick (total, strong, weak, miss) =
+    if total >= 10 then strong
+    else if total >= 7 then weak
+    else miss
+
+robOutcome (total, kind) =
+    if kind == "strike" then (if total >= 10 then "Hit" else if total >= 7 then "Hit with a cost" else "Miss")
+    else if total >= 10 then "Success"
+    else if total >= 7 then "Partial success"
+    else "Miss"
+
+robModeText (mode) =
+    if mode > 0 then " (advantage)"
+    else if mode < 0 then " (disadvantage)"
+    else ""
+
+robKeep (rolls, mode) =
+    if mode > 0 then sum (rolls) - min (rolls)
+    else if mode < 0 then sum (rolls) - max (rolls)
+    else sum (rolls)
+
+robMode (picked) =
+    if picked > 0 then 1
+    else if picked < 0 then -1
+    else 0
+
+robGMReacts = "the GM reacts"
+
+robState (strong, weak, miss, kind, frenzy, contam, blood, tags) = { Strong = strong  Weak = weak  Miss = miss  Kind = kind  Frenzy = frenzy  Contam = contam  Blood = blood  Tags = tags }
+
+robPlainState (strong, weak, miss) = robState (strong, weak, miss, "move", false, 0, 0, "")
+
+robTagText (tags) = "," + replace (" ", "", replace (")", ",", replace ("(", ",", toLower (tags)))) + ","
+
+robHasTag (tags, tag) = contains (robTagText (tags), "," + tag + ",")
+
+robTagNotes (tags, rolls) =
+    (if robHasTag (tags, "painful") and any ((r)->r == 6, rolls) then ", painful: take 1 Harm" else "")
+    + (if (robHasTag (tags, "ammo") or robHasTag (tags, "fragile")) and any ((r)->r == 1, rolls) then ", the weapon is spent until you Shelter or rest" else "")
+
+robContaminate (contam, blood, n) =
+    if contam + n >= robContaminationBoxes then changes
+    {
+        (root.Status.Contamination.realvalue) = mod (contam + n, robContaminationBoxes)
+        (root.Status.Blood) = min (robBloodMax, blood + (contam + n) / robContaminationBoxes)
+    }
+    else changes { (root.Status.Contamination.realvalue) = contam + n }
+
+robFrenzyRoll (bonus, picked, st) = ([dice { number = if robMode (picked) != 0 then 3 else 2  sides = 6 }], ((baseline, throws)->robResult (bonus + robKeep (first (throws).rolls, robMode (picked)), robMode (picked), first (throws).rolls, bonus, st with { Frenzy = false })))
+
+robResult (total, mode, rolls, bonus, st) =
+{
+    Text = "{total}, {robBand (total)}: {robPick (total, st.Strong, st.Weak, st.Miss)}{robModeText (mode)}{robTagNotes (st.Tags, rolls)}"
+    Value = total
+    Outcome = robOutcome (total, st.Kind)
+    Push = if st.Frenzy and total < 7 then robFrenzyRoll (bonus, mode, st) else 0
+    PushLabel = "Frenzy: mark contamination and Strike again"
+    PushSets = if st.Frenzy and total < 7 then robContaminate (st.Contam, st.Blood, 1) else changes {}
+}
+
+robRoll (extra, picked, st) = ([dice { number = if robMode (picked) != 0 then 3 else 2  sides = 6 }], ((baseline, throws)->robResult (baseline + extra + robKeep (first (throws).rolls, robMode (picked)), robMode (picked), first (throws).rolls, baseline + extra, st)))
+
+robDice (st) = ask ("Bonus or penalty", 0, (n)->ask ("Advantage", robAdvantage, -1, (h)->robRoll (n, h, st)))
+
+robHasMove (c, moveName) = any ((m)->toLower (m.Name) == toLower (moveName), secondary.Moves)
+
+robStat (what) = custom
+{
+    Value = modifier { description = what  default = 0  minvalue = -3  maxvalue = 3 }
+    Roll = modifier { description = "Roll 2d6 plus this stat: 10+ success, 7-9 partial success, 6- the GM reacts."  value = Value  valuedice = robDice (robPlainState ("you do it", "you do it, at a cost or with a complication", robGMReacts))  editable = none }
+}
+
+robMove (statValue, what, strong, weak, miss) = modifier { description = what  value = statValue  valuedice = robDice (robPlainState (strong, weak, miss))  editable = none }
+
+robApproachStat (c) = switch c.Confrontation.'Strike Approach'
+    case "Stealth" then c.Stats.Mercury.Value
+    case "Insight" then c.Stats.Glass.Value
+    case "Sorcery" then c.Stats.Sulphur.Value
+    else c.Stats.Iron.Value
+
+robApproachRolls (approach) = switch approach
+    case "Stealth" then "+Mercury"
+    case "Insight" then "+Glass"
+    case "Sorcery" then "+Sulphur"
+    else "+Iron"
+
+robStrikeStrong = "you damage one of the foe's qualities, and the Opening is gone"
+
+robStrikeWeak = "you damage one of its qualities, but the GM picks 1: it lashes out for its Harm, it cuts you off or puts you in a spot, or it frenzies (+1 Harm)"
+
+robStrikeState (c, tags) = robState (robStrikeStrong, robStrikeWeak, robGMReacts, "strike", robHasMove (c, "Frenzy"), c.Status.Contamination.realvalue, c.Status.Blood, tags)
+
+robGearKind (item) = valueAt (item.data, "robGear.Stats.Kind", "Utility")
+
+robGearTags (item) = valueAt (item.data, "robGear.Stats.Tags", "")
+
+robGearArmour (item) = valueAt (item.data, "robGear.Stats.Armour", 0)
+
+robIsWeapon (item) = robGearKind (item) == "Weapon"
+
+robIsRanged (tags) = robHasTag (tags, "ranged") or robHasTag (tags, "thrown")
+
+robRangeOf (tags) =
+    if robHasTag (tags, "ranged") then 100
+    else if robHasTag (tags, "thrown") then 10
+    else 0
+
+robWeaponRow (weaponName, weaponTags, statValue, st, attackKind, reachMetres, rangeMetres) = custom
+{
+    Name = weaponName
+    Tags = weaponTags
+    Strike = modifier { value = statValue  valuedice = robDice (st)  editable = none  action = attackKind  reach = reachMetres  range = rangeMetres }
+}
+
+robAttackRow (c, item) = robWeaponRow (
+    item.Name,
+    robGearTags (item),
+    robApproachStat (c),
+    robStrikeState (c, robGearTags (item)),
+    if robIsRanged (robGearTags (item)) then "ranged" else "melee",
+    1.5 m,
+    robRangeOf (robGearTags (item)))
+
+robAttackRows (c) = map ((item)->robAttackRow (c, item), filter ((item)->robIsWeapon (item), c.'Armament and Gear'))
+
+robGearArmourTotal (c) = sum (map ((item)->robGearArmour (item), c.'Armament and Gear'))
+
+robOver (harm, rest) = max (0, rest - (robHarmBoxes - harm))
+
+robNext (over, marked) = if not (marked) and over > 0 then over - 1 else over
+
+robHarmChanges (harm, armourLeft, absorbed, rest, minor, major, deadly) = changes
+{
+    (root.Status.Harm.realvalue) = harm + min (robHarmBoxes - harm, rest)
+    (root.Status.'Armour Left') = armourLeft - absorbed
+    (root.Wounds.Minor) = minor or robOver (harm, rest) > 0
+    (root.Wounds.Major) = major or robNext (robOver (harm, rest), minor) > 0
+    (root.Wounds.Deadly) = deadly or robNext (robNext (robOver (harm, rest), minor), major) > 0
+}
+
+robDying (c) = c.Status.Harm.realvalue >= robHarmBoxes and c.Wounds.Minor and c.Wounds.Major and c.Wounds.Deadly
+
+robTakeHarm (c, amount) =
+    if robDying (c) then refused ("Harm is full and the Deadly Wound is marked: the explorer makes their Death Move")
+    else if amount < 1 then changes {}
+    else robHarmChanges (c.Status.Harm.realvalue, max (0, c.Status.'Armour Left'), min (max (0, c.Status.'Armour Left'), amount), amount - min (max (0, c.Status.'Armour Left'), amount), c.Wounds.Minor, c.Wounds.Major, c.Wounds.Deadly)
+
+robDown (harm, minor, major, deadly) =
+    if deadly then "Deadly Wound"
+    else if major then "Major Wound"
+    else if minor then "Minor Wound"
+    else if harm >= robHarmBoxes then "Harm full"
+    else ""
+
+robTend (c) =
+    if c.Status.Harm.realvalue > 0 then changes { (root.Status.Harm.realvalue) = max (0, c.Status.Harm.realvalue - 2) }
+    else changes {}
+
+robRest (c) =
+    if c.Status.Harm.realvalue == 0 and not (c.Wounds.Minor) and not (c.Wounds.Major) and not (c.Wounds.Deadly) and c.Status.'Armour Left' >= c.Status.Armour then changes {}
+    else changes
+    {
+        (root.Status.Harm.realvalue) = 0
+        (root.Status.'Armour Left') = c.Status.Armour
+        (root.Wounds.Minor) = false
+        (root.Wounds.Major) = false
+        (root.Wounds.Deadly) = false
+    }
+
+robVictory (c) =
+    if c.Status.Blood >= robBloodMax then changes {}
+    else changes { (root.Status.Blood) = c.Status.Blood + 1 }
+
+robAdvancesTaken (c) = c.'Blood Advances'.'Raise a Stat'.realvalue + c.'Blood Advances'.'Blood Gift'.realvalue + c.'Blood Advances'.Retire.realvalue
+
+combatOutcome (attack, defence) =
+    if defence == "" then robAttackOutcome (attack)
+    else if contains (toLower (defence.Outcome), "success") then { Outcome = "Miss"  Text = "Dodged: {defence.Text}"  Degree = 0 }
+    else robAttackOutcome (attack)
+
+robAttackOutcome (attack) =
+    if attack.Outcome == "Miss" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "" then { Outcome = "Hit"  Text = attack.Text  Degree = 1 }
+    else { Outcome = attack.Outcome  Text = attack.Text  Degree = 1 }
+
+robExplorer = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Status, Wounds, Stats, Confrontation]
+        kind = Explorer.Playbook
+        automaticDamage = if degree > 0 then 1 else 0
+        takeDamage = robTakeHarm (robExplorer, amount)
+    }
+
+    Explorer = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Playbook = string { description = "Your explorer playbook, or a founder for the first generation."  keys = robPlaybooks  default = "The Slayer" }
+        Bloodline = string { description = "The family that sent you into the castle."  keys = robBloodlineNames  default = "The Legendary Heroes" }
+        Generation = integer { description = "Which blood moon this is: the castle returns each generation."  default = 1  minvalue = 1 }
+        Motivation = string { description = "Why you walk into the castle."  default = "" }
+        Look = string { description = "Body, face and clothes."  default = "" }
+    }
+
+    Stats = table
+    {
+        description = "Roll 2d6 plus a stat. Stats run from -3 to +3; a Blood advance raises one, to at most +3."
+        tableLayout = layout { columns = 4  size = wide }
+        Iron = robStat ("Iron: strength and nerve. Confront, Face the Horde, Strike with force.")
+        Glass = robStat ("Glass: perception and wit. See Clear, Line It Up, Strike with insight.")
+        Sulphur = robStat ("Sulphur: spirit and sorcery. Drink Deep, Stand With Me, Strike with sorcery or sacrifice.")
+        Mercury = robStat ("Mercury: speed and stealth. Dodge, Flow Like Water, Shelter, Strike with stealth.")
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Harm = slots { description = "Mark harm as you are hurt. You may take a wound instead of 1 harm; when harm is full, further harm becomes wounds."  number = 5  editable = live }
+        Contamination = slots { description = "The castle's taint. When the third box is marked, raise Blood and clear it."  number = 3  editable = live  indicator = "#3fa34d" }
+        Blood = integer { description = "How deep the blood runs in you. Each rise gives a Blood advance; at 5 the castle takes you."  default = 0  minvalue = 0  maxvalue = 5  editable = live }
+        Armour = integer { description = "Armour boxes from your gear plus Other Armour. Each box soaks 1 harm until you rest."  value = robGearArmourTotal (robExplorer) + 'Other Armour'  editable = none }
+        'Other Armour' = integer { description = "Armour from moves and gifts, such as The Will to Fight or More Than Human."  default = 0  minvalue = 0 }
+        'Armour Left' = integer { description = "Armour boxes not yet used up. Rest and Relaxation refreshes them."  default = Armour  minvalue = 0  editable = live }
+        'Mark Contamination' = button { description = "Mark 1 contamination; the third raises Blood and clears the track."  editable = live  onClick = robContaminate (Contamination.realvalue, Blood, 1) }
+        Tend = button { description = "Shelter or Stand With Me: heal 2 harm."  editable = live  onClick = robTend (robExplorer) }
+        'Rest and Relaxation' = button { description = "In a safe camp: heal all harm and wounds and refresh your armour."  editable = live  onClick = robRest (robExplorer) }
+        Victory = button { description = "When the foe is defeated: everyone still living raises Blood by 1 and adds 1 to their covenants with each other."  editable = live  onClick = robVictory (robExplorer) }
+        Down = string { value = robDown (Harm.realvalue, Wounds.Minor, Wounds.Major, Wounds.Deadly)  visible = none  indicator = "#d64545" }
+    }
+
+    Wounds = table
+    {
+        description = "Take a wound instead of 1 harm. A deadly wound with full harm brings your Death Move."
+        tableLayout = layout { columns = 3  size = wide }
+        Minor = bool { description = "Minor Wound: a cut, a sprain, a bruise that slows you."  default = false  editable = live }
+        Major = bool { description = "Major Wound: a broken bone or a deep gash."  default = false  editable = live }
+        Deadly = bool { description = "Deadly Wound: you are on the verge of death."  default = false  editable = live }
+    }
+
+    'Blood Advances' = table
+    {
+        description = "Take one advance each time your Blood rises."
+        tableLayout = layout { columns = 4  size = wide }
+        'Raise a Stat' = slots { description = "+1 to a stat, to at most +3."  number = 2  editable = live }
+        'Blood Gift' = slots { description = "Take a Blood Gift of your playbook."  number = 2  editable = live }
+        Retire = slots { description = "Retire your explorer; they may return as an Acolyte."  number = 1  editable = live }
+        'Advances Owed' = integer { description = "Blood minus the advances taken."  value = Status.Blood - robAdvancesTaken (robExplorer)  editable = none  checks = [check { holds = robAdvancesTaken (robExplorer) <= Status.Blood  message = "More Blood advances are marked than your Blood allows" }] }
+    }
+
+    'Exploration Moves' = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Face the Horde' = robMove (Stats.Iron.Value, "When you assault a group of castle denizens, roll +Iron.", "you tear through them; pick 1: they hit back, you get some on you (mark contamination), you end up in a risky spot, or more are coming", "you tear through them; pick 2 of those", robGMReacts)
+        'Drink Deep' = robMove (Stats.Sulphur.Value, "When you draw on the power of a potent item or ritual site, roll +Sulphur.", "mark contamination and learn a spell", "mark contamination and learn a spell; each cast costs you a pick: contamination, forgetting it, or 1 harm", robGMReacts)
+        'See Clear' = robMove (Stats.Glass.Value, "When you read a dangerous situation, roll +Glass.", "ask the GM 3 questions, fleeting advantage acting on each answer", "ask 1 question", "ask 1 question, but prepare for the worst")
+        'Flow Like Water' = robMove (Stats.Mercury.Value, "When you risk danger to change your position or surroundings, roll +Mercury.", "pick 1: you are where you need to be, an ally has a clear path to you, or a threat is no longer a problem", "pick 1, and the GM adds a cost: harm, contamination or lost gear", robGMReacts)
+        Shelter = robMove (Stats.Mercury.Value, "When you look for a safe space to recover, roll +Mercury.", "each explorer picks 1: tend another, encourage another, use your bloodline's Shelter move, or call a contact", "each explorer picks 1, and the Regent's clock advances", robGMReacts)
+        'Travel the Labyrinth' = robMove (Status.Blood, "When you navigate the castle's twisting halls, roll +Blood; you may mark contamination first for advantage. On a hit hold 1 for the group: 1 to reach a safe camp, 2 an exit to another ward, 3 the Acolyte's sanctuary.", "hold 1, and the next area holds something valuable", "hold 1, and the next area holds denizens or traps", robGMReacts)
+    }
+
+    Confrontation = table
+    {
+        description = "Create an Opening, then Strike through it. Each Strike that hits destroys one of the foe's qualities."
+        tableLayout = layout { columns = 3  size = wide }
+        Opening = bool { description = "You have an Opening on the foe."  default = false  editable = live  indicator = "#3a7bd5" }
+        'Strike Approach' = string { description = "How you Strike: Force rolls +Iron, Stealth +Mercury, Insight +Glass, Sorcery or sacrifice +Sulphur."  keys = robApproaches  default = "Force"  editable = live }
+        Strike = modifier { description = "When you take advantage of an Opening, roll the stat of your approach."  value = robApproachStat (robExplorer)  valuedice = robDice (robStrikeState (robExplorer, ""))  editable = none  action = melee  reach = 1.5 m }
+        Confront = robMove (Stats.Iron.Value, "When you confront danger head-on, roll +Iron.", "you create an Opening but take the brunt; pick 2: take 1 less harm, the foe focuses on you, or you don't mark contamination", "you create an Opening but take the brunt; pick 1 of those", robGMReacts)
+        Dodge = modifier { description = "When you avoid incoming danger, roll +Mercury."  value = Stats.Mercury.Value  valuedice = robDice (robPlainState ("pick 2: avoid the harm, stay with the others and your gear, or create an Opening", "pick 1: avoid the harm, stay with the others and your gear, or create an Opening", robGMReacts))  editable = none  defend = true }
+        'Line It Up' = robMove (Stats.Glass.Value, "When you size up a foe to find a weak spot, roll +Glass.", "you find an Opening; the GM picks 1: it targets you, it lasts only moments, or using it needs a weapon perk", "you find an Opening; the GM picks 2 of those", robGMReacts)
+        'Stand With Me' = robMove (Stats.Sulphur.Value, "When you heal, encourage or aid an ally, roll +Sulphur.", "pick 1: rescue them, heal their lightest wound, or heal 2 harm; they get fleeting advantage", "pick 1: rescue them, heal their lightest wound, or heal 2 harm", robGMReacts)
+        Flee = string { description = "Use an Opening to retreat: anyone may flee the battle, and the Regent's clock advances by one."  value = "Spend an Opening, advance the Regent's clock" }
+    }
+
+    Attacks = list
+    {
+        description = "A Strike with each weapon, rolled with your approach's stat. Painful weapons hurt you on a 6; ammo and fragile ones are spent on a 1."
+        tableLayout = layout { size = wide }
+        source = robAttackRows (robExplorer)
+        singular = "Attack"
+        editable = none
+        valueType = robWeaponRow
+    }
+
+    Covenants = list
+    {
+        description = "Bonds with other explorers. Spend a point to help or hinder them; meet the strengthen trigger to raise it, the betrayal trigger to mark contamination and weaken it."
+        tableLayout = layout { size = wide }
+        singular = "Covenant"
+        editable = character
+        valueType = custom
+        {
+            Explorer = string { default = "" }
+            Covenant = string { default = "" }
+            Rating = integer { default = 1  minvalue = 0  editable = live }
+            Strengthen = string { default = "" }
+            Betray = string { default = "" }
+        }
+    }
+
+    Moves = list
+    {
+        description = "Your playbook moves, your Death Move and your Blood Gifts."
+        tableLayout = layout { size = wide }
+        source = secondary.Moves
+        singular = "Move"
+        editable = character
+    }
+
+    'Armament and Gear' = list
+    {
+        description = "Weapons (a perk and a flaw each), armour and utility gear."
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Resources = table
+    {
+        tableLayout = layout { columns = 1 }
+        Stock = integer { description = "Packrat: stock in your bags, spent to pull out what the party needs."  default = 0  minvalue = 0  editable = live }
+        Hold = integer { description = "Hold from moves such as One of the Horde or Spiritual Fusion."  default = 0  minvalue = 0  editable = live }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Spells = string { description = "Spells learnt with Drink Deep."  multiline = true  default = ""  editable = live }
+        Biography = string { multiline = true  default = "" }
+    }
+}
+
+robFoe = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Foe]
+        kind = Foe.Kind
+        automaticDamage = Foe.Harm + (if Foe.Frenzied then 1 else 0)
+        takeDamage = robFoeDamage (robFoe, amount)
+    }
+
+    Foe = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Minions fall to one blow; adversaries, Acolytes and the Regent have several qualities."  keys = ["Minion", "Adversary", "Acolyte", "Regent"]  default = "Adversary" }
+        Harm = integer { description = "The harm it deals when it lashes out."  default = 2  minvalue = 0 }
+        Frenzied = bool { description = "It frenzies: +1 harm for the rest of the fight."  default = false  editable = live  indicator = "#d4b106" }
+        'Lash Out' = integer { description = "Use it on an explorer: it deals its harm. The explorer may Dodge."  value = Harm + (if Frenzied then 1 else 0)  editable = none  action = melee  reach = 1.5 m  hits = true }
+        Qualities = integer { description = "How many qualities it has. Each Strike that hits destroys one; when the last goes, it dies. A Minion has one, whatever this says."  default = 2  minvalue = 1 }
+        Destroyed = integer { description = "Qualities destroyed so far."  default = 0  minvalue = 0  editable = live }
+        Defeated = string { value = if Destroyed >= robFoeQualities (robFoe) then "Defeated" else ""  visible = none  indicator = "#d64545" }
+    }
+
+    Details = table
+    {
+        tableLayout = layout { size = wide }
+        'Quality List' = string { description = "Its qualities, one per line: a hide, a weapon arm, a guardian aura."  multiline = true  default = "" }
+        Reactions = string { description = "The GM's moves for it."  multiline = true  default = "" }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+robFoeQualities (c) = if c.Foe.Kind == "Minion" then 1 else c.Foe.Qualities
+
+robFoeDamage (c, amount) =
+    if c.Foe.Destroyed >= robFoeQualities (c) then refused ("Every quality is already destroyed: it is dead")
+    else if amount < 1 then changes {}
+    else changes { (root.Foe.Destroyed) = min (robFoeQualities (c), c.Foe.Destroyed + amount) }
+
+robWayOf (kind) = switch kind
+    case "The Half-Damned" then "The Way of Red"
+    case "The Hidden Hand" then "The Way of Silver"
+    case "The Holy Church" then "The Way of White"
+    case "The Legendary Heroes" then "The Way of Gold"
+    case "The Magi" then "The Way of Blue"
+    else ""
+
+robWayPrize (kind) = switch kind
+    case "The Half-Damned" then "integrity and sacrifice"
+    case "The Hidden Hand" then "wealth and power gained"
+    case "The Holy Church" then "risks taken to help others"
+    case "The Legendary Heroes" then "heroism and valour"
+    case "The Magi" then "supernatural power wielded"
+    else "what your bloodline values"
+
+robBloodStat (what) = custom
+{
+    Value = modifier { description = what  default = 0  minvalue = -3  maxvalue = 3 }
+    Roll = modifier { description = "Roll 2d6 plus this stat for a bloodline move."  value = Value  valuedice = robDice (robPlainState ("you do it", "you do it, at a cost", robGMReacts))  editable = none }
+}
+
+robSpendRelic (c) =
+    if c.Holdings.Relics > 0 then changes { (root.Holdings.Relics) = c.Holdings.Relics - 1 }
+    else changes {}
+
+robBloodline = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/rhapsody/bloodline-entity.svg"
+        important = [Bloodline, Stats, Holdings]
+    }
+
+    Bloodline = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Which of the five bloodlines this is."  keys = robBloodlineNames  default = "The Legendary Heroes" }
+        Way = string { description = "Your pact: at the end of each session, raise the pact with you of the bloodline whose explorer best showed what you prize."  value = robWayOf (Kind) }
+        Prizes = string { description = "What your Way rewards."  value = robWayPrize (Kind) }
+        Founder = string { description = "The founder of the first generation."  default = "" }
+        Style = string { default = "" }
+        Lore = string { default = "" }
+    }
+
+    Stats = table
+    {
+        description = "Bloodline stats from -3 to +3. The Passing of Generations shifts them."
+        tableLayout = layout { columns = 4  size = wide }
+        Chalices = robBloodStat ("Chalices: care, community and comfort. Rest and Relaxation.")
+        Swords = robBloodStat ("Swords: martial strength. Forward Base.")
+        Coins = robBloodStat ("Coins: wealth and contacts. Reinforcements.")
+        Wands = robBloodStat ("Wands: occult knowledge. Resist Doom.")
+    }
+
+    Holdings = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Relics = integer { description = "The castle's cast-offs, spent on rituals, advantage and moves."  default = 0  minvalue = 0  editable = live }
+        'Spend a Relic' = button { description = "Spend 1 Relic, for Arcane Power (advantage on a roll) or a move."  editable = live  onClick = robSpendRelic (robBloodline) }
+        'Safe Camps' = string { description = "Your refuges near the castle."  default = "" }
+    }
+
+    'Bloodline Moves' = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Reinforcements = robMove (Stats.Coins.Value, "When your members search the mortal world for rumours or resources, roll +Coins.", "choose 2: resources worth 1 Relic, tales of a ward's Acolyte, or what the Regent plans next", "choose 1 of those", robGMReacts)
+        'Rest and Relaxation' = robMove (Stats.Chalices.Value, "When you care for explorers in a safe camp, roll +Chalices.", "pick 3: heal all harm, heal all wounds, repair and resupply, form or raise a covenant, the Regent's clock holds", "pick 2 of those", robGMReacts)
+        'Resist Doom' = robMove (Stats.Wands.Value, "When you work a grand ritual, spend 1 to 3 Relics and roll +Wands.", "one choice per Relic: set back the Regent's clock, bless a weapon as holy against an Acolyte, or lower an explorer's Blood", "one choice per Relic, but the Regent counters: defeat an Acolyte before the next ritual", "the GM resists")
+        'Forward Base' = robMove (Stats.Swords.Value, "When you claim a place of power in the castle, roll +Swords.", "it is a safe camp, with a bonus: shared with another bloodline, well placed, or comfortable", "it is a safe camp", robGMReacts)
+    }
+
+    Pacts = list
+    {
+        description = "Your standing with the other bloodlines."
+        tableLayout = layout { size = wide }
+        singular = "Pact"
+        editable = character
+        valueType = custom
+        {
+            Bloodline = string { default = "" }
+            Pact = integer { default = 1  minvalue = 0  editable = live }
+        }
+    }
+
+    Moves = list
+    {
+        description = "Your bloodline moves and Shelter move."
+        tableLayout = layout { size = wide }
+        source = secondary.Moves
+        singular = "Move"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        History = string { multiline = true  default = "" }
+    }
+}
+
+robAdvanceRitual (c) =
+    if c.Castle.'Regent Ritual'.realvalue >= 6 then changes {}
+    else changes { (root.Castle.'Regent Ritual'.realvalue) = c.Castle.'Regent Ritual'.realvalue + 1 }
+
+robSetBackRitual (c) =
+    if c.Castle.'Regent Ritual'.realvalue < 1 then changes {}
+    else changes { (root.Castle.'Regent Ritual'.realvalue) = c.Castle.'Regent Ritual'.realvalue - 1 }
+
+robBlightCount (c) = (if c.Blights.Cursed then 1 else 0) + (if c.Blights.Starless then 1 else 0) + (if c.Blights.'Full Moon Monsters' then 1 else 0) + (if c.Blights.Storms then 1 else 0) + (if c.Blights.Plague then 1 else 0)
+
+robCastle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/rhapsody/castle-entity.svg"
+        important = [Castle, Blights]
+    }
+
+    Castle = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Generation = integer { description = "Which blood moon this is."  default = 1  minvalue = 1 }
+        Emerged = string { description = "Where the castle rose this generation."  default = "" }
+        Regent = string { description = "Who rules the castle now."  default = "" }
+        'Regent Ritual' = clock { description = "The Regent's ritual. It advances when explorers flee or Shelter on a 7-9; when it fills, Darkness Falls."  segments = 6  editable = live }
+        'Advance the Ritual' = button { description = "Advance the Regent's clock by one."  editable = live  onClick = robAdvanceRitual (robCastle) }
+        'Set Back the Ritual' = button { description = "Resist Doom: set the Regent's clock back by one."  editable = live  onClick = robSetBackRitual (robCastle) }
+        'Labyrinth Hold' = integer { description = "The group's pooled hold from Travel the Labyrinth: 1 for a safe camp, 2 for a way to another ward, 3 for the Acolyte's sanctuary."  default = 0  minvalue = 0  editable = live }
+        Drive = string { description = "The misfortune that drew the bloodlines here."  default = "" }
+        Breach = string { description = "How the explorers break into the first ward."  default = "" }
+    }
+
+    Wards = list
+    {
+        description = "Each ward hides an Acolyte. Defeat three before facing the Regent."
+        tableLayout = layout { size = wide }
+        singular = "Ward"
+        editable = character
+        valueType = custom
+        {
+            Ward = string { default = "" }
+            Acolyte = string { default = "" }
+            Defeated = bool { default = false  editable = live }
+        }
+    }
+
+    Blights = table
+    {
+        description = "Darkness Falls: when the Regent's clock fills, the GM marks a blight on the mortal world. If all are marked, all is lost."
+        tableLayout = layout { columns = 3  size = wide }
+        Cursed = bool { description = "Part of the population is cursed and made monstrous."  default = false  editable = live }
+        Starless = bool { description = "Days are short and nights starless."  default = false  editable = live }
+        'Full Moon Monsters' = bool { description = "Monsters walk the world every full moon."  default = false  editable = live }
+        Storms = bool { description = "The weather turns unnatural and devastating."  default = false  editable = live }
+        Plague = bool { description = "Plague strikes part of the population."  default = false  editable = live }
+        Doom = string { description = "Whether the castle has claimed the world."  value = if robBlightCount (robCastle) >= 5 then "All is lost" else "{robBlightCount (robCastle)} of 5 blights" }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+robMoveStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/move.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [
+            filter { name = "Kind" prefix = "" filter = Stats.Kind },
+            filter { name = "Playbook" prefix = "" filter = Stats.Playbook }
+        ]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Exploration", "Confrontation", "Playbook", "Death Move", "Blood Gift", "Covenant", "Bloodline", "Shelter", "Generations"]  default = "Playbook" }
+        Playbook = string { description = "The playbook or bloodline it belongs to."  default = "" }
+        Roll = string { description = "The stat it rolls, if any."  keys = ["", "Iron", "Glass", "Sulphur", "Mercury", "Blood", "Chalices", "Swords", "Coins", "Wands"]  default = "" }
+    }
+}
+
+robGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Weapon", "Armour", "Utility"]  default = "Utility" }
+        Tags = string { description = "A weapon's perk and flaw, such as cleave, piercing, ranged, close, ammo or painful."  default = "" }
+        Armour = integer { description = "Armour boxes it gives."  default = 0  minvalue = 0 }
+    }
+}
+
+robNameSetting = nameSetting
+{
+    name = "Castle of blood"
+    characters = [generator { library = "Gothic horror" variant = "Villager" }, generator { library = "Gothic horror" variant = "Noble" }]
+    creatures = [generator { library = "Gothic horror" variant = "Noble" }, generator { library = "Gothic horror" variant = "Villager" }]
+    Bloodlines = generator { library = "Gothic horror" variant = "Noble" }
+    Castles = [generator { library = "Gothic horror" variant = "Domain" }, generator { library = "Gothic horror" variant = "Manor" }]
+    Location = [generator { library = "Gothic horror" variant = "Manor" }, generator { library = "Gothic horror" variant = "Village" }, generator { library = "Gothic horror" variant = "Domain" }]
+}
+
+'Rhapsody of Blood' = system
+{
+    hints = [
+        hint
+        {
+            title = "Moves"
+            topic = "Play"
+            text = ["When the fiction triggers a move, roll 2d6 plus the stat: 10+ you do it, 7-9 you do it at a cost, 6- the GM reacts.", "Each roll asks for a bonus or penalty and whether you roll with advantage (3d6, keep the best two) or disadvantage (keep the worst two). Help from a covenant gives advantage."]
+        },
+        hint
+        {
+            title = "Confrontations"
+            topic = "Combat"
+            text = ["Confront, Dodge or Line It Up to make an Opening, then Strike through it with your approach's stat. A Strike that hits destroys one of the foe's qualities; when the last goes, it dies. Minions have one.", "Foes lash out for their harm. Mark harm, or a wound instead; when harm is full, harm spills into wounds. There is no initiative: the GM follows the fiction."]
+        },
+        hint
+        {
+            title = "Blood and contamination"
+            topic = "Getting started"
+            text = ["The third contamination box raises your Blood and clears the track. Each rise of Blood gives a Blood advance: a stat, a Blood Gift, or retirement. Victory over a foe raises everyone's Blood too.", "Make a Bloodlines sheet for each player's family and one Castles sheet for the Regent's clock, the wards and the blights."]
+        },
+        hint
+        {
+            title = "Generations"
+            topic = "Play"
+            text = ["When the Regent falls, the generation ends: bloodlines take their spoils, Darkness Falls if the clock filled, and the castle returns at the next blood moon with new explorers."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 1.5 m
+    characters = robExplorer
+    creatures = robFoe
+    Bloodlines = robBloodline
+    Castles = robCastle
+    entityTypeNames = [entityTypeName ("Creature", "Foe", "Foes")]
+    extraEntityTypes = [entityTypeDescription ("Bloodlines", "bloodline", false, "/systems/rhapsody/bloodline-entity.svg", ["Moves"]), entityTypeDescription ("Castles", "castle", false, "/systems/rhapsody/castle-entity.svg", [])]
+    Moves = robMoveStats
+    Gear = robGear
+    secondaryTypes = ["Moves", "Gear"]
+    itemTypes = ["Gear"]
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    description = "Rhapsody of Blood: gothic castle-crawling across the generations on Powered by the Apocalypse moves, with explorers, bloodlines, contamination and Blood"
+    quickdice = [2d6, 3d6, 1d6]
+    cssFiles = ["/systems/rhapsody/rhapsody.css"]
+    libraries = ["/systems/names/gothic.json"]
+    nameSettings = [robNameSetting]
+}
+
+'A fresh explorer is unhurt' = test { holds = robExplorer.Status.Harm.realvalue == 0 and robExplorer.Status.Armour == 0 and robExplorer.Status.Down == "" and robExplorer.'Blood Advances'.'Advances Owed' == 0 and count (robExplorer.Attacks) == 0 }
+
+'Strike rolls the approach stat' = test
+{
+    given = { Stats = { Mercury = { Value = 2 }  Iron = { Value = 1 } }  Confrontation = { 'Strike Approach' = "Stealth" } }
+    holds = robExplorer.Confrontation.Strike == 2
+}
+
+'Strike with force rolls Iron' = test
+{
+    given = { Stats = { Iron = { Value = -1 } } }
+    holds = robExplorer.Confrontation.Strike == -1
+}
+
+'The third contamination raises Blood' = test
+{
+    given = { Status = { Contamination = { realvalue = 2 }  Blood = 1 } }
+    holds = (after (robContaminate (2, 1, 1))).Status.Blood == 2 and (after (robContaminate (2, 1, 1))).Status.Contamination.realvalue == 0
+}
+
+'Contamination below three only marks' = test { holds = (after (robContaminate (0, 0, 1))).Status.Contamination.realvalue == 1 and (after (robContaminate (0, 0, 1))).Status.Blood == 0 }
+
+'Contamination does not raise Blood past five' = test { holds = (after (robContaminate (2, 5, 1))).Status.Blood == 5 }
+
+'Harm marks the track' = test { holds = (after (robTakeHarm (robExplorer, 2))).Status.Harm.realvalue == 2 and not ((after (robTakeHarm (robExplorer, 2))).Wounds.Minor) }
+
+'Armour soaks harm and is used up' = test
+{
+    given = { Status = { 'Other Armour' = 1 } }
+    holds = (after (robTakeHarm (robExplorer, 2))).Status.Harm.realvalue == 1 and (after (robTakeHarm (robExplorer, 2))).Status.'Armour Left' == 0
+}
+
+'Harm past the track becomes wounds' = test
+{
+    given = { Status = { Harm = { realvalue = 4 } } }
+    holds = (after (robTakeHarm (robExplorer, 3))).Status.Harm.realvalue == 5 and (after (robTakeHarm (robExplorer, 3))).Wounds.Minor and (after (robTakeHarm (robExplorer, 3))).Wounds.Major and not ((after (robTakeHarm (robExplorer, 3))).Wounds.Deadly)
+}
+
+'Overflow skips wounds already marked' = test
+{
+    given = { Status = { Harm = { realvalue = 5 } }  Wounds = { Minor = true } }
+    holds = (after (robTakeHarm (robExplorer, 1))).Wounds.Major and not ((after (robTakeHarm (robExplorer, 1))).Wounds.Deadly)
+}
+
+'A dying explorer refuses more harm' = test
+{
+    given = { Status = { Harm = { realvalue = 5 } }  Wounds = { Minor = true  Major = true  Deadly = true } }
+    holds = count (robTakeHarm (robExplorer, 1)) == 1 and robExplorer.Status.Down == "Deadly Wound"
+}
+
+'Tend heals two harm' = test
+{
+    given = { Status = { Harm = { realvalue = 3 } } }
+    holds = (after (robTend (robExplorer))).Status.Harm.realvalue == 1
+}
+
+'Nothing to tend or rest when unhurt' = test { holds = count (robTend (robExplorer)) == 0 and count (robRest (robExplorer)) == 0 }
+
+'Rest and Relaxation heals everything' = test
+{
+    given = { Status = { Harm = { realvalue = 4 }  'Other Armour' = 2  'Armour Left' = 0 }  Wounds = { Major = true } }
+    holds = (after (robRest (robExplorer))).Status.Harm.realvalue == 0 and (after (robRest (robExplorer))).Status.'Armour Left' == 2 and not ((after (robRest (robExplorer))).Wounds.Major)
+}
+
+'Victory raises Blood' = test { holds = (after (robVictory (robExplorer))).Status.Blood == 1 }
+
+'Victory stops at Blood five' = test
+{
+    given = { Status = { Blood = 5 } }
+    holds = count (robVictory (robExplorer)) == 0
+}
+
+'Advances owed follow Blood' = test
+{
+    given = { Status = { Blood = 3 }  'Blood Advances' = { 'Raise a Stat' = { realvalue = 1 }  'Blood Gift' = { realvalue = 1 } } }
+    holds = robExplorer.'Blood Advances'.'Advances Owed' == 1
+}
+
+'Down names the worst wound' = test { holds = robDown (5, false, false, false) == "Harm full" and robDown (2, true, true, false) == "Major Wound" and robDown (0, false, false, false) == "" }
+
+'Weapon tags are read loosely' = test { holds = robHasTag ("Piercing, Close", "close") and robHasTag ("ranged,reload", "ranged") and robIsRanged ("Tether (thrown)") and not (robIsRanged ("cleave, unstable")) and robRangeOf ("thrown") == 10 and robRangeOf ("close") == 0 }
+
+'Weapon flaws show on the dice' = test { holds = robTagNotes ("cleave, painful", [6, 2]) == ", painful: take 1 Harm" and robTagNotes ("ranged, ammo", [1, 4]) == ", the weapon is spent until you Shelter or rest" and robTagNotes ("cleave", [6, 1]) == "" }
+
+'Gear with nothing stored is plain utility' = test { holds = robGearKind ({ Name = "Rope"  data = { robGear = { Stats = { Unset = 0 } } } }) == "Utility" and robGearArmour ({ Name = "Rope"  data = { robGear = { Stats = { Unset = 0 } } } }) == 0 and robGearTags ({ Name = "Rope"  data = { robGear = { Stats = { Unset = 0 } } } }) == "" }
+
+'A foe loses a quality to a hit' = test { sheet = "creatures"  holds = (after (robFoeDamage (robFoe, 1))).Foe.Destroyed == 1 and robFoe.'Foe'.'Lash Out' == 2 }
+
+'A dead foe refuses more damage' = test
+{
+    sheet = "creatures"
+    given = { Foe = { Qualities = 2  Destroyed = 2 } }
+    holds = count (robFoeDamage (robFoe, 1)) == 1 and robFoe.Foe.Defeated == "Defeated"
+}
+
+'A minion falls to one blow' = test
+{
+    sheet = "creatures"
+    given = { Foe = { Kind = "Minion"  Qualities = 3 } }
+    holds = (after (robFoeDamage (robFoe, 1))).Foe.Destroyed == 1 and (after (robFoeDamage (robFoe, 1))).Foe.Defeated == "Defeated" and count (robFoeDamage (robFoe, 0)) == 0
+}
+
+'A defeated minion refuses more damage' = test
+{
+    sheet = "creatures"
+    given = { Foe = { Kind = "Minion"  Destroyed = 1 } }
+    holds = robFoe.Foe.Defeated == "Defeated" and first (robFoeDamage (robFoe, 1)).Refused != ""
+}
+
+'A frenzied foe deals one more harm' = test
+{
+    sheet = "creatures"
+    given = { Foe = { Harm = 3  Frenzied = true } }
+    holds = robFoe.Foe.'Lash Out' == 4
+}
+
+'Bloodline ways follow the kind' = test { holds = robWayOf ("The Magi") == "The Way of Blue" and robWayOf ("The Half-Damned") == "The Way of Red" and robWayOf ("Other") == "" }
+
+'Spending a relic' = test
+{
+    sheet = "Bloodlines"
+    given = { Holdings = { Relics = 2 } }
+    holds = (after (robSpendRelic (robBloodline))).Holdings.Relics == 1
+}
+
+'No relic to spend' = test { sheet = "Bloodlines"  holds = count (robSpendRelic (robBloodline)) == 0 }
+
+'The ritual advances and is set back' = test
+{
+    sheet = "Castles"
+    given = { Castle = { 'Regent Ritual' = { realvalue = 2 } } }
+    holds = (after (robAdvanceRitual (robCastle))).Castle.'Regent Ritual'.realvalue == 3 and (after (robSetBackRitual (robCastle))).Castle.'Regent Ritual'.realvalue == 1
+}
+
+'A full ritual clock advances no further' = test
+{
+    sheet = "Castles"
+    given = { Castle = { 'Regent Ritual' = { realvalue = 6 } } }
+    holds = count (robAdvanceRitual (robCastle)) == 0
+}
+
+'All five blights mean all is lost' = test
+{
+    sheet = "Castles"
+    given = { Blights = { Cursed = true  Starless = true  'Full Moon Monsters' = true  Storms = true  Plague = true } }
+    holds = robCastle.Blights.Doom == "All is lost"
+}
