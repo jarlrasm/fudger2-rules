@@ -1,0 +1,641 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+vgOutcome (natural, total, dr) =
+    if natural == 20 then "Crit"
+    else if natural == 1 then "Fumble"
+    else if dr < 1 then ""
+    else if total >= dr then "Success"
+    else "Failure"
+
+vgWord (natural, total, dr, critText, fumbleText, failText) =
+    if natural == 20 then ": crit" + critText
+    else if natural == 1 then ": fumble" + fumbleText
+    else if dr < 1 then ""
+    else if total >= dr then ": success"
+    else ": failure" + failText
+
+vgText (natural, total, dr, critText, fumbleText, failText) =
+    toString (total)
+    + (if dr > 0 then " vs DR" + toString (dr) else "")
+    + vgWord (natural, total, dr, critText, fumbleText, failText)
+
+vgSpendFavor (favors) = changes { (root.Status.Favors) = max (0, favors - 1) }
+
+vgResult (natural, total, dr, reroll, favors, critText, fumbleText, failText) =
+{
+    Text = vgText (natural, total, dr, critText, fumbleText, failText)
+    Value = total
+    Outcome = vgOutcome (natural, total, dr)
+    Push = reroll
+    PushLabel = "Spend a Favor"
+    PushSets = vgSpendFavor (favors)
+}
+
+vgEffectiveDR (dr, penalty) = if dr > 0 then dr + penalty else 0
+
+vgReroll (mod, dr, critText, fumbleText, failText) = ([1d20], ((baseline, throws)->vgResult (first (first (throws).rolls), mod + first (first (throws).rolls), dr, 0, 0, critText, fumbleText, failText)))
+
+vgFavorTest (dr, favors, penalty, critText, fumbleText, failText) = ([1d20], ((baseline, throws)->
+    let natural = first (first (throws).rolls)
+        target = vgEffectiveDR (if dr > 0 then dr else asked, penalty)
+    in vgResult (natural, baseline + natural, target, if favors > 0 then vgReroll (baseline, target, critText, fumbleText, failText) else 0, favors, critText, fumbleText, failText)))
+
+vgTest (dr) = vgFavorTest (dr, 0, 0, "", "", "")
+
+vgDRs = [8, 10, 12, 14, 16, 18]
+
+vgDice = ask ("DR", vgDRs, 12, vgTest (0))
+
+vgTestDice (favors, penalty) = ask ("DR", vgDRs, 12, vgFavorTest (0, favors, penalty, "", "", ""))
+
+vgAttackDice (favors, penalty) = ask ("DR", vgDRs, 12, vgFavorTest (0, favors, penalty, ", double damage and the target's armor drops a tier", ", the weapon is dropped or breaks", ""))
+
+vgDefenceDice (favors, penalty) = ask ("DR", vgDRs, 12, vgFavorTest (0, favors, penalty, ", a free attack back", ", double damage and your armor drops a tier", ", take the damage minus armor"))
+
+vgTributeDice (favors, penalty) = ask ("DR", vgDRs, 12, vgFavorTest (0, favors, penalty, "", ", a Cataclysmic Condemnation and you lose 2 HP", ", lose 2 HP and you are disoriented for an hour"))
+
+vgGpRoll (favors, penalty, rebreather) = ([dice { number = 1 + max (0, rebreather)  sides = 20 }], ((baseline, throws)->
+    let natural = max (first (throws).rolls)
+        target = vgEffectiveDR (asked, penalty)
+    in vgResult (natural, baseline + natural, target, 0, favors, "", ", infected", ", infected")))
+
+vgGpDice (favors, penalty, rebreather) = ask ("Threat's GP", [10, 12, 14, 16, 18], 12, vgGpRoll (favors, penalty, rebreather))
+
+vgWurmTest (penalty) = ([1d20], ((baseline, throws)->
+    let natural = first (first (throws).rolls)
+        total = baseline + natural
+        target = 16 + penalty
+        pleasure = natural != 1 and (natural == 20 or total >= target)
+    in {
+        Text = toString (total) + " vs DR" + toString (target) + (if pleasure then ": a Parasitic Pleasure today" else ": a Parasitic Pain today")
+        Value = total
+        Outcome = if pleasure then "Success" else "Failure"
+    }))
+
+vgArmorPenalty (tier) = if tier >= 3 then 4 else if tier == 2 then 2 else 0
+
+vgDefencePenalty (tier) = if tier >= 2 then 2 else 0
+
+vgDiseasePenalty (diseased) = if diseased then 3 else 0
+
+vgDiceCount (text) = max (1, bonusWithValue ([[text]], "^([0-9]+)d"))
+
+vgDieSides (text) = max (2, bonusWithValue ([[text]], "d([0-9]+)"))
+
+vgDieAdd (text) = bonusWithValue ([[text]], "\+\s*([0-9]+)") - bonusWithValue ([[text]], "d[0-9]+\s*-\s*([0-9]+)")
+
+vgDamage (text) = ([dice { number = vgDiceCount (text)  sides = vgDieSides (text) }], ((baseline, throws)->max (0, sum (first (throws).rolls) + vgDieAdd (text))))
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Crit" then { Outcome = "Critical hit"  Text = attack.Text  Degree = 1 }
+    else if attack.Outcome == "Success" then { Outcome = "Hit"  Text = attack.Text  Degree = 1 }
+    else if attack.Outcome == "Failure" then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if attack.Outcome == "Fumble" then { Outcome = "Fumble"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = "Not defended: " + attack.Text + " damage"  Degree = attack.Value }
+    else if defence.Outcome == "Success" or defence.Outcome == "Crit" then { Outcome = "Defended"  Text = "The defense holds: " + defence.Text  Degree = 0 }
+    else if defence.Outcome == "Fumble" then { Outcome = "Hit"  Text = "The defense fumbles: double damage, " + toString (2 * attack.Value)  Degree = 2 * attack.Value }
+    else { Outcome = "Hit"  Text = "The defense fails: " + attack.Text + " damage"  Degree = attack.Value }
+
+vgClasses = ["MAnchiNe", "Soul Survivor", "Technomaniac", "Twisted Biochemist", "Treach Merc", "Emo|Bot", "The Devout", "Harvester"]
+
+vgHPDie (legionClass) =
+    switch legionClass
+    case "MAnchiNe" then 10
+    case "Treach Merc", "Emo|Bot" then 8
+    case "Soul Survivor", "Twisted Biochemist", "Harvester" then 6
+    else 4
+
+vgFavorDie (legionClass) =
+    switch legionClass
+    case "Technomaniac", "Treach Merc", "Emo|Bot", "The Devout" then 4
+    else 2
+
+vgSetHP (hp) = changes { (root.Status.HP) = hp }
+
+vgSetFavors (favors) = changes { (root.Status.Favors) = favors }
+
+vgSetNP (points) = changes { (root.Neuromancy.'Neuromancy Points') = points }
+
+vgDone (label) = ([1d1], ((baseline, throws)->{ Text = label  Value = 0 }))
+
+vgHeal (hp, maxHp, dieSize) = ([dice { number = 1  sides = dieSize }], ((baseline, throws)->
+    let healed = min (maxHp, hp + first (first (throws).rolls))
+    in {
+        Text = "heal " + toString (first (first (throws).rolls)) + " HP"
+        Value = first (first (throws).rolls)
+        Push = if healed > hp then vgDone ("HP now " + toString (healed)) else 0
+        PushLabel = "Heal"
+        PushSets = vgSetHP (healed)
+    }))
+
+vgFavorRoll (dieSize) = ([dice { number = 1  sides = max (2, dieSize) }], ((baseline, throws)->{
+    Text = pluralOf (first (first (throws).rolls), "Favor", "Favors") + " after the rest"
+    Value = first (first (throws).rolls)
+    Push = vgDone ("Favors set")
+    PushLabel = "Set Favors"
+    PushSets = vgSetFavors (first (first (throws).rolls))
+}))
+
+vgNPRoll = ([1d4], ((baseline, throws)->
+    let points = max (0, baseline + first (first (throws).rolls))
+    in {
+        Text = pluralOf (points, "Neuromancy Point", "Neuromancy Points") + " today"
+        Value = points
+        Push = vgDone ("Neuromancy Points set")
+        PushLabel = "Set NP"
+        PushSets = vgSetNP (points)
+    }))
+
+vgBrokenText (roll, rounds, hp, limb, hours) =
+    if roll == 1 then "unconscious for " + toString (rounds) + " rounds, then wake with " + toString (hp) + " HP"
+    else if roll == 2 then (if limb <= 5 then "severed limb, Agility drops by 1 for good" else "lost eye, Presence drops by 1 for good")
+    else if roll == 3 then "can't act for " + toString (rounds) + " rounds, then back with " + toString (hp) + " HP"
+    else "hemorrhage: dead in " + toString (hours) + (if hours == 1 then " hour" else " hours") + " unless treated, all tests DR16 the first hour"
+
+vgBroken = ([1d4, 1d4, 1d4, 1d6, 1d2], ((baseline, throws)->{
+    Text = toString (first (first (throws).rolls)) + ": " + vgBrokenText (first (first (throws).rolls), first (item (1, throws).rolls), first (item (2, throws).rolls), first (item (3, throws).rolls), first (item (4, throws).rolls))
+    Value = first (first (throws).rolls)
+    Outcome = if first (first (throws).rolls) == 4 then "Failure" else ""
+}))
+
+vgInitiative = ([1d6], ((baseline, throws)->{ Text = toString (baseline + first (first (throws).rolls))  Value = baseline + first (first (throws).rolls) }))
+
+vgSide = ([1d6], ((baseline, throws)->if first (first (throws).rolls) <= 3 then { Text = toString (first (first (throws).rolls)) + ": the enemies act first"  Outcome = "Failure" } else { Text = toString (first (first (throws).rolls)) + ": the Legion acts first"  Outcome = "Success" }))
+
+vgMorale = ([2d6, 1d6], ((baseline, throws)->
+    if baseline < 1 then { Text = "No morale: it fights to the end"  Outcome = "Success" }
+    else if sum (first (throws).rolls) > baseline then
+        { Text = toString (sum (first (throws).rolls)) + " vs " + toString (baseline) + (if first (item (1, throws).rolls) <= 3 then ": flees" else ": surrenders")  Outcome = "Failure" }
+    else { Text = toString (sum (first (throws).rolls)) + " vs " + toString (baseline) + ": fights on"  Outcome = "Success" }))
+
+vgArmorText (tier) =
+    if tier == 1 then "-d2 damage"
+    else if tier == 2 then "-d4 damage, Agility and Defense DR+2"
+    else if tier >= 3 then "-d6 damage, Agility DR+4, Defense DR+2"
+    else "none"
+
+vgArmorRoll (tier) = ([dice { number = if tier > 0 then 1 else 0  sides = 2 * max (1, min (3, tier)) }], ((baseline, throws)->
+    if tier < 1 then { Text = "No armor"  Value = 0 }
+    else { Text = "armor takes " + toString (firstOr (first (throws).rolls, 0)) + " off the damage"  Value = firstOr (first (throws).rolls, 0) }))
+
+vgDownState (hp) = if hp < 1 then "Broken" else ""
+
+vgHelmetGuard (helmet) = if helmet then 1 else 0
+
+vgTakeDamage (char, amount) = changes { (root.Status.HP) = char.Status.HP - max (0, amount - vgHelmetGuard (char.Armor.'Riot Helmet')) }
+
+'Damage comes off HP' = test
+{
+    given = { Status = { HP = 8 } }
+    holds = (after (vgTakeDamage (characterTable, 5))).Status.HP == 3
+}
+
+'A riot helmet takes 1 off a hit and HP can go below zero' = test
+{
+    given = { Status = { HP = 2 }  Armor = { 'Riot Helmet' = true } }
+    holds = (after (vgTakeDamage (characterTable, 5))).Status.HP == -2 and (after (vgTakeDamage (characterTable, 1))).Status.HP == 2
+}
+
+vgNewDayHeals (char) = char.'Parasite Infestation'.Infected and char.Status.HP < char.Status.'Max HP'
+
+vgNewDay (char) =
+    if not (vgNewDayHeals (char)) and not (char.Neuromancy.Disoriented) then changes {}
+    else changes
+    {
+        (root.Status.HP) = if vgNewDayHeals (char) then char.Status.HP + 1 else char.Status.HP
+        (root.Neuromancy.Disoriented) = false
+    }
+
+'An infected Legionnaire heals 1 HP a day' = test
+{
+    given = { Status = { 'Max HP' = 8  HP = 5 }  'Parasite Infestation' = { Infected = true } }
+    holds = (after (vgNewDay (characterTable))).Status.HP == 6
+}
+
+'A new day heals nothing without the infection' = test
+{
+    given = { Status = { 'Max HP' = 8  HP = 5 }  Neuromancy = { Disoriented = true } }
+    holds = (after (vgNewDay (characterTable))).Status.HP == 5 and (after (vgNewDay (characterTable))).Neuromancy.Disoriented == false
+}
+
+'A new day changes nothing on a fresh sheet' = test
+{
+    holds = count (vgNewDay (characterTable)) == 0
+}
+
+vgSpendNP (char) = if char.Neuromancy.'Neuromancy Points' > 0 then changes { (root.Neuromancy.'Neuromancy Points') = char.Neuromancy.'Neuromancy Points' - 1 } else changes {}
+
+'Spending a Neuromancy Point lowers the pool' = test
+{
+    given = { Neuromancy = { 'Neuromancy Points' = 3 } }
+    holds = (after (vgSpendNP (characterTable))).Neuromancy.'Neuromancy Points' == 2
+}
+
+vgWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "vgWeaponStats.Stats." + field, fallback)
+
+vgWeaponRange (range) =
+    switch range
+    case "Near", "Thrown" then 30
+    case "Far" then 60
+    else 5
+
+vgWeaponAttack (name, attackBonus, damageText, attackKind, distance, favors, penalty, special) = custom
+{
+    Name = name
+    Attack = modifier { value = attackBonus  valuedice = vgAttackDice (favors, penalty)  action = attackKind  reach = distance  range = distance }
+    Damage = integer { value = 0  valuedice = vgDamage (damageText)  render = damageText  editable = none }
+    Special = special
+}
+
+vgWeaponNote (weapon) =
+    let charges = vgWeaponStat (weapon, "Charges", 0)
+        keywords = vgWeaponStat (weapon, "Keywurds", "")
+    in (if charges > 0 then toString (charges) + " charges a use. " else "") + keywords
+
+vgAttackFor (char, weapon) =
+    if vgWeaponStat (weapon, "Range", "Melee") == "Melee" then
+        vgWeaponAttack (weapon.Name, char.Abilities.Strength, vgWeaponStat (weapon, "Damage", "d4"), "melee", 5, char.Status.Favors, vgDiseasePenalty (char.Conditions.Diseased), vgWeaponNote (weapon))
+    else
+        vgWeaponAttack (weapon.Name, char.Abilities.Presence, vgWeaponStat (weapon, "Damage", "d4"), "ranged", vgWeaponRange (vgWeaponStat (weapon, "Range", "Melee")), char.Status.Favors, vgDiseasePenalty (char.Conditions.Diseased), vgWeaponNote (weapon))
+
+vgSkillz = ["Light Handed", "Not Eyes", "Ship for Brains", "Taser Face", "Rusty Pincer", "Cyberkitty", "Energy Vampire", "Low Expectations", "Last to Die", "Get Anywhere/thing", "Inevitable Escape", "Shrunken Stomach", "Quiet Drive", "Mainframe Master", "'Borg Bat", "Silencer", "Dialed In", "True North", "Nanite Dance", "Fog of Pleasure", "Hope Springs", "Ass Blastin'", "It Works", "6th Sense", "Gin and Juice", "Wake the Dead", "Stolen Valor", "Stogie", "Quick-Draw", "Dirty Player", "Knuckle Duster", "Rage of Legion", "Steelskin", "Electric Eye", "Come Closer", "Uh-Oh", "Data Sap", "Speed Dealer", "Torn Page", "Six's Hümer", "Mausoleum Dirt", "Altared Armor", "Symbol of THEY", "Würm Tooth", "Eye for Treasure", "Grimm Family", "Extraction Tools", "Pet Würm", "Bile Vials", "Net Worth"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Abilities, Status, Conditions, Attacks]
+        kind = Legionnaire.Class
+        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        takeDamage = vgTakeDamage (characterTable, amount)
+    }
+    Legionnaire = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Class = string { description = "Your class. It sets your HP die, your Favor die, ability changes and the Skillz you can roll."  keys = vgClasses  default = "MAnchiNe" }
+        'Class Feature' = string { description = "What your class gives you at the start, such as a claw attack or a Cryo Würm."  default = ""  multiline = true }
+        'Misspent Youth' = string { description = "Where you came from, rolled on two tables."  default = ""  multiline = true }
+        'Battle Scars' = string { description = "A scar the 'verse left on you."  default = "" }
+        'Irritating Idiosyncrasies' = string { description = "A habit that gets on the Legion's nerves."  default = "" }
+        Description = string { default = ""  multiline = true }
+    }
+
+    Abilities = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        Strength = modifier { description = "Strength: melee attacks, lifting, climbing and grappling. You carry Strength plus 8 items." default = 0  minvalue = -3  maxvalue = 6  valuedice = vgTestDice (Status.Favors, vgDiseasePenalty (Conditions.Diseased)) }
+        Agility = modifier { description = "Agility: dodging, balance and sneaking. Also your Defense and initiative. Heavier armor raises its DR." default = 0  minvalue = -3  maxvalue = 6  valuedice = vgTestDice (Status.Favors, vgArmorPenalty (Armor.Tier) + vgDiseasePenalty (Conditions.Diseased)) }
+        Presence = modifier { description = "Presence: ranged attacks, perception, charm, Tributes and Neuromancy Points." default = 0  minvalue = -3  maxvalue = 6  valuedice = vgTestDice (Status.Favors, vgDiseasePenalty (Conditions.Diseased)) }
+        Toughness = modifier { description = "Toughness: poison, smoke, cold, infection and staying on your feet. Adds to HP." default = 0  minvalue = -3  maxvalue = 6  valuedice = vgTestDice (Status.Favors, vgDiseasePenalty (Conditions.Diseased)) }
+        Tech = modifier { description = "Tech: hacking systems, alien technology, repairs and piloting (from the revised rules)." default = 0  minvalue = -3  maxvalue = 6  valuedice = vgTestDice (Status.Favors, vgDiseasePenalty (Conditions.Diseased)) }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max HP' = integer { description = "Hit points when unhurt: your class's die plus Toughness, at least 1." default = 6  minvalue = 1 }
+        HP = integer { description = "Current hit points. At 0 or lower you are Broken: roll on the Broken chart." default = 'Max HP'  editable = live }
+        Down = string { value = vgDownState (HP)  visible = none  indicator = "#d64545" }
+        Favors = integer { description = "Spend a Favor to deal maximum damage with one attack, reroll any die, lower a test's DR by 4, take d6 less damage, or cancel a crit or fumble." default = 1  minvalue = 0  editable = live  indicator = "#d4b106" }
+        'Favor Die' = integer { description = "After six hours of rest, roll your class's Favor die for new Favors."  default = 0  valuedice = vgFavorRoll (vgFavorDie (Legionnaire.Class))  editable = none }
+        'HP Die' = integer { description = "Your class's die for starting hit points; add Toughness."  default = 0  valuedice = ([dice { number = 1  sides = vgHPDie (Legionnaire.Class) }], ((baseline, throws)->max (1, Abilities.Toughness + first (first (throws).rolls))))  editable = none }
+        Defense = modifier { description = "Agility test when attacked, DR12 unless the gamemaster says otherwise, plus 2 in tier 2 or 3 armor. On a failure, take the damage minus armor." value = Abilities.Agility  valuedice = vgDefenceDice (Favors, vgDefencePenalty (Armor.Tier) + vgDiseasePenalty (Conditions.Diseased))  editable = none  defend = true }
+        Initiative = integer { description = "Your place in the Legion's turn: d6 plus Agility." value = Abilities.Agility  valuedice = vgInitiative  editable = none }
+        'Which Side' = integer { description = "Roll d6 each round: 1-3 the enemies act first, 4-6 the Legion." default = 0  valuedice = vgSide  editable = none }
+        Broken = integer { description = "Roll d4 when you hit 0 HP or lower." default = 0  valuedice = vgBroken  editable = none }
+        'Short Rest' = integer { description = "A short rest heals d4 HP. Press Heal to write it on the sheet."  default = 0  valuedice = vgHeal (HP, 'Max HP', 4)  editable = none }
+        'Night of Sleep' = integer { description = "A full night's rest heals d6 HP. Starving heals nothing, and after three days costs d4 HP a day."  default = 0  valuedice = vgHeal (HP, 'Max HP', 6)  editable = none }
+        Credits = integer { description = "Credits (CR) to your name." default = 0  minvalue = 0  editable = live }
+        XP = integer { description = "Experience. Each improvement costs 5 XP: +1 to an ability, remove a würm or an injury, d4 more max HP; 10 XP buys a new Skill." default = 0  minvalue = 0  editable = live }
+        'New Day' = button { description = "Morning: an infected body heals 1 HP, even without food, and a disoriented Legionnaire clears their head. Then roll Neuromancy Points."  editable = live  onClick = vgNewDay (characterTable) }
+    }
+
+    Armor = table
+    {
+        description = "Armor tier 0 to 3 takes a die off each hit. Roll it after a failed Defense."
+        tableLayout = layout { columns = 2 }
+        Tier = integer { description = "Armor tier: 1 thin grade, 2 carbon fiber or police grade, 3 mecha-enhanced suit." default = 0  minvalue = 0  maxvalue = 3  editable = live }
+        Effect = string { description = "What the armor tier does." value = vgArmorText (Tier)  editable = none }
+        'Armor Roll' = integer { description = "Roll the armor die and take it off the damage."  default = 0  valuedice = vgArmorRoll (Tier)  editable = none }
+        'Riot Helmet' = bool { description = "Takes 1 off every hit; destroy it to ignore all damage from one attack. Not with a mecha suit." default = false  editable = live }
+        Rebreather = integer { description = "Rebreather tier 0 to 3: roll that many extra dice on GP tests and keep the highest. Destroy it to take its tier off one hit." default = 0  minvalue = 0  maxvalue = 3  editable = live }
+    }
+
+    Conditions = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Diseased = bool { description = "All tests are DR+3 until cured." default = false  editable = live  indicator = "#3fa34d" }
+        Poisoned = bool { description = "Act or move each round, not both." default = false  editable = live  indicator = "#3fa34d" }
+        Bleeding = bool { description = "Take 1 damage a round, ignoring armor, until healed." default = false  editable = live  indicator = "#d64545" }
+        Burning = bool { description = "Take 1 damage a round; spend an action to put it out." default = false  editable = live  indicator = "#d64545" }
+        Stunned = bool { description = "Spend the next round recovering." default = false  editable = live  indicator = "#d4b106" }
+        Dazed = bool { description = "Only move; a Presence test clears it." default = false  editable = live  indicator = "#d4b106" }
+        Grappled = bool { description = "A Strength test to move." default = false  editable = live  indicator = "#e8913a" }
+        Injury = string { description = "A lasting injury from the injury table, if your gamemaster uses it."  default = ""  editable = live }
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Melee is a Strength test, ranged a Presence test, DR12 unless the target is harder to hit."
+        tableLayout = layout { size = wide }
+        source = concat ([vgWeaponAttack ("Unarmed", Abilities.Strength, "d2", "melee", 5, Status.Favors, vgDiseasePenalty (Conditions.Diseased), "")], map ((weapon)->vgAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = vgWeaponAttack
+    }
+
+    Neuromancy = table
+    {
+        description = "Tributes are technomagick. With any Tributes, roll Neuromancy Points each morning and spend one for each use."
+        tableLayout = layout { columns = 3 }
+        'Neuromancy Points' = integer { description = "NP left today." default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5"  indicatorLabel = "NP" }
+        'NP Roll' = integer { description = "Each morning: Presence plus d4 Neuromancy Points."  value = Abilities.Presence  valuedice = vgNPRoll  editable = none }
+        'Tribute Test' = modifier { description = "Spend a NP, then Presence DR12. A failure costs 2 HP and leaves you disoriented for an hour; a fumble calls down a Cataclysmic Condemnation." value = Abilities.Presence  valuedice = vgTributeDice (Status.Favors, vgDiseasePenalty (Conditions.Diseased))  editable = none }
+        'Spend NP' = button { description = "Spend one Neuromancy Point to use a Tribute."  editable = live  onClick = vgSpendNP (characterTable) }
+        Disoriented = bool { description = "A failed Tribute: disoriented for an hour." default = false  editable = live  indicator = "#8e5cc4" }
+    }
+
+    Tributes = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Tributes
+        singular = "Tribute"
+        editable = character
+    }
+
+    'Parasite Infestation' = table
+    {
+        description = "Grimm Parasites: würms carried in the air and in close combat with infected threats."
+        tableLayout = layout { columns = 3 }
+        Infected = bool { description = "A würm lives in you. Each morning test Toughness for a Parasitic Pain or Pleasure; the infection also heals 1 HP a day." default = false  editable = live  indicator = "#3fa34d" }
+        Wurm = string { label = "Würm"  description = "What's your würm? Each strain infects a body only once."  default = "" }
+        'Strains Survived' = integer { description = "Würm strains you have survived and are now immune to. All six make you Unscathed, and The Grimm hunt you." default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        'GP Test' = modifier { description = "Close combat with an infected threat: test Toughness against its GP. A rebreather rolls extra dice, keep the highest." value = Abilities.Toughness  valuedice = vgGpDice (Status.Favors, vgDiseasePenalty (Conditions.Diseased), Armor.Rebreather)  editable = none }
+        'Daily Wurm Test' = modifier { label = "Daily Würm Test"  description = "Infected, each morning: Toughness DR16. A success brings a Parasitic Pleasure, a failure a Parasitic Pain." value = Abilities.Toughness  valuedice = vgWurmTest (vgDiseasePenalty (Conditions.Diseased))  editable = none }
+        Pain = string { description = "Today's Parasitic Pain."  default = ""  editable = live }
+        Pleasure = string { description = "Today's Parasitic Pleasure."  default = ""  editable = live }
+    }
+
+    Skillz = list
+    {
+        description = "The Skillz your class rolled. What each does is on your class page."
+        singular = "Skill"
+        editable = character
+        valueType = string
+        autocomplete = vgSkillz
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Gear"
+        editable = character
+    }
+
+    Equipment = table
+    {
+        tableLayout = layout { columns = 2 }
+        Carrier = string { description = "What you haul your stuff in."  keys = ["None", "Fannypack", "Space pack", "Rolling footlocker", "Hoverplate"]  default = "None" }
+        'Carrying Capacity' = integer { description = "Normal-sized items you can carry: Strength plus 8. A carrier holds more." value = Abilities.Strength + 8  editable = none }
+        Battery = integer { description = "Charges left in the battery in use. A full battery holds 24." default = 0  minvalue = 0  maxvalue = 24  editable = live }
+        'Spare Batteries' = integer { default = 0  minvalue = 0  editable = live }
+        Ammo = integer { description = "Shells and rounds left." default = 0  minvalue = 0  editable = live }
+        Carried = string { description = "Everything else you carry."  default = ""  multiline = true }
+    }
+
+    Torments = table
+    {
+        description = "The gamemaster rolls each day for a Torment. When the seventh is inflicted, the 'verse ends."
+        tableLayout = layout { columns = 2 }
+        Inflicted = slots { number = 7  editable = live }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+'Carrying capacity is Strength plus 8' = test
+{
+    given = { Abilities = { Strength = 2 } }
+    holds = characterTable.Equipment.'Carrying Capacity' == 10
+}
+
+'A fresh Legionnaire is not broken' = test
+{
+    holds = characterTable.Status.Down == "" and characterTable.Status.HP == 6
+}
+
+'Zero HP is Broken' = test
+{
+    given = { Status = { HP = 0 } }
+    holds = characterTable.Status.Down == "Broken"
+}
+
+vgCreatureDamage (creature, amount) = changes { (root.Creature.HP) = max (0, creature.Creature.HP - amount) }
+
+'Damage comes off a threat down to 0' = test
+{
+    sheet = "creatures"
+    given = { Creature = { HP = 6 } }
+    holds = (after (vgCreatureDamage (creatureTable, 4))).Creature.HP == 2 and (after (vgCreatureDamage (creatureTable, 9))).Creature.HP == 0
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Creature]
+        defence = Creature.'Hit DR'
+        automaticDamage = degree
+        takeDamage = vgCreatureDamage (creatureTable, amount)
+    }
+    Creature = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max HP' = integer { description = "Hit points when unhurt." default = 6  minvalue = 1 }
+        HP = integer { description = "Current hit points." default = 'Max HP'  editable = live }
+        Down = string { value = if HP < 1 then "Dead" else ""  visible = none  indicator = "#d64545" }
+        'Hit DR' = integer { description = "The DR to hit it, usually 12." default = 12  minvalue = 1 }
+        Morale = integer { description = "Roll 2d6 when its leader falls or half the group is down. Above Morale it flees (1-3 on d6) or surrenders. 0 means it never breaks." default = 7  minvalue = 0  valuedice = vgMorale }
+        GP = integer { description = "Grimm Parasite: the DR of the GP test to avoid infection in close combat with it. 0 if it carries no würms." default = 0  minvalue = 0  indicator = "#3fa34d" }
+        Armor = string { description = "Damage taken off each hit, such as -d2." default = "" }
+        Attack = string { description = "The attack, such as Claws." default = "Claws" }
+        Damage = string { description = "Its damage dice, such as d6." default = "d6" }
+        'Attack Range' = string { keys = ["Melee", "Near", "Far"]  default = "Melee" }
+        'Damage Roll' = integer { description = "Threats don't roll to hit: the target tests Defense, and on a failure takes this damage." default = 0  valuedice = vgDamage (Damage)  render = Damage  action = if 'Attack Range' == "Melee" then "melee" else "ranged"  reach = vgWeaponRange ('Attack Range')  range = vgWeaponRange ('Attack Range')  editable = none }
+        Special = string { default = ""  multiline = true }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { default = ""  multiline = true }
+    }
+}
+
+vgShipDamage (ship, amount) = changes { (root.Ship.HP) = max (0, ship.Ship.HP - amount) }
+
+'Damage comes off a starship down to 0' = test
+{
+    sheet = "Spaceships"
+    given = { Ship = { HP = 20 } }
+    holds = (after (vgShipDamage (vgShip, 7))).Ship.HP == 13 and (after (vgShipDamage (vgShip, 30))).Ship.HP == 0
+}
+
+vgBreakdown = ([1d4], ((baseline, throws)->
+    if first (first (throws).rolls) == 1 then { Text = "1: the ship breaks down today"  Outcome = "Failure" }
+    else { Text = toString (first (first (throws).rolls)) + ": the ship holds together today"  Outcome = "Success" }))
+
+vgShip = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/vastgrimm/spaceship.svg"
+        important = [Ship]
+        defence = 12
+        damageRolls = [Ship.'Weapon Damage']
+        damageDiceCount = if contains (toLower (outcome), "crit") then 2 * dice else dice
+        takeDamage = vgShipDamage (vgShip, amount)
+    }
+    Ship = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Model = string { description = "What kind of ship, such as a Star Schooner or a War Frigate."  default = "" }
+        'Max HP' = integer { description = "Hull points when undamaged." default = 20  minvalue = 1 }
+        HP = integer { description = "Current hull points. At 0 the ship is a drifting wreck." default = 'Max HP'  editable = live }
+        Wrecked = string { value = if HP < 1 then "Wrecked" else ""  visible = none  indicator = "#d64545" }
+        Armor = integer { description = "Hull armor tier 0 to 3, like a Legionnaire's: takes a die off each hit." default = 1  minvalue = 0  maxvalue = 3  editable = live }
+        'Armor Effect' = string { value = vgArmorText (Armor)  editable = none }
+        Weapon = string { description = "The ship's weapon damage, such as 2d8." default = "2d6" }
+        'Fire Weapon' = modifier { description = "The gunner tests Tech (or Presence) DR12. Enter the gunner's ability here." default = 0  minvalue = -3  maxvalue = 6  valuedice = ask ("DR", vgDRs, 12, vgFavorTest (0, 0, 0, ", double damage", ", the weapon jams", ""))  action = ranged  range = 600 }
+        'Weapon Damage' = integer { default = 0  valuedice = vgDamage (Weapon)  render = Weapon  editable = none }
+        Breakdown = integer { description = "Each day the ship breaks down on a 1 in 4." default = 0  valuedice = vgBreakdown  editable = none }
+        Initiative = integer { description = "The pilot's d6 plus Agility, entered as Pilot Agility." value = 'Pilot Agility'  valuedice = vgInitiative  editable = none }
+        'Pilot Agility' = modifier { description = "The pilot's Agility (or Tech), for manoeuvres and initiative." default = 0  minvalue = -3  maxvalue = 6  valuedice = vgDice }
+        Cargo = string { description = "What fills the hold."  default = ""  multiline = true  editable = live }
+        Upgrades = string { description = "Upgrades bought with credits, or with pooled XP at 100 CR each."  default = ""  multiline = true }
+    }
+}
+
+vgWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Range" prefix = "" filter = Stats.Range }]
+        sortedBy = sort { prefix = "" sort = Stats.Range }
+    }
+    Stats = table
+    {
+        Range = string { description = "Melee, Near (30 ft), Far (60 ft) or Thrown (30 ft)."  keys = ["Melee", "Near", "Far", "Thrown"]  default = "Melee" }
+        Damage = string { default = "d4" }
+        Charges = integer { description = "Battery charges spent each use, 0 for none." default = 0  minvalue = 0 }
+        Keywurds = string { label = "Keywürds"  description = "Keywords such as Cruel, Two-Handed, Reload 1, AF 2."  default = "" }
+        Price = integer { description = "Price in credits." default = 0  minvalue = 0 }
+    }
+}
+
+vgTributeStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/chip.svg"
+        filters = [filter { name = "State" prefix = "" filter = Stats.State }]
+        sortedBy = sort { prefix = "" sort = Stats.State }
+    }
+    Stats = table
+    {
+        State = string { description = "Hacked tech is DR-4 to use, Corrupted tech DR+4."  keys = ["Encrypted", "Hacked", "Corrupted"]  default = "Encrypted" }
+        Effect = string { default = ""  multiline = true }
+        Condemnation = string { description = "What happens when its use goes wrong."  default = ""  multiline = true }
+    }
+}
+
+vgGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Gear", "Weird Gear", "Pharmaceutical", "Medical", "Tool"]  default = "Gear" }
+        Price = integer { description = "Price in credits." default = 0  minvalue = 0 }
+        Uses = string { description = "Uses, charges or the usage die."  default = "" }
+        Effect = string { default = ""  multiline = true }
+    }
+}
+
+VastGrimm = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a Legionnaire"
+            topic = "Getting started"
+            text = ["Roll or choose one of the eight classes, then roll 3d6 for each ability with the class's changes and turn the totals into -3 to +3. Roll HP (class die plus Toughness), Favors, a weapon, armor, a carrier and gear, and the background tables.", "Use the HP Die and Favor Die on the sheet for the class's dice, and add Skillz from your class's list."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["Roll d20 plus an ability against a DR, usually 12. A natural 20 is a crit and a natural 1 a fumble. While you have Favors, a test offers Spend a Favor to reroll it.", "Diseased adds 3 to every DR; tier 2 and 3 armor make Agility and Defense harder."]
+        },
+        hint
+        {
+            title = "Defense"
+            topic = "Combat"
+            text = ["Threats don't roll to hit. A Legionnaire tests Agility DR12 to defend and takes the damage minus the armor die on a failure. A crit gives a free attack back; a fumble doubles the damage."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Which Side each round: 1-3 the enemies go first, 4-6 the Legion. Inside a side, each rolls d6 plus Agility."]
+        },
+        hint
+        {
+            title = "Würms and Tributes"
+            topic = "Play"
+            text = ["Close combat with an infected threat calls for a GP test against its GP. Infected Legionnaires test Toughness DR16 each morning for a Parasitic Pleasure or Pain.", "With Tributes, roll Presence plus d4 Neuromancy Points each morning; each use costs one and a Presence DR12 test."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Spaceships = vgShip
+    entityTypeNames = [entityTypeName ("Creature", "Threat", "Threats")]
+    extraEntityTypes = [entityTypeDescription ("Spaceships", "starship", true, "/systems/vastgrimm/spaceship.svg", [])]
+    Weapons = vgWeaponStats
+    Tributes = vgTributeStats
+    Gear = vgGearStats
+    secondaryTypes = ["Weapons", "Tributes", "Gear"]
+    itemTypes = ["Weapons", "Tributes", "Gear"]
+    description = "Vast Grimm: sci-fi horror on the MÖRK BORG rules, where Legions of survivors flee würm-infested Grimm across a dying 'verse"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d20, 1d2, 1d4, 1d6, 1d8, 1d10, 1d12, 2d6]
+    cssFiles = ["/systems/vastgrimm/vastgrimm.css"]
+    libraries = ["/systems/names/scifi.json", "/systems/names/bluecollar.json"]
+    nameSettings = [
+        nameSetting
+        {
+            name = "The dying verse"
+            characters = [generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Callsign" }, generator { library = "Galaxy people" variant = "Droid" }]
+            creatures = [generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Gang" }]
+            Location = [generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Blue-collar space" variant = "Outpost" }]
+            Spaceships = [generator { library = "Galaxy ships" variant = "Ship" }, generator { library = "Blue-collar space" variant = "Ship" }]
+        }
+    ]
+}
