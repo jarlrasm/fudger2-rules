@@ -10,7 +10,7 @@ M.A.R. Barker's 1975 rules (TSR) for the world of Tékumel, not the later Swords
 - **Professions.** Warrior (prime talent Strength), Priest (Intelligence), Magic-User (Psychic Ability). A prime talent of 81 or more gives +5% experience, 96 or more +10%, and a Constitution of 96 or more another +5%.
 - **Original skills.** A d100 roll gives a number of plebeian, skilled and noble skills learned in youth (the sheet's Original Skills roll). On each new level a d100 over 50 adds one more, from the group the level names.
 - **Professional skills.** A d100 roll gives 2 to 5 skills from the top of the profession's list; one more comes at each level, always the next on the list. For Priests and Magic-Users most of them are spells.
-- **Levels and hit dice.** All hit dice are d6. At each new level roll the whole set again and keep the new total only if it is higher (the Roll Hit Dice button offers to keep it). Nonhuman races start with two or three dice. Experience: 1 point per Káitar of treasure, 50 per hit die of foes slain; from level IV only part of it counts (Points Counted). On each new level also roll the Talent Increase and, for casters, the Bonus Spell Roll.
+- **Levels and hit dice.** All hit dice are d6. At level I the first roll is the starting total. At each new level roll the whole set again and keep the new total only if it is higher (the Roll Hit Dice button offers to keep it). Nonhuman races start with two or three dice. Experience: 1 point per Káitar of treasure, 50 per hit die of foes slain; from level IV only part of it counts (Points Counted). On each new level also roll the Talent Increase and, for casters, the Bonus Spell Roll.
 
 ## Rolls
 
@@ -24,13 +24,13 @@ M.A.R. Barker's 1975 rules (TSR) for the world of Tékumel, not the later Swords
 
 ## Wounds and healing
 
-At 0 hit points the character is slain. A body can be revived: d100 at or under the Revival chance from Constitution, and a revived character loses 5 Constitution unless a second d100 rolls 91 or more; at Constitution 0 the character is gone for good. Rest heals 1 hit point a day (Day of Rest, Week of Rest buttons). Healing spells and Eyes fail more often for the sickly (Constitution under 41).
+At 0 hit points the character is slain. A body can be revived: d100 at or under the Revival chance from Constitution, and a revived character loses 5 Constitution unless a second d100 rolls 91 or more; at Constitution 0 the character is gone for good. Rest heals 1 hit point a day (Day of Rest, Week of Rest buttons), but never raises the slain. Healing spells and Eyes fail more often for the sickly (Constitution under 41).
 
 ## The sheet
 
 - **Character**: profession, level and title, race, clan, lineage, god, experience.
 - **Basic Talents** with their groupings and bonuses; **Combat** with armour class from the armour carried, hit points, the hit dice, initiative, revival and movement from the load in Káitars of weight.
-- **To Hit** shows Table I for the level; **Attacks** has a row for each weapon carried.
+- **To Hit** shows Table I for the level; **Attacks** has a row for each weapon carried, and a thrown weapon such as a spear gets a melee row and a thrown row.
 - **Character Rolls**: the creation rolls and the rolls made on each new level.
 - **Skills**: professional skills in list order, and plebeian, skilled and noble original skills.
 - **Magic** for Priests and Magic-Users: spell chance, highest spell group, spells cast today (Dawn clears it), the bonus spell roll and the bonus spells gained.

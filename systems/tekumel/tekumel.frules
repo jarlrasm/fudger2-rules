@@ -146,18 +146,20 @@ eptsHDPlus (base, prof, lv) = item (1, eptsHDRow (base, prof, lv))
 
 eptsHDText (dice, plus) = toString (dice) + (if plus > 0 then "+" + toString (plus) else if plus < 0 then toString (plus) else "")
 
-eptsHPRoll (hitDice, plus, oldMax, oldHP) = ([dice { number = hitDice  sides = 6 }], ((baseline, throws)->eptsHPResult (max (1, sum (first (throws).rolls) + plus), oldMax, oldHP)))
+eptsHPRoll (hitDice, plus, oldMax, oldHP, lv) = ([dice { number = hitDice  sides = 6 }], ((baseline, throws)->eptsHPResult (max (1, sum (first (throws).rolls) + plus), oldMax, oldHP, lv)))
 
-eptsHPResult (total, oldMax, oldHP) =
+eptsNewHP (total, oldMax, oldHP) = if oldHP < 1 then oldHP else max (1, oldHP + total - oldMax)
+
+eptsHPResult (total, oldMax, oldHP, lv) =
 {
-    Text = if total > oldMax then "{total} hit points: higher than {oldMax}, keep the new total" else "{total} hit points: not above {oldMax}, keep the old total"
+    Text = if lv <= 1 then "{total} hit points: the starting total" else if total > oldMax then "{total} hit points: higher than {oldMax}, keep the new total" else "{total} hit points: not above {oldMax}, keep the old total"
     Value = total
-    Push = if total > oldMax then ([dice { number = 0  sides = 6 }], ((b, t)->{ Text = "Hit points raised to {total}" })) else 0
-    PushLabel = "Keep the new total"
-    PushSets = if total > oldMax then changes
+    Push = if lv <= 1 or total > oldMax then ([dice { number = 0  sides = 6 }], ((b, t)->{ Text = "Hit points set to {total}" })) else 0
+    PushLabel = if lv <= 1 then "Keep this total" else "Keep the new total"
+    PushSets = if lv <= 1 or total > oldMax then changes
         {
         (root.Combat.'Max HP') = total
-        (root.Combat.HP) = oldHP + total - oldMax
+        (root.Combat.HP) = eptsNewHP (total, oldMax, oldHP)
         }
         else changes {}
 }
@@ -186,7 +188,7 @@ eptsNeededAt (needs, armour) =
     if armour < 1 then item (0, needs) + 1 - armour
     else item (min (9, armour) - 1, needs)
 
-eptsBestAC (needs, total) = first (filter ((armour)->item (armour - 1, needs) <= total, [1, 2, 3, 4, 5, 6, 7, 8, 9]))
+eptsBestAC (needs, total) = first (filter ((armour)->eptsNeededAt (needs, armour) <= total, [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
 
 eptsAttackResult (natural, bonus, needs, armour, known) =
     if known then
@@ -224,7 +226,7 @@ eptsCreatureAttack (column, ranged) =
     if ranged then ask ("Range: 1 close, 0 medium, -1 long", 0, (shift)->eptsAttackAsk (eptsCreatureNeeds (column, max (-1, min (1, shift))), 0))
     else eptsAttackAsk (eptsCreatureNeeds (column, 0), 0)
 
-eptsWorstACHit (text) = bonusWithValue ([[text]], "AC ([0-9]+) or worse")
+eptsWorstACHit (text) = bonusWithValue ([[text]], "AC (-?[0-9]+) or worse")
 
 combatOutcome (attack, defence) =
     if contains (attack.Text, "misses every armour class") then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
@@ -441,21 +443,26 @@ eptsWeaponRow (name, hit, needsLevel, ranged, distance, dieSize, plus, damageBon
 
 eptsIsRanged (weapon) = eptsWeaponStat (weapon, "Kind", "Melee") != "Melee"
 
-eptsAttackFor (char, weapon) =
-    eptsWeaponRow (weapon.Name,
+eptsAttackFor (char, weapon, rowName, ranged) =
+    eptsWeaponRow (rowName,
         char.Combat.'Hit Bonus' + toInt (eptsWeaponStat (weapon, "Magic", 0)),
         char.Character.Level,
-        eptsIsRanged (weapon),
+        ranged,
         toInt (eptsWeaponStat (weapon, "Long", 0)),
         if eptsWeaponStat (weapon, "Die", "d6") == "d4" then 4 else 6,
         toInt (eptsWeaponStat (weapon, "Plus", 0)) + toInt (eptsWeaponStat (weapon, "Magic", 0)),
         char.Combat.'Damage Bonus',
         eptsDamageRow (char.Character.Profession, char.Character.Level, char.Character.Species))
 
-eptsAttacks (char) = map ((weapon)->eptsAttackFor (char, weapon), char.Weapons)
+eptsAttacksFor (char, weapon) =
+    if eptsWeaponStat (weapon, "Kind", "Melee") == "Thrown" then [eptsAttackFor (char, weapon, weapon.Name, false), eptsAttackFor (char, weapon, weapon.Name + " (thrown)", true)]
+    else [eptsAttackFor (char, weapon, weapon.Name, eptsIsRanged (weapon))]
+
+eptsAttacks (char) = fold ([], (rows, weapon)->concat (rows, eptsAttacksFor (char, weapon)), char.Weapons)
 
 eptsHeal (char, days) =
-    if char.Combat.HP >= char.Combat.'Max HP' then changes {}
+    if char.Combat.HP < 1 then refused ("Slain: roll for revival instead")
+    else if char.Combat.HP >= char.Combat.'Max HP' then changes {}
     else changes { (root.Combat.HP) = min (char.Combat.'Max HP', char.Combat.HP + days) }
 
 eptsDawn (char) = if char.Magic.'Spells Cast Today' > 0 then changes { (root.Magic.'Spells Cast Today') = 0 } else changes {}
@@ -519,7 +526,7 @@ characterTable = ruleset
         'Max HP' = integer { description = "The rolled total of the hit dice. At each new level roll them all again and keep the higher total." default = 4  minvalue = 1 }
         HP = integer { description = "Hit points left. At 0 the character is slain, and only revival brings the character back." default = 'Max HP'  minvalue = 0  editable = live }
         'Hit Dice' = string { description = "d6 hit dice and pluses for the profession, level and race." value = eptsHDText (eptsHDDice (eptsHDBase (Character.Species), Character.Profession, Character.Level), eptsHDPlus (eptsHDBase (Character.Species), Character.Profession, Character.Level))  editable = none }
-        'Roll Hit Dice' = integer { description = "Roll the hit dice for this level; keep the new total only if it is higher." value = 0  render = "roll"  valuedice = eptsHPRoll (eptsHDDice (eptsHDBase (Character.Species), Character.Profession, Character.Level), eptsHDPlus (eptsHDBase (Character.Species), Character.Profession, Character.Level), 'Max HP', HP)  editable = none }
+        'Roll Hit Dice' = integer { description = "Roll the hit dice for this level; keep the new total only if it is higher. At level I keep whatever is rolled." value = 0  render = "roll"  valuedice = eptsHPRoll (eptsHDDice (eptsHDBase (Character.Species), Character.Profession, Character.Level), eptsHDPlus (eptsHDBase (Character.Species), Character.Profession, Character.Level), 'Max HP', HP, Character.Level)  editable = none }
         'Hit Bonus' = modifier { description = "The to-hit bonuses of Strength, Intelligence, Constitution and Dexterity added together." value = eptsHitTotal ('Basic Talents'.Strength.Score, 'Basic Talents'.Intelligence.Score, 'Basic Talents'.Constitution.Score, 'Basic Talents'.Dexterity.Score)  editable = none }
         'Damage Bonus' = modifier { description = "The damage bonuses of Strength, Intelligence, Constitution and Dexterity added together." value = eptsDamageTotal ('Basic Talents'.Strength.Score, 'Basic Talents'.Intelligence.Score, 'Basic Talents'.Constitution.Score, 'Basic Talents'.Dexterity.Score)  editable = none }
         Initiative = modifier { description = "Reaction time: each side rolls d6 and the higher acts first; ties roll again." default = 0  valuedice = eptsInitiative  editable = live }
@@ -1043,6 +1050,27 @@ eptsEyeStats = ruleset
 {
     given = { Combat = { 'Max HP' = 6  HP = 4 } }
     holds = (after (eptsTakeDamage (characterTable.Combat.HP, 9))).Combat.HP == 0 and (after (eptsTakeDamage (characterTable.Combat.HP, 3))).Combat.HP == 1
+}
+
+'Rest does not raise the slain' = test
+{
+    given = { Combat = { 'Max HP' = 6  HP = 0 } }
+    holds = first (eptsHeal (characterTable, 7)).Refused == "Slain: roll for revival instead"
+}
+
+'Hit points kept after a new roll' = test
+{
+    holds = eptsNewHP (2, 4, 4) == 2 and eptsNewHP (9, 6, 3) == 6 and eptsNewHP (9, 6, 0) == 0 and eptsNewHP (1, 6, 2) == 1
+}
+
+'A thrown weapon gets a melee and a thrown row' = test
+{
+    holds = count (eptsAttacksFor (characterTable, { Name = "Spear"  data = { eptsWeaponStats = { Stats = { Kind = "Thrown"  Long = 60 } } } })) == 2 and count (eptsAttacksFor (characterTable, { Name = "Bow"  data = { eptsWeaponStats = { Stats = { Kind = "Missile" } } } })) == 1 and item (1, eptsAttacksFor (characterTable, { Name = "Spear"  data = { eptsWeaponStats = { Stats = { Kind = "Thrown"  Long = 60 } } } })).Name == "Spear (thrown)"
+}
+
+'The best armour class hit reaches below 1' = test
+{
+    holds = eptsBestAC (eptsManNeeds (13, 0), 8) == 0 and eptsBestAC (eptsManNeeds (13, 0), 9) == -1 and eptsBestAC (eptsManNeeds (1, 0), 19) == 1 and eptsWorstACHit ("9: hits AC -2 or worse") == -2
 }
 
 'A creature attacks on its hit dice column' = test
