@@ -10,6 +10,9 @@ Roll 1d100 and try to roll **under** the stat or save. A trained skill adds its 
 ## Stress and panic
 Stress rises when things go wrong. When a character's nerve breaks, they make a Panic check: roll 1d20. Rolling over their Stress is fine. Rolling at or under it means a panic effect, worse the higher the roll. The sheet's Panic check, under Stress, rolls it against the current Stress.
 
+## Making characters
+The **Create character** wizard follows the character sheet: roll 2d10+25 for each stat and 2d10+10 for each save, choose a class from the Traits library (Marine, Android, Scientist, Teamster: it adjusts stats, saves and maximum Wounds, ticks the class skills and adds the class with its trauma response), roll 1d10+10 Health, tick the class's bonus skills on the skill tree (an expert skill needs a trained one leading to it, a master skill an expert one), and roll 2d10 x 10 credits. Loadout, trinket and patch come from the book's tables. Mothership has no levels; skills are trained in play over time for credits, so there is no advancement wizard.
+
 ## Combat
 There is no initiative roll. Players usually act first. When an enemy could plausibly act sooner, a Speed check decides who goes first. Drag tokens into order in the initiative list.
 
