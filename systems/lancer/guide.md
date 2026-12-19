@@ -9,6 +9,9 @@ Roll **d20 + bonus**. **Accuracy** and **Difficulty** cancel each other; roll th
 ## Pilots and mechs
 The character sheet is the pilot: License Level, Grit (half the license level, rounded up), HASE, skill triggers and talents. Make a **Mechs** entity for each pilot's mech, fill in the frame's numbers once, and copy in Grit and HASE. Put the mech on the battlemap; distances are in squares.
 
+## Wizards
+**Character (wizard)** makes a License Level 0 pilot: a background, four skill triggers at +2, three talents at rank I, 2 points of mech skills, a suit of armor, two pilot weapons and three pieces of gear; the pilot flies the GMS Everest. After a mission, raise **License Level** on the sheet; while it is higher than the license ranks held, a **Level up** button above the sheet takes one license rank (in order, I to III), +2 to a skill trigger (up to +6) or a new one, +1 to a mech skill (up to 6), a talent rank or a new talent, and at every third level a core bonus (GMS ones for anyone, another maker's for each three ranks with that maker).
+
 ## Combat
 Players and NPCs alternate: any player who hasn't acted may go, then the GM activates an NPC. Each turn has a move and two quick actions, or one full action.
 
