@@ -16,6 +16,11 @@ Roll **Initiative** (2d6 + DEX DM) to join the tracker. A round is 6 seconds: on
 3. Medic checks and rest restore lost characteristics.
 4. **Resolving attacks**: the attack is judged against 8 (there is no defence roll). Applying damage adds the attack's Effect, takes off Armour, and takes the rest off END, then STR, then DEX (move points between STR and DEX by hand if the player chooses otherwise); creatures lose Hits.
 
+## Making travellers
+**Create traveller** rolls 2D6 for each characteristic (in order, or assigned if the gamemaster chose that in the campaign settings), then the homeworld and 3 + EDU DM background skills at level 0. Then **Serve a term**, in the bar above the sheet, runs one four-year term at a time with a career from the built-in Careers library (the 24 Cepheus Engine careers, their skills renamed to this sheet's skills): qualification (-2 per earlier career; failing means the Drifter career or the draft), basic training, survival, commission and advancement, skill rolls, aging from age 34, re-enlistment and, on leaving, mustering-out benefits (cash, characteristic gains, and awards in Ranks and Awards). By the book a failed survival roll kills; the campaign setting Failed survival can turn that into a mishap that ends the career. Seven terms at most; then buy equipment with the credits.
+
+Injuries, aging and mishaps are applied by hand in the step that shows the Characteristics. Anagathics, psionics and cascade-skill specialities are left to the player.
+
 ## Ships and trade
 Starships are their own entity type (Spaceships) with Hull, Structure, Thrust and Jump. Jumps take a week. Travellers pay their way with freight, passengers and speculative trade, and the ship's mortgage is always due.
 
