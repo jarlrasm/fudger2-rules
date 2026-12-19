@@ -1,0 +1,938 @@
+#include "/systems/common.frules"
+
+deLevel (r) =
+    if r <= 1 then "Dismal Failure"
+    else if r == 2 then "Quotidian Failure"
+    else if r == 3 then "Exasperating Failure"
+    else if r == 4 then "Hair's-Breadth Success"
+    else if r == 5 then "Prosaic Success"
+    else "Illustrious Success"
+
+deIsSpell (kind) = kind == "spell" or kind == "dabbler spell"
+
+deIsCantrap (kind) = kind == "cantrap" or kind == "single"
+
+deOutcome (kind, r) =
+    if deIsCantrap (kind) and r > 1 and r < 6 then "No effect"
+    else deLevel (r)
+
+deMeaning (kind, r) =
+    if kind == "health" then (if r >= 4 then ", no injury" else ", take an injury")
+    else if deIsSpell (kind) then (if r <= 1 then ", the spell is miscast" else if r >= 4 then ", the spell works" else ", the spell fails")
+    else if deIsCantrap (kind) then (if r <= 1 then ", the cantrap backfires on you" else if r >= 6 then ", the blessing or curse takes hold" else ", nothing happens")
+    else if kind == "resist" then (if r >= 4 then ", you resist the temptation" else ", you give in to it")
+    else ""
+
+deBoonOrLevy (kind, r) =
+    if kind == "single" then ""
+    else if r <= 1 then ", a levy of 2"
+    else if r >= 6 and not (deIsSpell (kind)) then ", a boon of 2"
+    else ""
+
+deDieText (die, penalty) = if penalty > 0 then toString (die) + " with a penalty of " + toString (penalty) else toString (die)
+
+deOwedText (spec, owed) = if owed > 0 and spec.Kind != "single" then ". Costs " + toString (owed) + " " + spec.Name else ""
+
+deSpec (path, name, what, kind, note) = { Path = path  Name = name  What = what  Kind = kind  Note = note }
+
+deSets (spec, newPool) = if spec.Path == "" then [] else [{ Field = spec.Path  Value = max (0, newPool) }]
+
+deSettled (kind, r) = r >= 4 and (deIsSpell (kind) or kind == "health")
+
+deAction (spec, pool, owed, levy, r) =
+    if spec.Kind == "single" then "none"
+    else if r >= 6 and not (deIsSpell (spec.Kind)) then "boon"
+    else if r <= 1 then (if pool > 0 then "levy" else "none")
+    else if owed > 0 and pool > 0 then "pay"
+    else if not (deSettled (spec.Kind, r)) and pool >= 1 + levy then "reroll"
+    else "none"
+
+dePaidCanReroll (spec, newPool, levy, r) = r > 1 and r < 6 and not (deSettled (spec.Kind, r)) and newPool >= 1 + levy
+
+'A levy or casting cost is paid even when the roll is kept' = test
+{
+    holds = deAction (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 5, 1, 1, 3) == "pay"
+        and deNextPool ("pay", 5, 1, 1) == 4
+        and dePaidCanReroll (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 4, 1, 3)
+        and deAction (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 5, 0, 0, 3) == "reroll"
+        and deAction (deSpec ("root.Abilities.Persuade.Pool", "Persuade", "Persuade", "ability", ""), 0, 1, 1, 3) == "none"
+        and not (dePaidCanReroll (deSpec ("root.Magic.Pool", "Magic", "Cast a spell", "spell", ""), 3, 0, 5))
+        and dePaidCanReroll (deSpec ("root.Magic.Pool", "Magic", "Cast a spell", "dabbler spell", ""), 3, 0, 2)
+}
+
+deNextPool (action, pool, owed, levy) =
+    switch action
+        case "reroll" then pool - owed - 1 - levy
+        case "boon" then pool + 2 - owed
+        case "levy" then max (0, pool - 2 - owed)
+        case "pay" then max (0, pool - owed)
+        else pool
+
+deNextLabel (action, spec, owed, levy) =
+    switch action
+        case "reroll" then "Reroll for " + toString (owed + 1 + levy)
+        case "boon" then "Take the boon of 2"
+        case "levy" then "Take the levy of 2"
+        case "pay" then "Pay " + toString (owed) + " " + spec.Name
+        else ""
+
+deCanRerollAfterLevy (spec, newPool, levy) = spec.Kind != "dabbler spell" and newPool >= 1 + levy
+
+deNextPush (action, spec, pool, owed, levy, penalty, r) =
+    switch action
+        case "reroll" then ([1d6], ((baseline, throws)->deResult (spec, pool - owed - 1 - levy, 0, levy, penalty, first (first (throws).rolls), true)))
+        case "boon" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deSettledResult (spec, pool + 2 - owed, "Boon of 2 taken", r)))
+        case "levy" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deLevyResult (spec, max (0, pool - 2 - owed), levy, penalty)))
+        case "pay" then ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->dePaidResult (spec, max (0, pool - owed), owed, levy, penalty, r)))
+        else 0
+
+deSettledResult (spec, newPool, note, r) =
+{
+    Text = note + ": " + spec.Name + " pool " + toString (max (0, newPool))
+    Value = r
+    Outcome = deOutcome (spec.Kind, r)
+}
+
+dePaidResult (spec, newPool, owed, levy, penalty, r) =
+{
+    Text = "Paid " + toString (owed) + ": " + spec.Name + " pool " + toString (newPool) + (if dePaidCanReroll (spec, newPool, levy, r) then ". You may reroll for " + toString (1 + levy) else "")
+    Value = r
+    Outcome = deOutcome (spec.Kind, r)
+    Push = if dePaidCanReroll (spec, newPool, levy, r) then ([1d6], ((baseline, throws)->deResult (spec, newPool - 1 - levy, 0, levy, penalty, first (first (throws).rolls), true))) else 0
+    PushLabel = "Reroll for " + toString (1 + levy)
+    PushSets = if dePaidCanReroll (spec, newPool, levy, r) then deSets (spec, newPool - 1 - levy) else []
+}
+
+deLevyResult (spec, newPool, levy, penalty) =
+{
+    Text = "Levy of 2 taken: " + spec.Name + " pool " + toString (newPool) + (if deCanRerollAfterLevy (spec, newPool, levy) then ". You may reroll for " + toString (1 + levy) else (if spec.Kind == "dabbler spell" then ". A Dabbler cannot reroll a Dismal Failure" else ""))
+    Value = 1
+    Outcome = "Dismal Failure"
+    Push = if deCanRerollAfterLevy (spec, newPool, levy) then ([1d6], ((baseline, throws)->deResult (spec, newPool - 1 - levy, 0, levy, penalty, first (first (throws).rolls), true))) else 0
+    PushLabel = "Reroll for " + toString (1 + levy)
+    PushSets = if deCanRerollAfterLevy (spec, newPool, levy) then deSets (spec, newPool - 1 - levy) else []
+}
+
+deResultFor (spec, pool, owed, levy, penalty, die, again, r, action) =
+{
+    Text = (if again then "Reroll: " else "") + spec.What + " " + deDieText (die, penalty) + ": " + deLevel (r) + deMeaning (spec.Kind, r) + deBoonOrLevy (spec.Kind, r) + deOwedText (spec, owed) + spec.Note
+    Value = r
+    Outcome = deOutcome (spec.Kind, r)
+    Push = deNextPush (action, spec, pool, owed, levy, penalty, r)
+    PushLabel = deNextLabel (action, spec, owed, levy)
+    PushSets = if action == "none" then [] else deSets (spec, deNextPool (action, pool, owed, levy))
+}
+
+deResult (spec, pool, owed, levy, penalty, die, again) =
+    deResultFor (spec, pool, owed, levy, penalty, die, again, die - penalty, deAction (spec, pool, owed, levy, die - penalty))
+
+deEmptyPenalty (kind, pool, levy) =
+    if kind == "single" or pool > 0 then 0
+    else if levy > 0 then 2
+    else 1
+
+deDice (spec, pool, levy, extra) =
+    ([1d6], ((baseline, throws)->deResult (spec, pool, levy + extra, levy, max (0, asked) + deEmptyPenalty (spec.Kind, pool, levy), first (first (throws).rolls), false)))
+
+deRoll (spec, pool, autoLevy, extra) =
+    ask ("Levy", 0, (levy)->ask ("Penalty", ["No penalty", "Penalty 1", "Penalty 2"], 0, deDice (spec, pool, max (0, levy) + autoLevy, extra)))
+
+deHurt (injuries) = if max (0, injuries) >= 1 then 2 else 0
+
+deDownNote (injuries) =
+    if max (0, injuries) >= 3 then ". You are dying and can do nothing"
+    else if max (0, injuries) == 2 then ". You are down: you can only lie there or writhe"
+    else ""
+
+deWallopEffect (name) =
+    switch name
+        case "Attack" then "Choose hurt, down, unconscious or dead, and pay 3 more for a spectacular kill"
+        case "Defense" then "Your foe disengages, sure the attack is doomed, and attacks you again only with a levy of 2"
+        else "You get the result you want without rolling"
+
+deWallopResult (spec, rating, pool, opp, known) =
+    if not (known) then { Text = "Wallop: your " + spec.Name + " rating must be 5 or more above your opponent's, and it costs 5 from the pool" }
+    else if rating - opp < 5 then { Text = "No wallop: your " + spec.Name + " rating " + toString (rating) + " is not 5 above " + toString (opp) }
+    else if pool < 5 then { Text = "No wallop: it costs 5 and your " + spec.Name + " pool has " + toString (pool) }
+    else
+    {
+        Text = "Wallop with " + spec.Name + ": " + deWallopEffect (spec.Name) + ". Only an Illustrious Success on their first counter roll stops it, and you pay 5 either way"
+        Value = 6
+        Outcome = "Wallop"
+        Push = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deSettledResult (spec, pool - 5, "Paid 5 for the wallop", 6)))
+        PushLabel = "Pay 5 " + spec.Name
+        PushSets = deSets (spec, pool - 5)
+    }
+
+deWallop (spec, rating, pool) =
+    ask ("Opponent's rating", ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->deWallopResult (spec, rating, pool, asked, answered))))
+
+deNoRoll (text) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->{ Text = text }))
+
+deInitiativeResult (name, pool, die) =
+{
+    Text = toString (pool) + " " + name + " (tie-break " + toString (die) + ")"
+    Value = pool
+}
+
+deInitiative (name, pool) = ([1d6], ((baseline, throws)->deInitiativeResult (name, pool, first (first (throws).rolls))))
+
+deFirstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+deTieBreak (text) = bonusWithValue ([[text]], "tie-break ([0-9]+)")
+
+deInitiativeOrder (a, b) =
+    if deFirstNumber (a) != deFirstNumber (b) then compare (deFirstNumber (a), deFirstNumber (b))
+    else compare (deTieBreak (a), deTieBreak (b))
+
+dePersuadeStyles = ["Glib", "Eloquent", "Obfuscatory", "Forthright", "Charming", "Intimidating"]
+
+deRebuffStyles = ["Obtuse", "Wary", "Penetrating", "Lawyerly", "Contrary", "Pure-Hearted"]
+
+deAttackStyles = ["Strength", "Speed", "Finesse", "Cunning", "Ferocity", "Caution"]
+
+deDefenseStyles = ["Dodge", "Parry", "Sure-Footedness", "Intuition", "Misdirection", "Vexation"]
+
+deMagicStyles = ["Studious", "Insightful", "Forceful", "Daring", "Devious", "Curious"]
+
+deTrumps (style) =
+    switch style
+        case "Glib" then "Pure-Hearted"
+        case "Eloquent" then "Contrary"
+        case "Obfuscatory" then "Lawyerly"
+        case "Forthright" then "Penetrating"
+        case "Charming" then "Wary"
+        case "Intimidating" then "Obtuse"
+        case "Pure-Hearted" then "Intimidating"
+        case "Contrary" then "Charming"
+        case "Lawyerly" then "Forthright"
+        case "Penetrating" then "Obfuscatory"
+        case "Wary" then "Eloquent"
+        case "Obtuse" then "Glib"
+        case "Strength" then "Parry"
+        case "Speed" then "Dodge"
+        case "Finesse" then "Sure-Footedness"
+        case "Cunning" then "Intuition"
+        case "Ferocity" then "Misdirection"
+        case "Caution" then "Vexation"
+        case "Vexation" then "Strength"
+        case "Misdirection" then "Speed"
+        case "Intuition" then "Finesse"
+        case "Sure-Footedness" then "Cunning"
+        case "Dodge" then "Ferocity"
+        case "Parry" then "Caution"
+        else ""
+
+deTrumpedBy (style) =
+    switch style
+        case "Glib" then "Obtuse"
+        case "Eloquent" then "Wary"
+        case "Obfuscatory" then "Penetrating"
+        case "Forthright" then "Lawyerly"
+        case "Charming" then "Contrary"
+        case "Intimidating" then "Pure-Hearted"
+        case "Pure-Hearted" then "Glib"
+        case "Contrary" then "Eloquent"
+        case "Lawyerly" then "Obfuscatory"
+        case "Penetrating" then "Forthright"
+        case "Wary" then "Charming"
+        case "Obtuse" then "Intimidating"
+        case "Strength" then "Vexation"
+        case "Speed" then "Misdirection"
+        case "Finesse" then "Intuition"
+        case "Cunning" then "Sure-Footedness"
+        case "Ferocity" then "Dodge"
+        case "Caution" then "Parry"
+        case "Parry" then "Strength"
+        case "Dodge" then "Speed"
+        case "Sure-Footedness" then "Finesse"
+        case "Intuition" then "Cunning"
+        case "Misdirection" then "Ferocity"
+        case "Vexation" then "Caution"
+        else ""
+
+deTrumpText (style) = if deTrumps (style) == "" then "" else "Trumps " + deTrumps (style) + ", trumped by " + deTrumpedBy (style)
+
+'Every style trumps one style and is trumped by another' = test
+{
+    holds = deTrumps ("Glib") == "Pure-Hearted" and deTrumpedBy ("Glib") == "Obtuse" and deTrumps ("Obtuse") == "Glib" and deTrumps ("Strength") == "Parry" and deTrumpedBy ("Parry") == "Strength" and deTrumps ("Vexation") == "Strength" and deTrumpText ("Caution") == "Trumps Vexation, trumped by Parry"
+}
+
+deStyleMelee (style) =
+    switch style
+        case "Strength" then "Cudgel"
+        case "Speed", "Finesse", "Caution" then "Rapier"
+        case "Cunning" then "Found object"
+        case "Ferocity" then "Axe"
+        else ""
+
+deStyleMissile (style) =
+    switch style
+        case "Strength" then "Longbow"
+        case "Speed" then "Sling"
+        case "Finesse" then "Firestick"
+        case "Cunning" then "Throwing knife"
+        case "Ferocity" then "Rock"
+        case "Caution" then "Bow"
+        else ""
+
+deMissileRange (name) =
+    switch toLower (name)
+        case "sling", "bow" then 80
+        case "longbow", "firestick" then 100
+        case "throwing knife" then 20
+        case "rock" then 30
+        else 50
+
+'Each attack style knows a melee and a missile weapon' = test
+{
+    holds = deStyleMelee ("Strength") == "Cudgel" and deStyleMissile ("Strength") == "Longbow" and deStyleMelee ("Cunning") == "Found object" and deMissileRange ("Longbow") == 100 and deMissileRange ("Rock") == 30 and deMissileRange ("Sling") == 80
+}
+
+deRowRating (group, name) = max (0, valueAt (group, name + ".Rating", 0))
+
+deRowPool (group, name) = max (0, valueAt (group, name + ".Pool", deRowRating (group, name)))
+
+deInj (char) = max (0, char.Health.Injuries.realvalue)
+
+deState (injuries, pool) =
+    switch max (0, injuries)
+        case 0 then ""
+        case 1 then "Hurt"
+        case 2 then "Down"
+        else (if pool < 1 then "Dead" else "Dying")
+
+deCondition (injuries, pool) =
+    switch max (0, injuries)
+        case 0 then "Unhurt"
+        case 1 then "Hurt: a levy of 2 on every action"
+        case 2 then "Down: you can only lie there, and any attacker succeeds"
+        else (if pool < 1 then "Dead" else "Dying: " + toString (15 * pool) + " minutes to live")
+
+'A dying character has a quarter hour per Health point' = test
+{
+    holds = deCondition (3, 3) == "Dying: 45 minutes to live" and deCondition (3, 0) == "Dead" and deState (1, 5) == "Hurt" and deState (0, 0) == ""
+}
+
+deFamiliar (char, name) =
+    toLower (name) == "unarmed"
+    or toLower (name) == toLower (deStyleMelee (char.Abilities.Attack.Style))
+    or toLower (name) == toLower (deStyleMissile (char.Abilities.Attack.Style))
+    or any ((w)->toLower (w) == toLower (name), char.'Other Weapon Skills')
+
+deAttack (char, name, wtype, rangeFt) = custom
+{
+    Name = name
+    Type = wtype
+    Range = integer { value = if wtype == "Missile" then rangeFt else 0  render = if wtype == "Missile" then toString (rangeFt) + " ft" else "close"  editable = none }
+    Familiar = string { value = if deFamiliar (char, name) then "Familiar" else "Unfamiliar"  editable = none }
+    Attack = integer { description = "Roll Attack against the target's Defense. Rerolls and levies come from the Attack pool." value = char.Abilities.Attack.Pool  valuedice = deRoll (deSpec ("root.Abilities.Attack.Pool", "Attack", name + " attack", "ability", deDownNote (deInj (char))), char.Abilities.Attack.Pool, deHurt (deInj (char)), 0)  action = if wtype == "Missile" then "ranged" else "melee"  reach = 5  range = rangeFt  editable = none }
+}
+
+deIsStyleWeapon (char, name) =
+    toLower (name) == toLower (deStyleMelee (char.Abilities.Attack.Style)) or toLower (name) == toLower (deStyleMissile (char.Abilities.Attack.Style))
+
+deWeaponType (weapon) = valueAt (weapon.data, "deWeapon.Stats.Type", "Melee")
+
+deWeaponRange (weapon) = valueAt (weapon.data, "deWeapon.Stats.Range", 0)
+
+deCarriedRange (weapon) = if deWeaponRange (weapon) > 0 then deWeaponRange (weapon) else deMissileRange (weapon.Name)
+
+deAttackRows (char) =
+    concat (
+        [deAttack (char, "Unarmed", "Melee", 0), deAttack (char, deStyleMelee (char.Abilities.Attack.Style), "Melee", 0), deAttack (char, deStyleMissile (char.Abilities.Attack.Style), "Missile", deMissileRange (deStyleMissile (char.Abilities.Attack.Style)))],
+        map ((w)->deAttack (char, w.Name, deWeaponType (w), deCarriedRange (w)), filter ((w)->not (deIsStyleWeapon (char, w.Name)), char.Weapons)))
+
+'A carried weapon with no stored range uses the range of its kind' = test
+{
+    holds = deCarriedRange ({ Name = "Longbow"  data = {} }) == 100 and deWeaponType ({ Name = "Club"  data = {} }) == "Melee" and deCarriedRange ({ Name = "Crossbow"  data = { deWeapon = { Stats = { Range = 120 } } } }) == 120
+}
+
+styledAbility (name, styles, about) = custom
+{
+    description = about
+    Style = string { description = "Your style. Each style trumps one of the opposing styles and is trumped by another: acting against your trump costs a levy of 1." keys = styles }
+    Trumps = string { value = deTrumpText (Style)  editable = none }
+    Rating = integer { description = "Your rating: what the pool refreshes to." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left to spend on rerolls and levies. Boons can raise it above the rating until it refreshes." default = Rating  minvalue = 0  editable = live }
+    Roll = integer { description = "Roll a die: 4 to 6 succeeds. The roll asks for any levy and penalty; the window's buttons reroll, take a boon or a levy." value = Pool  valuedice = deRoll (deSpec ("root.Abilities." + name + ".Pool", name, name, "ability", deDownNote (Health.Injuries.realvalue)), Pool, deHurt (Health.Injuries.realvalue), 0)  editable = none }
+    Wallop = integer { description = "With a rating 5 or more above your opponent's, pay 5 to win at once without rolling." value = Rating  valuedice = deWallop (deSpec ("root.Abilities." + name + ".Pool", name, name, "ability", ""), Rating, Pool)  editable = none }
+}
+
+deIndividualKeys = ["Appraisal", "Athletics", "Concealment", "Craftsmanship", "Driving", "Engineering", "Etiquette", "Gambling", "Imposture", "Living Rough", "Pedantry", "Perception", "Physician", "Quick Fingers", "Riding", "Scuttlebutt", "Seamanship", "Seduction", "Stealth", "Stewardship", "Tracking", "Wherewithal"]
+
+deKnowledgeKeys = ["Appraisal", "Engineering", "Pedantry", "Perception", "Physician", "Stewardship"]
+
+deSocialKeys = ["Etiquette", "Gambling", "Imposture", "Scuttlebutt", "Seduction"]
+
+dePhysicalKeys = ["Athletics", "Concealment", "Craftsmanship", "Driving", "Living Rough", "Quick Fingers", "Riding", "Seamanship", "Stealth", "Tracking", "Wherewithal"]
+
+deResistKeys = ["Arrogance", "Avarice", "Indolence", "Gourmandism", "Pettifoggery", "Rakishness"]
+
+deRefreshRows (group, groupName, keys) = map ((k)->{ Field = "root." + groupName + "." + k + ".Pool"  Value = deRowRating (group, k) }, keys)
+
+deTwoHours (char) = deRefreshRows (char.'Individual Abilities', "Individual Abilities", deKnowledgeKeys)
+
+deFourHours (char) =
+    combine (
+        deTwoHours (char),
+        deRefreshRows (char.'Individual Abilities', "Individual Abilities", deSocialKeys),
+        deRefreshRows (char.Resistances, "Resistances", deResistKeys),
+        changes
+        {
+            (root.Abilities.Persuade.Pool) = char.Abilities.Persuade.Rating
+            (root.Abilities.Rebuff.Pool) = char.Abilities.Rebuff.Rating
+        }
+    )
+
+deHealthRefresh (char) = if deInj (char) == 0 then changes { (root.Health.Pool) = char.Health.Rating } else changes {}
+
+deEightHours (char) =
+    combine (
+        deFourHours (char),
+        deRefreshRows (char.'Individual Abilities', "Individual Abilities", dePhysicalKeys),
+        changes
+        {
+            (root.Abilities.Attack.Pool) = char.Abilities.Attack.Rating
+            (root.Abilities.Defense.Pool) = char.Abilities.Defense.Rating
+            (root.Magic.Pool) = char.Magic.Rating
+        },
+        deHealthRefresh (char)
+    )
+
+deHeal (char) =
+    if deInj (char) >= 3 then refused ("Dying: only a Health boon of 1 or more, such as a physician's care, brings you back to Down")
+    else if deInj (char) == 0 then changes {}
+    else changes
+    {
+        (root.Health.Injuries.realvalue) = deInj (char) - 1
+        (root.Health.Pool) = char.Health.Rating
+    }
+
+deInjure (injuries, amount) =
+    if max (0, injuries) >= 3 then refused ("Already dying or dead: there is no worse injury to mark")
+    else changes { (root.Health.Injuries.realvalue) = min (3, max (0, injuries) + max (0, amount)) }
+
+deCost (r, cap) = if r <= cap then max (0, r) else cap + deOverCost (r - cap)
+
+deOverCost (n) = if n == 1 then 2 else if n == 2 then 6 else 14 + 8 * (n - 3)
+
+'Ratings above the cap cost more' = test
+{
+    holds = deCost (10, 10) == 10 and deCost (11, 10) == 12 and deCost (13, 10) == 24 and deCost (14, 10) == 32 and deCost (0, 10) == 0
+}
+
+deCastRoll (path, rating, rank, pool, injuries) =
+    if rating < 1 then deNoRoll ("No Magic rating: only magicians can cast spells")
+    else deRoll (deSpec (path, "Magic", "Cast a spell", if rank == "Dabbler" then "dabbler spell" else "spell", deDownNote (injuries)), pool, deHurt (injuries), 1)
+
+deCantrapRoll (rating, pool, injuries) =
+    if rating < 1 then deRoll (deSpec ("", "Magic", "Cantrap", "single", deDownNote (injuries)), 1, deHurt (injuries), 0)
+    else deRoll (deSpec ("root.Magic.Pool", "Magic", "Cantrap", "cantrap", deDownNote (injuries)), pool, deHurt (injuries), 1)
+
+deResistRoll (key, rating, pool, immune, injuries) =
+    if immune then deNoRoll ("Immune to " + key + ": no roll needed")
+    else if rating < 1 then deNoRoll ("No " + key + " rating: you give in to the temptation")
+    else deRoll (deSpec ("root.Resistances." + key + ".Pool", "Resist " + key, "Resist " + key, "resist", deDownNote (injuries)), pool, deHurt (injuries), 0)
+
+combatOutcome (attack, defence) =
+    if orElse (attack.Value, 0) < 4 then { Outcome = "Miss"  Text = "The attack fails"  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = "Hit: the target rolls Health, and a failed Health roll is an injury"  Degree = 1 }
+    else if orElse (defence.Value, 0) >= 4 then { Outcome = "Miss"  Text = "Countered: the attacker may spend Attack to reroll and press on"  Degree = 0 }
+    else { Outcome = "Hit"  Text = "Hit: the target rolls Health, and a failed Health roll is an injury"  Degree = 1 }
+
+'A success that is not countered hits' = test
+{
+    holds = combatOutcome ({ Text = "Rapier attack 5"  Value = 5  Outcome = "Prosaic Success" }, "").Outcome == "Hit"
+        and combatOutcome ({ Text = "Rapier attack 3"  Value = 3  Outcome = "Exasperating Failure" }, "").Outcome == "Miss"
+        and combatOutcome ({ Text = "Rapier attack 6"  Value = 6  Outcome = "Illustrious Success" }, { Text = "Defend 4"  Value = 4  Outcome = "Hair's-Breadth Success" }).Outcome == "Miss"
+        and combatOutcome ({ Text = "Rapier attack 4"  Value = 4  Outcome = "Hair's-Breadth Success" }, { Text = "Defend 2"  Value = 2  Outcome = "Quotidian Failure" }).Degree == 1
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Health, Abilities, Combat, Attacks]
+        automaticDamage = 1
+        takeDamage = deInjure (Health.Injuries.realvalue, amount)
+    }
+
+    General = table
+    {
+        tableLayout = layout { columns = 2 }
+        Series = string { description = "The name of the campaign this rogue or magician belongs to." }
+        'Campaign Level' = string { description = "Cugel: rogues who live by their wits. Turjan: ambitious magicians. Rhialto: mages who command sandestins." keys = ["Cugel", "Turjan", "Rhialto"] }
+        'Bonus Size' = integer { description = "Extra creation points for each choice left to a die roll: 6 in a Cugel-level series." default = 6  minvalue = 0 }
+        'Improvement Points' = integer { description = "One for each session played, and 1 to 3 for each well-placed tagline. A rating point costs 3, more above the cap." default = 0  minvalue = 0  editable = live }
+    }
+
+    Appearance = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Facial Features' = string {}
+        Hair = string { description = "Colour and cut." }
+        'Notable Mannerisms' = string {}
+        Costume = string { description = "Fabric, cut and accessories." }
+        Hat = string { description = "Hats are always important." }
+        Personality = string { multiline = true }
+    }
+
+    Abilities = table
+    {
+        description = "The abilities every character has. Roll a die: 1 to 3 fails, 4 to 6 succeeds. Spend from the pool to reroll."
+        Persuade = styledAbility ("Persuade", dePersuadeStyles, "Talk others into doing what you want: the most important ability on the Dying Earth.")
+        Rebuff = styledAbility ("Rebuff", deRebuffStyles, "Resist being talked into things.")
+        Attack = styledAbility ("Attack", deAttackStyles, "Harm others in a fight, hand to hand or with missiles.")
+        Defense = styledAbility ("Defense", deDefenseStyles, "Avoid being harmed in a fight, and break away from one.")
+    }
+
+    'Individual Abilities' = keyvalues
+    {
+        description = "Skills bought with creation points. With no rating, a roll takes a penalty of 1."
+        keys = ["Appraisal", "Athletics", "Concealment", "Craftsmanship", "Driving", "Engineering", "Etiquette", "Gambling", "Imposture", "Living Rough", "Pedantry", "Perception", "Physician", "Quick Fingers", "Riding", "Scuttlebutt", "Seamanship", "Seduction", "Stealth", "Stewardship", "Tracking", "Wherewithal"]
+        descriptions = {
+            Appraisal = "Judging the value of goods."
+            Athletics = "Running, swimming, climbing and other physical feats."
+            Concealment = "Finding hiding places for small things or yourself."
+            Craftsmanship = "Making and repairing useful objects."
+            Driving = "Carts, flying boats and other vehicles."
+            Engineering = "Designing large structures and devices."
+            Etiquette = "The social conventions that make others accept you."
+            Gambling = "Winning at games of chance."
+            Imposture = "Posing as someone else."
+            'Living Rough' = "Surviving in the wilderness."
+            Pedantry = "Knowing academic facts."
+            Perception = "Noticing subtle details."
+            Physician = "Patching up the sick and injured."
+            'Quick Fingers' = "Picking pockets, palming objects, opening locks."
+            Riding = "Making a riding beast obey."
+            Scuttlebutt = "Knowing the business of local personages."
+            Seamanship = "Working aboard ship."
+            Seduction = "Winning the favours of desirable individuals."
+            Stealth = "Moving unnoticed."
+            Stewardship = "Running a business or a household."
+            Tracking = "Following a trail."
+            Wherewithal = "Holding firm against pain and supernatural terror."
+        }
+        valueType = custom
+        {
+            Rating = integer { default = 0  minvalue = 0 }
+            Pool = integer { default = Rating  minvalue = 0  editable = live }
+            Roll = integer { value = Pool  valuedice = deRoll (deSpec ("root.Individual Abilities." + Key + ".Pool", Key, Key, "ability", deDownNote (characterTable.Health.Injuries.realvalue)), Pool, deHurt (characterTable.Health.Injuries.realvalue), 0)  editable = none }
+            Wallop = integer { value = Rating  valuedice = deWallop (deSpec ("root.Individual Abilities." + Key + ".Pool", Key, Key, "ability", ""), Rating, Pool)  editable = none }
+        }
+    }
+
+    Health = table
+    {
+        description = "Resisting harm. When an attack hits, roll Health: each failure is an injury. Hurt, then down, then dying."
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Your Health rating." default = 0  minvalue = 0 }
+        Pool = integer { description = "Health points left for rerolls. A hurt character refreshes it after days of rest, a downed one after weeks." default = Rating  minvalue = 0  editable = live }
+        Roll = integer { description = "A Health roll after a hit. It can't be countered; a failure is an injury." value = Pool  valuedice = deRoll (deSpec ("root.Health.Pool", "Health", "Health", "health", ""), Pool, 0, 0)  editable = none }
+        Injuries = slots { description = "One injury: hurt. Two: down. Three: dying, or dead with an empty Health pool." number = 3  labels = ["Hurt", "Down", "Dying"]  editable = live }
+        Condition = string { value = deCondition (Injuries.realvalue, Pool)  editable = none }
+        State = string { value = deState (Injuries.realvalue, Pool)  visible = none  indicator = "#d64545" }
+        'Healing Rest' = button { description = "After days (hurt) or weeks (down) of rest equal to rating minus pool, the pool refreshes and you are one step better. The dying need a Health boon from a physician."  editable = live  onClick = deHeal (characterTable) }
+    }
+
+    Combat = table
+    {
+        description = "Who acts first, and your Defense against an attack."
+        tableLayout = layout { columns = 3 }
+        'Acting With' = string { description = "The ability you mean to use this round. Characters act from the highest pool down; Defense when breaking away." keys = ["Attack", "Defense", "Persuade", "Rebuff", "Magic", "Athletics"]  editable = live }
+        Initiative = integer { description = "Your pool in the ability you act with, a die breaking ties." value = deActingPool (characterTable, 'Acting With')  valuedice = deInitiative ('Acting With', deActingPool (characterTable, 'Acting With'))  editable = none }
+        Defend = integer { description = "Roll Defense to counter an attack. If you succeed, the attacker fails unless they reroll." value = Abilities.Defense.Pool  valuedice = deRoll (deSpec ("root.Abilities.Defense.Pool", "Defense", "Defend", "ability", deDownNote (Health.Injuries.realvalue)), Abilities.Defense.Pool, deHurt (Health.Injuries.realvalue), 0)  defend = true  editable = none }
+    }
+
+    'Weapon Skills' = table
+    {
+        description = "Your attack style makes you familiar with one melee and one missile weapon. Each further weapon costs 2 creation points."
+        tableLayout = layout { columns = 2 }
+        'Melee Weapon' = string { value = deStyleMelee (Abilities.Attack.Style)  editable = none }
+        'Missile Weapon' = string { value = deStyleMissile (Abilities.Attack.Style)  editable = none }
+    }
+
+    'Other Weapon Skills' = list
+    {
+        description = "Further weapons you are familiar with. A familiar weapon gives a boon of 1 against a foe unfamiliar with theirs."
+        singular = "Weapon"
+        editable = character
+        valueType = string
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls with your style weapons, carried weapons and bare hands. The target counters with Defense; a hit makes them roll Health."
+        source = deAttackRows (characterTable)
+        singular = "Attack"
+        editable = none
+        valueType = deAttack
+    }
+
+    Resistances = keyvalues
+    {
+        description = "Resisting the six universal temptations. Without a rating you give in to them. Mark one as immune and never roll for it."
+        keys = ["Arrogance", "Avarice", "Indolence", "Gourmandism", "Pettifoggery", "Rakishness"]
+        descriptions = {
+            Arrogance = "Perquisites, privileges and vengeance for affronts to your dignity."
+            Avarice = "Wealth, fine things and the status they bring."
+            Indolence = "Staying firmly on your posterior and avoiding labour."
+            Gourmandism = "Fine food and drink, and telling cooks what is wrong with theirs."
+            Pettifoggery = "Quibbles, pedantry and needless complexity."
+            Rakishness = "Romantic conquest above every other plan."
+        }
+        valueType = custom
+        {
+            Rating = integer { default = 0  minvalue = 0 }
+            Pool = integer { default = Rating  minvalue = 0  editable = live }
+            Immune = bool { description = "Immune to this temptation: never roll for it." default = false }
+            Resist = integer { value = Pool  valuedice = deResistRoll (Key, Rating, Pool, Immune, characterTable.Health.Injuries.realvalue)  editable = none }
+        }
+    }
+
+    Magic = table
+    {
+        description = "Magic costs 2 creation points a rating point. Casting a spell or cantrap costs 1 Magic, each reroll 1 more."
+        tableLayout = layout { columns = 3 }
+        Style = string { description = "How you see magic." keys = ["Studious", "Insightful", "Forceful", "Daring", "Devious", "Curious"] }
+        Rank = string { description = "Cugel-level magicians start as Dabblers (Magic 1 to 7), who can't reroll a Dismal Failure when casting." keys = ["Dabbler", "Magician", "Arch-Magician"] }
+        Rating = integer { description = "Your Magic rating." default = 0  minvalue = 0 }
+        Pool = integer { description = "Magic points left." default = Rating  minvalue = 0  editable = live }
+        Memorized = integer { description = "Spells memorized now. Each takes 20 minutes and is gone once cast." default = 0  minvalue = 0  maxvalue = Rating / 2  editable = live }
+        'Memory Limit' = integer { description = "One memorized spell for every 2 points of Magic." value = Rating / 2  editable = none }
+        'Cast Spell' = integer { description = "Cast a memorized spell or one from a grimoire: 1 Magic, 4 or more works, a 1 miscasts." value = Pool  valuedice = deCastRoll ("root.Magic.Pool", Rating, Rank, Pool, characterTable.Health.Injuries.realvalue)  editable = none }
+        Cantrap = integer { description = "A blessing or curse on someone you see and hear. Only an Illustrious Success takes hold; without Magic it costs nothing but allows one roll." value = Pool  valuedice = deCantrapRoll (Rating, Pool, characterTable.Health.Injuries.realvalue)  editable = none }
+        'Resist Magic' = integer { description = "A free roll to resist a spell, rerolled with Magic points." value = Pool  valuedice = if Rating < 1 then deNoRoll ("No Magic rating: you can't resist magic, only dive out of the way") else deRoll (deSpec ("root.Magic.Pool", "Magic", "Resist magic", "ability", ""), Pool, 0, 0)  editable = none }
+    }
+
+    Spells = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Spells in your grimoire. Each known at the start costs 2 creation points; later ones must be found or stolen."
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        description = "Weapons you carry. Their attack rolls are in Attacks."
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Possessions = list
+    {
+        description = "Possessions you put points in: 1 each, 2 free points for clothing. You keep them, or win them back."
+        source = secondary.Possessions
+        singular = "Possession"
+        editable = character
+    }
+
+    Taglines = list
+    {
+        tableLayout = layout { size = wide }
+        description = "The GM gives two each session. Use each once in a fitting moment for 1 to 3 improvement points."
+        singular = "Tagline"
+        editable = live
+        valueType = custom
+        {
+            Tagline = string {}
+            Used = bool { default = false }
+        }
+    }
+
+    Creation = table
+    {
+        description = "Creation points: abilities cost 1 a point up to the cap, Magic and spells 2, extra weapon skills 2, possessions 1."
+        tableLayout = layout { columns = 3 }
+        'Creation Points' = integer { description = "60 for a Cugel-level character." default = 60  minvalue = 0 }
+        'Bonus Points' = integer { description = "Bonuses earned by leaving choices to a die." default = 0  minvalue = 0 }
+        'Ability Cap' = integer { description = "10 for a Cugel-level character. Each point above it costs more." default = 10  minvalue = 1 }
+        'Points Spent' = integer { value = dePointsSpent (characterTable, 'Ability Cap')  editable = none }
+        'Points Left' = integer { description = "Includes the 2 free points for clothing." value = 'Creation Points' + 'Bonus Points' + 2 - 'Points Spent'  editable = none }
+    }
+
+    Rest = table
+    {
+        description = "Pools refresh with rest: learning after two hours, social abilities after four, physical ones and Magic after eight."
+        tableLayout = layout { columns = 3  rowTitle = hidden }
+        'Two Hours' = button { description = "Knowledge abilities refresh: Appraisal, Engineering, Pedantry, Perception, Physician and Stewardship."  editable = live  onClick = deTwoHours (characterTable) }
+        'Four Hours' = button { description = "Knowledge and social abilities refresh, with Persuade, Rebuff and the Resistances."  editable = live  onClick = deFourHours (characterTable) }
+        'Eight Hours' = button { description = "Every pool refreshes, Health too if you are unhurt. Boons above the rating are lost."  editable = live  onClick = deEightHours (characterTable) }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Background = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+deActingPool (char, acting) =
+    switch acting
+        case "Defense" then char.Abilities.Defense.Pool
+        case "Persuade" then char.Abilities.Persuade.Pool
+        case "Rebuff" then char.Abilities.Rebuff.Pool
+        case "Magic" then char.Magic.Pool
+        case "Athletics" then deRowPool (char.'Individual Abilities', "Athletics")
+        else char.Abilities.Attack.Pool
+
+dePointsSpent (char, cap) =
+    deCost (char.Abilities.Persuade.Rating, cap) + deCost (char.Abilities.Rebuff.Rating, cap) + deCost (char.Abilities.Attack.Rating, cap) + deCost (char.Abilities.Defense.Rating, cap) + deCost (char.Health.Rating, cap)
+    + sum (map ((k)->deCost (deRowRating (char.'Individual Abilities', k), cap), deIndividualKeys))
+    + sum (map ((k)->deRowRating (char.Resistances, k), deResistKeys))
+    + 2 * char.Magic.Rating + 2 * count (char.Spells) + 2 * count (char.'Other Weapon Skills') + count (char.Possessions)
+
+'Creation points add up the ratings' = test
+{
+    given = { Abilities = { Persuade = { Rating = 11 }  Attack = { Rating = 8 } }  Health = { Rating = 8 }  Magic = { Rating = 3 }  'Individual Abilities' = { Etiquette = { Rating = 6 } }  Resistances = { Avarice = { Rating = 4 } } }
+    holds = characterTable.Creation.'Points Spent' == 12 + 8 + 8 + 6 + 4 + 6 and characterTable.Creation.'Points Left' == 62 - 44
+}
+
+'Initiative counts the pool of the ability you act with' = test
+{
+    given = { Abilities = { Attack = { Rating = 9  Pool = 7 }  Persuade = { Rating = 10 } }  Combat = { 'Acting With' = "Persuade" } }
+    holds = characterTable.Combat.Initiative == 10 and deActingPool (characterTable, "Attack") == 7
+}
+
+'A hit marks an injury and a hurt character pays a levy' = test
+{
+    holds = (after (deInjure (0, 1))).Health.Injuries.realvalue == 1 and (after (deInjure (2, 1000))).Health.Injuries.realvalue == 3 and deHurt (1) == 2 and deHurt (0) == 0
+}
+
+'Healing rest moves one step up and refreshes Health' = test
+{
+    given = { Health = { Rating = 9  Pool = 4  Injuries = { realvalue = 2 } } }
+    holds = (after (deHeal (characterTable))).Health.Injuries.realvalue == 1 and (after (deHeal (characterTable))).Health.Pool == 9 and characterTable.Health.State == "Down"
+}
+
+'Eight hours refresh everything but an injured Health' = test
+{
+    given = { Abilities = { Attack = { Rating = 8  Pool = 2 }  Persuade = { Rating = 9  Pool = 0 } }  Health = { Rating = 7  Pool = 3  Injuries = { realvalue = 1 } }  Magic = { Rating = 4  Pool = 1 }  'Individual Abilities' = { Stealth = { Rating = 5  Pool = 1 }  'Quick Fingers' = { Rating = 3  Pool = 0 }  Pedantry = { Rating = 6  Pool = 2 } } }
+    holds = (after (deEightHours (characterTable))).Abilities.Attack.Pool == 8 and (after (deEightHours (characterTable))).Health.Pool == 3 and (after (deEightHours (characterTable))).Magic.Pool == 4 and (after (deEightHours (characterTable))).'Individual Abilities'.Stealth.Pool == 5 and (after (deEightHours (characterTable))).'Individual Abilities'.'Quick Fingers'.Pool == 3 and (after (deEightHours (characterTable))).'Individual Abilities'.Appraisal.Pool == 0 and (after (deTwoHours (characterTable))).'Individual Abilities'.Stealth.Pool == 1 and (after (deTwoHours (characterTable))).'Individual Abilities'.Pedantry.Pool == 6 and (after (deFourHours (characterTable))).Abilities.Persuade.Pool == 9
+}
+
+'Familiar weapons come from the attack style and the list' = test
+{
+    given = { Abilities = { Attack = { Style = "Ferocity" } } }
+    holds = deFamiliar (characterTable, "Axe") and deFamiliar (characterTable, "rock") and not (deFamiliar (characterTable, "Rapier")) and count (characterTable.Attacks) == 3
+}
+
+deNpcActingPool (npc, acting) =
+    switch acting
+        case "Defense" then npc.Abilities.Defense.Pool
+        case "Persuade" then npc.Abilities.Persuade.Pool
+        case "Rebuff" then npc.Abilities.Rebuff.Pool
+        case "Magic" then npc.Spellcasting.Pool
+        else npc.Abilities.Attack.Pool
+
+deNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Health, Abilities, Combat, Attacks]
+        automaticDamage = 1
+        takeDamage = deInjure (Health.Injuries.realvalue, amount)
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Kind = string { description = "What it is: a deodand, a grue, a magistrate, an innkeeper." }
+        Description = string { multiline = true }
+    }
+
+    Abilities = table
+    {
+        Persuade = styledAbility ("Persuade", dePersuadeStyles, "Talking others round.")
+        Rebuff = styledAbility ("Rebuff", deRebuffStyles, "Refusing to be talked round.")
+        Attack = styledAbility ("Attack", deAttackStyles, "Harming others in a fight.")
+        Defense = styledAbility ("Defense", deDefenseStyles, "Avoiding harm in a fight.")
+    }
+
+    'Other Abilities' = keyvalues
+    {
+        description = "Other abilities that matter, such as Perception, Athletics or Stealth."
+        editablekeys = character
+        keys = ["Athletics", "Perception"]
+        valueType = custom
+        {
+            Rating = integer { default = 0  minvalue = 0 }
+            Pool = integer { default = Rating  minvalue = 0  editable = live }
+            Roll = integer { value = Pool  valuedice = deRoll (deSpec ("root.Other Abilities." + Key + ".Pool", Key, Key, "ability", deDownNote (deNpc.Health.Injuries.realvalue)), Pool, deHurt (deNpc.Health.Injuries.realvalue), 0)  editable = none }
+        }
+    }
+
+    Spellcasting = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rating = integer { default = 0  minvalue = 0 }
+        Pool = integer { default = Rating  minvalue = 0  editable = live }
+        'Cast Spell' = integer { value = Pool  valuedice = deCastRoll ("root.Spellcasting.Pool", Rating, "Magician", Pool, deNpc.Health.Injuries.realvalue)  editable = none }
+    }
+
+    Health = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rating = integer { default = 0  minvalue = 0 }
+        Pool = integer { default = Rating  minvalue = 0  editable = live }
+        Roll = integer { value = Pool  valuedice = deRoll (deSpec ("root.Health.Pool", "Health", "Health", "health", ""), Pool, 0, 0)  editable = none }
+        Injuries = slots { number = 3  labels = ["Hurt", "Down", "Dying"]  editable = live }
+        Condition = string { value = deCondition (Injuries.realvalue, Pool)  editable = none }
+        State = string { value = deState (Injuries.realvalue, Pool)  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3 }
+        'Acting With' = string { keys = ["Attack", "Defense", "Persuade", "Rebuff", "Magic"]  editable = live }
+        Initiative = integer { value = deNpcActingPool (deNpc, 'Acting With')  valuedice = deInitiative ('Acting With', deNpcActingPool (deNpc, 'Acting With'))  editable = none }
+        Defend = integer { value = Abilities.Defense.Pool  valuedice = deRoll (deSpec ("root.Abilities.Defense.Pool", "Defense", "Defend", "ability", deDownNote (Health.Injuries.realvalue)), Abilities.Defense.Pool, deHurt (Health.Injuries.realvalue), 0)  defend = true  editable = none }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Claws, fangs and weapons. Each rolls the Attack ability."
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Claws" }
+            Type = string { keys = ["Melee", "Missile"] }
+            Range = integer { description = "Feet, for a missile attack." default = 0  minvalue = 0 }
+            Attack = integer { value = deNpc.Abilities.Attack.Pool  valuedice = deRoll (deSpec ("root.Abilities.Attack.Pool", "Attack", Name + " attack", "ability", deDownNote (deNpc.Health.Injuries.realvalue)), deNpc.Abilities.Attack.Pool, deHurt (deNpc.Health.Injuries.realvalue), 0)  action = if Type == "Missile" then "ranged" else "melee"  reach = 5  range = if Range > 0 then Range else 50  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Special Abilities' = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+'A creature takes injuries like a character' = test
+{
+    sheet = "creatures"
+    given = { Health = { Rating = 6  Pool = 0  Injuries = { realvalue = 3 } } }
+    holds = deNpc.Health.State == "Dead" and deNpc.Combat.Initiative == 0
+}
+
+deWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        Type = string { description = "Melee or missile." keys = ["Melee", "Missile"] }
+        Range = integer { description = "For a missile weapon, how far it reaches in feet. Left at 0, the usual range of its kind is used." default = 0  minvalue = 0 }
+        Notes = string { multiline = true }
+    }
+}
+
+deSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Difficulty }
+        filters = [filter { name = "Range" prefix = "" filter = Stats.Range }, filter { name = "Duration" prefix = "" filter = Stats.Duration }, filter { name = "Difficulty" prefix = "" filter = Stats.Difficulty }]
+    }
+    Stats = table
+    {
+        Range = string { description = "Self, Touch, Near (within 10 yards) or Sight." keys = ["Self", "Touch", "Near", "Sight"] }
+        Duration = string { keys = ["Instant", "Concentration", "Hours", "Feat", "Day"] }
+        Difficulty = string { description = "Straightforward spells take 20 minutes from a grimoire; Complex ones an hour, with levies." keys = ["Straightforward", "Complex"] }
+        Effect = string { multiline = true }
+    }
+}
+
+deItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        Kind = string { keys = ["Clothing", "Gear", "Book", "Enchanted item"] }
+        Notes = string { multiline = true }
+    }
+}
+
+deNameSetting = nameSetting
+{
+    name = "Dying Earth"
+    characters = [generator { library = "Dying Earth" variant = "Rogue" }, generator { library = "Dying Earth" variant = "Magician" }]
+    creatures = [generator { library = "Dying Earth" variant = "Rogue" }, generator { library = "Dying Earth" variant = "Beast" }, generator { library = "Dying Earth" variant = "Magician" }]
+    Location = [generator { library = "Dying Earth" variant = "Town" }, generator { library = "Dying Earth" variant = "Inn" }]
+    Factions = generator { library = "Dying Earth" variant = "Guild" }
+    Spells = generator { library = "Dying Earth" variant = "Spell" }
+}
+
+'The Dying Earth' = system
+{
+    hints = [
+        hint
+        {
+            title = "One die"
+            topic = "Getting started"
+            text = ["Every roll is one six-sided die. 1 Dismal Failure, 2 Quotidian Failure, 3 Exasperating Failure, 4 Hair's-Breadth Success, 5 Prosaic Success, 6 Illustrious Success.", "The first roll is free. Spend 1 from the ability's pool to reroll, as often as the pool lasts. An Illustrious Success gives a boon of 2; a Dismal Failure a levy of 2, and rerolling it costs 3 in all."]
+        },
+        hint
+        {
+            title = "Ratings and pools"
+            topic = "Getting started"
+            text = ["Each ability has a rating and a pool that starts equal to it. Rerolls, levies and wallops come out of the pool; boons go in. Rest refreshes pools: learning after two hours, social abilities after four, physical ones and Magic after eight.", "With an empty pool, or no rating at all, a roll takes a penalty of 1 (2 if a levy also applies)."]
+        },
+        hint
+        {
+            title = "Contests"
+            topic = "Play"
+            text = ["When someone counters an action, they roll only after it succeeds. The side that failed last may spend to reroll, and so on, until someone withdraws, runs out of pool, or leaves an Illustrious Success or Dismal Failure standing rather than pay 3.", "Each style trumps one opposing style; acting against your trump costs a levy of 1. With a rating 5 above the other side's, pay 5 for a Wallop and win outright."]
+        },
+        hint
+        {
+            title = "Fighting"
+            topic = "Combat"
+            text = ["Act in order of the pool in the ability you use. Attack is countered by Defense. A hit makes the target roll Health, and each failed Health roll is an injury: hurt (a levy of 2 on every action), down, then dying or dead."]
+        },
+        hint
+        {
+            title = "Taglines"
+            topic = "Characters"
+            text = ["Give each player two Vancian lines of dialogue each session. A line used well earns 1 to 3 improvement points, on top of 1 for playing. A rating point costs 3 improvement points."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = deNpc
+    Weapons = deWeapon
+    Spells = deSpell
+    Possessions = deItem
+    secondaryTypes = ["Weapons", "Spells", "Possessions"]
+    itemTypes = ["Weapons", "Possessions"]
+    description = "The Dying Earth: rogues and magicians under a failing sun, rolling one die and spending pools to reroll"
+    initiativeCompare (item1, item2) = deInitiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/dyingearth/dyingearth.css"]
+    libraries = ["/systems/names/dyingearth.json"]
+    nameSettings = [deNameSetting]
+}
