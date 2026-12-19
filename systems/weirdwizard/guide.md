@@ -9,6 +9,10 @@ Fantasy adventure in the borderlands, a wild frontier settled by refugees fleein
 - **Professions** give knowledge and a boon on tasks they cover.
 - **Traditions** of magic: discovering one gives its tradition talent; spells are novice, expert or master tier, and each lists how many castings it has between rests.
 
+## Wizards
+- **Create character**: ancestry, novice path (sets Health, natural Defense and languages), a set of attribute scores from the path's six (chosen or rolled on a d6), A Cut Above for humans (+1 to two attributes), profession, the path's level 1 talents and magic (mages two traditions and four spells, priests two traditions), and the starting kit.
+- **Level up**: tick Level up on the sheet when the Sage raises the group's level. The wizard adds the novice path's Health, Bonus Damage and Defense at levels 2 and 5, offers the expert paths at 3, asks for the master path at 7, and counts the magic choices mages and priests owe. Expert and master path benefits are added by hand.
+
 ## Rolls
 - An **attribute roll** is d20 + modifier (score - 10). **10 or more succeeds**, or the target's Defense or attribute when you act against someone.
 - **Boons and banes**: each adds a d6, they cancel one for one, and only the **highest** remaining d6 counts, added for boons and subtracted for banes. The roll asks for boons (plus) or banes (minus); the sheet adds banes from afflictions (frightened, poisoned, stunned 2, impaired, weakened, confused) and from weapons whose requirement you don't meet.
