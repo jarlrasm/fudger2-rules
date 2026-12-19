@@ -1,0 +1,835 @@
+#include "/systems/common.frules"
+
+whDice (pool) = min (10, max (0, pool))
+
+whAuto (pool) = max (0, pool - 10) / 2
+
+whPoolDice (pool) = [dice { number = whDice (pool)  sides = 10  explode = 10 }]
+
+whSuccesses (rolls, target) = count (filter ((x)->x >= target, rolls))
+
+whOnes (rolls) = count (filter ((x)->x == 1, rolls))
+
+whMisses (rolls, target) = count (filter ((x)->x < target, rolls))
+
+whPlural (n) = if n == 1 then " success" else " successes"
+
+whVerdict (successes, difficulty, attackMode) =
+    if attackMode then
+        (if successes >= difficulty then "Hit" + (if successes > difficulty then ", " + toString (successes - difficulty) + " extra" else "") else "Miss")
+    else
+        (if successes >= difficulty then "Success" + (if successes > difficulty then ", " + toString (successes - difficulty) + " extra" else "") else "Failure")
+
+whAgainstText (difficulty, attackMode) = if attackMode then " vs Avoidance " + toString (difficulty) else " vs " + toString (difficulty)
+
+whCheckText (successes, difficulty, judged, ones, attackMode) =
+    toString (successes) + whPlural (successes)
+    + (if judged then whAgainstText (difficulty, attackMode) + ": " + whVerdict (successes, difficulty, attackMode) else "")
+    + (if ones > successes then ", complication" else "")
+
+whOutcomeWord (successes, difficulty, attackMode) =
+    if attackMode then (if successes >= difficulty then "Hit" else "Miss")
+    else (if successes >= difficulty then "Success" else "Failure")
+
+whOutcome (successes, difficulty, judged, ones, attackMode) =
+    if judged then whOutcomeWord (successes, difficulty, attackMode) + (if ones > successes then ", complication" else "")
+    else if ones > successes then "Complication"
+    else ""
+
+whSpendHero (hero) = if hero > 0 then changes { (root.Faith.'Hero Points') = hero - 1 } else refused ("No Hero Points left")
+
+whResult (successes, difficulty, judged, ones, misses, target, hero, attackMode) =
+{
+    Text = whCheckText (successes, difficulty, judged, ones, attackMode)
+    Value = successes
+    Outcome = whOutcome (successes, difficulty, judged, ones, attackMode)
+    Push = if hero > 0 and misses > 0 then whReroll (successes, misses, difficulty, judged, target, attackMode) else 0
+    PushLabel = "Hero Point: reroll the misses"
+    PushSets = whSpendHero (hero)
+}
+
+whRerolled (kept, rolls, difficulty, judged, target, attackMode) =
+{
+    Text = whCheckText (kept + whSuccesses (rolls, target), difficulty, judged, whOnes (rolls), attackMode)
+    Value = kept + whSuccesses (rolls, target)
+    Outcome = whOutcome (kept + whSuccesses (rolls, target), difficulty, judged, whOnes (rolls), attackMode)
+}
+
+whReroll (kept, misses, difficulty, judged, target, attackMode) =
+    ([dice { number = misses  sides = 10  explode = 10 }], ((baseline, throws)->whRerolled (kept, first (throws).rolls, difficulty, judged, target, attackMode)))
+
+whFromRolls (rolls, auto, target, difficulty, judged, hero, attackMode) =
+    whResult (whSuccesses (rolls, target) + auto, difficulty, judged, whOnes (rolls), whMisses (rolls, target), target, hero, attackMode)
+
+whAsked (pool, target, hero) = (whPoolDice (pool), ((baseline, throws)->whFromRolls (first (throws).rolls, whAuto (pool), target, asked, answered, hero, false)))
+
+whCheck (pool, target, hero) = ask ("Bonus dice", 0, (n)->ask ("Difficulty", [1, 2, 3, 4, 5, 6], whAsked (pool + n, target, hero)))
+
+whFixedDice (pool, target, difficulty, hero) = (whPoolDice (pool), ((baseline, throws)->whFromRolls (first (throws).rolls, whAuto (pool), target, difficulty, true, hero, false)))
+
+whFixed (pool, target, difficulty, hero) = ask ("Bonus dice", 0, (n)->whFixedDice (pool + n, target, difficulty, hero))
+
+whPlainDice (pool, target) = (whPoolDice (pool), ((baseline, throws)->whFromRolls (first (throws).rolls, whAuto (pool), target, 0, false, 0, false)))
+
+whDefence (pool) = ask ("Bonus dice", 0, (n)->whPlainDice (pool + n, 7))
+
+whAttackDice (pool, hero) = (whPoolDice (pool), ((baseline, throws)->whFromRolls (first (throws).rolls, whAuto (pool), 7, asked, answered, hero, true)))
+
+whAttack (pool, hero) = ask ("Bonus dice", 0, (n)->ask ("Avoidance", whAttackDice (pool + n, hero)))
+
+whDamageResult (rolls, auto) =
+{
+    Text = toString (whSuccesses (rolls, 7) + auto) + " damage"
+    Value = whSuccesses (rolls, 7) + auto
+}
+
+whDamageDice (pool) = (whPoolDice (pool), ((baseline, throws)->whDamageResult (first (throws).rolls, whAuto (pool))))
+
+whDamage (pool) = ask ("Extra successes", 0, (extra)->ask ("Target's Armor", 0, (armor)->whDamageDice (pool + extra - armor)))
+
+whInitiativeResult (successes, pool) =
+{
+    Text = toString (successes) + whPlural (successes) + " (pool " + toString (pool) + ")"
+    Value = successes
+}
+
+whInitiative (pool) = (whPoolDice (pool), ((baseline, throws)->whInitiativeResult (whSuccesses (first (throws).rolls, 7) + whAuto (pool), pool)))
+
+whInitiativeOrder (text) = bonusWithValue ([[text]], "^([0-9]+)") * 100 + bonusWithValue ([[text]], "pool ([0-9]+)")
+
+whAgainst (attack) = toInt (orElse (attack.Against, 0))
+
+whDefended (defence) = if defence == "" then 0 else defence.Value
+
+whHitText (attack, defence) =
+    toString (attack.Value) + whPlural (attack.Value) + " vs Avoidance " + toString (whAgainst (attack))
+    + (if defence == "" then "" else ", " + toString (defence.Value) + " defended")
+    + ": " + withSign (attack.Value - whAgainst (attack) - whDefended (defence)) + " damage dice"
+
+combatOutcome (attack, defence) =
+    if contains (attack.Outcome, "Miss") or attack.Value < whAgainst (attack) then
+        { Outcome = "Miss"  Text = toString (attack.Value) + whPlural (attack.Value) + " vs Avoidance " + toString (whAgainst (attack)) + ": miss"  Degree = 0 }
+    else
+        { Outcome = "Hit"  Text = whHitText (attack, defence)  Degree = attack.Value - whAgainst (attack) - whDefended (defence) }
+
+whWoundLevel (damage, healthy, nicked, wounded, dying) =
+    if damage > healthy + nicked + wounded + dying then "Dead"
+    else if damage > healthy + nicked + wounded then "Dying"
+    else if damage > healthy + nicked then "Wounded"
+    else if damage > healthy then "Nicked"
+    else "Healthy"
+
+whWoundPenalty (level) =
+    switch level
+        case "Nicked" then 1
+        case "Wounded" then 2
+        case "Dying", "Dead" then 3
+        else 0
+
+whWoundState (level, damage) = if level == "Healthy" then (if damage > 0 then "Scratched" else "") else level
+
+whFill (damage, before, size) = max (0, min (size, damage - before))
+
+whAbilities = ["Strength", "Agility", "Toughness", "Education", "Reason", "Will", "Courage", "Intuition", "Personality"]
+
+whAbility (char, abilityName) =
+    switch abilityName
+        case "Strength" then char.Abilities.Strength
+        case "Agility" then char.Abilities.Agility
+        case "Toughness" then char.Abilities.Toughness
+        case "Education" then char.Abilities.Education
+        case "Reason" then char.Abilities.Reason
+        case "Will" then char.Abilities.Will
+        case "Courage" then char.Abilities.Courage
+        case "Intuition" then char.Abilities.Intuition
+        case "Personality" then char.Abilities.Personality
+        else 0
+
+whSkill (abilityName, what) = custom
+{
+    description = what
+    Ability = integer { description = "The ability this skill rolls with." value = whAbility (characterTable, abilityName)  editable = none }
+    Rank = integer { description = "Skill rank, 0 to 5." default = 0  minvalue = 0  maxvalue = 5 }
+    Pool = integer { description = "Ability plus rank, less wound and condition penalties: a 7 or more on a d10 is a success, 10s roll again." value = Ability + Rank - Conditions.Penalty  valuedice = whCheck (Ability + Rank - Conditions.Penalty, 7, Faith.'Hero Points')  editable = none }
+    Specialty = string { description = "A narrow field of the skill. Rolls in it succeed on 6 or more." default = "" }
+    Spec = integer { description = "The same pool in the specialty: 6 or more succeeds." value = Ability + Rank - Conditions.Penalty  valuedice = whCheck (Ability + Rank - Conditions.Penalty, 6, Faith.'Hero Points')  editable = none }
+}
+
+whFightingRank (char, skillName) =
+    switch skillName
+        case "Gunnery" then char.Fighting.Gunnery.Rank
+        case "Marksman" then char.Fighting.Marksman.Rank
+        case "Ranged" then char.Fighting.Ranged.Rank
+        case "Unarmed" then char.Fighting.Unarmed.Rank
+        else char.Fighting.Melee.Rank
+
+whRangedSkill (skillName) = skillName == "Marksman" or skillName == "Ranged" or skillName == "Gunnery"
+
+whWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "whWeapon.Stats." + field, fallback)
+
+whArmorStat (item, field, fallback) = valueAt (item.data, "whArmor.Stats." + field, fallback)
+
+whAttackRow (rowName, pool, damagePool, actionKind, rangeMetres, hero) = custom
+{
+    Name = rowName
+    Attack = integer { description = "Skill plus ability, less Complexity and penalties: the successes must reach the target's Avoidance." value = pool  valuedice = whAttack (pool, hero)  action = actionKind  reach = 1.5 m  range = rangeMetres  editable = none }
+    Damage = integer { description = "Damage dice before extra successes: the weapon's DM plus its ability. Asks the extra successes and the target's Armor." value = damagePool  valuedice = whDamage (damagePool)  editable = none }
+    Range = if rangeMetres > 0 then toString (rangeMetres) + " m" else "Melee"
+}
+
+whWeaponSkill (weapon) = whWeaponStat (weapon, "Skill", "Melee")
+
+whWeaponAbility (char, weapon) = whAbility (char, whWeaponStat (weapon, "Ability", "Strength"))
+
+whAttackFor (char, weapon) =
+    whAttackRow (
+        weapon.Name,
+        whFightingRank (char, whWeaponSkill (weapon)) + whWeaponAbility (char, weapon) - whWeaponStat (weapon, "Complexity", 0) - char.Conditions.Penalty,
+        whWeaponStat (weapon, "DM", 1) + whWeaponAbility (char, weapon),
+        if whRangedSkill (whWeaponSkill (weapon)) then "ranged" else "melee",
+        if whRangedSkill (whWeaponSkill (weapon)) then whWeaponStat (weapon, "Range", 0) else 0,
+        char.Faith.'Hero Points')
+
+whUnarmed (char) = whAttackRow ("Unarmed", char.Fighting.Unarmed.Rank + char.Abilities.Agility - char.Conditions.Penalty, char.Abilities.Strength - 1, "melee", 0, char.Faith.'Hero Points')
+
+whArmorTotal (char) = sum (map ((a)->whArmorStat (a, "Armor", 1), char.'Armour worn'))
+
+whArmorPenalty (char) = sum (map ((a)->whArmorStat (a, "Penalty", 0), char.'Armour worn'))
+
+whTraditionAbility (tradition) =
+    switch tradition
+        case "Animism", "Necromancy" then "Will"
+        case "Prayer" then "Courage"
+        case "Witchcraft" then "Intuition"
+        case "Diabolism", "Voodoo" then "Personality"
+        else "Education"
+
+whRiteStat (rite, field, fallback) = valueAt (rite.data, "whRite.Stats." + field, fallback)
+
+whRiteRow (riteName, mastery, pool, hero) = custom
+{
+    Name = riteName
+    Mastery = integer { description = "The fewest dice that can cast this rite." value = mastery  editable = none }
+    Cast = integer { description = "The Sorcery pool: one roll says whether the rite works and how well." value = pool  valuedice = whCheck (pool, 7, hero)  editable = none }
+    Ready = if pool >= mastery then "Can cast" else "Needs " + toString (mastery) + " dice"
+}
+
+whRiteFor (char, rite) = whRiteRow (rite.Name, whRiteStat (rite, "Mastery", 1), char.Sorcery.Pool, char.Faith.'Hero Points')
+
+whRank (points) = if points >= 600 then 3 else if points >= 450 then 2 else 1
+
+whNewDay (char) = changes
+{
+    (root.Faith.'Hero Points') = char.Faith.'True Faith'
+    (root.Conditions.Exhausted) = false
+    (root.Sorcery.Strain) = 0
+}
+
+whHeal (char) = changes { (root.Health.Damage) = max (0, char.Health.Damage - char.Abilities.Toughness) }
+
+whNpcHeal (npc) = changes { (root.Health.Damage) = max (0, npc.Health.Damage - npc.Health.Healthy) }
+
+whOrders = ["Crusaders Inviolate", "Fellowship of the Ashen Cross", "Order of the Rose and Cross", "Lightbringers", "Stalkers of the Unseen Hunt", "Sunwise Circle", "Dream Walkers", "Ghost People", "Seekers of Emet", "Falcons of God", "Apostles of the New Dawn", "None", "Other"]
+
+whVirtues = ["Charity", "Chastity", "Diligence", "Humility", "Kindness", "Patience", "Temperance"]
+
+whSins = ["Envy", "Gluttony", "Greed", "Lust", "Pride", "Sloth", "Wrath"]
+
+whTraditions = ["None", "Alchemy", "Animism", "Hermeticism", "Kabbalah", "Prayer", "Voodoo", "Diabolism", "Necromancy", "Witchcraft"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/witchhunter/hunter.svg"
+        important = [Defences, Health, Conditions, Faith, Attacks]
+        kind = Hunter.Nationality
+        movement = 1.5 m * Defences.Pace
+        dash = 3 m * Defences.Pace
+        defence = Defences.Avoidance
+        takeDamage = changes { (root.Health.Damage) = Health.Damage + max (0, amount) }
+    }
+    Hunter = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string { default = "" }
+        Nationality = string { description = "Where the hunter was born: England, France, the Holy Roman Empire, Spain, the New World." default = "English" }
+        Religion = string { description = "The hunter's faith. All Witch Hunters serve God, whatever their church." default = "Protestant"  keys = ["Catholic", "Protestant", "Puritan", "Orthodox", "Jewish", "Muslim", "Native", "Other"] }
+        Background = string { description = "What the hunter was before the Catalyst: soldier, scholar, priest, thief. Gives skills and a benefit." default = "" }
+        'Social Standing' = string { description = "Where the hunter stands in society." default = "Commoner"  keys = ["Commoner", "Gentry", "Noble", "Clergy", "Outsider"] }
+        Order = string { description = "The Order of Solomon the hunter has sworn to: it gives powers and a way of fighting the Adversary." default = "None"  keys = whOrders }
+        Catalyst = string { description = "The supernatural event that opened the hunter's eyes to the Invisible World." default = "" }
+        Virtue = string { description = "Playing to the hunter's virtue earns Hero Points." default = "Charity"  keys = whVirtues }
+        Sin = string { description = "The hunter's besetting sin. When the GM invokes it and the player gives in, the hunter earns a Hero Point." default = "Pride"  keys = whSins }
+        'Survivor Points' = integer { description = "Experience: spent on abilities, skills, talents and rites." default = 0  minvalue = 0  editable = live }
+        Rank = integer { description = "Rank 1 to 3, from the Survivor Points earned." value = whRank ('Survivor Points')  editable = none }
+        Description = string { multiline = true  default = "" }
+    }
+
+    Abilities = table
+    {
+        description = "Nine abilities, 1 to 5 for a starting hunter: physical, mental and spiritual."
+        tableLayout = layout { columns = 3 }
+        Strength = integer { description = "Physical: muscle, for melee, athletics and damage with heavy weapons." default = 2  minvalue = 1  maxvalue = 10 }
+        Education = integer { description = "Mental: learning, for scholarship, crafts and mysticism." default = 2  minvalue = 1  maxvalue = 10 }
+        Courage = integer { description = "Spiritual: bravery, for resisting fear and holding firm." default = 2  minvalue = 1  maxvalue = 10 }
+        Agility = integer { description = "Physical: speed and grace, for shooting, dodging, riding and stealth." default = 2  minvalue = 1  maxvalue = 10 }
+        Reason = integer { description = "Mental: logic, for gunnery and languages." default = 2  minvalue = 1  maxvalue = 10 }
+        Intuition = integer { description = "Spiritual: insight, for noticing, healing and reading people." default = 2  minvalue = 1  maxvalue = 10 }
+        Toughness = integer { description = "Physical: endurance. Sets the health track and how fast wounds heal." default = 2  minvalue = 1  maxvalue = 10 }
+        Will = integer { description = "Mental: determination, for concentration and the deeper health levels." default = 2  minvalue = 1  maxvalue = 10 }
+        Personality = integer { description = "Spiritual: presence, for charm, command and performing." default = 2  minvalue = 1  maxvalue = 10 }
+    }
+
+    Defences = table
+    {
+        description = "Defences are the successes an attack or power needs against the hunter."
+        tableLayout = layout { columns = 2 }
+        Avoidance = integer { description = "Half Agility plus Intuition, less the armour penalty: an attack needs this many successes to hit." value = max (0, (Abilities.Agility + Abilities.Intuition) / 2 + Modifiers.'Avoidance bonus' - whArmorPenalty (characterTable))  editable = none }
+        Fortitude = integer { description = "Half Strength plus Toughness: the successes a poison, disease or physical power needs." value = (Abilities.Strength + Abilities.Toughness) / 2 + Modifiers.'Fortitude bonus'  editable = none }
+        Discipline = integer { description = "Half Courage plus Will: the successes charm, command or a mental power needs." value = (Abilities.Courage + Abilities.Will) / 2 + Modifiers.'Discipline bonus'  editable = none }
+        Armor = integer { description = "Armour worn plus shield: each point takes a die off an attacker's damage pool." value = whArmorTotal (characterTable) + Modifiers.'Armor bonus'  editable = none }
+        Pace = integer { description = "Half Agility plus one: about 1.5 metres a point for each move." value = Abilities.Agility / 2 + 1 + Modifiers.'Pace bonus'  editable = none }
+        Initiative = integer { description = "Reflexes plus Agility, rolled once at the start of a fight. Most successes act first." value = Reactions.Reflexes.Rank + Abilities.Agility + Modifiers.'Initiative dice' - Conditions.Penalty - (if Conditions.Surprised then 2 else 0)  valuedice = whInitiative (Reactions.Reflexes.Rank + Abilities.Agility + Modifiers.'Initiative dice' - Conditions.Penalty - (if Conditions.Surprised then 2 else 0))  editable = none }
+        Dodge = integer { description = "Reflexes plus Agility, paid for with the next turn's actions: each success takes a die off the attacker's damage." value = Reactions.Reflexes.Rank + Abilities.Agility + Modifiers.'Defence dice' - Conditions.Penalty  valuedice = whDefence (Reactions.Reflexes.Rank + Abilities.Agility + Modifiers.'Defence dice' - Conditions.Penalty)  editable = none  defend = true }
+        Parry = integer { description = "Reflexes plus Agility against a melee attack: each success takes a die off the attacker's damage." value = Reactions.Reflexes.Rank + Abilities.Agility + Modifiers.'Defence dice' - Conditions.Penalty  valuedice = whDefence (Reactions.Reflexes.Rank + Abilities.Agility + Modifiers.'Defence dice' - Conditions.Penalty)  editable = none  defend = kind != "ranged" }
+        Fear = integer { description = "Resolve plus Courage against a horror's Fear Rating." value = Reactions.Resolve.Rank + Abilities.Courage - Conditions.Penalty  valuedice = whCheck (Reactions.Resolve.Rank + Abilities.Courage - Conditions.Penalty, 7, Faith.'Hero Points')  editable = none }
+    }
+
+    Faith = table
+    {
+        description = "True Faith against Damnation: together they never pass 10, and at 10 Damnation the soul is lost."
+        tableLayout = layout { columns = 2 }
+        'True Faith' = integer { description = "The hunter's bond with God, 1 to 10. Sets the Hero Points of each new day." default = 2  minvalue = 1  maxvalue = 10 }
+        Damnation = integer { description = "The stain of sin and dark powers, 0 to 10." default = 0  minvalue = 0  maxvalue = 10  editable = live  checks = [ check { holds = 'True Faith' + Damnation <= 10  message = "True Faith plus Damnation can't be more than 10" } ] }
+        'Hero Points' = integer { description = "Spent to reroll the misses, add dice, act while Dying or cheat death. Refilled to True Faith each day." default = 2  minvalue = 0  editable = live }
+        Banked = integer { description = "Hero Points banked toward True Faith: ten raise it by one." default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        Redemption = integer { description = "True Faith dice against Damnation: a success removes a point of Damnation instead of earning a Hero Point." value = 'True Faith'  valuedice = whFixed ('True Faith', 7, Damnation, 0)  editable = none }
+        Soul = string { value = if Damnation >= 10 then "Damned" else if Damnation > 0 then "Stained" else ""  visible = none  indicator = "#8e5cc4" }
+        'New day' = button { description = "Hero Points back to True Faith, exhaustion and Strain cleared." editable = live  onClick = whNewDay (characterTable) }
+    }
+
+    Health = table
+    {
+        description = "Damage fills the boxes from Healthy down to Dying. Past the last box the hunter dies."
+        tableLayout = layout { columns = 2 }
+        Damage = integer { description = "Points of damage taken." default = 0  minvalue = 0  editable = live }
+        Level = string { description = "The health level the damage has reached." value = whWoundLevel (Damage, Abilities.Toughness * 2, Abilities.Toughness + Abilities.Will, Abilities.Will * 2, Abilities.Toughness)  editable = none }
+        Healthy = slots { description = "Toughness times two boxes: no penalty." number = max (1, Abilities.Toughness * 2)  value = whFill (Damage, 0, Abilities.Toughness * 2)  editable = none }
+        Nicked = slots { description = "Toughness plus Will boxes: -1 die." number = max (1, Abilities.Toughness + Abilities.Will)  value = whFill (Damage, Abilities.Toughness * 2, Abilities.Toughness + Abilities.Will)  editable = none }
+        Wounded = slots { description = "Will times two boxes: -2 dice and a check against falling unconscious." number = max (1, Abilities.Will * 2)  value = whFill (Damage, Abilities.Toughness * 3 + Abilities.Will, Abilities.Will * 2)  editable = none }
+        Dying = slots { description = "Toughness boxes: -3 dice, and acting costs a Hero Point." number = max (1, Abilities.Toughness)  value = whFill (Damage, Abilities.Toughness * 3 + Abilities.Will * 3, Abilities.Toughness)  editable = none }
+        'Stay conscious' = integer { description = "Endurance plus Toughness at difficulty 3, or 4 when vanquished, whenever a Wounded or Dying hunter is hurt." value = Reactions.Endurance.Rank + Abilities.Toughness - Conditions.Penalty  valuedice = whFixed (Reactions.Endurance.Rank + Abilities.Toughness - Conditions.Penalty, 7, if Conditions.Vanquished then 4 else 3, Faith.'Hero Points')  editable = none }
+        'Natural healing' = integer { description = "Endurance plus Toughness once a day of rest: a success heals Toughness points." value = Reactions.Endurance.Rank + Abilities.Toughness - Conditions.Penalty  valuedice = whFixed (Reactions.Endurance.Rank + Abilities.Toughness - Conditions.Penalty, 7, 1, Faith.'Hero Points')  editable = none }
+        Heal = button { description = "After a successful healing roll: heal Toughness points of damage." editable = live  onClick = whHeal (characterTable) }
+    }
+
+    Conditions = table
+    {
+        description = "Penalties come off every pool."
+        tableLayout = layout { columns = 3 }
+        Exhausted = bool { description = "-2 dice until rested." default = false  editable = live  indicator = "#d4b106" }
+        Shaken = bool { description = "Frightened by a horror: -1 die." default = false  editable = live  indicator = "#8e5cc4" }
+        Surprised = bool { description = "Caught unawares: -2 dice to initiative." default = false  editable = live  indicator = "#3a7bd5" }
+        Vanquished = bool { description = "Beaten: staying conscious is difficulty 4." default = false  editable = live  indicator = "#555555" }
+        Unconscious = bool { default = false  editable = live  indicator = "#555555" }
+        Prone = bool { default = false  editable = live  indicator = "#e8913a" }
+        Penalty = integer { description = "Dice off every pool: the wound level's penalty, 2 for exhaustion, 1 for Shaken." value = whWoundPenalty (Health.Level) + (if Exhausted then 2 else 0) + (if Shaken then 1 else 0)  editable = none }
+        Wounds = string { value = whWoundState (Health.Level, Health.Damage)  visible = none  indicator = "#d64545" }
+    }
+
+    Modifiers = table
+    {
+        description = "Bonuses from talents, flaws and armour."
+        tableLayout = layout { columns = 4  size = wide }
+        'Avoidance bonus' = integer { default = 0 }
+        'Fortitude bonus' = integer { default = 0 }
+        'Discipline bonus' = integer { default = 0 }
+        'Armor bonus' = integer { description = "Armour not on the list, such as a shield held." default = 0 }
+        'Pace bonus' = integer { default = 0 }
+        'Initiative dice' = integer { default = 0 }
+        'Defence dice' = integer { description = "Extra dice to Dodge and Parry, as from Incredible Reflexes." default = 0 }
+    }
+
+    Fighting = table
+    {
+        description = "Fighting skills: rolled against the target's Avoidance."
+        Gunnery = whSkill ("Reason", "Cannon and other heavy guns.")
+        Marksman = whSkill ("Agility", "Pistols, muskets and other firearms.")
+        Melee = whSkill ("Strength", "Swords, axes, staves and every hand weapon.")
+        Ranged = whSkill ("Agility", "Bows, crossbows and thrown weapons.")
+        Unarmed = whSkill ("Agility", "Fists, grapples and kicks.")
+    }
+
+    Movement = table
+    {
+        description = "Movement skills."
+        Acrobatics = whSkill ("Agility", "Tumbling, balance and leaps.")
+        Athletics = whSkill ("Strength", "Climbing, running and swimming.")
+        Boating = whSkill ("Agility", "Rowing, sailing and handling small boats.")
+        Ride = whSkill ("Agility", "Riding and driving.")
+        Stealth = whSkill ("Agility", "Hiding and moving unseen.")
+    }
+
+    Reactions = table
+    {
+        description = "Reaction skills: resisting, noticing and getting out of the way."
+        Concentrate = whSkill ("Will", "Keeping focus under strain.")
+        Endurance = whSkill ("Toughness", "Lasting through pain, poison and hardship.")
+        Notice = whSkill ("Intuition", "Spotting what is hidden.")
+        Reflexes = whSkill ("Agility", "Initiative, dodging and parrying.")
+        Resolve = whSkill ("Courage", "Standing firm against fear and temptation.")
+    }
+
+    Interaction = table
+    {
+        description = "Interaction skills: rolled against the target's Discipline."
+        Charm = whSkill ("Personality", "Winning people over, or deceiving them.")
+        Command = whSkill ("Personality", "Giving orders that are followed.")
+        Empathy = whSkill ("Intuition", "Reading people and their motives.")
+        Pantomime = whSkill ("Personality", "Making yourself understood without words.")
+        Perform = whSkill ("Personality", "Music, acting and oratory.")
+    }
+
+    Professional = table
+    {
+        description = "Professional skills: learning and trades."
+        'Animal Care' = whSkill ("Intuition", "Handling and tending animals.")
+        Craft = whSkill ("Education", "Making and mending things.")
+        Gamble = whSkill ("Intuition", "Games of chance.")
+        Heal = whSkill ("Intuition", "Treating wounds and sickness.")
+        Mysticism = whSkill ("Education", "Myth, lore and the occult.")
+        Navigation = whSkill ("Intuition", "Finding the way by land and sea.")
+        Scholarship = whSkill ("Education", "History, philosophy, theology and law.")
+        Subterfuge = whSkill ("Agility", "Picking locks and pockets, sleight of hand.")
+        Survival = whSkill ("Intuition", "Living off the land and tracking.")
+        'Speak Language' = whSkill ("Reason", "Languages beyond the native tongue.")
+    }
+
+    Sorcery = table
+    {
+        description = "Sorcery rolls the tradition's ability plus Sorcery rank. Dark traditions bring Damnation."
+        tableLayout = layout { columns = 3 }
+        Tradition = string { description = "The hunter's school of magic, if any." default = "None"  keys = whTraditions }
+        Ability = string { description = "The ability the tradition rolls with." value = whTraditionAbility (Tradition)  editable = none }
+        Rank = integer { description = "Sorcery rank, 0 to 5." default = 0  minvalue = 0  maxvalue = 5 }
+        Pool = integer { description = "Ability plus rank, less penalties: a rite needs at least its Mastery in dice." value = whAbility (characterTable, whTraditionAbility (Tradition)) + Rank - Conditions.Penalty  valuedice = whCheck (whAbility (characterTable, whTraditionAbility (Tradition)) + Rank - Conditions.Penalty, 7, Faith.'Hero Points')  editable = none }
+        Strain = integer { description = "Turns of Strain left from the last rite; casting before it clears costs damage." default = 0  minvalue = 0  editable = live }
+    }
+
+    Rites = list
+    {
+        source = secondary.Rites
+        singular = "Rite"
+        editable = character
+    }
+
+    'Rite casting' = list
+    {
+        description = "Each rite with its Mastery and the Sorcery pool to cast it."
+        tableLayout = layout { size = wide }
+        source = map ((rite)->whRiteFor (characterTable, rite), characterTable.Rites)
+        singular = "Rite"
+        editable = none
+        valueType = whRiteRow
+    }
+
+    Attacks = list
+    {
+        description = "Each weapon's attack pool and damage dice. Extra successes over Avoidance add damage dice; Dodge, Parry and Armor take them away."
+        tableLayout = layout { size = wide }
+        source = concat ([whUnarmed (characterTable)], map ((weapon)->whAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = whAttackRow
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    'Armour worn' = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Talents = list
+    {
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Flaws = list
+    {
+        source = secondary.Flaws
+        singular = "Flaw"
+        editable = character
+    }
+
+    Gear = list
+    {
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Languages = string { multiline = true  default = "" }
+        Wealth = string { default = "" }
+        History = string { multiline = true  default = "" }
+        Contacts = string { multiline = true  default = "" }
+    }
+}
+
+whNpcAttackPool (pool) = max (0, pool - creatureTable.Health.Penalty)
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat, Health, 'Attack pools']
+        kind = Threat.Kind
+        movement = 1.5 m * Threat.Pace
+        defence = Threat.Avoidance
+        takeDamage = changes { (root.Health.Damage) = Health.Damage + max (0, amount) }
+    }
+    Threat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Tier = string { description = "Minions fall fast; Lieutenants, Villains and Masterminds are ever harder." default = "Minion"  keys = ["Minion", "Lieutenant", "Villain", "Mastermind"] }
+        Kind = string { default = "Human"  keys = ["Human", "Witch", "Sorcerer", "Cultist", "Undead", "Demon", "Fae", "Beast", "Monster", "Spirit", "Other"] }
+        'Fear Rating' = integer { description = "The successes a Fear roll needs on first sight of it." default = 0  minvalue = 0 }
+        'Hell Favor' = integer { label = "Hell's Favor"  description = "Points the GM spends for the creature as hunters spend Hero Points." default = 0  minvalue = 0  editable = live }
+        Initiative = integer { default = 4  valuedice = whInitiative (Initiative - creatureTable.Health.Penalty) }
+        Pace = integer { default = 2 }
+        Avoidance = integer { default = 2  minvalue = 0 }
+        Discipline = integer { default = 2  minvalue = 0 }
+        Fortitude = integer { default = 2  minvalue = 0 }
+        Armor = integer { default = 0  minvalue = 0 }
+        Dodge = integer { description = "Defence pool: each success takes a die off the attacker's damage." default = 4  valuedice = whDefence (Dodge - creatureTable.Health.Penalty)  defend = true }
+    }
+    Health = table
+    {
+        description = "Three health levels; damage fills them in order."
+        tableLayout = layout { columns = 3  size = wide }
+        Healthy = integer { description = "Boxes before the first penalty." default = 6  minvalue = 1 }
+        Wounded = integer { description = "Boxes at -2 dice." default = 6  minvalue = 0 }
+        Dying = integer { description = "Boxes at -3 dice; past them it is destroyed." default = 6  minvalue = 0 }
+        Damage = integer { default = 0  minvalue = 0  editable = live }
+        Level = string { value = whWoundLevel (Damage, Healthy, 0, Wounded, Dying)  editable = none }
+        Penalty = integer { value = whWoundPenalty (whWoundLevel (Damage, Healthy, 0, Wounded, Dying))  editable = none }
+        Down = string { value = whWoundState (whWoundLevel (Damage, Healthy, 0, Wounded, Dying), Damage)  visible = none  indicator = "#d64545" }
+        Recover = button { description = "Heals a Healthy level's worth of damage." editable = live  onClick = whNpcHeal (creatureTable) }
+    }
+    'Attack pools' = keyvalues
+    {
+        description = "Full attack pool and damage dice for each attack."
+        singular = "Attack"
+        editablekeys = character
+        keys = ["Sword", "Pistol"]
+        valueType = custom
+        {
+            Attack = integer { default = 6  valuedice = whAttack (whNpcAttackPool (Attack), 0)  action = if Range > 0 then "ranged" else "melee"  reach = 1.5 m  range = Range }
+            Damage = integer { description = "Damage dice before extra successes." default = 3  valuedice = whDamage (Damage) }
+            Range = integer { description = "Range in metres; 0 for melee." default = 0  minvalue = 0 }
+        }
+    }
+    Skills = keyvalues
+    {
+        description = "Suggested skills as full dice pools."
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Notice", "Stealth"]
+        valueType = custom
+        {
+            Pool = integer { default = 4  valuedice = whCheck (whNpcAttackPool (Pool), 7, 0) }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Talents = string { multiline = true  default = "" }
+        Powers = string { description = "Fundamental and additional powers, each with its price." multiline = true  default = "" }
+        'Story abilities' = string { multiline = true  default = "" }
+        Description = string { multiline = true  default = "" }
+    }
+}
+
+whWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Skill = string { description = "The fighting skill the weapon is used with." default = "Melee"  keys = ["Melee", "Marksman", "Ranged", "Gunnery", "Unarmed"] }
+        Ability = string { description = "The ability added to both the attack and the damage pool." default = "Strength"  keys = whAbilities }
+        Complexity = integer { description = "Dice off the attack for an awkward weapon." default = 0  minvalue = 0 }
+        DM = integer { label = "Damage"  description = "Damage modifier: dice added to the damage pool." default = 1 }
+        Type = string { description = "Kind of harm, such as cutting, piercing or crushing." default = "" }
+        Range = integer { description = "Range in metres; 0 for a hand weapon." default = 0  minvalue = 0 }
+        Reload = string { default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+whArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        filters = [filter { name = "Shield" prefix = "" filter = if Stats.Shield then "Shield" else "Armour" }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Armor = integer { description = "Dice taken off an attacker's damage pool." default = 1  minvalue = 0 }
+        Penalty = integer { description = "Taken off Avoidance while worn." default = 0  minvalue = 0 }
+        Shield = bool { default = false }
+        Cost = string { default = "" }
+    }
+}
+
+whTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Tier }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Tier" prefix = "" filter = Stats.Tier }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { default = "Talent"  keys = ["Talent", "Fighting tradition", "Background benefit", "Order power", "Sin benefit"] }
+        Tier = string { default = "Basic"  keys = ["Basic", "Greater", "Heroic"] }
+        Requirements = string { default = "" }
+    }
+}
+
+whFlaw = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/flaw.svg" }
+    Stats = table
+    {
+        Effect = string { description = "What the flaw does to the sheet, such as -1 die to initiative." default = "" }
+    }
+}
+
+whRite = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/ritual.svg"
+        sortedBy = sort { prefix = "Mastery" sort = Stats.Mastery }
+        filters = [filter { name = "Tradition" prefix = "" filter = Stats.Tradition }, filter { name = "Mastery" prefix = "Mastery" filter = Stats.Mastery }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Tradition = string { default = "Prayer"  keys = whTraditions }
+        Mastery = integer { description = "The fewest dice that can cast it." default = 1  minvalue = 1 }
+        Strain = integer { description = "Turns before it can be cast again without harm." default = 1  minvalue = 0 }
+        Time = string { description = "Casting time." default = "" }
+        Duration = string { default = "" }
+        Range = string { default = "" }
+    }
+}
+
+whGear = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Bonus = string { description = "Bonus dice it gives, such as +1 die to Heal." default = "" }
+        Cost = string { default = "" }
+    }
+}
+
+whNameSetting = nameSetting
+{
+    name = "Invisible World"
+    characters = [generator { library = "Old world" variant = "Man" }, generator { library = "Old world" variant = "Woman" }, generator { library = "Gothic horror" variant = "Noble" }]
+    creatures = [generator { library = "Gothic horror" variant = "Villager" }, generator { library = "Gothic horror" variant = "Noble" }, generator { library = "Old world" variant = "Rogue" }]
+    Location = [generator { library = "Old world" variant = "Town" }, generator { library = "Gothic horror" variant = "Village" }, generator { library = "Gothic horror" variant = "Manor" }, generator { library = "Old world" variant = "Inn" }]
+}
+
+WitchHunter = system
+{
+    hints = [
+        hint
+        {
+            title = "Hunters of the Invisible World"
+            topic = "Getting started"
+            text = ["It is the 17th century, and the Adversary's servants hide everywhere. Each hunter has a nationality, religion, background, an Order of Solomon, the Catalyst that opened their eyes, a Virtue and a Sin.", "Set the nine abilities (1 to 5), skill ranks, True Faith (Hero Points each day) and Damnation, then add weapons, armour, talents, flaws and rites from the library."]
+        },
+        hint
+        {
+            title = "Dice pools"
+            topic = "Play"
+            text = ["Roll ability plus skill in d10s. Each 7 or more is a success (6 or more in a specialty), and 10s roll again. Meet the difficulty, 1 to 6 successes, to succeed; extra successes do more. More 1s than successes is a complication.", "The roll asks bonus dice first (negative for penalties), then the difficulty. A Hero Point rerolls the dice that missed."]
+        },
+        hint
+        {
+            title = "Fighting"
+            topic = "Combat"
+            text = ["Initiative is Reflexes plus Agility, rolled once. An attack needs successes at least equal to the target's Avoidance. Each extra success adds a die to the weapon's damage pool; each Dodge or Parry success and each point of Armor takes one off. Every 7 or more on the damage dice is a point of damage.", "Damage fills Healthy, then Nicked (-1 die), Wounded (-2 dice) and Dying (-3 dice). Past the last box the hunter is dead."]
+        },
+        hint
+        {
+            title = "Faith and Damnation"
+            topic = "Faith"
+            text = ["True Faith plus Damnation never passes 10. Dark sorcery and sin bring Damnation; at 10 the soul is lost. The New day button refills Hero Points to True Faith."]
+        }
+    ]
+    distanceUnit = "m"
+    squareSize = 1.5 m
+    characters = characterTable
+    creatures = creatureTable
+    Weapons = whWeapon
+    Armour = whArmor
+    Talents = whTalent
+    Flaws = whFlaw
+    Rites = whRite
+    Gear = whGear
+    secondaryTypes = ["Weapons", "Armour", "Talents", "Flaws", "Rites", "Gear"]
+    itemTypes = ["Weapons", "Armour", "Gear"]
+    description = "Witch Hunter: The Invisible World (2nd edition): 17th century hunters of witches and demons, d10 pools where 7 or more succeeds"
+    initiativeCompare (item1, item2) = compare (whInitiativeOrder (item1), whInitiativeOrder (item2))
+    quickdice = [1d10, 3d10, 5d10, 7d10]
+    cssFiles = ["/systems/witchhunter/witchhunter.css"]
+    libraries = ["/systems/names/oldworld.json", "/systems/names/gothic.json"]
+    nameSettings = [whNameSetting]
+}
+
+'Successes count sevens and up and a specialty counts sixes' = test
+{
+    holds = whSuccesses ([7, 10, 3, 6, 1], 7) == 2 and whSuccesses ([7, 10, 3, 6, 1], 6) == 3 and whOnes ([1, 1, 7]) == 2 and whMisses ([1, 7, 5], 7) == 2
+}
+
+'Dice over ten become automatic successes' = test
+{
+    holds = whDice (13) == 10 and whAuto (13) == 1 and whAuto (14) == 2 and whAuto (10) == 0 and whDice (-2) == 0
+}
+
+'A check meets the difficulty or fails and flags complications' = test
+{
+    holds = whCheckText (3, 2, true, 0, false) == "3 successes vs 2: Success, 1 extra"
+        and whCheckText (1, 2, true, 2, false) == "1 success vs 2: Failure, complication"
+        and whOutcome (1, 2, true, 2, false) == "Failure, complication"
+        and whCheckText (2, 0, false, 0, false) == "2 successes"
+        and whCheckText (2, 2, true, 0, true) == "2 successes vs Avoidance 2: Hit"
+        and whOutcome (1, 2, true, 0, true) == "Miss"
+}
+
+'A hit adds its extra successes less the defence to the damage dice' = test
+{
+    holds = (combatOutcome ({ Value = 4  Text = "4 successes vs Avoidance 2: Hit, 2 extra"  Outcome = "Hit"  Against = 2 }, "")).Degree == 2
+        and (combatOutcome ({ Value = 4  Text = "4 successes vs Avoidance 2: Hit, 2 extra"  Outcome = "Hit"  Against = 2 }, { Value = 3  Text = "3 successes"  Outcome = "" })).Degree == -1
+        and (combatOutcome ({ Value = 1  Text = "1 success vs Avoidance 2: Miss"  Outcome = "Miss"  Against = 2 }, "")).Outcome == "Miss"
+        and (combatOutcome ({ Value = 1  Text = "1 success"  Outcome = ""  Against = "3" }, "")).Outcome == "Miss"
+}
+
+'Damage fills the health levels in order' = test
+{
+    holds = whWoundLevel (4, 4, 4, 4, 2) == "Healthy" and whWoundLevel (5, 4, 4, 4, 2) == "Nicked" and whWoundLevel (9, 4, 4, 4, 2) == "Wounded" and whWoundLevel (13, 4, 4, 4, 2) == "Dying" and whWoundLevel (15, 4, 4, 4, 2) == "Dead"
+        and whWoundPenalty ("Wounded") == 2 and whWoundState ("Healthy", 0) == "" and whWoundState ("Healthy", 1) == "Scratched"
+}
+
+'A fresh hunter has the derived defences and health track' = test
+{
+    holds = characterTable.Defences.Avoidance == 2 and characterTable.Defences.Fortitude == 2 and characterTable.Defences.Discipline == 2 and characterTable.Defences.Pace == 2
+        and characterTable.Defences.Initiative == 2 and characterTable.Defences.Armor == 0 and characterTable.Health.Level == "Healthy" and characterTable.Conditions.Penalty == 0
+        and characterTable.Hunter.Rank == 1
+}
+
+'Wounds and exhaustion take dice off every pool' = test
+{
+    given = { Abilities = { Toughness = 3  Will = 2  Strength = 3 }  Health = { Damage = 12 }  Conditions = { Exhausted = true }  Fighting = { Melee = { Rank = 2 } } }
+    holds = characterTable.Health.Level == "Wounded" and characterTable.Conditions.Penalty == 4 and characterTable.Fighting.Melee.Pool == 1
+}
+
+'Taking damage adds to the track' = test
+{
+    given = { Health = { Damage = 2 } }
+    holds = (after (changes { (root.Health.Damage) = characterTable.Health.Damage + 3 })).Health.Level == "Nicked"
+}
+
+'Healing takes off Toughness points' = test
+{
+    given = { Abilities = { Toughness = 3 }  Health = { Damage = 5 } }
+    holds = (after (whHeal (characterTable))).Health.Damage == 2
+}
+
+'A new day refills Hero Points to True Faith' = test
+{
+    given = { Faith = { 'True Faith' = 4  'Hero Points' = 0 }  Conditions = { Exhausted = true }  Sorcery = { Strain = 2 } }
+    holds = (after (whNewDay (characterTable))).Faith.'Hero Points' == 4 and not ((after (whNewDay (characterTable))).Conditions.Exhausted) and (after (whNewDay (characterTable))).Sorcery.Strain == 0
+}
+
+'Spending a Hero Point is refused at zero' = test
+{
+    given = { Faith = { 'Hero Points' = 2 } }
+    holds = (after (whSpendHero (characterTable.Faith.'Hero Points'))).Faith.'Hero Points' == 1 and count (whSpendHero (0)) == 1
+}
+
+'A weapon attack adds skill and ability and takes Complexity off' = test
+{
+    given = { Abilities = { Agility = 3 }  Fighting = { Marksman = { Rank = 2 } } }
+    holds = (whAttackFor (characterTable, { Name = "Pistol"  data = { whWeapon = { Stats = { Skill = "Marksman"  Ability = "Agility"  Complexity = 1  DM = 2  Range = 20 } } } })).Attack == 4
+        and (whAttackFor (characterTable, { Name = "Pistol"  data = { whWeapon = { Stats = { Skill = "Marksman"  Ability = "Agility"  Complexity = 1  DM = 2  Range = 20 } } } })).Damage == 5
+}
+
+'A weapon with nothing stored is a melee weapon on Strength' = test
+{
+    given = { Abilities = { Strength = 3 }  Fighting = { Melee = { Rank = 1 } } }
+    holds = (whAttackFor (characterTable, { Name = "Club"  data = { whWeapon = { Stats = { Unset = 0 } } } })).Attack == 4
+        and (whAttackFor (characterTable, { Name = "Club"  data = { Unset = 0 } })).Damage == 4
+        and (whAttackFor (characterTable, { Name = "Club"  data = { Unset = 0 } })).Range == "Melee"
+}
+
+'Armour adds up and its penalty lowers Avoidance' = test
+{
+    holds = whArmorTotal ({ 'Armour worn' = [{ Name = "Buff coat"  data = { whArmor = { Stats = { Armor = 2  Penalty = 1 } } } }, { Name = "Buckler"  data = { Unset = 0 } }] }) == 3
+        and whArmorPenalty ({ 'Armour worn' = [{ Name = "Buff coat"  data = { whArmor = { Stats = { Armor = 2  Penalty = 1 } } } }, { Name = "Buckler"  data = { Unset = 0 } }] }) == 1
+}
+
+'Sorcery rolls the tradition ability' = test
+{
+    given = { Abilities = { Courage = 4 }  Sorcery = { Tradition = "Prayer"  Rank = 2 } }
+    holds = characterTable.Sorcery.Pool == 6 and characterTable.Sorcery.Ability == "Courage" and whTraditionAbility ("Diabolism") == "Personality"
+        and (whRiteFor (characterTable, { Name = "Blessing"  data = { whRite = { Stats = { Mastery = 7 } } } })).Ready == "Needs 7 dice"
+        and (whRiteFor (characterTable, { Name = "Blessing"  data = { Unset = 0 } })).Ready == "Can cast"
+}
+
+'Survivor Points give the rank' = test
+{
+    holds = whRank (300) == 1 and whRank (450) == 2 and whRank (700) == 3
+}
+
+'Initiative orders by successes then pool' = test
+{
+    holds = whInitiativeOrder ("3 successes (pool 5)") == 305 and whInitiativeOrder ("3 successes (pool 5)") > whInitiativeOrder ("2 successes (pool 9)")
+}
+
+'An NPC takes damage through three levels and recovers' = test
+{
+    sheet = "creatures"
+    given = { Health = { Damage = 8  Healthy = 5  Wounded = 5  Dying = 5 } }
+    holds = creatureTable.Health.Level == "Wounded" and creatureTable.Health.Penalty == 2 and (after (whNpcHeal (creatureTable))).Health.Damage == 3
+}
