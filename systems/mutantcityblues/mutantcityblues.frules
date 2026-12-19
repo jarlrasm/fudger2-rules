@@ -1,0 +1,949 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+mcbNoAbility = { Rating = 0  Pool = 0 }
+
+mcbRating (group, name) = valueOr (valueOr (group, name, mcbNoAbility), "Rating", 0)
+
+mcbPool (group, name) = valueOr (valueOr (group, name, mcbNoAbility), "Pool", mcbRating (group, name))
+
+mcbIsFighting (name) = name == "Scuffling" or name == "Shooting"
+
+mcbSpentOf (wanted, pool, floor) = max (0, min (wanted, pool - floor))
+
+mcbPoolField (prefix, group, name) = prefix + "." + group + "." + name + ".Pool"
+
+mcbPayFor (field, pool, spent) = if spent > 0 then [{ Field = field  Value = pool - spent }] else []
+
+mcbPaid (name, pool, spent) =
+{
+    Text = "Paid " + toString (spent) + " " + name + ", " + toString (pool - spent) + " left"
+    Value = pool - spent
+}
+
+mcbPayDice (name, pool, spent) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->mcbPaid (name, pool, spent)))
+
+mcbStressTags = ["Addiction", "Corruption", "Fear", "Home Life", "Medical", "Obsession", "Rage"]
+
+mcbNoStress = { Card = false }
+
+mcbStressRow (char, tag) = valueOr (char.'Stress Penalties', tag, mcbNoStress)
+
+mcbCardHeld (row) = valueOr (row, "Card", false)
+
+mcbStressHits (row, abilityType) = mcbCardHeld (row) and (valueOr (row, "Affects", "Presence") == abilityType or valueOr (row, "Affects", "Presence") == "All")
+
+mcbStressPenalty (char, abilityType) = sum (map ((tag)->if mcbStressHits (mcbStressRow (char, tag), abilityType) then max (0, valueOr (mcbStressRow (char, tag), "Penalty", 1)) else 0, mcbStressTags))
+
+mcbCardsHeld (char) = count (filter ((tag)->mcbCardHeld (mcbStressRow (char, tag)), mcbStressTags))
+
+mcbHurt (health) = if health < 1 then 1 else 0
+
+mcbPenaltyOf (char, abilityType) = mcbHurt (char.Health.Pool) + mcbStressPenalty (char, abilityType)
+
+mcbPenaltyText (penalty) = if penalty > 0 then " (+" + toString (penalty) + " hurt or stressed)" else ""
+
+mcbMisfires (name, rating, die) = name == "Shooting" and rating == 0 and die == 1
+
+mcbAutoFails (name, rating) = rating < 1 and not (mcbIsFighting (name))
+
+mcbPassWord (attack) = if attack then "Hit" else "Success"
+
+mcbFailWord (attack) = if attack then "Miss" else "Failure"
+
+mcbOutcome (name, rating, total, die, difficulty, known, attack) =
+    if mcbAutoFails (name, rating) then "Failure"
+    else if mcbMisfires (name, rating, die) then "Fumble"
+    else if not (known) then ""
+    else if total >= difficulty then mcbPassWord (attack)
+    else mcbFailWord (attack)
+
+mcbTotalText (die, spent) =
+    if spent > 0 then toString (die) + " + " + toString (spent) + " spent = " + toString (die + spent)
+    else toString (die)
+
+mcbJudgedText (name, rating, total, die, difficulty, penalty, known, attack) =
+    if known then " vs " + toString (difficulty + penalty) + mcbPenaltyText (penalty) + ": " + mcbOutcome (name, rating, total, die, difficulty + penalty, known, attack)
+    else ""
+
+mcbMisfireText (name, rating, die) = if mcbMisfires (name, rating, die) then ", a 1 with no Shooting rating: you hit yourself or a partner" else ""
+
+mcbTestResult (field, name, rating, pool, spent, die, difficulty, penalty, known, attack) =
+{
+    Text = if mcbAutoFails (name, rating) then "No " + name + " rating: the test fails" else mcbTotalText (die, spent) + mcbJudgedText (name, rating, die + spent, die, difficulty, penalty, known, attack) + mcbMisfireText (name, rating, die)
+    Value = die + spent
+    Outcome = mcbOutcome (name, rating, die + spent, die, difficulty + penalty, known, attack)
+    Push = if spent > 0 then mcbPayDice (name, pool, spent) else 0
+    PushLabel = "Pay " + toString (spent) + " " + name
+    PushSets = mcbPayFor (field, pool, spent)
+}
+
+mcbTestDice (field, name, rating, pool, spent, penalty, attack) = ([1d6], ((baseline, throws)->mcbTestResult (field, name, rating, pool, spent, first (first (throws).rolls), asked, penalty, answered, attack)))
+
+mcbGeneralTest (field, name, rating, pool, floor, penalty, label, attack) =
+    ask ("Points to spend", 0, (n)->ask (label, mcbTestDice (field, name, rating, pool, mcbSpentOf (n, pool, floor), penalty, attack)))
+
+mcbHealthTest (char) = mcbGeneralTest ("characterTable.Health.Pool", "Health", char.Health.Rating, char.Health.Pool, -11, mcbStressPenalty (char, "Physical"), "Difficulty", false)
+
+mcbCharacterTest (char, name, abilityType, rating, pool) = mcbGeneralTest (mcbPoolField ("characterTable", "General", name), name, rating, pool, 0, mcbPenaltyOf (char, abilityType), "Difficulty", false)
+
+mcbPowerTest (char, slot, name, rating, pool) = mcbGeneralTest (mcbPoolField ("characterTable", "General Powers", slot), mcbPowerLabel (name), rating, pool, 0, mcbHurt (char.Health.Pool), "Difficulty", false)
+
+mcbPowerLabel (name) = if name == "" then "Power" else name
+
+mcbInvestigative (about) = bool { description = about  default = false }
+
+mcbGeneral (name, abilityType, about) = custom
+{
+    Rating = integer { description = about + " Rating: the most points it holds." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left. Spend them before a test, one for one, to add to the die." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Roll d6 plus the points you spend against the Difficulty, usually 4. Pay takes the spend off the pool." value = Pool  valuedice = mcbCharacterTest (characterTable, name, abilityType, Rating, Pool)  editable = none }
+}
+
+mcbInvestigativePowerNames = ["", "Analytic Taste", "Environmental Awareness", "Hearing", "Microvision", "Observe Dreams", "Olfactory Center", "Plant Communication", "Read Minds", "Spatial Awareness", "Technopathy", "Thermal Vision", "Touch", "Translation", "X-Ray Vision"]
+
+mcbGeneralPowerNames = ["", "Absorption", "Alter Form", "Armor", "Blade Immunity", "Blood Spray", "Cognition", "Command Amphibians and Reptiles", "Command Birds", "Command Fish", "Command Insects", "Command Mammals", "Concussion Beam", "Cure Disease", "Deplete Oxygen", "Detect Influence", "Disease Immunity", "Disintegration", "Earth Control", "Emotion Control", "Empathy", "Endorphin Control (Others)", "Endorphin Control (Self)", "Enter Dreams", "Entangling Hair", "Fangs", "Fire Control", "Fire Immunity", "Fire Projection", "Flight", "Force Field", "Gills", "Gravity Control", "Healing", "Heat Blast", "High Energy Dispersal", "Ice Blast", "Illusion", "Impersonate", "Induce Aggression", "Induce Fear", "Induce Mental Disorder", "Invisibility", "Kinetic Energy Dispersal", "Light Blast", "Light Control", "Lightning", "Lightning Decisions", "Limb Extension", "Magnetism", "Memory Alteration", "Natural Weaponry", "Night Vision", "Nondescript", "Pain Immunity", "Phase", "Plant Control", "Possession", "Precision Memory", "Psionic Blast", "Quills", "Radiation Immunity", "Radiation Projection", "Reduce Temperature", "Reflexes", "Regeneration", "Resist Influence", "Secrete Acid", "Self-Detonation", "Sexual Chemistry", "Sonar", "Sonic Blast", "Speed", "Spit Acid", "Spontaneous Combustion", "Spread Pathogen", "Strength", "Suppress Explosion", "Suppress Influence", "Swimming", "Technokinesis", "Telekinesis", "Telepathy", "Telescopic Vision", "Teleportation", "Threat Calculus", "Toxin Immunity (Ingested)", "Toxin Immunity (Inhaled)", "Tracking", "Transmutation", "Venom (Bite)", "Venom (Spit)", "Venom (Stinger)", "Wall Crawling", "Water Blast", "Water Manipulation", "Webbing", "Wind Control"]
+
+mcbRiskFactorNames = ["", "Addictive Personality", "Asthma", "Cortisol Elevation", "Dissociation", "Empathy Loop", "Forced Genetic Drift", "GABA Oversufficiency", "Insula Skew", "Limbic Hypertrophy", "Low Impulse Control", "Megalomania", "Messiah Complex", "Meta-persona Identity Disorder", "Personality Drift", "Plasma Deficiency", "Scleroderma", "Sensory Overload", "Skeletal Mineralization", "Trance Susceptible", "Watcher Syndrome"]
+
+mcbCellOf (name) = switch name
+    case "Hearing", "Insula Skew" then "B6"
+    case "Command Mammals", "Environmental Awareness", "Tracking", "Olfactory Center" then "C6"
+    case "Telescopic Vision", "Microvision", "Night Vision", "Watcher Syndrome" then "D6"
+    case "Magnetism", "Earth Control", "Spatial Awareness", "Telekinesis" then "E6"
+    case "Sensory Overload", "Force Field" then "F6"
+    case "Water Blast", "Water Manipulation" then "A5"
+    case "Sonar", "Sonic Blast", "Heat Blast" then "B5"
+    case "Natural Weaponry" then "C5"
+    case "Thermal Vision", "X-Ray Vision", "Light Control", "Light Blast" then "D5"
+    case "Teleportation", "Invisibility", "Illusion", "Personality Drift", "Alter Form", "Impersonate" then "E5"
+    case "Command Fish", "Swimming", "Gills", "Toxin Immunity (Inhaled)" then "A4"
+    case "Flight", "Strength", "Regeneration" then "B4"
+    case "Skeletal Mineralization", "Limb Extension", "Toxin Immunity (Ingested)" then "C4"
+    case "Kinetic Energy Dispersal" then "D4"
+    case "Lightning", "High Energy Dispersal", "Gravity Control", "Reflexes", "Speed" then "E4"
+    case "Deplete Oxygen", "Asthma", "Wind Control", "Command Birds" then "A3"
+    case "Messiah Complex", "Healing", "Transmutation" then "B3"
+    case "Radiation Immunity", "Radiation Projection" then "C3"
+    case "Fire Control", "Trance Susceptible", "Concussion Beam", "Spontaneous Combustion" then "D3"
+    case "Technokinesis", "Technopathy", "Limbic Hypertrophy", "Lightning Decisions", "Cognition", "Precision Memory" then "E3"
+    case "Telepathy", "Detect Influence" then "F3"
+    case "Ice Blast", "Reduce Temperature" then "A2"
+    case "Disintegration", "Dissociation", "Touch", "Phase", "Armor" then "B2"
+    case "Self-Detonation", "GABA Oversufficiency", "Suppress Explosion", "Analytic Taste" then "C2"
+    case "Fire Immunity", "Fire Projection", "Psionic Blast", "Absorption" then "D2"
+    case "Threat Calculus", "Empathy Loop", "Read Minds", "Megalomania", "Memory Alteration" then "E2"
+    case "Suppress Influence" then "F2"
+    case "Quills" then "A1"
+    case "Blade Immunity", "Scleroderma", "Entangling Hair", "Wall Crawling", "Webbing" then "B1"
+    case "Secrete Acid", "Spit Acid", "Venom (Bite)", "Venom (Stinger)", "Venom (Spit)", "Resist Influence", "Command Amphibians and Reptiles" then "C1"
+    case "Fangs", "Plasma Deficiency", "Possession", "Command Insects" then "D1"
+    case "Disease Immunity", "Pain Immunity", "Forced Genetic Drift", "Endorphin Control (Self)", "Cure Disease", "Addictive Personality", "Spread Pathogen", "Endorphin Control (Others)" then "E1"
+    case "Emotion Control", "Low Impulse Control", "Sexual Chemistry", "Empathy", "Translation" then "F1"
+    case "Cortisol Elevation", "Induce Fear", "Induce Aggression" then "C0"
+    case "Blood Spray" then "D0"
+    case "Plant Communication", "Plant Control", "Induce Mental Disorder" then "E0"
+    case "Nondescript", "Observe Dreams", "Meta-persona Identity Disorder", "Enter Dreams" then "F0"
+    else ""
+
+mcbPowerAttackKind (name) = switch name
+    case "Water Blast", "Sonic Blast", "Heat Blast", "Light Blast", "Lightning", "Radiation Projection", "Concussion Beam", "Ice Blast", "Fire Projection", "Psionic Blast", "Quills", "Spit Acid", "Venom (Spit)" then "ranged"
+    case "Natural Weaponry", "Strength", "Disintegration", "Secrete Acid", "Venom (Bite)", "Venom (Stinger)", "Fangs" then "melee"
+    else ""
+
+mcbInvestigativePower (about) = custom
+{
+    Power = string { description = about  keys = mcbInvestigativePowerNames  default = "" }
+    Cell = string { description = "Where the power sits on the Quade Diagram, column and row."  value = mcbCellOf (Power)  editable = none }
+}
+
+mcbGeneralPower (slot) = custom
+{
+    Power = string { description = "A rated mutant power. Its pool is spent like a general ability's."  keys = mcbGeneralPowerNames  default = "" }
+    Cell = string { description = "Where the power sits on the Quade Diagram, column and row."  value = mcbCellOf (Power)  editable = none }
+    Rating = integer { description = "Power rating: the most points it holds." default = 0  minvalue = 0 }
+    Pool = integer { description = "Points left in the power. They come back at the end of the case." default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { description = "Use the power: d6 plus the points you spend against the Difficulty. Pay takes the spend off the pool." value = Pool  valuedice = mcbPowerTest (characterTable, slot, Power, Rating, Pool)  editable = none }
+    Damage = modifier { description = "Damage modifier added to a d6 when the power is used as an attack. Blasts, acid, venom and claws show up in Attacks." default = 0 }
+}
+
+mcbRiskFactor (about) = custom
+{
+    Factor = string { description = about  keys = mcbRiskFactorNames  default = "" }
+    Cell = string { description = "Where the risk factor sits on the Quade Diagram."  value = mcbCellOf (Factor)  editable = none }
+}
+
+mcbHealthState (pool) =
+    if pool < -11 then "Dead"
+    else if pool < -5 then "Seriously wounded"
+    else if pool < 1 then "Hurt"
+    else ""
+
+mcbStressState (cards) =
+    if cards >= 3 then "Stressed out"
+    else if cards > 0 then "Stress " + toString (cards)
+    else ""
+
+mcbHitThreshold (athletics) = if athletics >= 8 then 4 else 3
+
+mcbFirstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+mcbPoolNumber (text) = bonusWithValue ([[text]], "pool ([0-9]+)")
+
+mcbInitiativeOrder (a, b) =
+    if mcbFirstNumber (a) != mcbFirstNumber (b) then compare (mcbFirstNumber (a), mcbFirstNumber (b))
+    else compare (mcbPoolNumber (a), mcbPoolNumber (b))
+
+mcbInitiativeResult (name, rating, pool, surprised) =
+{
+    Text = if surprised then "0 (surprised, acts last)" else if rating < 1 then "0 (no " + name + " rating, acts last)" else toString (rating) + " " + name + " (pool " + toString (pool) + ")"
+    Value = if surprised then 0 else rating
+}
+
+mcbInitiativeDice (name, rating, pool, surprised) = ([dice { number = 0  sides = 6  label = "" }], ((baseline, throws)->mcbInitiativeResult (name, rating, pool, surprised)))
+
+mcbDamageResult (die, bonus, unskilled, where) =
+{
+    Text = toString (max (0, die + bonus)) + " damage" + where + (if unskilled then " (2 less, no rating)" else "")
+    Value = max (0, die + bonus)
+    Outcome = "Damage"
+}
+
+mcbDamageDice (bonus, unskilled, where) = ([dice { number = 1  sides = 6  label = "Damage" }], ((baseline, throws)->mcbDamageResult (first (first (throws).rolls), bonus, unskilled, where)))
+
+mcbUnskilledCut (unskilled) = if unskilled then -2 else 0
+
+mcbFirearmDamage (dmg, unskilled) = ask ("Range", ["Beyond point blank", "Point blank"], 0, (close)->mcbDamageDice (dmg + 2 * close + mcbUnskilledCut (unskilled), unskilled, if close > 0 then " from a gun at point blank range" else " from a gun"))
+
+mcbHandDamage (dmg, unskilled) = mcbDamageDice (dmg + mcbUnskilledCut (unskilled), unskilled, "")
+
+mcbPowerDamage (dmg) = mcbDamageDice (dmg, false, " from a power")
+
+mcbArmourVs (char, damageText) = sum (map ((a)->valueAt (a.data, if contains (toLower (damageText), "gun") then "mcbArmourStats.Stats.Against Bullets" else "mcbArmourStats.Stats.Against Blades", 0), char.Armour))
+
+mcbCreatureArmour (armour, damageText) =
+    if contains (toLower (armour), "bullet") or contains (toLower (armour), "gun") then (if contains (toLower (damageText), "gun") then abs (numberIn (armour)) else 0)
+    else abs (numberIn (armour))
+
+mcbAttackKind (ability) = if ability == "Scuffling" then "melee" else "ranged"
+
+mcbRangeOf (metres) = if metres > 0 then metres else 50
+
+mcbWeaponAttack (char, name, ability, dmg, metres) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { description = "d6 plus the points you spend against the target's Hit Threshold." value = mcbPool (char.General, ability)  valuedice = mcbGeneralTest (mcbPoolField ("characterTable", "General", ability), ability, mcbRating (char.General, ability), mcbPool (char.General, ability), 0, mcbPenaltyOf (char, "Physical"), "Hit Threshold", true)  action = mcbAttackKind (ability)  reach = 2  range = mcbRangeOf (metres)  editable = none }
+    Damage = modifier { description = "d6 plus the weapon's damage modifier. Guns ask whether the shot is point blank." value = dmg  valuedice = if ability == "Shooting" then mcbFirearmDamage (dmg, mcbRating (char.General, ability) < 1) else mcbHandDamage (dmg, mcbRating (char.General, ability) < 1)  editable = none }
+}
+
+mcbPowerAttack (char, slot, name, rating, pool, dmg) = custom
+{
+    Name = name
+    Ability = "Power"
+    Attack = integer { description = "d6 plus the points you spend from the power against the target's Hit Threshold." value = pool  valuedice = mcbGeneralTest (mcbPoolField ("characterTable", "General Powers", slot), name, rating, pool, 0, mcbHurt (char.Health.Pool), "Hit Threshold", true)  action = mcbPowerAttackKind (name)  reach = 2  range = 50  editable = none }
+    Damage = modifier { description = "d6 plus the power's damage modifier." value = dmg  valuedice = mcbPowerDamage (dmg)  editable = none }
+}
+
+mcbPowerSlots = ["Power 1", "Power 2", "Power 3", "Power 4", "Power 5", "Power 6"]
+
+mcbNoPower = { Power = "" }
+
+mcbSlotRow (char, slot) = valueOr (char.'General Powers', slot, mcbNoPower)
+
+mcbSlotPower (char, slot) = valueOr (mcbSlotRow (char, slot), "Power", "")
+
+mcbSlotRating (char, slot) = valueOr (mcbSlotRow (char, slot), "Rating", 0)
+
+mcbSlotPool (char, slot) = valueOr (mcbSlotRow (char, slot), "Pool", mcbSlotRating (char, slot))
+
+mcbSlotDamage (char, slot) = valueOr (mcbSlotRow (char, slot), "Damage", 0)
+
+mcbPowerAttacks (char) = map ((slot)->mcbPowerAttack (char, slot, mcbSlotPower (char, slot), mcbSlotRating (char, slot), mcbSlotPool (char, slot), mcbSlotDamage (char, slot)), filter ((slot)->mcbPowerAttackKind (mcbSlotPower (char, slot)) != "", mcbPowerSlots))
+
+mcbWeaponStat (weapon, stat, fallback) = valueAt (weapon.data, "mcbWeaponStats.Stats." + stat, fallback)
+
+mcbAttackFor (char, weapon) = mcbWeaponAttack (char, weapon.Name, mcbWeaponStat (weapon, "Ability", "Scuffling"), mcbWeaponStat (weapon, "Damage", 0), mcbWeaponStat (weapon, "Range", 0))
+
+mcbTakeDamage (char, amount, damageText) =
+    if char.Health.Pool < -11 then refused ("Already dead")
+    else changes { (root.Health.Pool) = max (-12, char.Health.Pool - max (0, amount - mcbArmourVs (char, damageText))) }
+
+mcbDayOfRest (char) =
+    if char.Health.Pool < -5 or char.Health.Pool >= char.Health.Rating then changes {}
+    else changes { (root.Health.Pool) = min (char.Health.Rating, char.Health.Pool + 2) }
+
+mcbFullyHealed (char) =
+    if char.Health.Pool < -11 or char.Health.Pool >= char.Health.Rating then changes {}
+    else changes { (root.Health.Pool) = char.Health.Rating }
+
+mcbSpendPush (char) =
+    if char.Pushes.Left < 1 then refused ("No Pushes left this session")
+    else changes { (root.Pushes.Left) = char.Pushes.Left - 1 }
+
+mcbNewSession (char) = changes { (root.Pushes.Left) = 2 }
+
+mcbFightingPools (char) = changes
+{
+        (root.General.Athletics.Pool) = mcbRating (char.General, "Athletics")
+        (root.General.Driving.Pool) = mcbRating (char.General, "Driving")
+        (root.General.Scuffling.Pool) = mcbRating (char.General, "Scuffling")
+        (root.General.Shooting.Pool) = mcbRating (char.General, "Shooting")
+}
+
+mcbEndOfCase (char) = changes
+{
+        (root.General.Athletics.Pool) = mcbRating (char.General, "Athletics")
+        (root.General.Composure.Pool) = mcbRating (char.General, "Composure")
+        (root.General.Driving.Pool) = mcbRating (char.General, "Driving")
+        (root.General.Filch.Pool) = mcbRating (char.General, "Filch")
+        (root.General.Infiltration.Pool) = mcbRating (char.General, "Infiltration")
+        (root.General.Mechanics.Pool) = mcbRating (char.General, "Mechanics")
+        (root.General.Medic.Pool) = mcbRating (char.General, "Medic")
+        (root.General.Preparedness.Pool) = mcbRating (char.General, "Preparedness")
+        (root.General.Scuffling.Pool) = mcbRating (char.General, "Scuffling")
+        (root.General.'Sense Trouble'.Pool) = mcbRating (char.General, "Sense Trouble")
+        (root.General.Shooting.Pool) = mcbRating (char.General, "Shooting")
+        (root.General.Surveillance.Pool) = mcbRating (char.General, "Surveillance")
+        (root.'General Powers'.'Power 1'.Pool) = mcbSlotRating (char, "Power 1")
+        (root.'General Powers'.'Power 2'.Pool) = mcbSlotRating (char, "Power 2")
+        (root.'General Powers'.'Power 3'.Pool) = mcbSlotRating (char, "Power 3")
+        (root.'General Powers'.'Power 4'.Pool) = mcbSlotRating (char, "Power 4")
+        (root.'General Powers'.'Power 5'.Pool) = mcbSlotRating (char, "Power 5")
+        (root.'General Powers'.'Power 6'.Pool) = mcbSlotRating (char, "Power 6")
+}
+
+mcbRanks = ["Detective 3rd Grade", "Detective 2nd Grade", "Detective 1st Grade", "Sergeant", "Lieutenant", "Captain", "Civilian consultant", "Private investigator"]
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mutantcityblues/officer.svg"
+        important = [Pushes, Health, Combat, Attacks, General, 'General Powers']
+        defence = Combat.'Hit Threshold'
+        takeDamage = mcbTakeDamage (characterTable, amount, damage)
+    }
+    Officer = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Rank = string { description = "Your grade in the Heightened Crime Investigation Unit." keys = mcbRanks  default = "Detective 3rd Grade" }
+        Template = string { description = "The squad you came from before the HCIU, which shaped your abilities." keys = ["", "Forensic Science Division", "Gang and Narcotics", "Robbery", "Special Weapons and Tactics", "Other"]  default = "" }
+        Partner = string { description = "The officer you ride with." default = "" }
+        Description = string { description = "Looks, manner and how your powers show." multiline = true }
+        'Why the HCIU' = string { description = "Why a Heightened officer chose to police other Heightened." multiline = true }
+        Subplot = string { description = "The personal trouble running alongside your cases." multiline = true }
+    }
+
+    Pushes = table
+    {
+        description = "Two Pushes a session, not saved up. Spend one with an investigative ability or power for a benefit beyond the core clue, or to make a general test easier."
+        tableLayout = layout { columns = 1 }
+        Left = integer { description = "Pushes left this session." default = 2  minvalue = 0  maxvalue = 2  editable = live }
+        'Spend a Push' = button { description = "Take one Push off for a benefit beyond the core clue."  editable = live  onClick = mcbSpendPush (characterTable) }
+        'New session' = button { description = "Each session starts with 2 Pushes."  editable = live  onClick = mcbNewSession (characterTable) }
+    }
+
+    Combat = table
+    {
+        description = "Hit Threshold and the order of the fight."
+        tableLayout = layout { columns = 2 }
+        'Hit Threshold' = integer { description = "What an attacker must roll to hit you: 3, or 4 with Athletics 8 or more." value = mcbHitThreshold (mcbRating (General, "Athletics"))  editable = none }
+        'Fighting With' = string { description = "Scuffling up close, Shooting in a gunfight. The order goes from the highest rating down, ties by the larger pool." keys = ["Scuffling", "Shooting"]  default = "Scuffling"  editable = live }
+        Initiative = integer { description = "Your place in the order: the rating of the ability you fight with. With no rating you act last." value = mcbRating (General, Combat.'Fighting With')  valuedice = mcbInitiativeDice (Combat.'Fighting With', mcbRating (General, Combat.'Fighting With'), mcbPool (General, Combat.'Fighting With'), Combat.Surprised)  editable = none }
+        Surprised = bool { description = "Surprised: +2 to the Difficulty of your next general test, and you act last." default = false  editable = live  indicator = "#d4b106" }
+    }
+
+    Health = table
+    {
+        description = "Physical well-being. At 0 or less you are hurt, at -6 seriously wounded, at -12 dead."
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Health rating." default = 1  minvalue = 1 }
+        Pool = integer { description = "Health points left, down to -12." default = Rating  minvalue = -12  maxvalue = Rating  editable = live }
+        Test = integer { description = "Consciousness test when below 0: d6 plus Health spent against how far below 0 you are." value = Pool  valuedice = mcbHealthTest (characterTable)  editable = none }
+        State = string { value = mcbHealthState (Pool)  visible = none  indicator = "#d64545" }
+    }
+
+    Academic = table
+    {
+        description = "Academic investigative abilities. Having one gets you every core clue it can find; a Push buys more."
+        Anthropology = mcbInvestigative ("Cultures and customs, including the new Heightened subcultures.")
+        Architecture = mcbInvestigative ("How buildings are made, and where a phaser or a climber could get in.")
+        'Art History' = mcbInvestigative ("Telling real art from fakes, and who made what, when.")
+        Criminology = mcbInvestigative ("How crimes are planned and committed, and the gangs and crews behind them.")
+        'Forensic Accounting' = mcbInvestigative ("Following money through books, shell companies and transfers.")
+        'Forensic Psychology' = mcbInvestigative ("Profiling the person behind a crime from what they left.")
+        History = mcbInvestigative ("Past events, people and places, including the decade since the mutation.")
+        Languages = mcbInvestigative ("Foreign languages, chosen as you need them.")
+        Law = mcbInvestigative ("Statutes, procedure, Heightened rights law and how the courts really work.")
+        'Natural History' = mcbInvestigative ("Animals, plants and the land, and what is out of place in them.")
+        'Occult Studies' = mcbInvestigative ("Fringe beliefs, cults and the new mutant religions.")
+        'Popular Culture' = mcbInvestigative ("Celebrities, TV, music, sport and Heightened fame.")
+        Research = mcbInvestigative ("Libraries, archives and databases: finding the record.")
+    }
+
+    Interpersonal = table
+    {
+        description = "Interpersonal investigative abilities: getting people to tell you things."
+        'Bullshit Detector' = mcbInvestigative ("Telling when someone lies or holds something back.")
+        Bureaucracy = mcbInvestigative ("Getting what you need out of officials and paperwork.")
+        Charm = mcbInvestigative ("Winning people over with warmth, wit or good looks.")
+        'Community Relations' = mcbInvestigative ("Knowing the Heightened community's leaders, groups and grudges.")
+        'Cop Talk' = mcbInvestigative ("Talking to other police as one of them.")
+        Impersonate = mcbInvestigative ("Passing yourself off as someone else, for a short while.")
+        'Influence Detection' = mcbInvestigative ("Spotting someone whose mind has been tampered with by a power.")
+        Interrogation = mcbInvestigative ("Getting answers from suspects in the box.")
+        Intimidation = mcbInvestigative ("Getting your way through menace.")
+        Negotiation = mcbInvestigative ("Making deals that both sides can live with.")
+        Reassurance = mcbInvestigative ("Calming witnesses so they tell you what they saw.")
+        Streetwise = mcbInvestigative ("Moving among criminals and the street, knowing the rules there.")
+    }
+
+    Technical = table
+    {
+        description = "Technical investigative abilities: the lab work of a modern squad."
+        Anamorphology = mcbInvestigative ("The science of mutant powers and genes, and reading the Quade Diagram.")
+        Ballistics = mcbInvestigative ("What guns, bullets and wounds say about a shooting.")
+        Chemistry = mcbInvestigative ("Analysing substances: drugs, poisons, residues.")
+        Cryptography = mcbInvestigative ("Making and breaking codes and ciphers.")
+        'Data Retrieval' = mcbInvestigative ("Recovering and finding data on computers and phones.")
+        'Document Analysis' = mcbInvestigative ("Paper, ink, handwriting and forgeries.")
+        'Electronic Surveillance' = mcbInvestigative ("Bugs, taps and cameras: placing and finding them.")
+        'Energy Residue Analysis' = mcbInvestigative ("Matching the traces a blast or other power leaves to the power that made them.")
+        'Evidence Collection' = mcbInvestigative ("Spotting, gathering and keeping physical evidence.")
+        'Explosive Devices' = mcbInvestigative ("Bombs: how they were built, and how to make them safe.")
+        Fingerprinting = mcbInvestigative ("Finding, lifting and matching prints.")
+        'Forensic Anthropology' = mcbInvestigative ("What bodies and bones say about the dead.")
+        Pharmacy = mcbInvestigative ("Drugs, their effects, and where they came from.")
+        Photography = mcbInvestigative ("Taking pictures, and spotting doctored ones.")
+        'Traffic Analysis' = mcbInvestigative ("Patterns in calls, messages and movements.")
+    }
+
+    General = table
+    {
+        description = "General abilities. A test is d6 plus the points you spend against a Difficulty, usually 4. Each is Physical, Focus or Presence for Stress penalties."
+        tableLayout = layout { columns = 2 }
+        Athletics = mcbGeneral ("Athletics", "Physical", "Physical. Running, jumping, climbing and dodging. 8 or more raises your Hit Threshold to 4.")
+        Composure = mcbGeneral ("Composure", "Presence", "Presence. Keeping your head under pressure; tested in a personal crisis.")
+        Driving = mcbGeneral ("Driving", "Physical", "Physical. Car chases and driving under pressure.")
+        Filch = mcbGeneral ("Filch", "Focus", "Focus. Picking pockets and palming things unseen.")
+        Infiltration = mcbGeneral ("Infiltration", "Focus", "Focus. Getting in where you should not be: locks, alarms, stealth.")
+        Mechanics = mcbGeneral ("Mechanics", "Focus", "Focus. Building, repairing and sabotaging machines and devices.")
+        Medic = mcbGeneral ("Medic", "Focus", "Focus. First aid: points spent give back Health to someone else.")
+        Preparedness = mcbGeneral ("Preparedness", "Presence", "Presence. Having the right ordinary item with you when you need it.")
+        Scuffling = mcbGeneral ("Scuffling", "Physical", "Physical. Fighting hand to hand and making arrests.")
+        'Sense Trouble' = mcbGeneral ("Sense Trouble", "Presence", "Presence. Noticing danger before it hits you.")
+        Shooting = mcbGeneral ("Shooting", "Physical", "Physical. Firing guns.")
+        Surveillance = mcbGeneral ("Surveillance", "Presence", "Presence. Following, watching and staking out without being seen.")
+    }
+
+    'Investigative Powers' = table
+    {
+        description = "Mutant powers that find clues. Like investigative abilities they are not rated: you have them or not."
+        tableLayout = layout { columns = 2 }
+        'Power 1' = mcbInvestigativePower ("An investigative mutant power.")
+        'Power 2' = mcbInvestigativePower ("An investigative mutant power.")
+        'Power 3' = mcbInvestigativePower ("An investigative mutant power.")
+        'Power 4' = mcbInvestigativePower ("An investigative mutant power.")
+    }
+
+    'General Powers' = table
+    {
+        description = "Rated mutant powers. Spend from the pool as for a general ability. Powers that hurt people show up in Attacks."
+        tableLayout = layout { size = wide }
+        'Power 1' = mcbGeneralPower ("Power 1")
+        'Power 2' = mcbGeneralPower ("Power 2")
+        'Power 3' = mcbGeneralPower ("Power 3")
+        'Power 4' = mcbGeneralPower ("Power 4")
+        'Power 5' = mcbGeneralPower ("Power 5")
+        'Power 6' = mcbGeneralPower ("Power 6")
+    }
+
+    GRFs = table
+    {
+        description = "Genetic Risk Factors: the side effects that come with certain combinations of powers on the Quade Diagram."
+        tableLayout = layout { columns = 2 }
+        'Factor 1' = mcbRiskFactor ("A Genetic Risk Factor your powers carry.")
+        'Factor 2' = mcbRiskFactor ("A Genetic Risk Factor your powers carry.")
+    }
+
+    'Stress Penalties' = keyvalues
+    {
+        description = "Stress Cards come from failed Crisis tests and strained risk factors. Each card held adds its penalty to one kind of general test. Three cards and you leave the force."
+        keys = ["Addiction", "Corruption", "Fear", "Home Life", "Medical", "Obsession", "Rage"]
+        valueType = custom
+        {
+            Card = bool { description = "Ticked while you hold a Stress Card with this tag." default = false  editable = live }
+            Affects = string { description = "Which kind of general ability the card's penalty falls on: Physical, Focus, Presence or all of them." keys = ["Physical", "Focus", "Presence", "All"]  default = "Presence"  editable = live }
+            Penalty = integer { description = "What the card adds to the Difficulty of those tests while you hold it." default = 1  minvalue = 0  maxvalue = 3  editable = live }
+        }
+    }
+
+    Stress = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Cards Held' = integer { description = "Stress Cards you hold. At three you quit or are fired." value = mcbCardsHeld (characterTable)  editable = none }
+        State = string { value = mcbStressState (mcbCardsHeld (characterTable))  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Refreshes = table
+    {
+        description = "Pools come back with time: fighting pools after a day, Health with rest, the rest at the end of the case."
+        tableLayout = layout { columns = 2  rowTitle = hidden }
+        'Fighting pools' = button { description = "Athletics, Driving, Scuffling and Shooting come back 24 hours after you last spent them."  editable = live  onClick = mcbFightingPools (characterTable) }
+        'End of case' = button { description = "When the case closes every general pool and mutant power pool refreshes. Health does not."  editable = live  onClick = mcbEndOfCase (characterTable) }
+        'Day of rest' = button { description = "A day of rest gives back 2 Health, unless you are seriously wounded and need a hospital."  editable = live  onClick = mcbDayOfRest (characterTable) }
+        'Fully healed' = button { description = "Health back to the rating, after the hospital stay is over."  editable = live  onClick = mcbFullyHealed (characterTable) }
+    }
+
+    Clues = list
+    {
+        tableLayout = layout { size = wide }
+        description = "What you found, where, and where it points. Note any power traces and their Quade cells."
+        singular = "Clue"
+        editable = live
+        valueType = custom
+        {
+            Clue = string {}
+            Location = string {}
+            'Leads To' = string {}
+        }
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armour = list
+    {
+        source = secondary.Armour
+        singular = "Armour"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against the target's Hit Threshold, and damage rolls, for weapons and attack powers."
+        source = concat (concat ([mcbWeaponAttack (characterTable, "Unarmed", "Scuffling", -2, 0)], map ((weapon)->mcbAttackFor (characterTable, weapon), characterTable.Weapons)), mcbPowerAttacks (characterTable))
+        singular = "Attack"
+        editable = none
+        valueType = mcbWeaponAttack
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Contacts = string { description = "People you can call: informants, Quade Institute staff, community leaders, lawyers." multiline = true }
+        'Case Notes' = string { description = "The current case, the watch commander's orders, and what the last case left behind." multiline = true }
+    }
+}
+
+mcbCreatureTest (name, rating, pool, label, attack) = mcbGeneralTest (mcbPoolField ("creatureTable", "Abilities", name), name, rating, pool, 0, 0, label, attack)
+
+mcbCreatureAbility (name, start) = custom
+{
+    Rating = integer { default = start  minvalue = 0 }
+    Pool = integer { default = Rating  minvalue = 0  maxvalue = Rating  editable = live }
+    Test = integer { value = Pool  valuedice = mcbCreatureTest (name, Rating, Pool, "Difficulty", false)  editable = none }
+}
+
+mcbCreatureAttackDamage (ability, dmg) =
+    if ability == "Shooting" then mcbFirearmDamage (dmg, false)
+    else if ability == "Powers" then mcbPowerDamage (dmg)
+    else mcbHandDamage (dmg, false)
+
+mcbCreatureAttack (char, name, ability, dmg) = custom
+{
+    Name = name
+    Ability = ability
+    Attack = integer { value = mcbPool (char.Abilities, ability)  valuedice = mcbCreatureTest (ability, mcbRating (char.Abilities, ability), mcbPool (char.Abilities, ability), "Hit Threshold", true)  action = mcbAttackKind (ability)  reach = 2  range = 50  editable = none }
+    Damage = modifier { value = dmg  valuedice = mcbCreatureAttackDamage (ability, dmg)  editable = none }
+}
+
+mcbCreatureTakeDamage (char, amount, damageText) =
+    if char.Abilities.Health.Pool < 1 then refused ("Already down")
+    else changes { (root.Abilities.Health.Pool) = max (0, char.Abilities.Health.Pool - max (0, amount - mcbCreatureArmour (char.Profile.Armour, damageText))) }
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mutantcityblues/suspect.svg"
+        important = [Profile, Abilities, Attacks]
+        defence = Profile.'Hit Threshold'
+        takeDamage = mcbCreatureTakeDamage (creatureTable, amount, damage)
+        kind = Profile.Kind
+    }
+    Profile = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "A Heightened suspect, an ordinary criminal, a fellow officer or a bystander." keys = ["Heightened suspect", "Criminal", "Officer", "Bystander"]  default = "Heightened suspect" }
+        'Hit Threshold' = integer { description = "What an officer must roll to hit them." default = 3 }
+        'Alertness Modifier' = modifier { description = "Added to the Difficulty of Infiltration, Surveillance and Filch against them." default = 0 }
+        'Stealth Modifier' = modifier { description = "Added to the Difficulty of Sense Trouble against them." default = 0 }
+        Armour = string { description = "Points taken off each instance of damage, such as -2 vs bullets." default = "" }
+        Initiative = integer { description = "Their place in the order: their best fighting rating." value = max (Abilities.Scuffling.Rating, max (Abilities.Shooting.Rating, Abilities.Powers.Rating))  valuedice = mcbInitiativeDice ("", max (Abilities.Scuffling.Rating, max (Abilities.Shooting.Rating, Abilities.Powers.Rating)), max (Abilities.Scuffling.Pool, max (Abilities.Shooting.Pool, Abilities.Powers.Pool)), false)  editable = none }
+        Defeated = string { value = if Abilities.Health.Pool < 1 then "Defeated" else ""  visible = none  indicator = "#d64545" }
+    }
+    Abilities = table
+    {
+        description = "Ratings and pools. The GM spends from them like a player. Powers is the pool for their mutant powers."
+        tableLayout = layout { columns = 3  size = wide }
+        Athletics = mcbCreatureAbility ("Athletics", 0)
+        Health = mcbCreatureAbility ("Health", 6)
+        Scuffling = mcbCreatureAbility ("Scuffling", 0)
+        Shooting = mcbCreatureAbility ("Shooting", 0)
+        Powers = mcbCreatureAbility ("Powers", 0)
+    }
+    'Mutant Powers' = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Their powers and where they sit on the Quade Diagram, the trail they leave for forensics."
+        singular = "Power"
+        editable = character
+        valueType = custom
+        {
+            Power = string { default = "" }
+            Cell = string { default = "" }
+            Notes = string { default = "" }
+        }
+    }
+    'Weapons Used' = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Their fists, blades, guns and attack powers, with the ability each uses and the damage modifier."
+        singular = "Weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Attack" }
+            Ability = string { keys = ["Scuffling", "Shooting", "Powers"]  default = "Scuffling" }
+            Damage = modifier { description = "Damage modifier added to a d6." default = 0 }
+        }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Attack rolls against an officer's Hit Threshold, and damage rolls."
+        source = map ((weapon)->mcbCreatureAttack (creatureTable, valueOr (weapon, "Name", "Attack"), valueOr (weapon, "Ability", "Scuffling"), valueOr (weapon, "Damage", 0)), creatureTable.'Weapons Used')
+        singular = "Attack"
+        editable = none
+        valueType = mcbCreatureAttack
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Motive and Alibi' = string { description = "What they want, what they hide, and where they say they were." multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+mcbCase = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mutantcityblues/case-entity.svg"
+        important = ['Case File', Suspects]
+    }
+    'Case File' = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Case Number' = string { description = "The squad's file number." default = "" }
+        Status = string { description = "Open, closed with an arrest, or gone cold." keys = ["Open", "Closed", "Cold"]  default = "Open"  editable = live }
+        'Lead Detective' = string { description = "Who caught the case." default = "" }
+        Crime = string { description = "What happened, as first reported." multiline = true }
+        Victim = string { description = "Who was hurt, and whether they were Heightened." multiline = true }
+        Scene = string { description = "Where it happened, and what the scene showed." multiline = true }
+    }
+    'Power Traces' = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Evidence of mutant powers at the scene. Two traces far apart on the Quade Diagram mean two perpetrators."
+        singular = "Trace"
+        editable = live
+        valueType = custom
+        {
+            Trace = string { default = "" }
+            Power = string { default = "" }
+            Cell = string { default = "" }
+        }
+    }
+    Suspects = list
+    {
+        tableLayout = layout { size = wide }
+        description = "Who could have done it."
+        singular = "Suspect"
+        editable = live
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Powers = string { default = "" }
+            Motive = string { default = "" }
+            Alibi = string { default = "" }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'Pressure and Politics' = string { description = "Press, City Hall, activists and the brass watching the case." multiline = true }
+        Resolution = string { description = "How it ended: the arrest, the charge, what went to court." multiline = true }
+    }
+}
+
+mcbWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Ability }
+        filters = [filter { name = "Ability" prefix = "" filter = Stats.Ability }]
+    }
+    Stats = table
+    {
+        Ability = string { description = "The ability used to attack: Scuffling up close, Shooting for guns." keys = ["Scuffling", "Shooting"]  default = "Scuffling" }
+        Damage = modifier { description = "Damage modifier added to a d6. Guns add 2 more at point blank range." default = 0 }
+        Range = integer { description = "How far it shoots accurately, in metres. Leave 0 for hand weapons." default = 0  minvalue = 0 }
+        Notes = string {}
+    }
+}
+
+mcbArmourStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/images/armour.svg" }
+    Stats = table
+    {
+        'Against Bullets' = integer { description = "Points taken off each instance of bullet damage." default = 0 }
+        'Against Blades' = integer { description = "Points taken off each instance of cutting or stabbing damage." default = 0 }
+        Notes = string {}
+    }
+}
+
+mcbEquipmentStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Notes = string {}
+    }
+}
+
+mcbNameSetting = nameSetting
+{
+    name = "Mutant City"
+    characters = [generator { library = "Mutant City" variant = "Officer" }, generator { library = "Mutant City" variant = "Citizen" }]
+    creatures = [generator { library = "Mutant City" variant = "Citizen" }, generator { library = "Mutant City" variant = "Street name" }]
+    Location = [generator { library = "Mutant City" variant = "Street" }, generator { library = "Mutant City" variant = "Business" }]
+    Cases = generator { library = "Mutant City" variant = "Case" }
+}
+
+'Mutant City Blues' = system
+{
+    hints = [
+        hint
+        {
+            title = "The HCIU"
+            topic = "Getting started"
+            text = ["The players are detectives of the Heightened Crime Investigation Unit, police officers who have mutant powers themselves and solve crimes involving the Heightened: about one person in a hundred since the Sudden Mutation Event ten years ago.", "Make NPCs for suspects and witnesses, and a Case for each investigation to keep its power traces and suspects."]
+        },
+        hint
+        {
+            title = "Clues and Pushes"
+            topic = "Getting started"
+            text = ["Investigative abilities and powers are ticked, not rated. An officer who has the right one always gets the core clue: never roll for clues.", "Each officer has 2 Pushes a session. Spend one for an extra benefit, a shortcut, or to make a general test easier. New session resets them."]
+        },
+        hint
+        {
+            title = "Tests"
+            topic = "Play"
+            text = ["A general test is d6 plus the points spent against a Difficulty, usually 4. The roll asks what you spend and the Difficulty; leave the Difficulty empty if only the GM knows it.", "Press Pay in the roll window to take the points off the pool. Being hurt adds 1, and each Stress Card adds its penalty to Physical, Focus or Presence tests."]
+        },
+        hint
+        {
+            title = "Powers and the Quade Diagram"
+            topic = "Play"
+            text = ["Rated powers are spent like general abilities. Each power sits in a cell of the Quade Diagram, and so does every trace a power leaves at a scene: forensics can tell whether one suspect could have done it all."]
+        },
+        hint
+        {
+            title = "Fighting order"
+            topic = "Initiative"
+            text = ["Combatants act from the highest Scuffling or Shooting rating down, ties by the larger pool. Pick it in Fighting With and roll Initiative. Surprised fighters, and those with no rating, act last."]
+        },
+        hint
+        {
+            title = "Damage"
+            topic = "Combat"
+            text = ["Roll against the target's Hit Threshold, then roll Damage: d6 plus the weapon's or power's modifier, 2 more for a gun at point blank. Armour takes points off each hit. At 0 Health you are hurt, at -6 seriously wounded, at -12 dead."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Cases = mcbCase
+    Weapons = mcbWeaponStats
+    Armour = mcbArmourStats
+    Equipment = mcbEquipmentStats
+    secondaryTypes = ["Weapons", "Armour", "Equipment"]
+    itemTypes = ["Weapons", "Armour", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Cases", "case", false, "/systems/mutantcityblues/case-entity.svg", [])]
+    description = "Mutant City Blues 2nd edition: GUMSHOE police procedural, Heightened detectives solving mutant crimes"
+    initiativeCompare (item1, item2) = mcbInitiativeOrder (item1, item2)
+    quickdice = [1d6]
+    cssFiles = ["/systems/mutantcityblues/mutantcityblues.css"]
+    libraries = ["/systems/mutantcityblues/mutantcityblues-gumshoe-srd.json", "/systems/names/mutantcity.json", "/systems/names/heroes.json"]
+    nameSettings = [mcbNameSetting, superheroesNameSetting]
+}
+
+'Armour against bullets counts only for gun damage' = test
+{
+    holds = mcbArmourVs ({ Armour = [{ Name = "Vest"  data = { mcbArmourStats = { Stats = { 'Against Bullets' = 2 } } } }] }, "5 damage from a gun") == 2
+        and mcbArmourVs ({ Armour = [{ Name = "Vest"  data = { mcbArmourStats = { Stats = { 'Against Bullets' = 2 } } } }] }, "5 damage") == 0
+}
+
+'Suspect armour against bullets counts only for gun damage' = test
+{
+    holds = mcbCreatureArmour ("-2 vs bullets", "5 damage from a gun") == 2 and mcbCreatureArmour ("-2 vs bullets", "5 damage") == 0 and mcbCreatureArmour ("-1", "5 damage") == 1
+}
+
+'Hit Threshold rises at Athletics 8' = test
+{
+    given = { General = { Athletics = { Rating = 8 } } }
+    holds = characterTable.Combat.'Hit Threshold' == 4 and mcbHitThreshold (7) == 3
+}
+
+'Damage takes Health down to minus 12 at most' = test
+{
+    given = { Health = { Rating = 10  Pool = 4 } }
+    holds = (after (mcbTakeDamage (characterTable, 5, "5 damage"))).Health.Pool == -1 and (after (mcbTakeDamage (characterTable, 30, "30 damage"))).Health.Pool == -12
+}
+
+'Damage to the dead is refused' = test
+{
+    given = { Health = { Rating = 10  Pool = -12 } }
+    holds = count (filter ((c)->has (c.Refused), mcbTakeDamage (characterTable, 3, "3 damage"))) == 1
+}
+
+'A fresh suspect has 6 Health and can be hurt' = test
+{
+    holds = creatureTable.Abilities.Health.Pool == 6 and (after (mcbCreatureTakeDamage (creatureTable, 4, "4 damage"))).Abilities.Health.Pool == 2
+    sheet = "creatures"
+}
+
+'A downed suspect takes no more damage' = test
+{
+    given = { Abilities = { Health = { Rating = 6  Pool = 0 } } }
+    holds = count (filter ((c)->has (c.Refused), mcbCreatureTakeDamage (creatureTable, 3, "3 damage"))) == 1
+    sheet = "creatures"
+}
+
+'Suspect damage stops at 0 and armour counts' = test
+{
+    given = { Profile = { Armour = "-1" }  Abilities = { Health = { Rating = 8  Pool = 8 } } }
+    holds = (after (mcbCreatureTakeDamage (creatureTable, 4, "4 damage"))).Abilities.Health.Pool == 5 and (after (mcbCreatureTakeDamage (creatureTable, 20, "20 damage"))).Abilities.Health.Pool == 0
+    sheet = "creatures"
+}
+
+'A day of rest heals 2 up to the rating' = test
+{
+    given = { Health = { Rating = 8  Pool = 7 } }
+    holds = (after (mcbDayOfRest (characterTable))).Health.Pool == 8
+}
+
+'The seriously wounded need a hospital' = test
+{
+    given = { Health = { Rating = 8  Pool = -7 } }
+    holds = count (mcbDayOfRest (characterTable)) == 0 and characterTable.Health.State == "Seriously wounded"
+}
+
+'The dead are not healed' = test
+{
+    given = { Health = { Rating = 8  Pool = -12 } }
+    holds = count (mcbFullyHealed (characterTable)) == 0 and characterTable.Health.State == "Dead"
+}
+
+'Fully healed restores the rating' = test
+{
+    given = { Health = { Rating = 8  Pool = -3 } }
+    holds = (after (mcbFullyHealed (characterTable))).Health.Pool == 8
+}
+
+'End of case refreshes general and power pools but not Health' = test
+{
+    given = { General = { Shooting = { Rating = 6  Pool = 1 }  'Sense Trouble' = { Rating = 3  Pool = 0 } }  'General Powers' = { 'Power 2' = { Power = "Flight"  Rating = 5  Pool = 1 } }  Health = { Rating = 8  Pool = 2 } }
+    holds = (after (mcbEndOfCase (characterTable))).General.Shooting.Pool == 6 and (after (mcbEndOfCase (characterTable))).General.'Sense Trouble'.Pool == 3 and (after (mcbEndOfCase (characterTable))).'General Powers'.'Power 2'.Pool == 5 and (after (mcbEndOfCase (characterTable))).Health.Pool == 2
+}
+
+'Fighting pools refresh only the fighting abilities' = test
+{
+    given = { General = { Scuffling = { Rating = 4  Pool = 0 }  Medic = { Rating = 5  Pool = 1 } } }
+    holds = (after (mcbFightingPools (characterTable))).General.Scuffling.Pool == 4 and (after (mcbFightingPools (characterTable))).General.Medic.Pool == 1
+}
+
+'A Push comes off and a new session gives two back' = test
+{
+    given = { Pushes = { Left = 1 } }
+    holds = (after (mcbSpendPush (characterTable))).Pushes.Left == 0 and (after (mcbNewSession (characterTable))).Pushes.Left == 2
+}
+
+'No Push left is refused' = test
+{
+    given = { Pushes = { Left = 0 } }
+    holds = count (filter ((c)->has (c.Refused), mcbSpendPush (characterTable))) == 1
+}
+
+'A fresh officer has two Pushes' = test
+{
+    holds = characterTable.Pushes.Left == 2 and (after (mcbSpendPush (characterTable))).Pushes.Left == 1
+}
+
+'Stress Cards add their penalty to their kind of test' = test
+{
+    given = { 'Stress Penalties' = { Fear = { Card = true  Affects = "Presence"  Penalty = 2 }  Rage = { Card = true  Affects = "All" } } }
+    holds = mcbStressPenalty (characterTable, "Presence") == 3 and mcbStressPenalty (characterTable, "Physical") == 1 and characterTable.Stress.'Cards Held' == 2
+}
+
+'A held card with nothing else stored counts 1 on Presence' = test
+{
+    given = { 'Stress Penalties' = { Medical = { Card = true } } }
+    holds = mcbStressPenalty (characterTable, "Presence") == 1 and mcbStressPenalty (characterTable, "Focus") == 0
+}
+
+'Three Stress Cards and you are out' = test
+{
+    given = { 'Stress Penalties' = { Fear = { Card = true }  Rage = { Card = true }  Addiction = { Card = true } } }
+    holds = characterTable.Stress.State == "Stressed out"
+}
+
+'Hurt and stress add up' = test
+{
+    given = { Health = { Rating = 8  Pool = 0 }  'Stress Penalties' = { Obsession = { Card = true  Affects = "Focus" } } }
+    holds = mcbPenaltyOf (characterTable, "Focus") == 2 and mcbPenaltyOf (characterTable, "Physical") == 1 and characterTable.Health.State == "Hurt"
+}
+
+'Powers find their Quade cell' = test
+{
+    given = { 'General Powers' = { 'Power 1' = { Power = "Light Blast" } }  'Investigative Powers' = { 'Power 1' = { Power = "Read Minds" } }  GRFs = { 'Factor 1' = { Factor = "Watcher Syndrome" } } }
+    holds = characterTable.'General Powers'.'Power 1'.Cell == "D5" and characterTable.'Investigative Powers'.'Power 1'.Cell == "E2" and characterTable.GRFs.'Factor 1'.Cell == "D6" and mcbCellOf ("Nothing") == ""
+}
+
+'Attack powers join the attacks' = test
+{
+    given = { 'General Powers' = { 'Power 1' = { Power = "Light Blast"  Rating = 6  Pool = 4  Damage = 1 }  'Power 2' = { Power = "Flight"  Rating = 5 } } }
+    holds = count (characterTable.Attacks) == 2 and item (1, characterTable.Attacks).Name == "Light Blast" and item (1, characterTable.Attacks).Damage == 1 and item (1, characterTable.Attacks).Attack == 4
+}
+
+'A fresh officer attacks unarmed only' = test
+{
+    holds = count (characterTable.Attacks) == 1 and first (characterTable.Attacks).Damage == -2 and characterTable.Combat.Initiative == 0
+}
