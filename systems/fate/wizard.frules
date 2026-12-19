@@ -1,0 +1,234 @@
+fwSkillNames = ["Athletics", "Burglary", "Contacts", "Crafts", "Deceive", "Drive", "Empathy", "Fight", "Investigate", "Lore", "Notice", "Physique", "Provoke", "Rapport", "Resources", "Shoot", "Stealth", "Will"]
+
+fwTableOptions = ["description", "tableLayout", "singular", "editablekeys", "keys", "valueType", "label", "visible", "reference", "defend"]
+
+fwHas (x, options) = any ((o)->o == x, options)
+
+fwCount (n, word) = toString (n) + " " + word + (if n == 1 then "" else "s")
+
+fwOtherRows (char) = filter ((r)->not (fwHas (r.Key, fwTableOptions)), toList (char.'Other Skills'))
+
+fwRatings (char) = concat (map ((s)->valueOr (char.Skills, s, 0), fwSkillNames), map ((r)->valueOr (r.Value, "Rating", 0), fwOtherRows (char)))
+
+fwAt (ratings, n) = count (filter ((r)->r == n, ratings))
+
+fwPyramid = [{ Level = 4  Wanted = 1 }, { Level = 3  Wanted = 2 }, { Level = 2  Wanted = 3 }, { Level = 1  Wanted = 4 }]
+
+fwLevelProblem (ratings, row) =
+    if fwAt (ratings, row.Level) < row.Wanted then "Rate " + fwCount (row.Wanted - fwAt (ratings, row.Level), "more skill") + " at " + ladder (row.Level)
+    else if fwAt (ratings, row.Level) > row.Wanted then "Only " + fwCount (row.Wanted, "skill") + " at " + ladder (row.Level) + ", not " + toString (fwAt (ratings, row.Level))
+    else ""
+
+fwPyramidBlocked (char) =
+    let ratings = fwRatings (char)
+        problems = filter ((p)->p != "", map ((row)->fwLevelProblem (ratings, row), fwPyramid))
+    in if count (filter ((r)->r < 0, ratings)) > 0 then "No skill below Mediocre +0 when you start"
+       else if count (filter ((r)->r > 4, ratings)) > 0 then "No skill above Great +4 when you start"
+       else firstOr (problems, "")
+
+fwStuntCount (char) = count (char.Stunts) + count (char.'Own Stunts')
+
+fwRefreshFor (stunts) = 3 - max (0, stunts - 3)
+
+fwStuntsBlocked (char) =
+    if fwStuntCount (char) > 5 then "At most 5 stunts: refresh can't go below 1" else ""
+
+fwBoxes (rating) = if rating > 2 then 4 else if rating > 0 then 3 else 2
+
+fwRatingsText (ratings) = join (",", map ((r)->toString (r), sort (filter ((r)->r != 0, ratings))))
+
+fwColumnsProblem (ratings, level) =
+    if fwAt (ratings, level) > fwAt (ratings, level - 1) then "More skills at " + ladder (level) + " than at " + ladder (level - 1) + ": each rank needs as many skills below it" else ""
+
+fwColumnsBlocked (char) = firstOr (filter ((p)->p != "", map ((level)->fwColumnsProblem (fwRatings (char), level), [8, 7, 6, 5, 4, 3, 2])), "")
+
+fwMilestone (char) = char.'Wizard Values'.Milestone
+
+fwGrowing (char) = fwHas (fwMilestone (char), ["Significant", "Major"])
+
+fwPointsSpent (char) = sum (fwRatings (char)) - char.'Wizard Values'.'Rating total before'
+
+fwCap (char) = max (4, char.'Wizard Values'.'Highest before')
+
+fwPointsBlocked (char) =
+    let spent = fwPointsSpent (char)
+        highest = max (fwRatings (char))
+    in if spent < 0 then "Skills can't go down here"
+       else if spent > char.Character.'Skill points' then "You have only " + fwCount (char.Character.'Skill points', "skill point")
+       else if highest > fwCap (char) + 1 or (highest > fwCap (char) and fwMilestone (char) != "Major") then "Only a major milestone raises a skill past the cap of " + ladder (fwCap (char))
+       else fwColumnsBlocked (char)
+
+fwChanges (char) =
+    concat (
+        [ { name = "Swap skills"  text = "Switch the ratings of two skills, or replace an Average +1 skill with one that isn't on your sheet." },
+          { name = "Change a stunt"  text = "Swap one stunt for another." } ],
+        concat (
+            if char.Character.Refresh + (if char.Character.Milestone == "Major" then 1 else 0) > 1 then [{ name = "New stunt"  text = "Buy a stunt for 1 refresh; refresh can't go below 1." }] else [],
+            [ { name = "Rename an aspect"  text = "Rewrite one aspect other than your high concept." },
+              { name = "Nothing"  text = "Keep your character as it is." } ]))
+
+fwSwapBlocked (char) =
+    if fwRatingsText (fwRatings (char)) != char.'Wizard Values'.'Ratings before' then "Swap two ratings or replace an Average +1 skill: the ratings themselves stay the same" else ""
+
+fwStuntChangeBlocked (char, change) =
+    if change == "New stunt" and fwStuntCount (char) != char.'Wizard Values'.'Stunts before' + 1 then "Add one stunt"
+    else if change == "Change a stunt" and fwStuntCount (char) != char.'Wizard Values'.'Stunts before' then "Remove one stunt and add another"
+    else ""
+
+fwConsequencesShown (char) = char.Consequences.'Moderate 4' != "" or (fwGrowing (char) and char.Consequences.'Severe 6' != "")
+
+fwMilestoneText (milestone) =
+    switch milestone
+        case "Minor" then "A minor milestone: you can make one change."
+        case "Significant" then "A significant milestone: you can make one change, and you get a skill point."
+        else "A major milestone: you can make one change, you get a skill point and 1 more refresh, and you may raise a skill past the cap or rename your high concept."
+
+fateValuesTable = table
+{
+    visible = none
+    Milestone = string { default = "" }
+    Change = string { default = "" }
+    'Ratings before' = string { default = "" }
+    'Rating total before' = integer { default = 0 }
+    'Highest before' = integer { default = 4 }
+    'Stunts before' = integer { default = 0 }
+}
+
+fateCreation = wizard {
+    name = "Create character"
+    creation = true
+    steps = [
+      step {
+        title = "High concept"
+        text = "Agree on the setting first. Then write your high concept: a phrase that sums up who your character is, such as their job, their role or what they are."
+        blocks = [Aspects]
+        blocked = if Aspects.'High Concept' == "" then "Write your high concept" else ""
+      },
+      step {
+        title = "Trouble"
+        text = "Write your trouble: something in your life that keeps making things harder, a weakness, an enemy or a duty that gets you compelled."
+        blocks = [Aspects]
+        blocked = if Aspects.Trouble == "" then "Write your trouble" else ""
+      },
+      step {
+        title = "Phase one"
+        text = "Your adventure: tell the story of your first exploit, and write an aspect from it in Other Aspect. You can leave it blank and fill it in during play."
+        blocks = [Aspects]
+      },
+      step {
+        title = "Phase two"
+        text = "Crossing paths: pass your story to another player, who adds how their character got involved. Write an aspect for your part in their story in Relationship."
+        blocks = [Aspects]
+      },
+      step {
+        title = "Phase three"
+        text = "Crossing paths again: do the same with a second player's story, and write that aspect in Another Aspect."
+        blocks = [Aspects]
+      },
+      step {
+        title = "Skills"
+        text = "Rate your skills as a pyramid: one at Great +4, two at Good +3, three at Fair +2 and four at Average +1. All the others stay at Mediocre +0."
+        blocks = [Skills, 'Other Skills']
+        blocked = fwPyramidBlocked (characterTable)
+      },
+      step {
+        title = "Stunts"
+        text = "You start with refresh 3 and three free stunts. Each stunt after those costs 1 refresh, and refresh can't go below 1. You have " + fwCount (fwStuntCount (characterTable), "stunt") + ", so your refresh will be " + toString (fwRefreshFor (fwStuntCount (characterTable))) + ". You can also leave stunts open and pick them in play."
+        blocks = [Stunts, 'Own Stunts']
+        blocked = fwStuntsBlocked (characterTable)
+        result = [
+            set { field = Character.Refresh  value = fwRefreshFor (fwStuntCount (characterTable)) },
+            set { field = Character.'Fate Points'  value = fwRefreshFor (fwStuntCount (characterTable)) } ]
+      },
+      step {
+        title = "Stress and consequences"
+        text = "Physique " + ladder (Skills.Physique) + " gives " + toString (fwBoxes (Skills.Physique)) + " physical stress boxes, and Will " + ladder (Skills.Will) + " gives " + toString (fwBoxes (Skills.Will)) + " mental ones. Everyone has a mild, a moderate and a severe consequence; Superb Physique or Will adds another mild one."
+        blocks = [Stress, Consequences]
+      },
+      step {
+        title = "Description"
+        text = "Describe your character, and give them a name."
+        blocks = [Character]
+      }
+    ]
+  }
+
+fateMilestone = wizard {
+    name = "Milestone"
+    available = Character.Milestone != "None"
+    steps = [
+      step {
+        title = "Milestone"
+        text = fwMilestoneText (Character.Milestone) + " Choose the change."
+        choose = choice { field = 'Wizard Values'.Change  options = fwChanges (characterTable) }
+        blocked = if fwHas ('Wizard Values'.Change, map ((c)->c.name, fwChanges (characterTable))) then "" else "Choose a change"
+        result = [
+            set { field = 'Wizard Values'.Milestone  value = Character.Milestone },
+            set { field = 'Wizard Values'.'Ratings before'  value = fwRatingsText (fwRatings (characterTable)) },
+            set { field = 'Wizard Values'.'Rating total before'  value = sum (fwRatings (characterTable)) },
+            set { field = 'Wizard Values'.'Highest before'  value = max (fwRatings (characterTable)) },
+            set { field = 'Wizard Values'.'Stunts before'  value = fwStuntCount (characterTable) },
+            set { field = Character.'Skill points'  value = Character.'Skill points' + (if fwHas (Character.Milestone, ["Significant", "Major"]) then 1 else 0) },
+            set { field = Character.Refresh  value = Character.Refresh + (if Character.Milestone == "Major" then 1 else 0) },
+            set { field = Character.Milestone  value = "None" } ]
+      },
+      step {
+        title = "Swap skills"
+        visible = 'Wizard Values'.Change == "Swap skills"
+        text = "Switch two ratings, or move an Average +1 to a skill that isn't on your sheet."
+        blocks = [Skills, 'Other Skills']
+        blocked = fwSwapBlocked (characterTable)
+      },
+      step {
+        title = "Stunt"
+        visible = 'Wizard Values'.Change == "Change a stunt" or 'Wizard Values'.Change == "New stunt"
+        text = if 'Wizard Values'.Change == "New stunt" then "Add a stunt. It costs 1 refresh, leaving " + toString (Character.Refresh - 1) + "." else "Remove a stunt and add another in its place."
+        blocks = [Stunts, 'Own Stunts']
+        blocked = fwStuntChangeBlocked (characterTable, 'Wizard Values'.Change)
+        result = [ set { field = Character.Refresh  value = if 'Wizard Values'.Change == "New stunt" then Character.Refresh - 1 else Character.Refresh } ]
+      },
+      step {
+        title = "Aspect"
+        visible = 'Wizard Values'.Change == "Rename an aspect" or fwMilestone (characterTable) == "Major"
+        text = (if 'Wizard Values'.Change == "Rename an aspect" then "Rewrite one aspect other than your high concept, to fit what happened in the story." else "") + (if fwMilestone (characterTable) == "Major" then " At a major milestone you may also rename your high concept." else "")
+        blocks = [Aspects]
+      },
+      step {
+        title = "Skill point"
+        visible = fwGrowing (characterTable)
+        text = "You have " + fwCount (Character.'Skill points', "skill point") + ". One buys a new skill at Average +1 or raises a skill one step; unspent points are kept for later. No rank may have more skills than the rank below it, and only a major milestone takes a skill past " + ladder (fwCap (characterTable)) + "."
+        blocks = [Skills, 'Other Skills']
+        blocked = fwPointsBlocked (characterTable)
+        result = [ set { field = Character.'Skill points'  value = Character.'Skill points' - fwPointsSpent (characterTable) } ]
+      },
+      step {
+        title = "Consequences"
+        visible = fwConsequencesShown (characterTable)
+        text = "You can rename your moderate consequence" + (if fwGrowing (characterTable) then " and your severe one" else "") + " to show it is healing. It clears once it has had its time."
+        blocks = [Consequences]
+      }
+    ]
+  }
+
+'The skill pyramid is one Great two Good three Fair four Average' = test
+{
+    given = { Skills = { Fight = 4  Athletics = 3  Physique = 3  Notice = 2  Will = 2  Shoot = 2  Stealth = 1  Lore = 1  Rapport = 1  Drive = 1 } }
+    holds = fwPyramidBlocked (characterTable) == ""
+}
+
+'A pyramid with too few Fair skills says how many to add' = test
+{
+    given = { Skills = { Fight = 4  Athletics = 3  Physique = 3  Notice = 2  Stealth = 1  Lore = 1  Rapport = 1  Drive = 1 } }
+    holds = fwPyramidBlocked (characterTable) == "Rate 2 more skills at Fair +2"
+}
+
+'Stunts past three cost refresh' = test
+{
+    holds = fwRefreshFor (2) == 3 and fwRefreshFor (3) == 3 and fwRefreshFor (5) == 1
+}
+
+'Skill columns need as many skills one rank lower' = test
+{
+    given = { Skills = { Fight = 3  Athletics = 3  Notice = 2  Stealth = 1  Lore = 1 } }
+    holds = fwColumnsBlocked (characterTable) == "More skills at Good +3 than at Fair +2: each rank needs as many skills below it"
+}
