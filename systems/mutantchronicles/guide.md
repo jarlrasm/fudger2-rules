@@ -31,3 +31,6 @@ In a session, the gamemaster can let the target dodge with **Acrobatics** or par
 
 ## Sheet
 - Status holds Chronicle points, Momentum, the repercussion range, serious, critical and mental wounds and Dread. The After the battle button clears light and mental wounds; New session restores Chronicle points.
+
+## Wizards
+**Create character** walks the lifepath in the book's order: attributes, faction, homeworld, status (Underclass to Elite sets Earnings 1 to 5), environment, education, adolescent event, primary careers, an optional iconic career, a skill check (Expertise and Focus up to 3, up to three signature skills to 5, Focus never above Expertise), then gear and details. The random tables are rolled or chosen at the table and written on the sheet. There is no advancement wizard: spend XP on the sheet by hand.

@@ -20,3 +20,6 @@ In a session, the gamemaster can let the target **Parry** or dodge with **Acroba
 
 ## NPCs
 Foes are **Minions** (one wound), **Toughened** (two) or **Nemeses** (full rules). They test with **fields of expertise** (Combat, Fortitude, Knowledge, Movement, Senses, Social) instead of skills.
+
+## Wizards
+*Create character* walks through the book's steps: homeland, attributes (all start at 7, plus two attribute aspects, 6 to 14), caste and story, archetype, nature, education, war story, skills (Focus never above Expertise), talents, the finishing +2 attribute points, and belongings, then fills Vigor, Resolve and 3 Fortune. Unspent XP goes under *Experience*; *Spend experience* buys an attribute point (100 XP times the new value, up to 14), a point of Expertise or Focus (200 XP times the new value) or a talent at the cost the player writes.

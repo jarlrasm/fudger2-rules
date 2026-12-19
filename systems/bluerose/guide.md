@@ -30,3 +30,6 @@ Rhydan are awakened animals: no hands, natural weapons (rolled with Accuracy and
 
 ## Adversaries
 Adversaries have the nine abilities, Health, Defense, armor rating, Speed and attacks written as a bonus and damage, plus powers and favored stunts. Their threat runs from minor to legendary.
+
+## Making and advancing heroes
+The **Create character** wizard covers abilities, race, background (+1 ability and a focus), class, starting Health (class base + Constitution + 1d6), Calling, Destiny and Fate, gear and relationships. You choose in the campaign settings whether abilities are rolled in order, taken from a standard array or bought with points. When Experience reaches the next level (2,000, 4,500, 7,500 XP and on), or you tick **Level Up**, the **Level up** wizard raises a primary ability (even levels) or a secondary one (odd levels), adds Health, and asks for a focus (odd levels) or a talent (even levels).

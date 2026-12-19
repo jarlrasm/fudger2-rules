@@ -40,3 +40,6 @@ Arcane and psychic powers come in power groups, each a talent with its own focus
 
 ## Sheet fields that matter
 Abilities and Focuses, Combat (Speed, Defense, Toughness and what it stops, armor), Health or Fortune, Power Points, Conditions, Attacks, Power Rolls, Relationships and Resources.
+
+## Making and advancing characters
+The **Create character** wizard covers abilities, social class, background (+1 ability, a focus and a talent), profession (a focus and a talent), drive, Health, Resources and gear. You choose in the campaign settings whether abilities are rolled in order, taken from a standard array or bought with points. When Experience reaches the next level (2,000 XP a level to 6, then 3,000 to 12, then 4,000), or you tick **Level Up**, the **Level up** wizard raises an ability, adds Health (1d6 + Constitution to level 10, Constitution after), and asks for a focus (odd levels) or a talent or specialization (even levels). Add your game mode's Defense and Toughness bonuses by hand.

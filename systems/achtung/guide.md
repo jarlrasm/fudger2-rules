@@ -16,3 +16,6 @@ A pause between scenes restores Stress. Injuries need first aid or medical care 
 
 ## NPCs
 Minions go down to a single Injury and often act in groups; elites take two; notables and nemeses fight like player characters and can spend Threat.
+
+## Wizards
+*Create character* starts every attribute at 6 and skill at 0, then adds the archetype's, the background's and the characteristic's bonuses for you, checks the characteristic's free points (each to a different attribute or skill, attributes up to 12, skills up to 5), four focuses (two from the archetype's list, one in the background's skill) and three talents, and ends with the truths. Unspent XP goes under *Experience*; from 10 XP *Spend experience* buys one advance: an attribute or skill +1, a focus, a talent or a truth, 10 XP each. The book allows one advance per adventure.
