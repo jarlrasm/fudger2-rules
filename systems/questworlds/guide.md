@@ -25,7 +25,7 @@ The sheet's Roll asks for a bonus or penalty and the resistance, and rolls both 
 
 **Augments**: another ability supports the main one. Usually the GM just gives +5 (+10 if well described). Rolled, against the base resistance: a victory gives +5 per degree plus 5; a defeat still gives +5 but strains the augmenting ability (a penalty of 5 per degree plus 5). Only one own augment per contest; other characters' help counts as one.
 
-**Flaws**: if a flaw clearly applies, -5 or -10. If uncertain, roll the flaw (Hinder) against the base resistance: if the flaw wins, -5 per degree plus 5; if it loses, the character overcomes it. Either way a penalty from a flaw gives 1 experience point.
+**Flaws**: if a flaw clearly applies, -5 or -10. If uncertain, roll the flaw (Hinder) against the base resistance: if the flaw wins, -5 per degree plus 5; a standoff or a loss means the flaw does not hinder this time. Either way a penalty from a flaw gives 1 experience point.
 
 ## Benefits and consequences
 

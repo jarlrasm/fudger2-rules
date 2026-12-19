@@ -22,7 +22,7 @@ The players are young Kai Lords of Sommerlund, warrior monks with psychic gifts,
 
 - Eat a Meal when the adventure calls for one, or lose 3 Endurance; Hunting finds food instead.
 - A Laumspur potion restores 4 Endurance. Healing gives back 1 Endurance after a scene without combat. Between adventures Endurance, Willpower and Kai's Favour return to their maximums.
-- The Backpack holds 8 items (Meals and potions count), a hero carries at most 2 weapons, and the Belt Pouch at most 50 Gold Crowns. Special Items such as a chainmail waistcoat (+4 Endurance) or a magic sword (+Combat Skill) are carried separately and their bonuses count on the sheet.
+- The Backpack holds 8 items (Meals and potions count), a hero carries at most 2 weapons, and the Belt Pouch at most 50 Gold Crowns. Special Items such as a chainmail waistcoat (+4 Endurance) or a helmet are carried separately and their bonuses count on the sheet whatever weapon is in hand. A magic sword goes in Weapons, with its Combat Skill bonus there, so it counts only as the weapon in hand and Weaponskill applies to it.
 
 ## Kai Disciplines
 
