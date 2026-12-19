@@ -16,7 +16,7 @@ Trudvang is a dark Nordic land of misty forests, frozen mountains, giants, troll
 - **Attack:** the roll asks how many CP to spend and a modifier (long range -10, a target in melee -5, a running target -10, size, surprise +10 CP). Roll d20 at or under. The push button marks the CP spent; New round gives them back.
 - **Parry:** against melee only, with the CP the defender puts in. A success stops the blow. **Evade** (Agility plus Battle Maneuver and twice Evade) works against anything, but only before any CP is spent, and takes the whole round.
 - A **perfect hit** (natural 1) gets past an ordinary parry; only a perfect parry stops it.
-- **Damage:** the weapon's d10 rolls again and adds when it shows its open roll (OR 10 light, 9 heavy, 8 two-handed), plus Strength for melee and thrown weapons. Armour's Protection Value comes off; the rest comes off Body Points.
+- **Damage:** the weapon's d10 rolls again and adds when it shows its open roll (OR 10 light, 9 heavy, 8 two-handed), plus Strength for melee and thrown weapons. A throwing weapon has a melee row and a "(thrown)" row. Armour's Protection Value comes off; the rest comes off Body Points.
 - Other actions cost CP: moving 2 CP a metre, drawing a weapon 10, standing up 10, a feint up to 5 less the foe's Perception.
 
 ## Wounds and healing
