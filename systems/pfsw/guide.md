@@ -25,6 +25,11 @@ Savage Worlds rules (Adventure Edition) with the Pathfinder world: ancestries, c
 ## Healing
 - Healing rolls within the golden hour remove a wound per success and raise. Natural healing is a Vigor roll every five days.
 
+## Making and advancing a hero
+**Character (wizard)** walks through creation: concept, ancestry (Pace and Size), what the ancestry gives (a free Edge for humans, or an attribute at d6), the class (its class Edge is free; casters get its Arcane Background), Hindrance points (up to 4: Major 2, Minor 1), the Hindrances, 5 attribute points from d4, 12 skill points (core skills start at d4; a step above the linked attribute costs 2), Edges, starting spells, 500 gold (doubled for 1 Hindrance point), gear and background. Each step checks the points spent; past them, an attribute step or an Edge costs 2 Hindrance points and a skill point 1.
+
+When the GM awards an advance, add it to **Unspent Advances**; **Take an advance** above the sheet buys an Edge, skills, an attribute (once per Rank) or buys off a Hindrance, and sets the Rank.
+
 ## The sheet
 - Character: ancestry, class, Heroic Path, Rank and Bennies. Derived: Pace, Parry, Toughness, armor and the action card. Status: Shaken, wounds, fatigue and conditions, with End of combat and Heal a wound buttons.
 - Powers: Arcane Background, Power Points and Cast a Spell. Attacks come from the Weapons list; Armor Worn sets armor, shield Parry and the armor penalty.

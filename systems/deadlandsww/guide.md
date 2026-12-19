@@ -41,5 +41,10 @@ A duel is fought in tests of nerve that leave the other side Distracted or Vulne
 - **Horses**: mounts with Pace, running die, a kick and their rider's tack.
 - **Vehicles**: stagecoaches, trains and infernal devices with Size, Handling, Top Speed, Toughness, wounds and mounted guns.
 
+## Making and advancing a hero
+**Character (wizard)** walks through creation: concept, Hindrance points (up to 4: Major 2, Minor 1), the Hindrances, the Arcane Background (none for gunslingers and Rangers), 5 attribute points from d4, 12 skill points (core skills start at d4; a step above the linked attribute costs 2), Edges (one free, since every hero is human; an Arcane Background is one of them), starting powers, $250 (doubled for 1 Hindrance point), gear and background. Each step checks the points spent; past them, an attribute step or an Edge costs 2 Hindrance points and a skill point 1.
+
+When the Marshal awards an advance, add it to **Unspent Advances**; **Take an advance** above the sheet buys an Edge, skills, an attribute (once per Rank) or buys off a Hindrance, and sets the Rank.
+
 ## Style
 Spaghetti western meets horror: dusty towns, six-guns, and something wrong out in the dark. Keep the action fast, make the horrors frightening, and reward bold play with Bennies.

@@ -21,5 +21,10 @@ During a rest, a player can draw from the **52-card deck** and tell a short tale
 4. Wild Cards with more than three wounds are **Incapacitated** and roll Vigor to see whether they are bleeding out.
 5. In a session, an attack on a token is rolled against the target's Parry in melee and against 4 at range (put range, cover and light in the sheet's Modifier); a raise on the attack answers the damage roll's raises, and the damage applied against Toughness makes the target Shaken, adds a Wound per raise, and a Wound when it was already Shaken.
 
+## Making and advancing a hero
+**Character (wizard)** walks through creation in the book's order: concept and ancestry, what the ancestry gives (a free Edge for humans, or an attribute at d6), Hindrance points (up to 4: Major 2, Minor 1), the Hindrances, 5 attribute points from d4, 12 skill points (the five core skills start at d4; a step above the linked attribute costs 2), Edges, an Arcane Background with its powers, $500 (doubled for 1 Hindrance point) and gear. Each step checks the points spent, and what goes past them is paid from the Hindrance points: 2 for an attribute step or an Edge, 1 for a skill point.
+
+After a session or milestone the GM awards an advance: add it to **Unspent Advances**, and **Take an advance** shows above the sheet. It buys a new Edge, one skill at or above its linked attribute, two skills below it (or new ones at d4), an attribute (once per Rank, every other advance at Legendary) or buys off a Hindrance, and sets the Rank: Seasoned at 4 advances, Veteran at 8, Heroic at 12, Legendary at 16.
+
 ## Style
 Fast, furious, fun. Keep scenes moving, describe big action, and hand out Bennies for good roleplaying.
