@@ -28,5 +28,9 @@ A Netrunner jacks in with a cyberdeck. Net actions are INT + Interface + deck Sp
 ## Vehicles
 A vehicle has SDP (structure points) under its SP. Control rolls are the driver's REF + driving skill + Maneuverability + 1d10 against the maneuver's difficulty. Vehicle weapons roll like other ranged attacks.
 
+## Making and improving characters
+- **Create character** (Character (wizard) in the add menu): role, stats, lifepath, career skills, pickup skills, starting funds and gear. The gamemaster sets the stat method in the campaign settings: **Random** (9d10 Character Points), **Fast** (a d10 per stat, rerolling 2 or less) or **Cinematic** (80 for a major hero, 75 minor hero, 70 major supporting, 60 minor supporting, 50 average). Stats run 2 to 10. Share 40 points over the role's ten career skills (the special ability among them), then INT + REF points on any skills. Starting money is the role's monthly pay for its special ability level × 1d6 / 3.
+- **Spend IP** (above the sheet while the character has 10 IP or more): raising a skill costs 10 IP × its current level (10 from 0), times its difficulty for the hard skills. The wizard works out the plain cost; raise it for those skills.
+
 ## Style
 Style over substance, attitude is everything, live on the edge and break the rules. Combat is fast and lethal: a couple of hits can kill, so armor, cover and cunning matter.
