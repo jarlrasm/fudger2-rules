@@ -1,0 +1,1131 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+sr3InList (x, things) = count (filter ((y)->y == x, things)) > 0
+
+sr3Chain (acc, x) = if x >= 6 then { Done = acc.Done  Cur = acc.Cur + x } else { Done = concat (acc.Done, [acc.Cur + x])  Cur = 0 }
+
+sr3Folded (rolls) = fold ({ Done = []  Cur = 0 }, (acc, x)->sr3Chain (acc, x), rolls)
+
+sr3Totals (rolls) = if sr3Folded (rolls).Cur > 0 then concat (sr3Folded (rolls).Done, [sr3Folded (rolls).Cur]) else sr3Folded (rolls).Done
+
+'Rule of Six adds a rerolled six to the die' = test
+{
+    holds = join (",", map ((t)->toString (t), sr3Totals ([6, 3, 2, 6, 6, 1]))) == "9,2,13" and join (",", map ((t)->toString (t), sr3Totals ([4, 5]))) == "4,5" and join (",", map ((t)->toString (t), sr3Totals ([6]))) == "6"
+}
+
+sr3Tn (asked, extra) = max (2, asked + extra)
+
+sr3Successes (totals, tn) = count (filter ((t)->t >= tn, totals))
+
+sr3RuleOfOne (totals) = count (totals) > 0 and all ((t)->t == 1, totals)
+
+sr3TotalsText (totals) = join (", ", map ((t)->toString (t), reverse (sort (totals))))
+
+sr3TnText (asked, extra) = "TN " + toString (sr3Tn (asked, extra)) + (if extra != 0 then " (" + toString (asked) + " " + withSign (extra) + ")" else "")
+
+sr3DamageSuffix (damage) = if damage == "" then "" else ", Damage " + damage
+
+'A test counts dice at or over the target number which never drops below 2' = test
+{
+    holds = sr3Tn (4, 2) == 6 and sr3Tn (2, -3) == 2 and sr3Successes ([9, 5, 4, 2], 5) == 2 and sr3RuleOfOne ([1, 1]) and not (sr3RuleOfOne ([1, 2])) and sr3TnText (4, 3) == "TN 7 (4 +3)"
+}
+
+sr3CheckText (totals, asked, tnGiven, extra) =
+    if count (totals) == 0 then "No dice"
+    else if sr3RuleOfOne (totals) then "Rule of One: all ones" + (if tnGiven then " vs " + sr3TnText (asked, extra) else "")
+    else if not (tnGiven) then "Rolled " + sr3TotalsText (totals) + (if extra != 0 then ", TN modifier " + withSign (extra) else "")
+    else pluralOf (sr3Successes (totals, sr3Tn (asked, extra)), "success", "successes") + " vs " + sr3TnText (asked, extra)
+
+sr3Outcome (totals, asked, tnGiven, extra) =
+    if count (totals) > 0 and sr3RuleOfOne (totals) then "Rule of One failure"
+    else if not (tnGiven) then ""
+    else if sr3Successes (totals, sr3Tn (asked, extra)) > 0 then "Success"
+    else "Failure"
+
+sr3Value (totals, asked, tnGiven, extra) =
+    if sr3RuleOfOne (totals) then 0
+    else if tnGiven then sr3Successes (totals, sr3Tn (asked, extra))
+    else max (totals)
+
+sr3Failures (totals, asked, extra) = count (totals) - sr3Successes (totals, sr3Tn (asked, extra))
+
+sr3Result (totals, asked, tnGiven, extra, damage, karmaLeft, spend) =
+{
+    Text = sr3CheckText (totals, asked, tnGiven, extra) + sr3DamageSuffix (damage)
+    Value = sr3Value (totals, asked, tnGiven, extra)
+    Outcome = sr3Outcome (totals, asked, tnGiven, extra)
+    Push = if karmaLeft > 0 and tnGiven and sr3Failures (totals, asked, extra) > 0 then sr3KarmaReroll (sr3Successes (totals, sr3Tn (asked, extra)), sr3Failures (totals, asked, extra), asked, extra, damage) else 0
+    PushLabel = "Karma reroll (1 Karma Pool)"
+    PushSets = spend
+}
+
+sr3Rerolled (kept, totals, asked, extra, damage) =
+{
+    Text = pluralOf (kept + sr3Successes (totals, sr3Tn (asked, extra)), "success", "successes") + " vs " + sr3TnText (asked, extra) + " after the Karma reroll" + sr3DamageSuffix (damage)
+    Value = kept + sr3Successes (totals, sr3Tn (asked, extra))
+    Outcome = if kept + sr3Successes (totals, sr3Tn (asked, extra)) > 0 then "Success" else "Failure"
+}
+
+sr3KarmaReroll (kept, failed, asked, extra, damage) = ([dice { number = failed  sides = 6  explode = 6  color = "purple"  label = "Karma reroll" }],
+    ((baseline, throws)->sr3Rerolled (kept, sr3Totals (first (throws).rolls), asked, extra, damage)))
+
+sr3Roll (pool, extra, damage, karmaLeft, spend) = ([dice { number = max (0, pool)  sides = 6  explode = 6 }],
+    ((baseline, throws)->sr3Result (sr3Totals (first (throws).rolls), asked, answered, extra, damage, karmaLeft, spend)))
+
+sr3Numbers = [2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+sr3Test (pool, extra, damage, karmaLeft, spend) = ask ("Pool dice", 0, (n)->ask ("Target number", sr3Numbers, sr3Roll (pool + n, extra, damage, karmaLeft, spend)))
+
+sr3AttackTest (pool, extra, damage, karmaLeft, spend) = ask ("Pool dice", 0, (n)->ask ("Target number", sr3Numbers, 4, sr3Roll (pool + n, extra, damage, karmaLeft, spend)))
+
+sr3DefenseTest (pool, extra, karmaLeft, spend) = ask ("Combat Pool dice", pool, (n)->ask ("Target number", sr3Numbers, 4, sr3Roll (n, extra, "", karmaLeft, spend)))
+
+sr3WoundStep (boxes) = if boxes >= 6 then 3 else if boxes >= 3 then 2 else if boxes >= 1 then 1 else 0
+
+sr3WoundMod (stun, physical) = sr3WoundStep (max (0, stun)) + sr3WoundStep (max (0, physical))
+
+sr3WoundText (w) = if w > 0 then "+" + toString (w) + " TN, -" + toString (w) + " Init" else "None"
+
+'Light and Moderate and Serious wounds on each track add up' = test
+{
+    holds = sr3WoundMod (0, 0) == 0 and sr3WoundMod (1, 0) == 1 and sr3WoundMod (3, 6) == 5 and sr3WoundMod (10, 2) == 4 and sr3WoundText (2) == "+2 TN, -2 Init"
+}
+
+sr3WoundOf (char) = char.'Condition Monitor'.'Wound Modifier'
+
+sr3TnMod (char) = sr3WoundOf (char) + 2 * max (0, char.Magic.'Sustained Spells')
+
+'Wounds and sustained spells both raise target numbers' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 3 } }  Magic = { 'Sustained Spells' = 2 } }
+    holds = sr3TnMod (sr3Char) == 6 and sr3WoundOf (sr3Char) == 2
+}
+
+sr3KarmaLeft (char) = char.'Dice Pools'.'Karma Pool Left'
+
+sr3KarmaSpend (char) = if sr3KarmaLeft (char) > 0 then changes { (root.'Dice Pools'.'Karma Pool Left') = sr3KarmaLeft (char) - 1 } else changes {}
+
+sr3CharTest (char, pool, extra) = sr3Test (pool, extra + sr3TnMod (char), "", sr3KarmaLeft (char), sr3KarmaSpend (char))
+
+sr3CharAttack (char, pool, extra, damage) = sr3AttackTest (pool, extra + sr3TnMod (char), damage, sr3KarmaLeft (char), sr3KarmaSpend (char))
+
+sr3CharDefense (char, pool, extra) = sr3DefenseTest (pool, extra + sr3TnMod (char), sr3KarmaLeft (char), sr3KarmaSpend (char))
+
+sr3ResistText (totals, asked, tnGiven, armor) =
+    if count (totals) == 0 then "No dice"
+    else if not (tnGiven) then "Rolled " + sr3TotalsText (totals) + ": give the Power"
+    else pluralOf (sr3Successes (totals, max (2, asked - armor)), "success", "successes") + " vs TN " + toString (max (2, asked - armor)) + " (Power " + toString (asked) + " less " + toString (armor) + " armor): stage down " + pluralOf (sr3Successes (totals, max (2, asked - armor)) / 2, "level", "levels")
+
+sr3ResistResult (totals, asked, tnGiven, armor) =
+{
+    Text = sr3ResistText (totals, asked, tnGiven, armor)
+    Value = if tnGiven then sr3Successes (totals, max (2, asked - armor)) else 0
+    Outcome = if tnGiven and sr3Successes (totals, max (2, asked - armor)) > 1 then "Success" else if tnGiven then "Failure" else ""
+}
+
+sr3Resist (body, armor) = ask ("Combat Pool dice", 0, (n)->ask ("Power", ([dice { number = max (0, body + n)  sides = 6  explode = 6 }],
+    ((baseline, throws)->sr3ResistResult (sr3Totals (first (throws).rolls), asked, answered, armor)))))
+
+sr3DrainText (totals, asked, tnGiven) =
+    if count (totals) == 0 then "No dice"
+    else if not (tnGiven) then "Rolled " + sr3TotalsText (totals) + ": give the Drain target number"
+    else pluralOf (sr3Successes (totals, max (2, asked)), "success", "successes") + " vs TN " + toString (max (2, asked)) + ": stage the Drain down " + pluralOf (sr3Successes (totals, max (2, asked)) / 2, "level", "levels")
+
+sr3DrainResult (totals, asked, tnGiven) =
+{
+    Text = sr3DrainText (totals, asked, tnGiven)
+    Value = if tnGiven then sr3Successes (totals, max (2, asked)) else 0
+    Outcome = if tnGiven and sr3Successes (totals, max (2, asked)) > 1 then "Success" else if tnGiven then "Failure" else ""
+}
+
+sr3Drain (will) = ask ("Spell Pool dice", 0, (n)->ask ("Drain target number", ([dice { number = max (0, will + n)  sides = 6  explode = 6 }],
+    ((baseline, throws)->sr3DrainResult (sr3Totals (first (throws).rolls), asked, answered)))))
+
+sr3Power (text) = bonusWithValue ([[text]], "Damage ([0-9]+)[LMSD]")
+
+sr3LevelIn (text) =
+    if bonusFrom ([[text]], "Damage [0-9]+D", 1) > 0 then 4
+    else if bonusFrom ([[text]], "Damage [0-9]+S", 1) > 0 then 3
+    else if bonusFrom ([[text]], "Damage [0-9]+M", 1) > 0 then 2
+    else if bonusFrom ([[text]], "Damage [0-9]+L", 1) > 0 then 1
+    else 0
+
+sr3LevelLetter (n) = switch n case 1 then "L" case 2 then "M" case 3 then "S" case 4 then "D" else ""
+
+sr3Boxes (n) = switch n case 1 then 1 case 2 then 3 case 3 then 6 case 4 then 10 else 0
+
+sr3Staged (level, net) = if level == 0 then 0 else min (4, level + net / 2)
+
+sr3DefValue (defence) = if defence == "" then 0 else defence.Value
+
+sr3HitText (attack, def, net) =
+    toString (attack.Value) + " against " + toString (def) + ": " + pluralOf (net, "net success", "net successes")
+    + (if sr3LevelIn (attack.Text) > 0 then ", " + toString (sr3Power (attack.Text)) + sr3LevelLetter (sr3LevelIn (attack.Text)) + " staged to " + toString (sr3Power (attack.Text)) + sr3LevelLetter (sr3Staged (sr3LevelIn (attack.Text), net)) + " (" + pluralOf (sr3Boxes (sr3Staged (sr3LevelIn (attack.Text), net)), "box", "boxes") + ") before the Damage Resistance Test" else "")
+
+sr3HitDegree (attack, net) = if sr3LevelIn (attack.Text) > 0 then sr3Boxes (sr3Staged (sr3LevelIn (attack.Text), net)) else max (1, net)
+
+combatOutcome (attack, defence) =
+    if contains (attack.Text, "Rule of One") or attack.Value <= 0 then { Outcome = "Miss"  Text = "No successes: the attack misses"  Degree = 0 }
+    else if sr3DefValue (defence) > attack.Value then { Outcome = "Miss"  Text = toString (attack.Value) + " against " + toString (sr3DefValue (defence)) + ": the defender gets clear"  Degree = 0 }
+    else { Outcome = "Hit"  Text = sr3HitText (attack, sr3DefValue (defence), attack.Value - sr3DefValue (defence))  Degree = sr3HitDegree (attack, attack.Value - sr3DefValue (defence)) }
+
+'Every two net successes stage the damage up one level' = test
+{
+    holds = sr3Staged (2, 0) == 2 and sr3Staged (2, 3) == 3 and sr3Staged (2, 4) == 4 and sr3Staged (3, 9) == 4 and sr3Boxes (sr3Staged (1, 2)) == 3 and sr3Power ("3 successes vs TN 4, Damage 9M") == 9 and sr3LevelIn ("3 successes vs TN 4, Damage 9M") == 2 and sr3LevelIn ("1 success vs TN 4, Damage 4L Stun") == 1
+}
+
+sr3PhysicalChanges (physical, overflow, maxOverflow, boxes) =
+    if physical + boxes <= 10 then changes { (root.'Condition Monitor'.Physical.realvalue) = physical + boxes }
+    else changes
+        {
+            (root.'Condition Monitor'.Physical.realvalue) = 10
+            (root.'Condition Monitor'.Overflow.realvalue) = min (maxOverflow, overflow + physical + boxes - 10)
+        }
+
+sr3StunChanges (stun, physical, overflow, maxOverflow, boxes) =
+    if stun + boxes <= 10 then changes { (root.'Condition Monitor'.Stun.realvalue) = stun + boxes }
+    else combine (changes { (root.'Condition Monitor'.Stun.realvalue) = 10 }, sr3PhysicalChanges (physical, overflow, maxOverflow, stun + boxes - 10))
+
+sr3MonitorDamage (stun, physical, overflow, maxOverflow, amount, attack) =
+    if overflow >= maxOverflow then refused ("Already dead: the overflow boxes are full")
+    else if contains (attack, "Stun") then sr3StunChanges (stun, physical, overflow, maxOverflow, amount)
+    else sr3PhysicalChanges (physical, overflow, maxOverflow, amount)
+
+sr3CharDamage (char, amount, attack) = sr3MonitorDamage (max (0, char.'Condition Monitor'.Stun.realvalue), max (0, char.'Condition Monitor'.Physical.realvalue), max (0, char.'Condition Monitor'.Overflow.realvalue), char.Attributes.Body + 1, amount, attack)
+
+'Stun past ten boxes carries over into Physical' = test
+{
+    given = { Attributes = { Body = 4 }  'Condition Monitor' = { Stun = { realvalue = 8 }  Physical = { realvalue = 9 } } }
+    holds = (after (sr3CharDamage (sr3Char, 3, "Damage 6M Stun"))).'Condition Monitor'.Stun.realvalue == 10 and (after (sr3CharDamage (sr3Char, 3, "Damage 6M Stun"))).'Condition Monitor'.Physical.realvalue == 10 and (after (sr3CharDamage (sr3Char, 6, "Damage 9S"))).'Condition Monitor'.Overflow.realvalue == 5 and (after (sr3CharDamage (sr3Char, 3, "Damage 9M"))).'Condition Monitor'.Physical.realvalue == 10
+}
+
+'A dead runner takes no more damage' = test
+{
+    given = { Attributes = { Body = 2 }  'Condition Monitor' = { Physical = { realvalue = 10 }  Overflow = { realvalue = 3 } } }
+    holds = count (filter ((c)->has (c.Refused), sr3CharDamage (sr3Char, 3, "Damage 9M"))) == 1
+}
+
+sr3DownState (stun, physical, overflow, body) =
+    if max (0, overflow) > body then "Dead"
+    else if max (0, overflow) > 0 then "Dying"
+    else if max (0, physical) >= 10 then "Unconscious, dying"
+    else if max (0, stun) >= 10 then "Unconscious"
+    else ""
+
+sr3MonitorLabels = ["L", "", "M", "", "", "S", "", "", "", "D"]
+
+sr3Attributes = ["Body", "Quickness", "Strength", "Charisma", "Intelligence", "Willpower", "Reaction", "Magic"]
+
+sr3AttrValue (char, name) =
+    switch name
+        case "Body" then char.Attributes.Body
+        case "Quickness" then char.Attributes.Quickness
+        case "Strength" then char.Attributes.Strength
+        case "Charisma" then char.Attributes.Charisma
+        case "Intelligence" then char.Attributes.Intelligence
+        case "Willpower" then char.Attributes.Willpower
+        case "Reaction" then char.Attributes.Reaction
+        case "Magic" then char.Attributes.Magic
+        else 0
+
+sr3QuicknessSkills = ["Pistols", "SMGs", "Rifles", "Assault Rifles", "Shotguns", "Laser Weapons", "Throwing Weapons", "Projectile Weapons", "Whips", "Stealth", "Cyber Implant Combat"]
+sr3StrengthSkills = ["Edged Weapons", "Clubs", "Pole Arms", "Unarmed Combat", "Heavy Weapons"]
+sr3BodySkills = ["Athletics", "Diving"]
+sr3CharismaSkills = ["Etiquette", "Negotiation", "Leadership", "Interrogation", "Instruction", "Intimidation", "Conjuring"]
+sr3ReactionSkills = ["Car", "Bike", "Hovercraft", "Motorboat", "Ship", "Submarine", "Winged Aircraft", "Rotor Aircraft", "Vector Thrust Aircraft", "LTA Aircraft", "Remote Operations"]
+sr3WillpowerSkills = ["Sorcery"]
+sr3MeleeSkills = ["Edged Weapons", "Clubs", "Pole Arms", "Unarmed Combat", "Whips", "Cyber Implant Combat"]
+sr3NoDefault = ["Sorcery", "Conjuring", "Aura Reading", "Computer", "Biotech", "Demolitions"]
+
+sr3SkillAttr (name) =
+    if sr3InList (name, sr3QuicknessSkills) then "Quickness"
+    else if sr3InList (name, sr3StrengthSkills) then "Strength"
+    else if sr3InList (name, sr3BodySkills) then "Body"
+    else if sr3InList (name, sr3CharismaSkills) then "Charisma"
+    else if sr3InList (name, sr3ReactionSkills) then "Reaction"
+    else if sr3InList (name, sr3WillpowerSkills) then "Willpower"
+    else "Intelligence"
+
+sr3SkillDice (char, name, rating) =
+    if rating > 0 then rating
+    else if sr3InList (name, sr3NoDefault) then 0
+    else sr3AttrValue (char, sr3SkillAttr (name))
+
+sr3DefaultMod (rating) = if rating > 0 then 0 else 4
+
+sr3NoSkill = { Rating = 0 }
+
+sr3Rating (char, name) = valueOr (valueOr (char.Skills, name, sr3NoSkill), "Rating", 0)
+
+sr3DiceFor (char, name) = sr3SkillDice (char, name, sr3Rating (char, name))
+
+sr3KnowledgeDice (char, rating) = if rating > 0 then rating else char.Attributes.Intelligence
+
+'A knowledge skill without a rating defaults to Intelligence' = test
+{
+    given = { Attributes = { Intelligence = 5 } }
+    holds = sr3KnowledgeDice (sr3Char, 0) == 5 and sr3KnowledgeDice (sr3Char, 3) == 3 and sr3DefaultMod (0) == 4
+}
+
+sr3DiceText (n, rating) = if rating > 0 then toString (n) else toString (n) + " (TN +4)"
+
+'A skill without a rating defaults to its attribute at plus 4' = test
+{
+    given = { Attributes = { Quickness = 5 } }
+    holds = sr3DiceFor (sr3Char, "Pistols") == 5 and sr3DefaultMod (sr3Rating (sr3Char, "Pistols")) == 4 and sr3DiceFor (sr3Char, "Sorcery") == 0 and sr3SkillAttr ("Car") == "Reaction" and sr3SkillAttr ("Computer") == "Intelligence"
+}
+
+sr3BestMelee (char) = max (map ((s)->sr3Rating (char, s), sr3MeleeSkills))
+
+sr3MeleeDefenseDice (char) = if sr3BestMelee (char) > 0 then sr3BestMelee (char) else char.Attributes.Strength
+
+sr3First (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+sr3Essence100 (text) = bonusWithValue ([[text]], "^([0-9]+)") * 100 + bonusWithValue ([[text]], "\.([0-9])") * 10 + bonusWithValue ([[text]], "\.[0-9]([0-9])")
+
+sr3EssenceText (e) = toString (e / 100) + "." + (if mod (e, 100) < 10 then "0" else "") + toString (mod (e, 100))
+
+sr3CyberKind (c) = valueAt (c.data, "sr3CyberStats.Stats.Kind", "Cyberware")
+
+sr3EssenceCost (c) = if sr3CyberKind (c) == "Bioware" then 0 else sr3Essence100 (valueAt (c.data, "sr3CyberStats.Stats.Essence", "0"))
+
+sr3BioCost (c) = if sr3CyberKind (c) == "Bioware" then sr3Essence100 (valueAt (c.data, "sr3CyberStats.Stats.Essence", "0")) else 0
+
+sr3EssenceOf (char) = max (0, 600 - sum (map ((c)->sr3EssenceCost (c), char.Cyberware)) - sr3Essence100 (char.Attributes.'Other Essence Loss'))
+
+sr3BodyIndexOf (char) = sum (map ((c)->sr3BioCost (c), char.Cyberware))
+
+'Cyberware costs Essence and bioware Body Index' = test
+{
+    holds = sr3Essence100 ("0.25") == 25 and sr3Essence100 ("2") == 200 and sr3EssenceText (520) == "5.20" and sr3EssenceCost ({ Name = "Wired Reflexes"  data = { sr3CyberStats = { Stats = { Essence = "2" } } } }) == 200 and sr3EssenceCost ({ Name = "Muscle Toner"  data = { sr3CyberStats = { Stats = { Kind = "Bioware"  Essence = "0.4" } } } }) == 0 and sr3EssenceCost ({ Name = "Datajack"  data = { Unset = 0 } }) == 0
+}
+
+sr3Ballistic (char) = sum (map ((a)->valueAt (a.data, "sr3ArmorStats.Stats.Ballistic", 0), char.Armor)) + char.Combat.'Other Ballistic'
+
+sr3Impact (char) = sum (map ((a)->valueAt (a.data, "sr3ArmorStats.Stats.Impact", 0), char.Armor)) + char.Combat.'Other Impact'
+
+sr3ArmorPenalty (ballistic, impact, quickness) = max (0, max (ballistic, impact) - quickness) / 2
+
+sr3CombatPool (q, i, w, penalty) = max (0, (q + i + w) / 2 - penalty)
+
+'The Combat Pool is half of Quickness and Intelligence and Willpower less heavy armor' = test
+{
+    holds = sr3CombatPool (5, 4, 3, 0) == 6 and sr3CombatPool (5, 4, 3, sr3ArmorPenalty (8, 2, 4)) == 4 and sr3ArmorPenalty (5, 3, 5) == 0
+}
+
+sr3InitBase (char, mode) =
+    switch mode
+        case "Astral" then char.Attributes.Intelligence + 20
+        case "Matrix" then char.Attributes.Reaction + 2 * char.Matrix.'Response Increase'
+        case "Rigged" then char.Attributes.Reaction + 2 * char.Rigging.'VCR Level'
+        else char.Attributes.Reaction
+
+sr3InitDice (char, mode) =
+    switch mode
+        case "Astral" then 1
+        case "Matrix" then min (5, 1 + char.Matrix.'Response Increase')
+        case "Rigged" then min (5, 1 + char.Rigging.'VCR Level')
+        else min (5, 1 + char.Combat.'Extra Initiative Dice')
+
+sr3InitRoll (n) = ([dice { number = n  sides = 6 }], ((baseline, throws)->baseline + sum (first (throws).rolls)))
+
+sr3SkillRange (name) =
+    switch name
+        case "Pistols" then 60
+        case "SMGs" then 150
+        case "Shotguns" then 110
+        case "Rifles" then 750
+        case "Assault Rifles" then 350
+        case "Heavy Weapons" then 1500
+        case "Laser Weapons" then 1000
+        case "Throwing Weapons" then 30
+        case "Projectile Weapons" then 300
+        case "Launch Weapons" then 1500
+        case "Gunnery" then 2000
+        else 100
+
+sr3DamageText (str, code) =
+    if contains (code, "STR") then
+        toString (str + bonusWithValue ([[code]], "STR *\+ *([0-9]+)") - bonusWithValue ([[code]], "STR *- *([0-9]+)")) + item (1, split (")", code))
+    else code
+
+'Melee damage adds the Strength to the code' = test
+{
+    holds = sr3DamageText (5, "(STR+2)M") == "7M" and sr3DamageText (4, "(STR)M Stun") == "4M Stun" and sr3DamageText (4, "9M") == "9M" and sr3DamageText (6, "(STR-1)L") == "5L"
+}
+
+sr3WeaponSkill (w) = valueAt (w.data, "sr3WeaponStats.Stats.Skill", "Pistols")
+
+sr3WeaponRange (w) = if sr3First (valueAt (w.data, "sr3WeaponStats.Stats.Range", "")) > 0 then sr3First (valueAt (w.data, "sr3WeaponStats.Stats.Range", "")) else sr3SkillRange (sr3WeaponSkill (w))
+
+sr3WeaponAttack (title, pool, extra, damage, attackKind, reachM, rangeM) = custom
+{
+    Name = title
+    Dice = integer { description = "Weapon skill dice, or the attribute at +4 TN. Asks pool dice and the target number (4 by default)." value = pool  valuedice = sr3CharAttack (sr3Char, pool, extra, damage)  action = attackKind  reach = reachM  range = rangeM  render = if extra > 0 then toString (pool) + " (TN +" + toString (extra) + ")" else toString (pool)  editable = none }
+    Damage = damage
+}
+
+sr3AttackFor (char, w) =
+    sr3WeaponAttack (w.Name, sr3DiceFor (char, sr3WeaponSkill (w)), sr3DefaultMod (sr3Rating (char, sr3WeaponSkill (w))), sr3DamageText (char.Attributes.Strength, valueAt (w.data, "sr3WeaponStats.Stats.Damage", "")),
+        if sr3InList (sr3WeaponSkill (w), sr3MeleeSkills) then "melee" else "ranged",
+        2 + valueAt (w.data, "sr3WeaponStats.Stats.Reach", 0),
+        if sr3InList (sr3WeaponSkill (w), sr3MeleeSkills) then 2 else sr3WeaponRange (w))
+
+'A weapon with nothing stored attacks with Pistols' = test
+{
+    given = { Attributes = { Quickness = 4 } }
+    holds = sr3AttackFor (sr3Char, { Name = "Pistol"  data = { Unset = 0 } }).Dice == 4 and sr3WeaponRange ({ Name = "Pistol"  data = { Unset = 0 } }) == 60
+}
+
+sr3SpellDamage (s, force) =
+    if valueAt (s.data, "sr3SpellStats.Stats.Category", "Combat") != "Combat" or valueAt (s.data, "sr3SpellStats.Stats.Damage", "") == "" then ""
+    else toString (force) + valueAt (s.data, "sr3SpellStats.Stats.Damage", "")
+
+sr3SpellKind (s) =
+    if sr3SpellDamage (s, 1) == "" then ""
+    else if valueAt (s.data, "sr3SpellStats.Stats.Range", "LOS") == "Touch" then "melee"
+    else "ranged"
+
+sr3SpellUse (title, pool, force, drain, damage, spellKind) = custom
+{
+    Name = title
+    Force = force
+    Cast = integer { description = "Sorcery dice; add Spell Pool dice. The target number is the target's Body (physical spells) or Willpower (mana spells), or 4 for objects and areas." value = pool  valuedice = sr3CharAttack (sr3Char, pool, 0, damage)  action = spellKind  reach = 2  range = 10000  editable = none }
+    Damage = damage
+    Drain = drain
+}
+
+'A combat spell does its Force in damage' = test
+{
+    holds = sr3SpellDamage ({ Name = "Manabolt"  data = { sr3SpellStats = { Stats = { Damage = "M" } } } }, 5) == "5M" and sr3SpellDamage ({ Name = "Stunbolt"  data = { sr3SpellStats = { Stats = { Damage = "S Stun" } } } }, 4) == "4S Stun" and sr3SpellDamage ({ Name = "Heal"  data = { sr3SpellStats = { Stats = { Category = "Health" } } } }, 4) == "" and sr3SpellKind ({ Name = "Manabolt"  data = { sr3SpellStats = { Stats = { Damage = "M" } } } }) == "ranged"
+}
+
+sr3Shown (flag) = if flag then visible else editor
+
+sr3SkillDescriptions =
+{
+    Athletics = "Running, climbing, jumping and swimming. Body."
+    Biotech = "First aid and medicine; first aid heals 1 box per 2 successes. Intelligence."
+    Car = "Driving ground cars; the vehicle's Handling is the target number. Reaction."
+    Computer = "Using computers and decking in the Matrix. Intelligence."
+    'Edged Weapons' = "Knives, swords and axes. Strength."
+    Etiquette = "Fitting in among street, corp or gang folk. Charisma."
+    Negotiation = "Haggling and striking deals. Charisma."
+    Pistols = "Hold-outs, light and heavy pistols, tasers. Quickness."
+    SMGs = "Submachine guns. Quickness."
+    Stealth = "Moving unseen and unheard, picking pockets. Quickness."
+    'Unarmed Combat' = "Fists, kicks and martial arts; damage (STR)M Stun. Strength."
+}
+
+sr3Char = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Combat, 'Condition Monitor', 'Dice Pools', Attacks]
+        kind = 'Personal Data'.Race
+        movement = Attributes.Quickness
+        dash = Attributes.Quickness * 3
+        automaticDamage = degree
+        takeDamage = sr3CharDamage (sr3Char, amount, attack)
+    }
+
+    'Personal Data' = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { description = "Metatype: racial modifiers raise or lower the attributes and their limits." default = "Human"  keys = ["Human", "Elf", "Dwarf", "Ork", "Troll"] }
+        Archetype = string { description = "Street samurai, decker, rigger, mage, shaman, adept, face..." }
+        Sex = string {}
+        Age = integer { default = 25 }
+        Height = string {}
+        Weight = string {}
+        Lifestyle = string { description = "Street, Squatter, Low, Middle, High or Luxury." default = "Low" }
+        Nuyen = integer { description = "Money in hand, in nuyen." default = 0  editable = live }
+        'Good Karma' = integer { description = "Karma not yet spent on improvement." default = 0  editable = live }
+        'Career Karma' = integer { description = "All Good Karma earned; humans gain a Karma Pool point every 10, metahumans every 20." default = 0 }
+        Reputation = string { description = "Street reputation and notoriety." }
+        Description = string { multiline = true }
+    }
+
+    Attributes = table
+    {
+        description = "Rated 1 to 6 for humans, before racial modifiers. Dice for a test come from a skill, or from the attribute when defaulting."
+        tableLayout = layout { columns = 2 }
+        Body = integer { description = "Toughness: resists damage and sets how many overflow boxes keep you alive." default = 3  minvalue = 1  maxvalue = 15 }
+        Quickness = integer { description = "Speed and agility: firearms, stealth, movement and the Combat Pool." default = 3  minvalue = 1  maxvalue = 15 }
+        Strength = integer { description = "Muscle: melee damage, lifting and throwing." default = 3  minvalue = 1  maxvalue = 15 }
+        Charisma = integer { description = "Presence and charm: social skills and conjuring." default = 3  minvalue = 1  maxvalue = 15 }
+        Intelligence = integer { description = "Wits and memory: technical and knowledge skills, perception and the dice pools." default = 3  minvalue = 1  maxvalue = 15 }
+        Willpower = integer { description = "Grit: resists Drain, mana spells and stress." default = 3  minvalue = 1  maxvalue = 15 }
+        Essence = integer { description = "6 less the Essence cost of cyberware. Every full point lost costs an awakened character a point of Magic." value = sr3EssenceOf (sr3Char)  render = sr3EssenceText (sr3EssenceOf (sr3Char))  editable = none }
+        'Other Essence Loss' = string { description = "Essence lost to anything not on the cyberware list, such as 0.5." default = "0" }
+        'Body Index' = integer { description = "Body Index used by bioware." value = sr3BodyIndexOf (sr3Char)  render = sr3EssenceText (sr3BodyIndexOf (sr3Char))  editable = none }
+        Magic = integer { description = "6 for the awakened, less a point for every full point of Essence lost; 0 for the mundane." default = 0  minvalue = 0  maxvalue = 12 }
+        'Reaction Bonus' = integer { description = "Reaction added by wired reflexes, boosted reflexes, adept powers or spells." default = 0  minvalue = 0 }
+        Reaction = integer { description = "(Quickness + Intelligence) / 2, rounded down, plus any bonus." value = (Quickness + Intelligence) / 2 + 'Reaction Bonus'  editable = none }
+    }
+
+    'Dice Pools' = table
+    {
+        description = "Extra dice added to a test. Pools refresh at the start of each Combat Turn; the Karma Pool refreshes when the GM says. Pool dice are added through each roll's Pool dice question."
+        tableLayout = layout { columns = 2 }
+        'Combat Pool' = integer { description = "(Quickness + Intelligence + Willpower) / 2; lose a die for every 2 points of armor above Quickness. For attacks, dodging and damage resistance." value = sr3CombatPool (Attributes.Quickness, Attributes.Intelligence, Attributes.Willpower, sr3ArmorPenalty (sr3Ballistic (sr3Char), sr3Impact (sr3Char), Attributes.Quickness))  editable = none }
+        'Spell Pool' = integer { description = "(Intelligence + Willpower + Magic) / 3, for spellcasting, spell defense and Drain." value = (Attributes.Intelligence + Attributes.Willpower + Attributes.Magic) / 3  editable = none  visible = sr3Shown (Attributes.Magic > 0) }
+        'Astral Combat Pool' = integer { description = "(Intelligence + Willpower + Charisma) / 2, for fights on the astral plane." value = (Attributes.Intelligence + Attributes.Willpower + Attributes.Charisma) / 2  editable = none  visible = sr3Shown (Attributes.Magic > 0) }
+        'Hacking Pool' = integer { description = "(Intelligence + MPCP) / 3 plus the deck's bonus, for decking." value = (Attributes.Intelligence + Matrix.MPCP) / 3 + Matrix.'Hacking Bonus'  editable = none  visible = sr3Shown (Matrix.MPCP > 0) }
+        'Control Pool' = integer { description = "Reaction plus 2 per VCR level, for driving and gunnery while rigged." value = Attributes.Reaction + 2 * Rigging.'VCR Level'  editable = none  visible = sr3Shown (Rigging.'VCR Level' > 0) }
+        'Task Pool' = integer { description = "Dice from skillwires or other gear for one kind of test." default = 0  minvalue = 0 }
+        'Karma Pool' = integer { description = "Starts at 1. Spend to reroll failed dice, buy successes or avoid the Rule of One." default = 1  minvalue = 0 }
+        'Karma Pool Left' = integer { description = "Karma Pool dice left; the Karma reroll button after a test spends one." default = 'Karma Pool'  minvalue = 0  editable = live }
+        'Refresh Karma Pool' = button { description = "Karma Pool back to full, at the GM's call (usually each scene)."  editable = live  onClick = changes { (root.'Dice Pools'.'Karma Pool Left') = 'Karma Pool' } }
+    }
+
+    'Condition Monitor' = table
+    {
+        description = "Ten boxes each for Stun and Physical: Light 1, Moderate 3, Serious 6, Deadly 10. Each track's wound adds +1, +2 or +3 to every target number and takes as much off initiative."
+        tableLayout = layout { columns = 2 }
+        Stun = slots { description = "Fatigue and bruises. Ten boxes knock you out; more spills into Physical." number = 10  labels = sr3MonitorLabels  editable = live  indicator = "#d4b106" }
+        Physical = slots { description = "Real wounds. Ten boxes and you are unconscious and dying; more goes into overflow." number = 10  labels = sr3MonitorLabels  editable = live  indicator = "#d64545" }
+        Overflow = slots { description = "Boxes past Deadly: you die when they exceed your Body." number = Attributes.Body + 1  editable = live }
+        'Wound Modifier' = integer { description = "Light +1, Moderate +2, Serious +3 to target numbers on each track, and as much off initiative." value = sr3WoundMod (Stun.realvalue, Physical.realvalue)  render = sr3WoundText (sr3WoundMod (Stun.realvalue, Physical.realvalue))  editable = none }
+        Down = string { value = sr3DownState (Stun.realvalue, Physical.realvalue, Overflow.realvalue, Attributes.Body)  visible = none  indicator = "#555555" }
+        'Stun Recovered' = button { description = "Clears the Stun track after rest."  editable = live  onClick = changes { (root.'Condition Monitor'.Stun.realvalue) = 0 } }
+        'Fully Healed' = button { description = "Clears all tracks once rest or medical care has healed every box."  editable = live  onClick = changes
+            {
+                (root.'Condition Monitor'.Stun.realvalue) = 0
+                (root.'Condition Monitor'.Physical.realvalue) = 0
+                (root.'Condition Monitor'.Overflow.realvalue) = 0
+            }
+        }
+    }
+
+    Combat = table
+    {
+        description = "Initiative, armor and defense."
+        tableLayout = layout { columns = 2  size = wide }
+        'Initiative Mode' = string { description = "Physical: Reaction + 1D6 and extra dice. Rigged: plus 2 and 1D6 per VCR level. Matrix: plus 2 and 1D6 per Response Increase. Astral: Intelligence + 20 + 1D6." default = "Physical"  keys = ["Physical", "Rigged", "Matrix", "Astral"]  editable = live }
+        Initiative = integer { description = "Initiative less wounds. Act in order; after each pass take 10 off and everyone still above 0 acts again." value = sr3InitBase (sr3Char, 'Initiative Mode') - sr3WoundOf (sr3Char)  valuedice = sr3InitRoll (sr3InitDice (sr3Char, 'Initiative Mode'))  render = toString (sr3InitBase (sr3Char, 'Initiative Mode') - sr3WoundOf (sr3Char)) + " + " + toString (sr3InitDice (sr3Char, 'Initiative Mode')) + "D6"  editable = none }
+        'Extra Initiative Dice' = integer { description = "Extra physical initiative dice from wired reflexes, adept powers or spells (5D6 at most)." default = 0  minvalue = 0  maxvalue = 4 }
+        'Ballistic Armor' = integer { description = "Worn armor against bullets and arrows: lowers the Power of ranged hits." value = sr3Ballistic (sr3Char)  editable = none }
+        'Impact Armor' = integer { description = "Worn armor against blows, blasts and gel rounds." value = sr3Impact (sr3Char)  editable = none }
+        'Other Ballistic' = integer { description = "Ballistic armor from dermal plating, spells or anything not on the armor list." default = 0 }
+        'Other Impact' = integer { description = "Impact armor from dermal plating, spells or anything not on the armor list." default = 0 }
+        Dodge = integer { description = "Combat Pool dice against TN 4. Each success takes one off the attacker's; more successes than the attacker and the attack misses." value = 'Dice Pools'.'Combat Pool'  valuedice = sr3CharDefense (sr3Char, 'Dice Pools'.'Combat Pool', 0)  editable = none  defend = true }
+        'Melee Defense' = integer { description = "Your best melee skill (or Strength at +4) against TN 4, plus Combat Pool dice: beat the attacker's successes in close combat." value = sr3MeleeDefenseDice (sr3Char)  valuedice = sr3CharAttack (sr3Char, sr3MeleeDefenseDice (sr3Char), sr3DefaultMod (sr3BestMelee (sr3Char)), "")  editable = none  defend = kind != "ranged" }
+        'Resist Ballistic' = integer { description = "Body dice against the Power less Ballistic armor; add Combat Pool dice. Every 2 successes stage the damage down a level." value = Attributes.Body  valuedice = sr3Resist (Attributes.Body, 'Ballistic Armor')  editable = none }
+        'Resist Impact' = integer { description = "Body dice against the Power less Impact armor, for melee, blasts and gel rounds." value = Attributes.Body  valuedice = sr3Resist (Attributes.Body, 'Impact Armor')  editable = none }
+        Movement = string { description = "Walking and running rate per Combat Turn, split over the passes." value = toString (Attributes.Quickness) + " m walk, " + toString (Attributes.Quickness * 3) + " m run" }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Active skills. Roll the rating in dice against the target number; with no rating, default to the linked attribute at +4 TN. A specialization rolls its own rating instead."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editablekeys = character
+        keys = ["Athletics", "Biotech", "Car", "Computer", "Edged Weapons", "Etiquette", "Negotiation", "Pistols", "SMGs", "Stealth", "Unarmed Combat"]
+        descriptions = sr3SkillDescriptions
+        valueType = custom
+        {
+            Attribute = sr3SkillAttr (Key)
+            Rating = integer { description = "Skill rating, usually 1 to 6." default = 0  minvalue = 0  maxvalue = 12 }
+            Dice = integer { description = "Rating, or the attribute at +4 TN when defaulting. Asks pool dice and the target number." value = sr3SkillDice (sr3Char, Key, Rating)  valuedice = sr3CharTest (sr3Char, sr3SkillDice (sr3Char, Key, Rating), sr3DefaultMod (Rating))  render = sr3DiceText (sr3SkillDice (sr3Char, Key, Rating), Rating)  editable = none }
+            Specialization = string { description = "A narrower use of the skill, rated one higher than the skill when bought." default = "" }
+            Special = integer { description = "The specialization's rating, rolled when it applies." default = 0  minvalue = 0  maxvalue = 13  valuedice = sr3CharTest (sr3Char, Special, 0) }
+        }
+    }
+
+    'Knowledge and Languages' = list
+    {
+        description = "Knowledge and language skills roll their rating against the target number; with none, default to Intelligence at +4."
+        tableLayout = layout { size = wide }
+        singular = "Knowledge skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kind = string { default = "Street"  keys = ["Street", "Academic", "Sixth World", "Background", "Interest", "Language"] }
+            Rating = integer { default = 1  minvalue = 0  maxvalue = 12 }
+            Dice = integer { value = sr3KnowledgeDice (sr3Char, Rating)  valuedice = sr3CharTest (sr3Char, sr3KnowledgeDice (sr3Char, Rating), sr3DefaultMod (Rating))  render = sr3DiceText (sr3KnowledgeDice (sr3Char, Rating), Rating)  editable = none }
+        }
+    }
+
+    Contacts = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Contact"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Type = string {}
+            Level = string { description = "Contact, Buddy or Friend for Life." default = "Contact"  keys = ["Contact", "Buddy", "Friend for Life"] }
+            Notes = string {}
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Each weapon's attack with its skill dice. The target number asked starts at 4: Short 4, Medium 5, Long 6, Extreme 9 at range. Every 2 net successes stage the damage up a level."
+        tableLayout = layout { size = wide }
+        source = concat ([sr3WeaponAttack ("Unarmed", sr3DiceFor (sr3Char, "Unarmed Combat"), sr3DefaultMod (sr3Rating (sr3Char, "Unarmed Combat")), toString (sr3Char.Attributes.Strength) + "M Stun", "melee", 2, 2)], map ((w)->sr3AttackFor (sr3Char, w), sr3Char.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = sr3WeaponAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Armor = list
+    {
+        description = "Worn armor adds up; heavy armor above Quickness costs Combat Pool dice."
+        tableLayout = layout { size = wide }
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Cyberware = list
+    {
+        description = "Cyberware costs Essence; bioware costs Body Index."
+        tableLayout = layout { size = wide }
+        source = secondary.Cyberware
+        singular = "Implant"
+        editable = character
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Magic = table
+    {
+        description = "For the awakened: full magicians, aspected magicians and adepts."
+        visible = sr3Shown (Attributes.Magic > 0)
+        tableLayout = layout { columns = 3  size = wide }
+        Tradition = string { default = "Hermetic"  keys = ["Hermetic", "Shamanic", "Physical Adept", "Aspected"] }
+        Totem = string { description = "Shamans' totem, with its advantages and disadvantages." }
+        'Initiate Grade' = integer { default = 0  minvalue = 0 }
+        'Drain Resistance' = integer { description = "Willpower dice (plus Spell Pool) against the Drain target number: Force / 2 plus the spell's modifier. Every 2 successes stage the Drain down a level." value = Attributes.Willpower  valuedice = sr3Drain (Attributes.Willpower)  editable = none }
+        'Sustained Spells' = integer { description = "Each sustained spell adds +2 to all target numbers." default = 0  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        'Power Points' = string { description = "Adepts: power points spent and total." default = "" }
+    }
+
+    Spells = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+        visible = sr3Shown (Attributes.Magic > 0)
+    }
+
+    Spellcasting = list
+    {
+        description = "Cast each spell with Sorcery dice at its learned Force; combat spells are battlemap actions."
+        tableLayout = layout { size = wide }
+        source = map ((s)->sr3SpellUse (s.Name, sr3DiceFor (sr3Char, "Sorcery"), valueAt (s.data, "sr3SpellStats.Stats.Force", 4), valueAt (s.data, "sr3SpellStats.Stats.Drain", ""), sr3SpellDamage (s, valueAt (s.data, "sr3SpellStats.Stats.Force", 4)), sr3SpellKind (s)), sr3Char.Spells)
+        singular = "Spell"
+        editable = none
+        valueType = sr3SpellUse
+        visible = sr3Shown (Attributes.Magic > 0)
+    }
+
+    'Adept Powers' = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.'Adept Powers'
+        singular = "Power"
+        editable = character
+        visible = sr3Shown (Attributes.Magic > 0)
+    }
+
+    Matrix = table
+    {
+        description = "The cyberdeck. MPCP sets the Hacking Pool; Response Increase speeds matrix initiative."
+        visible = sr3Shown (Matrix.MPCP > 0)
+        tableLayout = layout { columns = 4  size = wide }
+        Cyberdeck = string {}
+        MPCP = integer { description = "Master persona control program rating; 0 without a deck." default = 0  minvalue = 0  maxvalue = 14 }
+        Bod = integer { default = 0  minvalue = 0 }
+        Evasion = integer { default = 0  minvalue = 0 }
+        Masking = integer { default = 0  minvalue = 0 }
+        Sensor = integer { default = 0  minvalue = 0 }
+        'Response Increase' = integer { default = 0  minvalue = 0  maxvalue = 3 }
+        'Hacking Bonus' = integer { description = "Hacking Pool dice from the deck or utilities." default = 0  minvalue = 0 }
+        'Matrix Damage' = slots { description = "Damage to the persona icon." number = 10  editable = live  indicator = "#3a7bd5" }
+        Programs = string { multiline = true }
+    }
+
+    Rigging = table
+    {
+        description = "Vehicle control rig."
+        visible = sr3Shown (Rigging.'VCR Level' > 0)
+        tableLayout = layout { columns = 3  size = wide }
+        'VCR Level' = integer { description = "Vehicle control rig level, 0 to 3." default = 0  minvalue = 0  maxvalue = 3 }
+        Vehicles = string { multiline = true  description = "Vehicles and drones the rigger owns." }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        'SINs and Licences' = string { multiline = true }
+        Background = string { multiline = true }
+    }
+}
+
+'A fresh runner has Reaction 3 and a Combat Pool of 4' = test
+{
+    holds = sr3Char.Attributes.Reaction == 3 and sr3Char.'Dice Pools'.'Combat Pool' == 4 and sr3Char.Combat.Initiative == 3 and sr3InitDice (sr3Char, "Physical") == 1 and sr3Char.Attributes.Essence == 600 and sr3Char.'Dice Pools'.'Karma Pool Left' == 1
+}
+
+'Wounds slow initiative' = test
+{
+    given = { 'Condition Monitor' = { Physical = { realvalue = 3 }  Stun = { realvalue = 1 } }  Attributes = { Quickness = 5  Intelligence = 5 } }
+    holds = sr3Char.'Condition Monitor'.'Wound Modifier' == 3 and sr3Char.Combat.Initiative == 2
+}
+
+'Matrix and rigged initiative' = test
+{
+    given = { Matrix = { 'Response Increase' = 2 }  Rigging = { 'VCR Level' = 1 } }
+    holds = sr3InitBase (sr3Char, "Matrix") == 7 and sr3InitDice (sr3Char, "Matrix") == 3 and sr3InitBase (sr3Char, "Rigged") == 5 and sr3InitBase (sr3Char, "Astral") == 23
+}
+
+'Refreshing the Karma Pool fills it' = test
+{
+    given = { 'Dice Pools' = { 'Karma Pool' = 3  'Karma Pool Left' = 0 } }
+    holds = (after (changes { (root.'Dice Pools'.'Karma Pool Left') = sr3Char.'Dice Pools'.'Karma Pool' })).'Dice Pools'.'Karma Pool Left' == 3 and count (sr3KarmaSpend (sr3Char)) == 0
+}
+
+sr3NpcDamage (npc, amount, attack) =
+    if max (0, npc.'Condition Monitor'.Physical.realvalue) >= 10 then refused ("Already down: the Physical track is full")
+    else if contains (attack, "Stun") and max (0, npc.'Condition Monitor'.Stun.realvalue) + amount > 10 then changes
+        {
+            (root.'Condition Monitor'.Stun.realvalue) = 10
+            (root.'Condition Monitor'.Physical.realvalue) = min (10, max (0, npc.'Condition Monitor'.Physical.realvalue) + max (0, npc.'Condition Monitor'.Stun.realvalue) + amount - 10)
+        }
+    else if contains (attack, "Stun") then changes { (root.'Condition Monitor'.Stun.realvalue) = max (0, npc.'Condition Monitor'.Stun.realvalue) + amount }
+    else changes { (root.'Condition Monitor'.Physical.realvalue) = min (10, max (0, npc.'Condition Monitor'.Physical.realvalue) + amount) }
+
+'An NPC fills its tracks and is refused when down' = test
+{
+    sheet = "creatures"
+    given = { 'Condition Monitor' = { Stun = { realvalue = 9 } } }
+    holds = (after (sr3NpcDamage (sr3Npc, 3, "Damage 6M Stun"))).'Condition Monitor'.Physical.realvalue == 2 and (after (sr3NpcDamage (sr3Npc, 6, "Damage 9S"))).'Condition Monitor'.Physical.realvalue == 6
+}
+
+sr3NpcTest (pool, wound) = sr3Test (pool, wound, "", 0, changes {})
+
+sr3NpcAttack (pool, wound, damage) = sr3AttackTest (pool, wound, damage, 0, changes {})
+
+sr3NpcDefense (pool, wound) = sr3DefenseTest (pool, wound, 0, changes {})
+
+sr3Npc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Stats, 'Condition Monitor', Attacks]
+        movement = Stats.Q
+        dash = Stats.Q * 3
+        automaticDamage = degree
+        takeDamage = sr3NpcDamage (sr3Npc, amount, attack)
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 5  size = wide }
+        B = integer { default = 3 }
+        Q = integer { default = 3 }
+        S = integer { default = 3 }
+        C = integer { default = 3 }
+        I = integer { default = 3 }
+        W = integer { default = 3 }
+        E = string { default = "6" }
+        M = integer { default = 0 }
+        R = integer { description = "Reaction, normally (Q + I) / 2." default = (Q + I) / 2 }
+        'Initiative Dice' = integer { default = 1  minvalue = 1  maxvalue = 5 }
+        Initiative = integer { value = R - 'Condition Monitor'.'Wound Modifier'  valuedice = sr3InitRoll ('Initiative Dice')  render = toString (R - 'Condition Monitor'.'Wound Modifier') + " + " + toString ('Initiative Dice') + "D6"  editable = none }
+        'Combat Pool' = integer { default = (Q + I + W) / 2 }
+        'Professional Rating' = integer { description = "How hard they fight: 1 for gangers up to 4 for elite teams." default = 2  minvalue = 0  maxvalue = 6 }
+        Ballistic = integer { default = 0 }
+        Impact = integer { default = 0 }
+        'Melee Skill' = integer { description = "Best close combat skill, for defending in melee." default = 3 }
+    }
+    'Condition Monitor' = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Stun = slots { number = 10  labels = sr3MonitorLabels  editable = live  indicator = "#d4b106" }
+        Physical = slots { number = 10  labels = sr3MonitorLabels  editable = live  indicator = "#d64545" }
+        'Wound Modifier' = integer { value = sr3WoundMod (Stun.realvalue, Physical.realvalue)  render = sr3WoundText (sr3WoundMod (Stun.realvalue, Physical.realvalue))  editable = none }
+        Down = string { value = if max (0, Physical.realvalue) >= 10 then "Down" else if max (0, Stun.realvalue) >= 10 then "Unconscious" else ""  visible = none  indicator = "#555555" }
+        Dodge = integer { description = "Combat Pool dice against TN 4." value = Stats.'Combat Pool'  valuedice = sr3NpcDefense (Stats.'Combat Pool', 'Wound Modifier')  editable = none  defend = true }
+        'Melee Defense' = integer { description = "Melee skill against TN 4." value = Stats.'Melee Skill'  valuedice = sr3NpcAttack (Stats.'Melee Skill', 'Wound Modifier', "")  editable = none  defend = kind != "ranged" }
+        'Resist Ballistic' = integer { value = Stats.B  valuedice = sr3Resist (Stats.B, Stats.Ballistic)  editable = none }
+        'Resist Impact' = integer { value = Stats.B  valuedice = sr3Resist (Stats.B, Stats.Impact)  editable = none }
+    }
+    Attacks = list
+    {
+        description = "Skill dice for each weapon. The target number asked starts at 4."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Kind = string { default = "Ranged"  keys = ["Ranged", "Melee"] }
+            Dice = integer { default = 4  valuedice = sr3NpcAttack (Dice, sr3Npc.'Condition Monitor'.'Wound Modifier', Damage)  action = if Kind == "Melee" then "melee" else "ranged"  reach = 2  range = Distance }
+            Damage = string { description = "Damage code, such as 9M or 6S Stun." default = "6M" }
+            Distance = integer { description = "Longest range in metres." default = 60 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Skills = string { multiline = true }
+        Gear = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+'A fresh NPC has Reaction 3 and a Combat Pool of 4' = test
+{
+    sheet = "creatures"
+    holds = sr3Npc.Stats.R == 3 and sr3Npc.Stats.'Combat Pool' == 4 and sr3Npc.Stats.Initiative == 3
+}
+
+sr3VehicleDamage (vehicle, amount) =
+    if max (0, vehicle.Vehicle.Damage.realvalue) >= 10 then refused ("Already destroyed")
+    else changes { (root.Vehicle.Damage.realvalue) = min (10, max (0, vehicle.Vehicle.Damage.realvalue) + amount) }
+
+'A vehicle fills its ten boxes' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Damage = { realvalue = 4 } } }
+    holds = (after (sr3VehicleDamage (sr3Vehicle, 3))).Vehicle.Damage.realvalue == 7 and (after (sr3VehicleDamage (sr3Vehicle, 9))).Vehicle.Damage.realvalue == 10
+}
+
+sr3Vehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sr3/vehicle-entity.svg"
+        important = [Vehicle, Tests, Weapons]
+        automaticDamage = degree
+        takeDamage = sr3VehicleDamage (sr3Vehicle, amount)
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { default = "Car"  keys = ["Bike", "Car", "Truck", "Hovercraft", "Boat", "Winged Aircraft", "Rotor Aircraft", "Drone", "Other"] }
+        Model = string {}
+        Handling = integer { description = "The target number for driving tests; two numbers on the stat line are on road / off road." default = 4 }
+        'Offroad Handling' = integer { default = 6 }
+        Speed = integer { description = "Top speed in metres per Combat Turn." default = 100 }
+        Accel = integer { description = "Acceleration in metres per Combat Turn." default = 10 }
+        Body = integer { description = "Structure: resists damage." default = 3 }
+        Armor = integer { description = "Subtracted from the Power of attacks; Power at or below armor does nothing." default = 0 }
+        Signature = integer { description = "The target number to detect it with sensors." default = 2 }
+        Autonav = integer { default = 1 }
+        Pilot = integer { description = "Drone brain rating, rolled when nobody is jumped in." default = 0 }
+        Sensor = integer { default = 1 }
+        Seating = string { default = "2" }
+        Damage = slots { description = "Ten boxes like a runner's monitor: Light, Moderate, Serious, Destroyed. A Serious hit means a crash test." number = 10  labels = ["L", "", "M", "", "", "S", "", "", "", "D"]  editable = live  indicator = "#d64545" }
+        State = string { value = if max (0, Damage.realvalue) >= 10 then "Destroyed" else ""  visible = none  indicator = "#555555" }
+    }
+    Tests = table
+    {
+        description = "Autopilot tests. A driver or rigger jumped in uses their own skill and initiative instead."
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Autopilot: Pilot x 2 + 1D6." value = Vehicle.Pilot * 2  valuedice = sr3InitRoll (1)  render = toString (Vehicle.Pilot * 2) + " + 1D6"  editable = none }
+        Maneuver = integer { description = "Pilot dice against the Handling plus modifiers." value = Vehicle.Pilot  valuedice = sr3NpcTest (Vehicle.Pilot, 0)  editable = none }
+        Sensors = integer { description = "Sensor dice against the target's Signature." value = Vehicle.Sensor  valuedice = sr3NpcTest (Vehicle.Sensor, 0)  editable = none }
+        'Damage Resistance' = integer { description = "Body dice against the Power less Armor." value = Vehicle.Body  valuedice = sr3Resist (Vehicle.Body, Vehicle.Armor)  editable = none }
+    }
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Mounted weapon"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Gunnery = integer { description = "Dice: the drone's Pilot rating, or the gunner's Gunnery skill." default = 3  valuedice = sr3NpcAttack (Gunnery, 0, Damage)  action = ranged  range = Distance }
+            Damage = string { default = "6S" }
+            Mode = string {}
+            Ammo = string { editable = live }
+            Distance = integer { description = "Longest range in metres." default = 350 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Modifications = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+sr3SpiritTypes = ["Air Elemental", "Earth Elemental", "Fire Elemental", "Water Elemental", "City Spirit", "Hearth Spirit", "Field Spirit", "Forest Spirit", "Mountain Spirit", "Desert Spirit", "Prairie Spirit", "Lake Spirit", "River Spirit", "Sea Spirit", "Swamp Spirit", "Storm Spirit", "Other"]
+
+sr3SpiritDamage (spirit, amount, attack) =
+    if max (0, spirit.'Condition Monitor'.Physical.realvalue) >= 10 or max (0, spirit.'Condition Monitor'.Stun.realvalue) >= 10 then refused ("Already disrupted")
+    else if contains (attack, "Stun") and max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount > 10 then changes
+        {
+            (root.'Condition Monitor'.Stun.realvalue) = 10
+            (root.'Condition Monitor'.Physical.realvalue) = min (10, max (0, spirit.'Condition Monitor'.Physical.realvalue) + max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount - 10)
+        }
+    else if contains (attack, "Stun") then changes { (root.'Condition Monitor'.Stun.realvalue) = max (0, spirit.'Condition Monitor'.Stun.realvalue) + amount }
+    else changes { (root.'Condition Monitor'.Physical.realvalue) = min (10, max (0, spirit.'Condition Monitor'.Physical.realvalue) + amount) }
+
+'Stun past ten spirit boxes spills into Physical' = test
+{
+    sheet = "Spirits"
+    given = { 'Condition Monitor' = { Stun = { realvalue = 9 } } }
+    holds = (after (sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))).'Condition Monitor'.Stun.realvalue == 10 and (after (sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))).'Condition Monitor'.Physical.realvalue == 2
+}
+
+'A disrupted spirit refuses more damage' = test
+{
+    sheet = "Spirits"
+    given = { 'Condition Monitor' = { Stun = { realvalue = 10 } } }
+    holds = count (filter ((c)->has (c.Refused), sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))) == 1 and count (filter ((c)->has (c.Refused), sr3SpiritDamage (sr3Spirit, 3, "Damage 6M"))) == 1
+}
+
+'A spirit takes damage on its tracks' = test
+{
+    sheet = "Spirits"
+    given = { Spirit = { Force = 4 } }
+    holds = (after (sr3SpiritDamage (sr3Spirit, 3, "Damage 6M"))).'Condition Monitor'.Physical.realvalue == 3 and (after (sr3SpiritDamage (sr3Spirit, 3, "Damage 6M Stun"))).'Condition Monitor'.Stun.realvalue == 3 and sr3Spirit.Attributes.Body == 4 and sr3Spirit.Spirit.'Immunity Armor' == 8
+}
+
+sr3Spirit = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sr3/spirit-entity.svg"
+        important = [Spirit, 'Condition Monitor', Attributes]
+        automaticDamage = degree
+        takeDamage = sr3SpiritDamage (sr3Spirit, amount, attack)
+    }
+    Spirit = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { default = "Air Elemental"  keys = sr3SpiritTypes }
+        Force = integer { description = "The spirit's power; its attributes start from it." default = 3  minvalue = 1  maxvalue = 12 }
+        Services = integer { description = "Services or tasks owed to the summoner." default = 1  minvalue = 0  editable = live  indicator = "#3a7bd5" }
+        Summoner = string {}
+        Plane = string { description = "Materialized spirits use physical initiative; astral ones Intelligence + 20 + 1D6." default = "Physical"  keys = ["Physical", "Astral"]  editable = live }
+        Initiative = integer { value = if Plane == "Astral" then Attributes.Intelligence + 20 else Attributes.Reaction  valuedice = sr3InitRoll (if Plane == "Astral" then 1 else 2)  render = toString (if Plane == "Astral" then Attributes.Intelligence + 20 else Attributes.Reaction) + " + " + (if Plane == "Astral" then "1" else "2") + "D6"  editable = none }
+        'Immunity Armor' = integer { description = "Immunity to Normal Weapons: armor of Force x 2 against mundane attacks." value = Force * 2  editable = none }
+    }
+    Attributes = table
+    {
+        description = "Each starts at the Force; change them for the spirit type's modifiers."
+        tableLayout = layout { columns = 4  size = wide }
+        Body = integer { default = Spirit.Force }
+        Quickness = integer { default = Spirit.Force }
+        Strength = integer { default = Spirit.Force }
+        Charisma = integer { default = Spirit.Force }
+        Intelligence = integer { default = Spirit.Force }
+        Willpower = integer { default = Spirit.Force }
+        Essence = integer { default = Spirit.Force }
+        Reaction = integer { default = Spirit.Force }
+    }
+    'Condition Monitor' = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Stun = slots { number = 10  labels = sr3MonitorLabels  editable = live  indicator = "#d4b106" }
+        Physical = slots { number = 10  labels = sr3MonitorLabels  editable = live  indicator = "#d64545" }
+        Attack = integer { description = "Force dice against the target number; damage as written in its powers." value = Spirit.Force  valuedice = sr3NpcAttack (Spirit.Force, sr3WoundMod (Stun.realvalue, Physical.realvalue), Damage)  action = melee  reach = 2  editable = none }
+        Damage = string { description = "Damage code of its attack, such as 4M Stun for an engulf." default = "3M Stun" }
+        Dodge = integer { description = "Combat Pool dice, (Quickness + Intelligence + Willpower) / 2, against TN 4." value = (Attributes.Quickness + Attributes.Intelligence + Attributes.Willpower) / 2  valuedice = sr3NpcDefense ((Attributes.Quickness + Attributes.Intelligence + Attributes.Willpower) / 2, sr3WoundMod (Stun.realvalue, Physical.realvalue))  editable = none  defend = true }
+        'Damage Resistance' = integer { description = "Body dice against the Power less Immunity Armor." value = Attributes.Body  valuedice = sr3Resist (Attributes.Body, Spirit.'Immunity Armor')  editable = none }
+        Disrupted = string { value = if max (0, Physical.realvalue) >= 10 or max (0, Stun.realvalue) >= 10 then "Disrupted" else ""  visible = none  indicator = "#555555" }
+    }
+    Powers = table
+    {
+        tableLayout = layout { size = wide }
+        Powers = string { multiline = true  default = "Accident, Astral Form, Concealment, Materialization, Movement" }
+        Weaknesses = string { multiline = true }
+        Notes = string { multiline = true }
+    }
+}
+
+sr3WeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        Skill = string { default = "Pistols"  keys = ["Pistols", "SMGs", "Rifles", "Assault Rifles", "Shotguns", "Heavy Weapons", "Laser Weapons", "Throwing Weapons", "Projectile Weapons", "Launch Weapons", "Gunnery", "Edged Weapons", "Clubs", "Pole Arms", "Unarmed Combat", "Whips", "Cyber Implant Combat"] }
+        Damage = string { description = "Damage code: Power and Level, such as 9M, (STR+2)M or 6S Stun." default = "" }
+        Reach = integer { description = "Melee reach; each point more than the foe is -1 to your target number." default = 0 }
+        Conceal = string {}
+        Mode = string { description = "SS, SA, BF or FA." }
+        Ammo = string {}
+        Recoil = string { description = "Recoil compensation." }
+        Range = string { description = "Longest (extreme) range in metres; blank uses a default for the skill." default = "" }
+        Weight = string {}
+        Availability = string {}
+        Cost = string {}
+    }
+}
+
+sr3ArmorStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/clothing.svg"  sortedBy = sort { prefix = "" sort = Stats.Ballistic } }
+    Stats = table
+    {
+        Ballistic = integer { description = "Armor against bullets and arrows." default = 0 }
+        Impact = integer { description = "Armor against blows and blasts." default = 0 }
+        Conceal = string {}
+        Weight = string {}
+        Availability = string {}
+        Cost = string {}
+    }
+}
+
+sr3CyberStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/chip.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Grade" prefix = "" filter = Stats.Grade }]
+    }
+    Stats = table
+    {
+        Kind = string { default = "Cyberware"  keys = ["Cyberware", "Bioware", "Other"] }
+        Grade = string { default = "Standard"  keys = ["Standard", "Alphaware", "Betaware", "Deltaware", "Used", "Cultured"] }
+        Rating = string {}
+        Essence = string { description = "Essence cost, or Body Index for bioware, such as 0.2." default = "0" }
+        Effect = string {}
+        Availability = string {}
+        Cost = string {}
+    }
+}
+
+sr3SpellStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }, filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        Category = string { default = "Combat"  keys = ["Combat", "Detection", "Health", "Illusion", "Manipulation"] }
+        Type = string { default = "Mana"  keys = ["Mana", "Physical"] }
+        Force = integer { description = "The Force the spell was learned at." default = 4  minvalue = 1  maxvalue = 12 }
+        Target = string { description = "The target number: Body, Willpower, Reaction or a number." default = "Willpower" }
+        Range = string { default = "LOS"  keys = ["LOS", "LOS Area", "Touch", "Self"] }
+        Damage = string { description = "For combat spells the Level cast, such as M, or S Stun." default = "" }
+        Duration = string { default = "Instant"  keys = ["Instant", "Sustained", "Permanent"] }
+        Drain = string { description = "Drain code, such as +1(M): Force / 2 plus the modifier, at that level." default = "" }
+    }
+}
+
+sr3PowerStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/power.svg"  sortedBy = sort { prefix = "" sort = Stats.Cost } }
+    Stats = table
+    {
+        Cost = string { description = "Power points, per level where it has levels." }
+        Level = string {}
+    }
+}
+
+sr3GearStats = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/icons/pack.svg" }
+    Stats = table
+    {
+        Rating = string {}
+        Conceal = string {}
+        Weight = string {}
+        Availability = string {}
+        Cost = string {}
+    }
+}
+
+sr3SixthWorldNameSetting = nameSetting
+{
+    name = "Sixth World"
+    characters = [generator { library = "Neon streets" variant = "Runner" }, generator { library = "Neon streets" variant = "Citizen" }, generator { library = "Neon streets" variant = "Exec" }]
+    creatures = [generator { library = "Neon streets" variant = "Gang" }, generator { library = "Neon streets" variant = "Runner" }, generator { library = "Spy thriller" variant = "Agent" }]
+    Location = [generator { library = "Neon streets" variant = "District" }, generator { library = "Neon streets" variant = "Club" }, generator { library = "Neon streets" variant = "Corporation" }]
+    Vehicles = generator { library = "Spy thriller" variant = "Codename" }
+    Spirits = generator { library = "Fantasy folk" variant = "Monster" }
+}
+
+ShadowrunThird = system
+{
+    hints = [
+        hint
+        {
+            title = "The run"
+            topic = "Getting started"
+            text = ["It is 2060. A Johnson offers a job, the team does the legwork, the run goes sideways. Build runners with the priority table (Race, Magic, Attributes, Skills, Resources, A to E), then fill in attributes, skills, cyberware, gear, contacts and spells."]
+        },
+        hint
+        {
+            title = "Target numbers"
+            topic = "Play"
+            text = ["Roll the skill's rating in d6 against a target number: 2 Simple, 4 Average, 6 Difficult, 8 Extreme. Each die that meets it is a success. A 6 is rolled again and added (Rule of Six), so a target of 7 or more is possible. All ones is the Rule of One: the test fails.", "Every roll asks pool dice to add, then the target number; leave the target blank and the roll shows the dice for the GM to judge. Wounds, sustained spells (+2 each) and defaulting (+4 when you have no rating) are added for you."]
+        },
+        hint
+        {
+            title = "Dice pools and Karma"
+            topic = "Play"
+            text = ["The Combat Pool adds dice to attacks, dodging and damage resistance; the Spell Pool to casting and Drain. Pools refresh each Combat Turn; track what you spend by hand. After a failed test, Karma reroll spends one Karma Pool die to roll the failed dice again."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll Initiative: Reaction + 1D6 and extra dice from wired reflexes, less wound penalties. Highest acts first; after each pass take 10 off, and everyone still above 0 acts again."]
+        },
+        hint
+        {
+            title = "Damage"
+            topic = "Combat"
+            text = ["Weapons have damage codes such as 9M: Power 9, Moderate. Every 2 net successes over the defender's dodge stage it up a level (L 1 box, M 3, S 6, D 10). The target rolls Body against the Power less armor; every 2 successes stage it back down. Stun past 10 boxes spills into Physical; Physical past 10 goes into overflow, and overflow above Body is death."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = sr3Char
+    creatures = sr3Npc
+    Vehicles = sr3Vehicle
+    Spirits = sr3Spirit
+    entityTypeNames = [entityTypeName ("Character", "Runner", "Runners")]
+    Weapons = sr3WeaponStats
+    Armor = sr3ArmorStats
+    Cyberware = sr3CyberStats
+    Spells = sr3SpellStats
+    'Adept Powers' = sr3PowerStats
+    Gear = sr3GearStats
+    secondaryTypes = ["Weapons", "Armor", "Cyberware", "Spells", "Adept Powers", "Gear"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/sr3/vehicle-entity.svg", []), entityTypeDescription ("Spirits", "spirit", true, "/systems/sr3/spirit-entity.svg", [])]
+    description = "Shadowrun 3rd edition: d6 pools against target numbers, the Rule of Six, Combat and Karma Pools, damage codes staged by successes"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6, 3d6]
+    cssFiles = ["/systems/sr3/sr3.css"]
+    libraries = ["/systems/names/cyberpunk.json", "/systems/names/spies.json", "/systems/names/fantasy.json"]
+    nameSettings = [sr3SixthWorldNameSetting, neonStreetsNameSetting, spyThrillerNameSetting]
+}

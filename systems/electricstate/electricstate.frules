@@ -1,0 +1,751 @@
+#include "/systems/common.frules"
+
+tesSixes (rolls) = count (filter ((x)->x == 6, rolls))
+
+tesOnes (rolls) = count (filter ((x)->x == 1, rolls))
+
+tesKept (rolls) = filter ((x)->x == 1 or x == 6, rolls)
+
+tesRerolled (rolls) = count (filter ((x)->x > 1 and x < 6, rolls))
+
+tesWho (char, gearNow, gearPath) =
+{
+    Hope = char.Status.Hope
+    Bliss = if char.Neurocaster.Connected then char.Status.Bliss else -1
+    GearNow = gearNow
+    GearPath = gearPath
+    Stop = tesStop (char.Status.Health, char.Status.Hope)
+}
+
+tesStop (health, hope) =
+    if health < 1 then "Incapacitated: no actions until rallied or stabilised"
+    else if hope < 1 then "Breakdown: no actions until rallied"
+    else ""
+
+tesHopeLoss (base, who) = if who.Hope >= 0 then tesOnes (base) else 0
+
+tesGearLoss (gear, who) = if who.GearNow >= 0 and who.GearPath != "" then tesOnes (gear) else 0
+
+tesPushedText (base, gear, who) =
+    ", pushed"
+    + (if tesHopeLoss (base, who) > 0 then ", lose " + toString (tesHopeLoss (base, who)) + " Hope" else "")
+    + (if tesHopeLoss (base, who) > 0 and who.Hope - tesHopeLoss (base, who) < 1 then " (Hope 0: Breakdown)" else "")
+    + (if tesOnes (gear) > 0 then ", gear bonus " + toString (0 - tesOnes (gear)) else "")
+
+tesText (base, gear, need, pushed, who) =
+    let s = tesSixes (base) + tesSixes (gear)
+    in pluralOf (s, "success", "successes")
+        + (if need > 1 then " of " + toString (need) + " needed" else "")
+        + (if who.Bliss >= 0 and s < max (1, need) then ", connected: gain 1 Bliss" else "")
+        + (if pushed then tesPushedText (base, gear, who) else "")
+
+tesApply (base, gear, who) = combine (
+    if tesHopeLoss (base, who) > 0 then changes { (root.Status.Hope) = max (0, who.Hope - tesHopeLoss (base, who)) } else changes {},
+    if tesGearLoss (gear, who) > 0 then [{ Field = who.GearPath  Value = max (0, who.GearNow - tesGearLoss (gear, who)) }] else changes {})
+
+tesApplyLabel (base, gear, who) =
+    "Apply"
+    + (if tesHopeLoss (base, who) > 0 then ": Hope " + toString (max (0, who.Hope - tesHopeLoss (base, who))) else "")
+    + (if tesGearLoss (gear, who) > 0 then ", gear bonus " + toString (max (0, who.GearNow - tesGearLoss (gear, who))) else "")
+
+tesApplied (text, value, outcome) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = text + " (applied to the sheet)"  Value = value  Outcome = outcome }))
+
+tesResult (base, gear, need, pushed, who) = tesResultOf (base, gear, pushed, who, tesSixes (base) + tesSixes (gear), tesText (base, gear, need, pushed, who),
+    if tesSixes (base) + tesSixes (gear) >= max (1, need) then "Success" else "Failure")
+
+tesResultOf (base, gear, pushed, who, s, text, outcome) =
+    {
+        Text = text
+        Value = s
+        Outcome = outcome
+        Push = if not (pushed) and tesRerolled (base) + tesRerolled (gear) > 0 then tesPush (base, gear, who)
+            else if pushed and count (tesApply (base, gear, who)) > 0 then tesApplied (text, s, outcome)
+            else 0
+        PushLabel = if pushed then tesApplyLabel (base, gear, who) else "Push (1s on base dice cost Hope)"
+        PushSets = if pushed then tesApply (base, gear, who) else changes {}
+    }
+
+tesPush (base, gear, who) = ([dice { number = tesRerolled (base)  sides = 6 }, dice { number = tesRerolled (gear)  sides = 6  color = "orange"  label = "Gear" }],
+    ((baseline, throws)->tesResult (concat (tesKept (base), first (throws).rolls), concat (tesKept (gear), item (1, throws).rolls), asked, true, who)))
+
+tesStopped (reason) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = reason  Value = 0  Outcome = "Failure" }))
+
+tesRoll (base, gear, who) =
+    if who.Stop != "" then tesStopped (who.Stop)
+    else ([dice { number = max (0, base)  sides = 6 }, dice { number = max (0, gear)  sides = 6  color = "orange"  label = "Gear" }],
+        ((baseline, throws)->tesResult (first (throws).rolls, item (1, throws).rolls, asked, false, who)))
+
+tesAsked (base, gear, who) = ask ("Extra dice", 0, (n)->ask ("Successes needed", 1, tesRoll (base + n, gear, who)))
+
+tesCharRoll (char, base, gear) = tesAsked (base, gear, tesWho (char, -1, ""))
+
+tesDamage (damage) = ask ("Extra successes", 0, ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = toString (max (0, damage + asked)) + " damage"  Value = max (0, damage + asked) })))
+
+tesDefenceResult (name, base, armour) =
+{
+    Text = name + ": " + pluralOf (tesSixes (base), "success", "successes") + (if tesSixes (armour) > 0 then ", armor stops " + toString (tesSixes (armour)) else "")
+    Value = tesSixes (base)
+    Outcome = if tesSixes (base) > 0 or tesSixes (armour) > 0 then "Success" else "Failure"
+}
+
+tesDefence (name, pool, armour, stop) =
+    if stop != "" then tesStopped (stop)
+    else ([dice { number = max (0, pool)  sides = 6 }, dice { number = max (0, armour)  sides = 6  color = "blue"  label = "Armor" }],
+        ((baseline, throws)->tesDefenceResult (name, first (throws).rolls, item (1, throws).rolls)))
+
+tesTakeHit (armour) = ([dice { number = max (0, armour)  sides = 6  color = "blue"  label = "Armor" }],
+    ((baseline, throws)->{
+        Text = "Take the hit: " + (if armour < 1 then "no armor" else "armor stops " + toString (tesSixes (first (throws).rolls)))
+        Value = 0
+        Outcome = "Failure"
+    }))
+
+tesStops (text) = if contains (text, "armor stops ") then bonusWithValue ([[text]], "armor stops ([0-9]+)") else 0
+
+tesOpposing (defence) =
+    if defence == "" then 0
+    else if contains (defence.Text, "Take the hit") then 0
+    else defence.Value
+
+tesArmorText (stops) = if stops > 0 then ", armor stops " + toString (stops) else ""
+
+tesOutcome (attack, defence) = tesOutcomeOf (attack, defence, if defence == "" then 0 else tesStops (defence.Text), attack.Value - tesOpposing (defence))
+
+tesOutcomeOf (attack, defence, stops, net) =
+    if net > 0 then { Outcome = "Hit"  Text = pluralOf (net, "success gets", "successes get") + " through" + (if net > 1 then ", +" + toString (net - 1) + " damage" else "") + tesArmorText (stops)  Degree = net - 1 - stops }
+    else if defence != "" and contains (defence.Text, "Fight back") and defence.Value > attack.Value then { Outcome = "Miss"  Text = "The defender fights back and wins: the defender deals weapon damage to the attacker"  Degree = 0 }
+    else { Outcome = "Miss"  Text = if defence == "" then "No success: the attack misses" else "The defence holds: the attack misses"  Degree = 0 }
+
+combatOutcome (attack, defence) = tesOutcome (attack, defence)
+
+tesDeathResult (rolls, sofar, made) = tesDeathOf (tesSixes (rolls), sofar + tesSixes (rolls), made)
+
+tesDeathOf (s, total, made) =
+    {
+        Text = pluralOf (s, "six", "sixes") + ", " + toString (min (3, total)) + " of 3"
+            + (if total >= 3 then ": stabilised, roll on the serious injury table"
+            else if made + 1 >= 3 then " after three death rolls: the traveller dies"
+            else ": roll again next turn")
+        Value = s
+        Outcome = if total >= 3 then "Success" else if made + 1 >= 3 then "Failure" else "Partial"
+        Push = tesApplied ("Death roll recorded", s, if total >= 3 then "Success" else "Partial")
+        PushLabel = "Record on the sheet"
+        PushSets = changes
+        {
+            (root.Status.'Death sixes'.realvalue) = min (3, total)
+            (root.Status.'Death rolls'.realvalue) = min (3, made + 1)
+        }
+    }
+
+tesDeathRoll (health, sofar, made) =
+    if health > 0 then tesStopped ("Not incapacitated: no death roll needed")
+    else if sofar >= 3 then tesStopped ("Already stabilised")
+    else if made >= 3 then tesStopped ("Three death rolls made: the traveller is dead")
+    else ([dice { number = 4  sides = 6 }], ((baseline, throws)->tesDeathResult (first (throws).rolls, sofar, made)))
+
+tesBlissResult (die, bliss, permanent) =
+{
+    Text = toString (die) + (if die == 1 then ": the point becomes permanent Bliss" else ": Bliss drops by 1")
+    Value = die
+    Outcome = if die == 1 then "Failure" else "Success"
+    Push = tesApplied (if die == 1 then "Permanent Bliss +1" else "Bliss -1", die, if die == 1 then "Failure" else "Success")
+    PushLabel = "Apply to Bliss"
+    PushSets = if die == 1 then changes { (root.Status.'Permanent Bliss') = min (bliss, permanent + 1) } else changes { (root.Status.Bliss) = max (permanent, bliss - 1) }
+}
+
+tesBlissRoll (bliss, permanent) =
+    if bliss <= permanent then tesStopped ("No Bliss to lose: only permanent Bliss is left")
+    else ([1d6], ((baseline, throws)->tesBlissResult (first (first (throws).rolls), bliss, permanent)))
+
+tesRest (char) =
+    if char.Status.Health >= char.Status.'Max Health' then changes {}
+    else changes { (root.Status.Health) = char.Status.Health + 1 }
+
+tesHopeUp (char) =
+    if char.Status.Hope >= char.Status.'Max Hope' then changes {}
+    else changes { (root.Status.Hope) = char.Status.Hope + 1 }
+
+tesNpcDamage (health, amount) =
+    if health < 1 and amount > 0 then refused ("Already down")
+    else changes { (root.Threat.Health) = max (0, health - amount) }
+
+tesVehicleWho (man, hull) = { Hope = -1  Bliss = -1  GearNow = man  GearPath = "root.Vehicle.Maneuverability"  Stop = if hull < 1 then "Wrecked: it won't drive" else "" }
+
+tesDeathReset (char) =
+    if max (0, char.Status.'Death sixes'.realvalue) == 0 and max (0, char.Status.'Death rolls'.realvalue) == 0 then changes {}
+    else changes
+    {
+        (root.Status.'Death sixes'.realvalue) = 0
+        (root.Status.'Death rolls'.realvalue) = 0
+    }
+
+tesCharDamage (char, amount) =
+    if char.Status.Health < 1 and amount > 0 then refused ("Already incapacitated: the traveller makes death rolls")
+    else if char.Status.Health - amount < 1 then combine (changes { (root.Status.Health) = 0 }, tesDeathReset (char))
+    else changes { (root.Status.Health) = char.Status.Health - amount }
+
+tesWeaponStat (weapon, field, fallback) = valueAt (weapon.data, "tesWeapon.Stats." + field, fallback)
+
+tesArmorStat (armour, field, fallback) = valueAt (armour.data, "tesArmor.Stats." + field, fallback)
+
+tesArmorDice (char) = max (0, max (map ((a)->tesArmorStat (a, "Rating", 1), char.Armor)))
+
+tesArmorPenalty (char) = max (0, max (map ((a)->tesArmorStat (a, "Penalty", 0), char.Armor)))
+
+tesAgility (char) = max (0, char.Attributes.Agility - tesArmorPenalty (char))
+
+tesRange (band) = switch band
+    case "Engaged" then 2
+    case "Short" then 10
+    case "Medium" then 25
+    case "Long" then 100
+    case "Extreme" then 500
+    else 2
+
+tesAttack (name, pool, gear, damage, kind, metres, who) = custom
+{
+    Name = name
+    Dice = integer { description = "Attribute dice plus the weapon's gear dice. Every six is a success; each success after the first adds 1 damage." value = pool + gear  valuedice = tesAsked (pool, gear, who)  action = kind  reach = 2  range = metres  editable = none }
+    Damage = integer { description = "Weapon damage. Each extra success adds 1." value = damage  valuedice = tesDamage (damage)  editable = none }
+}
+
+tesAttackPool (char, kind) = switch kind
+    case "Ranged" then tesAgility (char)
+    case "Neuroscape" then char.Attributes.Wits
+    else char.Attributes.Strength
+
+tesAttackKind (kind) = switch kind
+    case "Ranged" then "ranged"
+    case "Neuroscape" then ""
+    else "melee"
+
+tesWeaponAttack (char, weapon) = tesAttack (
+    weapon.Name,
+    tesAttackPool (char, tesWeaponStat (weapon, "Type", "Close")),
+    tesWeaponStat (weapon, "Bonus", 1),
+    tesWeaponStat (weapon, "Damage", 1),
+    tesAttackKind (tesWeaponStat (weapon, "Type", "Close")),
+    tesRange (tesWeaponStat (weapon, "Range", "Engaged")),
+    tesWho (char, -1, ""))
+
+tesCastWho (char, gearNow, gearPath) =
+{
+    Hope = char.Status.Hope
+    Bliss = char.Status.Bliss
+    GearNow = gearNow
+    GearPath = gearPath
+    Stop = tesStop (char.Status.Health, char.Status.Hope)
+}
+
+tesCast (attribute, gearNow, field, what) = integer
+{
+    description = "Neurocaster roll: " + what + " Attribute dice (+2 when plugged into a network) plus the neurocaster's gear dice. A failure gives 1 Bliss."
+    value = attribute + gearNow
+    valuedice = tesAsked (attribute + (if Neurocaster.'Plugged in' then 2 else 0), gearNow, tesCastWho (characterTable, gearNow, "root.Neurocaster." + field))
+    editable = none
+}
+
+tesBand = string { keys = ["Engaged", "Short", "Medium", "Long", "Extreme"]  default = "Engaged" }
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Attributes, Status, Attacks]
+        kind = Traveller.Archetype
+        takeDamage = tesCharDamage (characterTable, amount)
+    }
+
+    Traveller = table
+    {
+        tableLayout = layout { columns = 2 }
+        Archetype = string { description = "What the traveller was before the journey. It suggests talents, dreams, gear and cash." keys = ["Artist", "Criminal", "Devotee", "Doctor", "Drone Pilot", "Investigator", "Outsider", "Runaway Kid", "Scientist", "Veteran"] }
+        'Favorite song' = string { description = "A song from before 1997 that means something to the traveller. No rules effect." }
+        Dream = string { description = "What the traveller hopes for at the end of the road." }
+        Flaw = string { description = "A weakness that can grow, change or go away during the journey." }
+        Appearance = string { multiline = true }
+    }
+
+    Attributes = table
+    {
+        description = "Roll a d6 for each point. Every six is a success. Rolled with 4d6 at creation, rerolling ones, or bought with points."
+        tableLayout = layout { columns = 4 }
+        Strength = integer { description = "Muscle, endurance and close combat. With Agility it sets Health." default = 4  minvalue = 1  maxvalue = 6  valuedice = tesCharRoll (characterTable, Strength, 0) }
+        Agility = integer { description = "Speed, balance, driving and shooting. With Strength it sets Health. Armor can take dice off it." default = 4  minvalue = 1  maxvalue = 6  valuedice = tesCharRoll (characterTable, tesAgility (characterTable), 0) }
+        Wits = integer { description = "Senses, knowledge, technology and the neuroscape. With Empathy it sets Hope." default = 4  minvalue = 1  maxvalue = 6  valuedice = tesCharRoll (characterTable, Wits, 0) }
+        Empathy = integer { description = "Reading, persuading and caring for others. With Wits it sets Hope." default = 4  minvalue = 1  maxvalue = 6  valuedice = tesCharRoll (characterTable, Empathy, 0) }
+    }
+
+    Status = table
+    {
+        tableLayout = layout { columns = 4 }
+        'Max Health' = integer { description = "Strength plus Agility, halved, rounded up." value = (Attributes.Strength + Attributes.Agility + 1) / 2  editable = none }
+        Health = integer { description = "Damage takes Health. At 0 the traveller is incapacitated and makes death rolls." default = 'Max Health'  minvalue = 0  editable = live }
+        'Max Hope' = integer { description = "Wits plus Empathy, halved, rounded up." value = (Attributes.Wits + Attributes.Empathy + 1) / 2  editable = none }
+        Hope = integer { description = "Ones on base dice after a push and traumatic events take Hope. At 0 the traveller breaks down." default = 'Max Hope'  minvalue = 0  editable = live }
+        Bliss = integer { description = "Each failed roll while connected to the neuroscape gives 1. Bliss at or above Hope traps the traveller in the neuroscape." default = 0  minvalue = 0  editable = live }
+        'Permanent Bliss' = integer { description = "Bliss that never goes away." default = 0  minvalue = 0  editable = live }
+        Initiative = integer { description = "When it is unclear who acts first, each side rolls a d6 and adds its best Wits." value = Attributes.Wits  valuedice = 1d6  editable = none }
+        Down = string { value = if Health < 1 then "Incapacitated" else if Hope < 1 then "Breakdown" else ""  visible = none  indicator = "#d64545" }
+        Lost = string { value = if Bliss > 0 and Bliss >= Hope then "Lost in the neuroscape" else ""  visible = none  indicator = "#3a7bd5" }
+        'Death Roll' = integer { description = "While incapacitated, roll four dice each turn. Three sixes in all stabilise; after three rolls without, the traveller dies." value = 4  valuedice = tesDeathRoll (Health, 'Death sixes'.realvalue, 'Death rolls'.realvalue)  editable = none }
+        'Death sixes' = slots { number = 3  editable = live }
+        'Death rolls' = slots { number = 3  editable = live }
+        'Day offline' = integer { description = "Each full day without the neurocaster, roll a d6: Bliss drops by 1, or on a 1 the point turns into permanent Bliss." value = Bliss  valuedice = tesBlissRoll (Bliss, 'Permanent Bliss')  editable = none }
+        'Rest a shift' = button { description = "Rest and care heal 1 Health." editable = live  onClick = tesRest (characterTable) }
+        'Find hope' = button { description = "Hope comes back from easing tension with another traveller, being rallied, or comfort items such as a dog or a Walkman: 1 Hope." editable = live  onClick = tesHopeUp (characterTable) }
+    }
+
+    Defences = table
+    {
+        description = "Instead of letting an attack land, give up your next turn to fight back (close combat) or dodge. Armor rolls with every defence."
+        tableLayout = layout { columns = 3 }
+        'Fight back' = integer { description = "Strength against a close combat attack. More sixes than the attacker and you hurt them instead." value = Attributes.Strength  valuedice = tesDefence ("Fight back", Attributes.Strength, tesArmorDice (characterTable), tesStop (Status.Health, Status.Hope))  editable = none  defend = kind != "ranged" }
+        Dodge = integer { description = "Agility against an attack. At least as many sixes as the attacker and it misses." value = tesAgility (characterTable)  valuedice = tesDefence ("Dodge", tesAgility (characterTable), tesArmorDice (characterTable), tesStop (Status.Health, Status.Hope))  editable = none  defend = true }
+        'Take the hit' = integer { description = "Roll only the armor: each six stops 1 damage." value = tesArmorDice (characterTable)  valuedice = tesTakeHit (tesArmorDice (characterTable))  editable = none  defend = true }
+    }
+
+    Neurocaster = table
+    {
+        description = "The headset that takes the traveller into the neuroscape. Its three ratings are gear dice for neurocasting. Ones on them after a push lower them."
+        tableLayout = layout { columns = 3 }
+        Model = string {}
+        Connected = bool { description = "Tick while in the neuroscape. Failed rolls then give Bliss." default = false  editable = live  indicator = "#3a7bd5" }
+        'Plugged in' = bool { description = "Wired into a physical neurographic network: +2 dice to neurocasting." default = false  editable = live }
+        Processor = integer { description = "Gear dice for hacking." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Network = integer { description = "Gear dice for finding information." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Graphics = integer { description = "Gear dice for avatars: talking and fighting." default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        Hacking = tesCast (Attributes.Wits, Processor, "Processor", "hacking security systems and drones.")
+        'Find information' = tesCast (Attributes.Wits, Network, "Network", "searching the neuroscape.")
+        'Avatar contact' = tesCast (Attributes.Empathy, Graphics, "Graphics", "talking to other avatars or blocking them.")
+    }
+
+    Attacks = list
+    {
+        description = "Close combat rolls Strength, ranged Agility (less armor), neuroscape attacks Wits, each with the weapon's gear dice."
+        tableLayout = layout { size = wide }
+        source = concat ([tesAttack ("Unarmed", characterTable.Attributes.Strength, 0, 1, "melee", 2, tesWho (characterTable, -1, ""))], map ((weapon)->tesWeaponAttack (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = tesAttack
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Gear = list
+    {
+        description = "Useful items give gear dice when they help. Ones on gear dice after a push lower the bonus."
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Talents = list
+    {
+        description = "Talents give extra dice in their situations or bend a rule. Add their dice as extra dice on the roll."
+        source = secondary.Talents
+        singular = "Talent"
+        editable = character
+    }
+
+    Armor = list
+    {
+        description = "Worn armor rolls its rating in dice against each hit; each six stops 1 damage. Only the best piece counts."
+        source = secondary.Armor
+        singular = "Armor"
+        editable = character
+    }
+
+    Tension = list
+    {
+        description = "Tension from 0 to 3 towards each other traveller. Acting against them adds the tension as dice. Easing tension gives back Hope."
+        singular = "Traveller"
+        editable = live
+        valueType = custom
+        {
+            Traveller = string {}
+            Tension = integer { default = 0  minvalue = 0  maxvalue = 3  editable = live }
+        }
+    }
+
+    Injuries = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Serious injuries' = string { description = "Injuries from being incapacitated, with their effects and healing time." multiline = true  editable = live }
+        Trauma = string { description = "Mental trauma from a breakdown." multiline = true  editable = live }
+    }
+
+    Journey = table
+    {
+        tableLayout = layout { columns = 2 }
+        Destination = string { description = "Where the group is heading." }
+        Kicker = string { description = "What set the traveller on the road." }
+        'Personal goal' = string { description = "What the traveller wants to do at the destination." multiline = true }
+        Threat = string { description = "Who or what stands against the goal." multiline = true }
+        Cash = integer { description = "Dollars." default = 0  minvalue = 0  editable = live }
+        Notes = string { multiline = true  editable = live }
+    }
+}
+
+'Health and Hope round up' = test
+{
+    given = { Attributes = { Strength = 3  Agility = 2  Wits = 5  Empathy = 6 } }
+    holds = characterTable.Status.'Max Health' == 3 and characterTable.Status.'Max Hope' == 6 and characterTable.Status.Health == 3 and characterTable.Status.Hope == 6
+}
+
+'A fresh traveller has Health 4 and Hope 4' = test
+{
+    holds = characterTable.Status.'Max Health' == 4 and characterTable.Status.'Max Hope' == 4 and characterTable.Status.Initiative == 4
+}
+
+'Rest heals one Health up to the maximum' = test
+{
+    given = { Status = { Health = 2 } }
+    holds = (after (tesRest (characterTable))).Status.Health == 3
+}
+
+'Rest has nothing to heal on a fresh traveller' = test
+{
+    holds = count (tesRest (characterTable)) == 0 and count (tesHopeUp (characterTable)) == 0
+}
+
+'Find hope gives one Hope' = test
+{
+    given = { Status = { Hope = 1 } }
+    holds = (after (tesHopeUp (characterTable))).Status.Hope == 2
+}
+
+'Damage takes Health' = test
+{
+    given = { Status = { Health = 4 } }
+    holds = (after (tesCharDamage (characterTable, 3))).Status.Health == 1 and (after (tesCharDamage (characterTable, 9))).Status.Health == 0
+}
+
+'Falling to 0 Health again starts the death rolls afresh' = test
+{
+    given = { Status = { Health = 2  'Death sixes' = { realvalue = 3 }  'Death rolls' = { realvalue = 2 } } }
+    holds = (after (tesCharDamage (characterTable, 3))).Status.Health == 0 and (after (tesCharDamage (characterTable, 3))).Status.'Death sixes'.realvalue == 0 and (after (tesCharDamage (characterTable, 3))).Status.'Death rolls'.realvalue == 0 and (after (tesCharDamage (characterTable, 1))).Status.'Death sixes'.realvalue == 3
+}
+
+'A failed push while connected still gives Bliss' = test
+{
+    holds = contains (tesText ([1, 3], [], 1, true, { Hope = 3  Bliss = 0  GearNow = -1  GearPath = ""  Stop = "" }), "gain 1 Bliss") and not (contains (tesText ([6, 3], [], 1, true, { Hope = 3  Bliss = 0  GearNow = -1  GearPath = ""  Stop = "" }), "Bliss"))
+}
+
+'An incapacitated traveller refuses more damage' = test
+{
+    given = { Status = { Health = 0 } }
+    holds = count (tesCharDamage (characterTable, 2)) == 1 and has (first (tesCharDamage (characterTable, 2)).Refused)
+}
+
+'Fresh traveller defends with four dice and no armor' = test
+{
+    holds = characterTable.Defences.'Fight back' == 4 and characterTable.Defences.Dodge == 4 and characterTable.Defences.'Take the hit' == 0 and tesArmorDice (characterTable) == 0
+}
+
+'Neurocaster rolls add the gear dice' = test
+{
+    given = { Attributes = { Wits = 5  Empathy = 3 }  Neurocaster = { Processor = 2  Network = 3 } }
+    holds = characterTable.Neurocaster.Hacking == 7 and characterTable.Neurocaster.'Find information' == 8 and characterTable.Neurocaster.'Avatar contact' == 4
+}
+
+'Breakdown and incapacitation stop actions' = test
+{
+    holds = tesStop (0, 3) == "Incapacitated: no actions until rallied or stabilised" and tesStop (3, 0) == "Breakdown: no actions until rallied" and tesStop (2, 2) == ""
+}
+
+'Pushed ones cost Hope and gear' = test
+{
+    given = { Status = { Hope = 3 } }
+    holds = (after (tesApply ([1, 1, 6], [1], tesWho (characterTable, 2, "root.Neurocaster.Processor")))).Status.Hope == 1 and (after (tesApply ([1, 1, 6], [1], tesWho (characterTable, 2, "root.Neurocaster.Processor")))).Neurocaster.Processor == 1
+}
+
+'Pushed ones never take Hope below zero' = test
+{
+    given = { Status = { Hope = 1 } }
+    holds = (after (tesApply ([1, 1, 1], [], tesWho (characterTable, -1, "")))).Status.Hope == 0
+}
+
+'A death roll is recorded' = test
+{
+    given = { Status = { Health = 0 } }
+    holds = (after ((tesDeathResult ([6, 6, 2, 1], 1, 1)).PushSets)).Status.'Death sixes'.realvalue == 3 and (after ((tesDeathResult ([6, 6, 2, 1], 1, 1)).PushSets)).Status.'Death rolls'.realvalue == 2
+}
+
+'A day offline lowers Bliss or makes it permanent' = test
+{
+    given = { Status = { Bliss = 3  'Permanent Bliss' = 1 } }
+    holds = (after ((tesBlissResult (4, 3, 1)).PushSets)).Status.Bliss == 2 and (after ((tesBlissResult (1, 3, 1)).PushSets)).Status.'Permanent Bliss' == 2
+}
+
+'Armor reads the best piece' = test
+{
+    holds = tesArmorStat ({ Name = "x"  data = { tesArmor = { Stats = { Unset = 0 } } } }, "Rating", 1) == 1 and tesWeaponStat ({ Name = "x"  data = { tesWeapon = { Stats = { Unset = 0 } } } }, "Damage", 1) == 1
+}
+
+'Range bands become metres' = test
+{
+    holds = tesRange ("Engaged") == 2 and tesRange ("Short") == 10 and tesRange ("Medium") == 25 and tesRange ("Long") == 100 and tesRange ("Extreme") == 500
+}
+
+tesNpcWho (health) = { Hope = -1  Bliss = -1  GearNow = -1  GearPath = ""  Stop = if health < 1 then "Down: no actions" else "" }
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Threat, 'NPC Attacks']
+        kind = Threat.Kind
+        takeDamage = tesNpcDamage (Threat.Health, amount)
+    }
+    Threat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { keys = ["Person", "Robot", "Drone", "Animal", "Neurocaster user", "Other"] }
+        Strength = integer { default = 3  minvalue = 0  maxvalue = 10  valuedice = tesAsked (Strength, 0, tesNpcWho (Health)) }
+        Agility = integer { default = 3  minvalue = 0  maxvalue = 10  valuedice = tesAsked (Agility, 0, tesNpcWho (Health)) }
+        Wits = integer { default = 3  minvalue = 0  maxvalue = 10  valuedice = tesAsked (Wits, 0, tesNpcWho (Health)) }
+        Empathy = integer { default = 3  minvalue = 0  maxvalue = 10  valuedice = tesAsked (Empathy, 0, tesNpcWho (Health)) }
+        'Max Health' = integer { description = "Health, or Hull for a robot or drone." default = 3  minvalue = 1 }
+        Health = integer { description = "Current Health or Hull. At 0 it is down or broken." default = 'Max Health'  minvalue = 0  editable = live }
+        Armor = integer { description = "Armor dice rolled against each hit; each six stops 1 damage." default = 0  minvalue = 0 }
+        Initiative = integer { value = Wits  valuedice = 1d6  editable = none }
+        'Fight back' = integer { value = Strength  valuedice = tesDefence ("Fight back", Strength, Armor, tesNpcWho (Health).Stop)  editable = none  defend = kind != "ranged" }
+        Dodge = integer { value = Agility  valuedice = tesDefence ("Dodge", Agility, Armor, tesNpcWho (Health).Stop)  editable = none  defend = true }
+        'Take the hit' = integer { value = Armor  valuedice = tesTakeHit (Armor)  editable = none  defend = true }
+        Down = string { value = if Health < 1 then "Down" else ""  visible = none  indicator = "#d64545" }
+    }
+    'NPC Attacks' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string {}
+            Dice = integer { description = "Attribute plus gear dice for this attack." default = 3  minvalue = 0  valuedice = tesAsked (Dice, 0, tesNpcWho (creatureTable.Threat.Health))  action = if Range == "Engaged" then "melee" else "ranged"  reach = 2  range = tesRange (Range) }
+            Damage = integer { default = 1  minvalue = 0  valuedice = tesDamage (Damage) }
+            Range = tesBand {}
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Countdown = string { description = "What the threat does, step by step, while the travellers are at the stop." multiline = true  editable = live }
+        Description = string { multiline = true }
+    }
+}
+
+'A fresh threat has Health 3 and rolls three dice' = test
+{
+    sheet = "creatures"
+    holds = creatureTable.Threat.Health == 3 and creatureTable.Threat.'Fight back' == 3 and creatureTable.Threat.Initiative == 3
+}
+
+'Damage takes a threat down' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Health = 3 } }
+    holds = (after (tesNpcDamage (creatureTable.Threat.Health, 5))).Threat.Health == 0 and (after (tesNpcDamage (creatureTable.Threat.Health, 2))).Threat.Health == 1
+}
+
+'A downed threat refuses more damage' = test
+{
+    sheet = "creatures"
+    given = { Threat = { Health = 0 } }
+    holds = has (first (tesNpcDamage (creatureTable.Threat.Health, 2)).Refused)
+}
+
+tesVehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/electricstate/vehicle-entity.svg"
+        important = [Vehicle]
+        kind = Vehicle.Type
+        takeDamage = if Vehicle.Hull < 1 and amount > 0 then refused ("Already wrecked") else changes { (root.Vehicle.Hull) = max (0, Vehicle.Hull - amount) }
+    }
+    Vehicle = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { keys = ["Car", "Van", "Truck", "Motorcycle", "Bicycle", "Bus", "Boat", "Helicopter", "Light airplane", "Other"] }
+        Model = string {}
+        Passengers = integer { description = "Seats, driver included." default = 5  minvalue = 1 }
+        Speed = integer { description = "How fast it goes in a chase; the faster vehicle gets ahead." default = 2  minvalue = 0 }
+        'Max Maneuverability' = integer { description = "Gear dice the driver adds to driving rolls when unhurt." default = 2  minvalue = 0 }
+        Maneuverability = integer { description = "Gear dice the driver adds to Agility for driving. Ones on them after a push and component damage lower it." default = 'Max Maneuverability'  minvalue = 0  editable = live }
+        'Max Hull' = integer { default = 4  minvalue = 1 }
+        Hull = integer { description = "Damage takes Hull. At 0 the vehicle is wrecked." default = 'Max Hull'  minvalue = 0  editable = live }
+        Armor = integer { description = "Armor dice rolled against each hit; each six stops 1 damage." default = 0  minvalue = 0 }
+        Fuel = slots { description = "Quarters of a tank." number = 4  editable = live }
+        Drive = integer { description = "The driver's Agility plus Maneuverability. The roll asks the driver's Agility." value = Maneuverability  valuedice = ask ("Driver's Agility", 3, (a)->ask ("Successes needed", 1, tesRoll (a, Maneuverability, tesVehicleWho (Maneuverability, Hull))))  editable = none }
+        'Take the hit' = integer { value = Armor  valuedice = tesTakeHit (Armor)  editable = none  defend = true }
+        Wrecked = string { value = if Hull < 1 then "Wrecked" else ""  visible = none  indicator = "#d64545" }
+        Repair = button { description = "A successful repair brings Hull and Maneuverability back to full." editable = live  onClick = tesRepair (tesVehicle) }
+    }
+    Traits = list
+    {
+        description = "Two traits rolled when the vehicle is found, such as Reliable or Loud."
+        singular = "Trait"
+        editable = character
+        valueType = nameAndDescription
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Trunk = string { multiline = true  editable = live }
+        Description = string { multiline = true }
+    }
+}
+
+tesRepair (v) =
+    if v.Vehicle.Hull >= v.Vehicle.'Max Hull' and v.Vehicle.Maneuverability >= v.Vehicle.'Max Maneuverability' then changes {}
+    else changes
+    {
+        (root.Vehicle.Hull) = v.Vehicle.'Max Hull'
+        (root.Vehicle.Maneuverability) = v.Vehicle.'Max Maneuverability'
+    }
+
+'Repair brings the vehicle back to full' = test
+{
+    sheet = "Vehicles"
+    given = { Vehicle = { Hull = 1  Maneuverability = 0 } }
+    holds = (after (tesRepair (tesVehicle))).Vehicle.Hull == 4 and (after (tesRepair (tesVehicle))).Vehicle.Maneuverability == 2
+}
+
+'A fresh vehicle has nothing to repair' = test
+{
+    sheet = "Vehicles"
+    holds = count (tesRepair (tesVehicle)) == 0
+}
+
+tesWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+        sortedBy = sort { prefix = "Damage" sort = Stats.Damage }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Type = string { description = "Close combat rolls Strength, ranged Agility, neuroscape Wits." keys = ["Close", "Ranged", "Neuroscape"]  default = "Close" }
+        Bonus = integer { description = "Gear dice added to the attack." default = 1  minvalue = 0 }
+        Damage = integer { description = "Damage of a hit with one success." default = 1  minvalue = 0 }
+        Range = tesBand {}
+        Auto = bool { label = "Full auto"  default = false }
+        Cost = integer { default = 0  minvalue = 0 }
+        Notes = string {}
+    }
+}
+
+tesArmor = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Armor" sort = Stats.Rating }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Rating = integer { description = "Armor dice rolled against each hit." default = 1  minvalue = 0 }
+        Penalty = integer { label = "Agility penalty"  description = "Dice taken off Agility rolls while worn." default = 0  minvalue = 0 }
+        Cost = integer { default = 0  minvalue = 0 }
+    }
+}
+
+tesGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        filters = [filter { name = "Bonus" prefix = "+" filter = Stats.Bonus }]
+        sortedBy = sort { prefix = "+" sort = Stats.Bonus }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Bonus = integer { description = "Gear dice when the item helps." default = 1  minvalue = 0 }
+        Cost = integer { default = 0  minvalue = 0 }
+        Effect = string {}
+    }
+}
+
+tesTalent = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        filters = [filter { name = "Archetype" prefix = "" filter = Stats.Archetype }]
+        sortedBy = sort { prefix = "" sort = Stats.Archetype }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Archetype = string { keys = ["Any", "Artist", "Criminal", "Devotee", "Doctor", "Drone Pilot", "Investigator", "Outsider", "Runaway Kid", "Scientist", "Veteran"]  default = "Any" }
+        Bonus = integer { description = "Extra dice in the talent's situation, if any." default = 0  minvalue = 0 }
+        Effect = string {}
+    }
+}
+
+tesNamesRoad = nameSetting
+{
+    name = "Pacifica 1997"
+    characters = [generator { library = "Electric State" variant = "Traveller" }, generator { library = "Electric State" variant = "Drifter" }]
+    creatures = [generator { library = "Electric State" variant = "Traveller" }, generator { library = "Electric State" variant = "Drifter" }, generator { library = "Electric State" variant = "Machine" }]
+    Location = [generator { library = "Electric State" variant = "Roadside" }, generator { library = "Electric State" variant = "Town" }]
+    Vehicles = generator { library = "Electric State" variant = "Vehicle" }
+    Gear = generator { library = "Electric State" variant = "Thing" }
+}
+
+'The Electric State' = system
+{
+    hints = [
+        hint
+        {
+            title = "Travellers"
+            topic = "Getting started"
+            text = ["Pick an archetype. Roll 4d6, rerolling ones, and give the four numbers to Strength, Agility, Wits and Empathy (or buy them with points). Health is Strength plus Agility halved, Hope is Wits plus Empathy halved, both rounded up. Choose a talent, a dream, a flaw, a favourite song, a neurocaster, cash and some gear, then the journey: destination, personal goal and threat. Give tension 1 towards one or two other travellers.", "Add a Vehicles sheet for the group's car; it has Passengers, Maneuverability, Speed, Hull and two traits."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Roll a d6 per point of the attribute, plus gear dice (orange) from a weapon, item or neurocaster. Each six is a success; one is usually enough, more give extra effect. The roll asks for extra dice (talents, help, tension; negative for penalties) and the successes needed.", "Push: reroll every die that is not a 1 or a 6. Afterwards each 1 on a base die costs 1 Hope and each 1 on a gear die lowers that gear's bonus; the Apply button writes it on the sheet. Failing while connected to the neuroscape gives 1 Bliss."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Play"
+            text = ["The side that starts the fight acts first; if unclear, each side rolls a d6 plus its best Wits. A turn is a move and an action, or two moves. Close combat rolls Strength, ranged Agility. The target can give up its next turn to fight back or dodge, an opposed roll. A hit does the weapon's damage plus 1 for each success after the first, less a 1 per six on the armor dice.", "At 0 Health the traveller is incapacitated: four dice each turn, three sixes in all to stabilise within three rolls, or they die. At 0 Hope they break down."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = tesVehicle
+    Weapons = tesWeapon
+    Armor = tesArmor
+    Gear = tesGear
+    Talents = tesTalent
+    secondaryTypes = ["Weapons", "Armor", "Gear", "Talents"]
+    itemTypes = ["Weapons", "Armor", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/electricstate/vehicle-entity.svg", [])]
+    description = "The Electric State: a road trip west through a ruined 1997 America of battle drones and neurocasters, Year Zero dice, Hope and Bliss"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d6, 2d6, 3d6, 4d6, 5d6, 6d6]
+    cssFiles = ["/systems/electricstate/electricstate.css"]
+    libraries = ["/systems/yze/yze.json", "/systems/names/electricstate.json"]
+    nameSettings = [tesNamesRoad]
+}

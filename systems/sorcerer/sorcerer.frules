@@ -1,0 +1,901 @@
+#include "/systems/common.frules"
+
+sorcAt (xs, i) = if i < count (xs) then item (i, xs) else 0
+
+sorcSorted (faces) = reverse (sort (faces))
+
+sorcFaces (faces) = if count (faces) == 0 then "no dice" else join (" ", sorcSorted (faces))
+
+sorcFirstDiff (a, b, i) =
+    if i >= max (count (a), count (b)) then -1
+    else if sorcAt (a, i) != sorcAt (b, i) then i
+    else sorcFirstDiff (a, b, i + 1)
+
+sorcJudge (mine, theirs) =
+    let a = sorcSorted (mine)
+        b = sorcSorted (theirs)
+        k = sorcFirstDiff (a, b, 0)
+    in if k < 0 then { Winner = "tie"  Victories = 0  Total = false }
+    else if sorcAt (a, k) > sorcAt (b, k) then { Winner = "you"  Victories = count (filter ((x)->x > sorcAt (b, k), a)) - k  Total = count (filter ((x)->x > sorcAt (b, k), a)) - k == count (a) }
+    else { Winner = "them"  Victories = count (filter ((x)->x > sorcAt (a, k), b)) - k  Total = count (filter ((x)->x > sorcAt (a, k), b)) - k == count (b) }
+
+sorcVictories (n) = pluralOf (n, "victory", "victories")
+
+sorcText (mine, theirs, j) =
+    if j.Winner == "tie" then "Tie: every die matched ({sorcFaces (mine)} against {sorcFaces (theirs)}). Settle it evenly or roll again"
+    else if j.Winner == "you" then (if j.Total then "Total victory, " else "Success, ") + sorcVictories (j.Victories) + ": {sorcFaces (mine)} against {sorcFaces (theirs)}"
+    else (if j.Total then "Total defeat, the opposition has " else "Failure, the opposition has ") + sorcVictories (j.Victories) + ": {sorcFaces (mine)} against {sorcFaces (theirs)}"
+
+sorcOutcomeWord (j) =
+    if j.Winner == "tie" then "Tie"
+    else if j.Winner == "you" then (if j.Total then "Total victory" else "Success")
+    else "Failure"
+
+sorcSigned (j) = if j.Winner == "you" then j.Victories else if j.Winner == "them" then 0 - j.Victories else 0
+
+sorcCarry (v) = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = "Carried " + sorcVictories (v) + " over as bonus dice for the next roll this one leads into"  Outcome = "Success" }))
+
+sorcCarrySets (v) = changes { (root.Modifiers.'Bonus dice') = v }
+
+sorcUnjudged (mine) = "Rolled {sorcFaces (mine)}: the highest die against the opposition's highest wins, and each die above their highest is a victory"
+
+sorcResult (mine, theirs, wasAsked) =
+    if not (wasAsked) then { Text = sorcUnjudged (mine)  Value = 0 }
+    else
+    {
+        Text = sorcText (mine, theirs, sorcJudge (mine, theirs))
+        Outcome = sorcOutcomeWord (sorcJudge (mine, theirs))
+        Value = sorcSigned (sorcJudge (mine, theirs))
+        Push = if sorcJudge (mine, theirs).Winner == "you" and sorcJudge (mine, theirs).Victories > 0 then sorcCarry (sorcJudge (mine, theirs).Victories) else 0
+        PushLabel = "Carry the victories over"
+        PushSets = if sorcJudge (mine, theirs).Winner == "you" and sorcJudge (mine, theirs).Victories > 0 then sorcCarrySets (sorcJudge (mine, theirs).Victories) else changes {}
+    }
+
+sorcPool (mine, opp) = ([dice { number = max (0, mine)  sides = 10  label = "Yours" }, dice { number = max (0, opp)  sides = 10  color = "red"  label = "Opposition" }],
+    ((baseline, throws)->sorcResult (first (throws).rolls, item (1, throws).rolls, answered)))
+
+sorcRoll (n) = ask ("Bonus or penalty dice", 0, (b)->ask ("Opposition dice", (o)->sorcPool (n + b, o)))
+
+sorcRollAgainst (n, oppLabel, oppDefault) = ask ("Bonus or penalty dice", 0, (b)->ask (oppLabel, oppDefault, (o)->sorcPool (n + b, o)))
+
+sorcFixed (n, opp) = sorcPool (n, opp)
+
+'A tie on the highest dice goes to the next pair' = test
+{
+    holds = sorcJudge ([10, 4, 4, 1], [8, 8, 6, 5, 2, 2]).Winner == "you" and sorcJudge ([10, 4, 4, 1], [8, 8, 6, 5, 2, 2]).Victories == 1 and sorcJudge ([8, 5, 5, 2], [8, 7, 6, 1]).Winner == "them" and sorcJudge ([8, 5, 5, 2], [8, 7, 6, 1]).Victories == 2 and sorcJudge ([9, 7, 2, 2], [10, 10, 1]).Victories == 2 and sorcJudge ([5, 3], [3, 5]).Winner == "tie"
+}
+
+'Every die above the loser highest is a victory and all of them is total victory' = test
+{
+    holds = sorcJudge ([10, 8, 8, 4, 3], [2, 2, 2, 1, 1, 1]).Victories == 5 and sorcJudge ([10, 8, 8, 4, 3], [2, 2, 2, 1, 1, 1]).Total and sorcJudge ([6, 6, 6], [6, 5]).Victories == 2 and sorcJudge ([4], []).Total and sorcJudge ([], [3]).Winner == "them" and sorcJudge ([], []).Winner == "tie"
+}
+
+'A won roll offers to carry its victories over' = test
+{
+    holds = sorcResult ([9, 7, 2], [6, 3], true).Text == "Success, 2 victories: 9 7 2 against 6 3" and sorcResult ([9, 7, 2], [6, 3], true).Value == 2 and sorcResult ([2], [9, 8], true).Value == -2 and sorcResult ([2], [9, 8], true).Outcome == "Failure" and count (sorcResult ([2], [9, 8], true).PushSets) == 0 and sorcResult ([7], [], false).Value == 0 and item (0, sorcResult ([9, 7, 2], [6, 3], true).PushSets).Value == 2
+}
+
+sorcInitKey (t) =
+    let parts = map ((p)->toInt (p), split (" ", toString (t)))
+    in sorcAt (parts, 0) * 10000 + sorcAt (parts, 1) * 100 + sorcAt (parts, 2)
+
+sorcInitResult (faces) =
+{
+    Text = if count (faces) == 0 then "0" else join (" ", sorcSorted (faces))
+    Value = sorcInitKey (if count (faces) == 0 then "0" else join (" ", sorcSorted (faces)))
+}
+
+sorcInitiative (n) = ([dice { number = max (0, n)  sides = 10 }], ((baseline, throws)->sorcInitResult (first (throws).rolls)))
+
+'Initiative goes by the highest die then the next' = test
+{
+    holds = sorcInitKey ("9 7 3") > sorcInitKey ("9 6 6") and sorcInitKey ("10 1") > sorcInitKey ("9 9 9") and sorcInitKey ("0") == 0 and sorcInitResult ([3, 9, 7]).Text == "9 7 3"
+}
+
+sorcCategories = ["Fists and feet", "Blunt weapon", "Edged weapon", "Small handgun", "Big handgun", "Rifle", "Big auto rifle", "Special damage", "Lethal special damage"]
+
+sorcCategoryIn (t) =
+    if contains (t, "[Lethal special damage") then "Lethal special damage"
+    else if contains (t, "[Special damage") then "Special damage"
+    else if contains (t, "[Big auto rifle") then "Big auto rifle"
+    else if contains (t, "[Rifle") then "Rifle"
+    else if contains (t, "[Big handgun") then "Big handgun"
+    else if contains (t, "[Small handgun") then "Small handgun"
+    else if contains (t, "[Edged weapon") then "Edged weapon"
+    else if contains (t, "[Blunt weapon") then "Blunt weapon"
+    else "Fists and feet"
+
+sorcPowerIn (t) = if contains (t, ", Power ") then numberIn (item (count (split (", Power ", t)) - 1, split (", Power ", t))) else 0
+
+sorcArmoured (category, armour) =
+    if armour == "Kevlar" and (category == "Small handgun" or category == "Big handgun" or category == "Rifle" or category == "Big auto rifle") then "Fists and feet"
+    else if armour == "Demon armour" and (category == "Blunt weapon" or category == "Edged weapon" or category == "Small handgun" or category == "Big handgun" or category == "Rifle" or category == "Big auto rifle") then "Fists and feet"
+    else category
+
+sorcNextPenalty (category, x, power) =
+    switch category
+        case "Big handgun", "Rifle", "Lethal special damage" then 2 * x
+        case "Big auto rifle" then 3 * x
+        case "Special damage" then x + power
+        else x
+
+sorcLastingPenalty (category, x, power) =
+    switch category
+        case "Fists and feet", "Blunt weapon" then (x + 1) / 2
+        case "Big handgun", "Rifle" then x + 1
+        case "Big auto rifle" then 2 * x + 1
+        case "Lethal special damage" then x + power
+        else x
+
+sorcTag (category, power) =
+    if category == "Special damage" or category == "Lethal special damage" then "[{category}, Power {power}]" else "[{category}]"
+
+'Damage tables turn victories into penalties for the next action and lasting ones' = test
+{
+    holds = sorcNextPenalty ("Edged weapon", 2, 0) == 2 and sorcLastingPenalty ("Edged weapon", 2, 0) == 2 and sorcNextPenalty ("Rifle", 2, 0) == 4 and sorcLastingPenalty ("Rifle", 2, 0) == 3 and sorcNextPenalty ("Big auto rifle", 2, 0) == 6 and sorcLastingPenalty ("Big auto rifle", 2, 0) == 5 and sorcNextPenalty ("Special damage", 2, 5) == 7 and sorcLastingPenalty ("Special damage", 2, 5) == 2 and sorcNextPenalty ("Lethal special damage", 2, 5) == 4 and sorcLastingPenalty ("Lethal special damage", 2, 5) == 7 and sorcLastingPenalty ("Fists and feet", 3, 0) == 2 and sorcLastingPenalty ("Fists and feet", 1, 0) == 1
+}
+
+'Attack text names the damage table and Kevlar turns gunshots into fists' = test
+{
+    holds = sorcCategoryIn ("Knife: hit [Edged weapon]") == "Edged weapon" and sorcCategoryIn ("1000") == "Fists and feet" and sorcCategoryIn ("Claws: hit [Lethal special damage, Power 6]") == "Lethal special damage" and sorcPowerIn ("Claws: hit [Lethal special damage, Power 6]") == 6 and sorcPowerIn ("1000") == 0 and sorcPowerIn ("Power Drain: hit, 2 victories: 9 8 against 7 4 [Special damage, Power 5]") == 5 and sorcArmoured ("Rifle", "Kevlar") == "Fists and feet" and sorcArmoured ("Edged weapon", "Kevlar") == "Edged weapon" and sorcArmoured ("Edged weapon", "Demon armour") == "Fists and feet" and sorcTag ("Special damage", 4) == "[Special damage, Power 4]"
+}
+
+sorcAttackResult (mine, theirs, wasAsked, weapon, tag) =
+    if not (wasAsked) then { Text = "{weapon}: rolled {sorcFaces (mine)}; roll the target's Stamina against it {tag}"  Value = 0 }
+    else if sorcJudge (mine, theirs).Winner == "you" then
+    {
+        Text = "{weapon}: hit, " + sorcVictories (sorcJudge (mine, theirs).Victories) + (if sorcJudge (mine, theirs).Total then ", total victory" else "") + ": {sorcFaces (mine)} against {sorcFaces (theirs)} {tag}"
+        Outcome = "Hit"
+        Value = sorcJudge (mine, theirs).Victories
+    }
+    else if sorcJudge (mine, theirs).Winner == "them" then
+    {
+        Text = "{weapon}: miss, the defender has " + sorcVictories (sorcJudge (mine, theirs).Victories) + ": {sorcFaces (mine)} against {sorcFaces (theirs)} {tag}"
+        Outcome = "Miss"
+        Value = 0 - sorcJudge (mine, theirs).Victories
+    }
+    else { Text = "{weapon}: miss, every die matched {tag}"  Outcome = "Miss"  Value = 0 }
+
+sorcAttackPool (mine, opp, weapon, tag) = ([dice { number = max (0, mine)  sides = 10  label = "Attack" }, dice { number = max (0, opp)  sides = 10  color = "red"  label = "Defender" }],
+    ((baseline, throws)->sorcAttackResult (first (throws).rolls, item (1, throws).rolls, answered, weapon, tag)))
+
+sorcAttack (n, weapon, tag) = ask ("Bonus or penalty dice", 0, (b)->ask ("Defender's Stamina dice", (o)->sorcAttackPool (n + b, o, weapon, tag)))
+
+'An attack reports the hit and its damage table' = test
+{
+    holds = sorcAttackResult ([9, 8, 2], [7, 4], true, "Knife", "[Edged weapon]").Text == "Knife: hit, 2 victories: 9 8 2 against 7 4 [Edged weapon]" and sorcAttackResult ([9, 8, 2], [7, 4], true, "Knife", "[Edged weapon]").Outcome == "Hit" and sorcAttackResult ([3], [7, 4], true, "Knife", "[Edged weapon]").Outcome == "Miss" and sorcAttackResult ([6], [], true, "Fists", "[Fists and feet]").Text == "Fists: hit, 1 victory, total victory: 6 against no dice [Fists and feet]"
+}
+
+combatOutcome (attack, defence) =
+    if attack.Outcome == "Hit" then { Outcome = "Hit"  Text = attack.Text  Degree = max (1, attack.Value) }
+    else { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+
+'A hit carries its victories as the degree' = test
+{
+    holds = combatOutcome ({ Text = "Knife: hit"  Value = 3  Outcome = "Hit" }, "").Degree == 3 and combatOutcome ({ Text = "Knife: miss"  Value = -1  Outcome = "Miss" }, "").Outcome == "Miss" and combatOutcome ({ Text = "x"  Value = 0  Outcome = "Hit" }, "").Degree == 1
+}
+
+sorcAdjust (bonus, next, lasting, mastered, price) = bonus - (if mastered then 0 else next + lasting) - (if price then 1 else 0)
+
+sorcHurt (lasting, stamina) =
+    if lasting > 2 * stamina then "Dying"
+    else if lasting > stamina then "Badly hurt"
+    else if lasting > 0 then "Hurt"
+    else ""
+
+sorcRitualDice (score, adjust, time) =
+    switch time
+        case "Rushed" then max (0, 1 + adjust)
+        case "Careful" then max (0, score + 1 + adjust)
+        else max (0, score + adjust)
+
+'Rushed rituals count the score as 1 and careful ones add a die' = test
+{
+    holds = sorcRitualDice (5, 0, "Rushed") == 1 and sorcRitualDice (5, -1, "Careful") == 5 and sorcRitualDice (4, 0, "Normal") == 4 and sorcRitualDice (2, -4, "Normal") == 0
+}
+
+sorcScore (what, startAt, adjust) = custom
+{
+    description = what
+    Score = integer { default = startAt  minvalue = 0  maxvalue = 10 }
+    Descriptor = string { default = "" }
+    Dice = integer { description = "The dice rolled with today's penalties and bonuses."  value = max (0, Score + adjust)  valuedice = sorcRoll (max (0, Score + adjust))  editable = none }
+}
+
+
+sorcDemonTypes = ["Passer", "Object", "Inconspicuous", "Parasite", "Possessor"]
+
+sorcWeaponCategory (item) = valueAt (item.data, "sorcWeapon.Stats.Category", "Edged weapon")
+
+sorcWeaponPower (item) = valueAt (item.data, "sorcWeapon.Stats.Power", 0)
+
+sorcWeaponRange (item) = valueAt (item.data, "sorcWeapon.Stats.Range", 0)
+
+sorcIsGun (category) = category == "Small handgun" or category == "Big handgun" or category == "Rifle" or category == "Big auto rifle"
+
+sorcDefaultRange (category) =
+    switch category
+        case "Small handgun" then 25
+        case "Big handgun" then 50
+        case "Rifle" then 300
+        case "Big auto rifle" then 200
+        else 2
+
+sorcAttackRow (title, pool, category, power, distance) = custom
+{
+    Name = title
+    Category = category
+    Attack = integer { value = pool + (if category == "Blunt weapon" then 1 else 0)  valuedice = sorcAttack (pool + (if category == "Blunt weapon" then 1 else 0), title, sorcTag (category, power))  action = if sorcIsGun (category) or distance > 2 then "ranged" else "melee"  reach = 2  range = distance  editable = none }
+}
+
+sorcAttackFor (pool, weapon) =
+    sorcAttackRow (weapon.Name, pool, sorcWeaponCategory (weapon), sorcWeaponPower (weapon), if sorcWeaponRange (weapon) > 0 then sorcWeaponRange (weapon) else sorcDefaultRange (sorcWeaponCategory (weapon)))
+
+'A weapon with nothing stored is an edged weapon at arm reach' = test
+{
+    holds = sorcWeaponCategory ({ Name = "Knife"  data = { sorcWeapon = { Stats = { Unset = 0 } } } }) == "Edged weapon" and sorcWeaponPower ({ Name = "Knife"  data = {} }) == 0 and sorcDefaultRange ("Edged weapon") == 2 and sorcDefaultRange ("Rifle") == 300
+}
+
+sorcDamageChanges (m, category, x, power) = changes
+{
+    (root.Modifiers.'Next action') = m.'Next action' + sorcNextPenalty (category, x, power)
+    (root.Modifiers.Lasting) = m.Lasting + sorcLastingPenalty (category, x, power)
+}
+
+sorcCharDamage (c, x, attackText) = sorcDamageChanges (c.Modifiers, sorcArmoured (sorcCategoryIn (attackText), c.Combat.Armour), x, sorcPowerIn (attackText))
+
+sorcActionTaken (c) =
+    if c.Modifiers.'Next action' == 0 and c.Modifiers.'Bonus dice' == 0 and not (c.Modifiers.'Pain mastered') then changes {}
+    else changes
+    {
+        (root.Modifiers.'Next action') = 0
+        (root.Modifiers.'Bonus dice') = 0
+        (root.Modifiers.'Pain mastered') = false
+    }
+
+sorcAfterFight (c) =
+    if c.Modifiers.'Next action' == 0 and c.Modifiers.Lasting == 0 and not (c.Modifiers.'Pain mastered') then changes {}
+    else changes
+    {
+        (root.Modifiers.'Next action') = 0
+        (root.Modifiers.Lasting) = (c.Modifiers.Lasting + 1) / 2
+        (root.Modifiers.'Pain mastered') = false
+    }
+
+sorcHealed (c) = if c.Modifiers.Lasting == 0 then changes {} else changes { (root.Modifiers.Lasting) = 0 }
+
+sorcMasterResult (mine, theirs, wasAsked) =
+    if not (wasAsked) then { Text = sorcUnjudged (mine)  Value = 0 }
+    else if sorcJudge (mine, theirs).Winner == "you" then
+    {
+        Text = "Mastered: {sorcFaces (mine)} against {sorcFaces (theirs)}. Roll your full dice next round without the damage penalties"
+        Outcome = "Success"
+        Value = sorcJudge (mine, theirs).Victories
+        Push = sorcMastered
+        PushLabel = "Shake off the penalties"
+        PushSets = changes { (root.Modifiers.'Pain mastered') = true }
+    }
+    else { Text = "The pain wins: {sorcFaces (mine)} against {sorcFaces (theirs)}"  Outcome = "Failure"  Value = sorcSigned (sorcJudge (mine, theirs)) }
+
+sorcMastered = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = "Penalties set aside for the next action"  Outcome = "Success" }))
+
+sorcMaster (will, wanted) = ask ("Dice you want next round", wanted, (o)->([dice { number = max (0, will)  sides = 10  label = "Will" }, dice { number = max (0, o)  sides = 10  color = "red"  label = "Wanted" }], ((baseline, throws)->sorcMasterResult (first (throws).rolls, item (1, throws).rolls, answered))))
+
+sorcHumanityResult (mine, theirs, wasAsked, gain, current) =
+    if not (wasAsked) then { Text = sorcUnjudged (mine)  Value = 0 }
+    else if sorcJudge (mine, theirs).Winner == "you" then
+    {
+        Text = (if gain then "Humanity grows: " else "Humanity holds: ") + "{sorcFaces (mine)} against {sorcFaces (theirs)}"
+        Outcome = "Success"
+        Value = sorcJudge (mine, theirs).Victories
+        Push = if gain then sorcHumanityStep (1) else 0
+        PushLabel = "Gain a point of Humanity"
+        PushSets = if gain then changes { (root.Humanity.Score) = current + 1 } else changes {}
+    }
+    else
+    {
+        Text = (if gain then "No gain: " else "Humanity lost: ") + "{sorcFaces (mine)} against {sorcFaces (theirs)}"
+        Outcome = "Failure"
+        Value = sorcSigned (sorcJudge (mine, theirs))
+        Push = if gain then 0 else sorcHumanityStep (-1)
+        PushLabel = "Lose a point of Humanity"
+        PushSets = if gain then changes {} else changes { (root.Humanity.Score) = max (0, current - 1) }
+    }
+
+sorcHumanityStep (n) = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = if n > 0 then "Humanity goes up by 1" else "Humanity goes down by 1"  Outcome = if n > 0 then "Success" else "Failure" }))
+
+sorcHumanityRoll (n, oppLabel, oppDefault, gain, current) = ask ("Bonus or penalty dice", 0, (b)->ask (oppLabel, oppDefault, (o)->([dice { number = max (0, n + b)  sides = 10  label = "Humanity" }, dice { number = max (0, o)  sides = 10  color = "red"  label = "Opposition" }], ((baseline, throws)->sorcHumanityResult (first (throws).rolls, item (1, throws).rolls, answered, gain, current)))))
+
+sorcImproveResult (mine, theirs, wasAsked, what, current) =
+    if not (wasAsked) then { Text = sorcUnjudged (mine)  Value = 0 }
+    else if sorcJudge (mine, theirs).Winner == "you" then
+    {
+        Text = "{what} improves: {sorcFaces (mine)} against Humanity {sorcFaces (theirs)}"
+        Outcome = "Success"
+        Value = sorcJudge (mine, theirs).Victories
+        Push = if current >= 10 then 0 else sorcImproveStep (what)
+        PushLabel = "Raise {what} by 1"
+        PushSets = if current >= 10 then changes {} else [{ Field = "root.Scores." + what + ".Score"  Value = current + 1 }]
+    }
+    else { Text = "{what} stays: {sorcFaces (mine)} against Humanity {sorcFaces (theirs)}"  Outcome = "Failure"  Value = sorcSigned (sorcJudge (mine, theirs)) }
+
+sorcImproveStep (what) = ([dice { number = 0  sides = 10 }], ((baseline, throws)->{ Text = "{what} goes up by 1"  Outcome = "Success" }))
+
+sorcPick (what, stamina, will, lore) =
+    switch what
+        case "Stamina" then stamina
+        case "Will" then will
+        else lore
+
+sorcImprove (n, humanity, what) = ask ("Humanity dice", humanity, (o)->([dice { number = max (0, n)  sides = 10  label = what }, dice { number = max (0, o)  sides = 10  color = "red"  label = "Humanity" }], ((baseline, throws)->sorcImproveResult (first (throws).rolls, item (1, throws).rolls, answered, what, n))))
+
+sorcCoverDice (from, stamina, will) = if from == "Stamina" then stamina else will
+
+sorcNoHumanity (h) = if h <= 0 then "Humanity gone" else ""
+
+'Humanity starts at the higher of Stamina and Will and Cover follows its score' = test
+{
+    given = { Scores = { Stamina = { Score = 5 }  Will = { Score = 3 }  Lore = { Score = 2 } } }
+    holds = characterTable.Humanity.Score == 5 and characterTable.Scores.Cover.Dice == 3 and sorcCoverDice ("Stamina", 5, 3) == 5
+}
+
+'Penalties come off every score and carried victories add dice' = test
+{
+    given = { Scores = { Stamina = { Score = 4 }  Will = { Score = 3 }  Lore = { Score = 3 } }  Modifiers = { 'Next action' = 2  Lasting = 1  'Bonus dice' = 2  'Price applies' = true } }
+    holds = characterTable.Modifiers.Adjustment == -2 and characterTable.Scores.Stamina.Dice == 2 and characterTable.Scores.Will.Dice == 1 and characterTable.Combat.Defence == 0 and characterTable.Modifiers.State == "Hurt"
+}
+
+'Mastering the pain sets the penalties aside' = test
+{
+    given = { Scores = { Stamina = { Score = 2 } }  Modifiers = { 'Next action' = 4  Lasting = 2  'Pain mastered' = true } }
+    holds = characterTable.Scores.Stamina.Dice == 2 and characterTable.Combat.Defence == 2 and characterTable.Modifiers.State == "Hurt"
+}
+
+'Lasting penalties over twice Stamina mean dying' = test
+{
+    given = { Scores = { Stamina = { Score = 2 } }  Modifiers = { Lasting = 5 } }
+    holds = characterTable.Modifiers.State == "Dying" and sorcHurt (3, 2) == "Badly hurt" and sorcHurt (0, 2) == ""
+}
+
+'A knife hit adds its victories to the next action and lasting penalties' = test
+{
+    given = { Modifiers = { Lasting = 1 } }
+    holds = (after (sorcCharDamage (characterTable, 2, "Knife: hit [Edged weapon]"))).Modifiers.'Next action' == 2 and (after (sorcCharDamage (characterTable, 2, "Knife: hit [Edged weapon]"))).Modifiers.Lasting == 3 and (after (sorcCharDamage (characterTable, 2, "Shotgun: hit [Rifle]"))).Modifiers.Lasting == 4
+}
+
+'Kevlar turns a gunshot into a punch' = test
+{
+    given = { Combat = { Armour = "Kevlar" } }
+    holds = (after (sorcCharDamage (characterTable, 3, "Pistol: hit [Small handgun]"))).Modifiers.'Next action' == 3 and (after (sorcCharDamage (characterTable, 3, "Pistol: hit [Small handgun]"))).Modifiers.Lasting == 2
+}
+
+'After the fight next action penalties go and lasting ones halve rounding up' = test
+{
+    given = { Modifiers = { 'Next action' = 4  Lasting = 3  'Pain mastered' = true } }
+    holds = (after (sorcAfterFight (characterTable))).Modifiers.'Next action' == 0 and (after (sorcAfterFight (characterTable))).Modifiers.Lasting == 2 and (after (sorcAfterFight (characterTable))).Modifiers.'Pain mastered' == false and (after (sorcHealed (characterTable))).Modifiers.Lasting == 0 and count (sorcAfterFight (characterTable with { Modifiers = { 'Next action' = 0  Lasting = 0  'Pain mastered' = false } })) == 0
+}
+
+'Taking the action clears one round dice' = test
+{
+    given = { Modifiers = { 'Next action' = 2  'Bonus dice' = 1  Lasting = 2 } }
+    holds = (after (sorcActionTaken (characterTable))).Modifiers.'Next action' == 0 and (after (sorcActionTaken (characterTable))).Modifiers.'Bonus dice' == 0 and (after (sorcActionTaken (characterTable))).Modifiers.Lasting == 2
+}
+
+'Rituals use the ritual time and Banish adds Humanity' = test
+{
+    given = { Scores = { Will = { Score = 4 }  Lore = { Score = 3 } }  Humanity = { Score = 3 }  Rituals = { 'Ritual time' = "Rushed" } }
+    holds = characterTable.Rituals.Contact == 1 and characterTable.Rituals.Banish == 4 and characterTable.Rituals.Punish == 1
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Scores, Humanity, Modifiers, Combat, Attacks]
+        kind = Sorcerer.Cover
+        defence = Combat.Defence
+        takeDamage = sorcCharDamage (characterTable, amount, attack)
+        automaticDamage = max (0, degree)
+    }
+
+    Sorcerer = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Cover = string { description = "What everyone thinks the character does for a living. It works as a skill list for that job."  default = "" }
+        Telltale = string { description = "The small sign that gives a sorcerer away to anyone with Lore who looks."  default = "" }
+        Price = string { description = "A flaw that costs one die in the situations it names."  default = "" }
+        Kicker = string { description = "The problem that starts the story: something about to happen that the sorcerer must act on."  multiline = true  default = "" }
+    }
+
+    Scores = table
+    {
+        description = "Each score is a number of d10s. Roll it against the opposition's dice: the highest die wins, and each die above the loser's highest is a victory."
+        tableLayout = layout { columns = 1  size = wide }
+        Stamina = sorcScore ("Physical strength, health and fighting. Combat rolls Stamina against Stamina.", 3, Modifiers.Adjustment)
+        Will = sorcScore ("Force of personality and drive. Commanding demons and facing people down roll Will.", 4, Modifiers.Adjustment)
+        Lore = sorcScore ("Knowledge of sorcery. Contacting and containing demons roll Lore against their Power.", 3, Modifiers.Adjustment)
+        Cover = custom
+        {
+            description = "The day job's dice, equal to Will or to Stamina for physical jobs. Roll it for anything the job covers."
+            From = string { default = "Will"  keys = ["Will", "Stamina"] }
+            Dice = integer { value = max (0, sorcCoverDice (From, Stamina.Score, Will.Score) + Modifiers.Adjustment)  valuedice = sorcRoll (max (0, sorcCoverDice (From, Stamina.Score, Will.Score) + Modifiers.Adjustment))  editable = none }
+        }
+    }
+
+    Humanity = table
+    {
+        description = "How human the sorcerer still is. Sorcery and cruel acts call for checks against it; at 0 the GM takes over the character."
+        tableLayout = layout { columns = 3  size = wide }
+        Score = integer { description = "Starts at the higher of Stamina and Will."  default = max (Scores.Stamina.Score, Scores.Will.Score)  minvalue = 0  maxvalue = 20  editable = live }
+        Check = integer { description = "Humanity against a demon's Power, or against itself for an unpardonable act. Losing costs a point."  value = max (0, Score + Modifiers.Adjustment)  valuedice = sorcHumanityRoll (max (0, Score + Modifiers.Adjustment), "Demon's Power dice", Score, false, Score)  editable = none }
+        Gain = integer { description = "Humanity against itself after a praiseworthy act, such as banishing a demon you did not summon. Winning adds a point."  value = max (0, Score + Modifiers.Adjustment)  valuedice = sorcHumanityRoll (max (0, Score + Modifiers.Adjustment), "Humanity dice", Score, true, Score)  editable = none }
+        Lost = string { value = sorcNoHumanity (Score)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Modifiers = table
+    {
+        description = "Dice that change what you roll: carried victories add, damage and your Price take away."
+        tableLayout = layout { columns = 3  size = wide }
+        'Bonus dice' = integer { description = "Victories carried over from a roll into the next one it leads into."  default = 0  minvalue = 0  maxvalue = 20  editable = live }
+        'Next action' = integer { description = "Damage penalty for the next action only."  default = 0  minvalue = 0  maxvalue = 50  editable = live  indicator = "#d4b106" }
+        Lasting = integer { description = "Lasting damage penalty on every score until it heals."  default = 0  minvalue = 0  maxvalue = 50  editable = live }
+        'Price applies' = bool { description = "Tick while the Price's situation is on: one die less on everything."  default = false  editable = live }
+        'Pain mastered' = bool { description = "Will beat the dice you wanted: roll your full score once without the damage penalties."  default = false  editable = live }
+        Adjustment = modifier { description = "What all your scores gain or lose right now."  value = sorcAdjust ('Bonus dice', 'Next action', Lasting, 'Pain mastered', 'Price applies')  editable = none }
+        'Master the pain' = integer { description = "Will with no penalties against the dice you want to use next round, at most your score."  value = Scores.Will.Score  valuedice = sorcMaster (Scores.Will.Score, Scores.Stamina.Score)  editable = none }
+        'Action taken' = button { description = "Clears the next action penalty, carried bonus dice and mastered pain once they are used."  editable = live  onClick = sorcActionTaken (characterTable) }
+        'After the fight' = button { description = "Rest a little: next action penalties go and lasting ones are halved, rounding up."  editable = live  onClick = sorcAfterFight (characterTable) }
+        Healed = button { description = "Weeks later the lasting damage has healed."  editable = live  onClick = sorcHealed (characterTable) }
+        State = string { value = sorcHurt (Lasting, Scores.Stamina.Score)  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        description = "Everyone states what they do, then everyone rolls; the highest dice act first. A target that does not defend rolls its Stamina with penalties only."
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { description = "Stamina dice: the highest die acts first, then the next."  value = Scores.Stamina.Dice  valuedice = sorcInitiative (Scores.Stamina.Dice)  editable = none }
+        Defence = integer { description = "The Stamina dice rolled against an attack: penalties apply, bonuses do not."  value = max (0, Scores.Stamina.Score + Modifiers.Adjustment - Modifiers.'Bonus dice')  editable = none }
+        Armour = string { description = "Kevlar turns gunshots into fist damage; a demon's Armour ability does the same for weapons and bullets."  default = "None"  keys = ["None", "Kevlar", "Demon armour"]  editable = live }
+    }
+
+    Rituals = table
+    {
+        description = "Every sorcerer can do every ritual. Each takes half an hour to three hours; rushed the score counts as 1, done carefully over 6 to 24 hours it gains a die."
+        tableLayout = layout { columns = 4  size = wide }
+        'Ritual time' = string { description = "Normal, Rushed (the score counts as 1) or Careful (one bonus die)."  default = "Normal"  keys = ["Normal", "Rushed", "Careful"]  editable = live }
+        Contact = integer { description = "Lore against the demon's Power. Each victory keeps the contact open an hour. Repeated tries cost a die of Lore and Stamina each."  value = sorcRitualDice (Scores.Lore.Score, Modifiers.Adjustment, 'Ritual time')  valuedice = sorcRollAgainst (sorcRitualDice (Scores.Lore.Score, Modifiers.Adjustment, 'Ritual time'), "Demon's Power dice", 0)  editable = none }
+        Summon = integer { description = "Will against the demon's Power; a sacrifice adds the victim's Stamina once, and calls for a Humanity check."  value = sorcRitualDice (Scores.Will.Score, Modifiers.Adjustment, 'Ritual time')  valuedice = sorcRollAgainst (sorcRitualDice (Scores.Will.Score, Modifiers.Adjustment, 'Ritual time'), "Demon's Power dice", 0)  editable = none }
+        'Bind with' = string { description = "Bind with whichever score fits how you do it: a challenge, a promise, a seduction."  default = "Will"  keys = ["Stamina", "Will", "Lore"] }
+        Bind = integer { description = "The chosen score against the demon's Will. Binding always works; the winner's victories are the Binding strength."  value = sorcRitualDice (sorcPick ('Bind with', Scores.Stamina.Score, Scores.Will.Score, Scores.Lore.Score), Modifiers.Adjustment, 'Ritual time')  valuedice = sorcRollAgainst (sorcRitualDice (sorcPick ('Bind with', Scores.Stamina.Score, Scores.Will.Score, Scores.Lore.Score), Modifiers.Adjustment, 'Ritual time'), "Demon's Will dice", 0)  editable = none }
+        Punish = integer { description = "Will against the demon's Stamina: it loses Power equal to the victories. Your own bound demon you may punish without a roll."  value = sorcRitualDice (Scores.Will.Score, Modifiers.Adjustment, 'Ritual time')  valuedice = sorcRollAgainst (sorcRitualDice (Scores.Will.Score, Modifiers.Adjustment, 'Ritual time'), "Demon's Stamina dice", 0)  editable = none }
+        Banish = integer { description = "Will plus Humanity against the demon's Power plus Will; a binding counts against you whoever it favours."  value = sorcRitualDice (Scores.Will.Score, Modifiers.Adjustment, 'Ritual time') + Humanity.Score  valuedice = sorcRollAgainst (sorcRitualDice (Scores.Will.Score, Modifiers.Adjustment, 'Ritual time') + Humanity.Score, "Demon's Power plus Will dice", 0)  editable = none }
+        Contain = integer { description = "Lore against the demon's Power when it tests the containment; each prepared Lore roll against your own Stamina adds a die."  value = sorcRitualDice (Scores.Lore.Score, Modifiers.Adjustment, 'Ritual time')  valuedice = sorcRollAgainst (sorcRitualDice (Scores.Lore.Score, Modifiers.Adjustment, 'Ritual time'), "Demon's Power dice", 0)  editable = none }
+    }
+
+    Demons = list
+    {
+        description = "Demons bound to the sorcerer. Command rolls Will against the demon's Will, the binding strength helping whoever it favours."
+        tableLayout = layout { size = wide }
+        singular = "Demon"
+        editable = character
+        valueType = custom
+        {
+            Demon = string { default = "" }
+            Kind = string { default = "Passer"  keys = sorcDemonTypes }
+            Binding = integer { description = "Binding strength: plus for the sorcerer, minus for the demon. The GM may keep it secret."  default = 0  minvalue = -10  maxvalue = 10 }
+            'Demon Will' = integer { default = 4  minvalue = 0  maxvalue = 20 }
+            Need = string { default = "" }
+            Command = integer { description = "Will plus a binding in your favour, against the demon's Will plus a binding in its favour."  value = characterTable.Scores.Will.Dice + max (0, Binding)  valuedice = sorcRollAgainst (characterTable.Scores.Will.Dice + max (0, Binding), "Demon's Will dice", 'Demon Will' + max (0, 0 - Binding))  editable = none }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Stamina against the defender's Stamina. The victories go through the weapon's damage table."
+        tableLayout = layout { size = wide }
+        source = concat ([sorcAttackRow ("Fists and feet", characterTable.Scores.Stamina.Dice, "Fists and feet", 0, 2)], map ((weapon)->sorcAttackFor (characterTable.Scores.Stamina.Dice, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = sorcAttackRow
+    }
+
+    Weapons = list
+    {
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+        tableLayout = layout { size = wide }
+    }
+
+    'End of the story' = table
+    {
+        description = "When a story ends, roll each score against Humanity: a win raises it by one."
+        tableLayout = layout { columns = 3  size = wide }
+        'Improve Stamina' = integer { value = Scores.Stamina.Score  valuedice = sorcImprove (Scores.Stamina.Score, Humanity.Score, "Stamina")  editable = none }
+        'Improve Will' = integer { value = Scores.Will.Score  valuedice = sorcImprove (Scores.Will.Score, Humanity.Score, "Will")  editable = none }
+        'Improve Lore' = integer { value = Scores.Lore.Score  valuedice = sorcImprove (Scores.Lore.Score, Humanity.Score, "Lore")  editable = none }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Mentor = string { description = "Who taught the sorcerer, and what is still owed."  multiline = true  default = "" }
+        'Past and people' = string { description = "Family, lovers, enemies and what the sorcerer has done."  multiline = true  default = "" }
+    }
+}
+
+
+sorcNpcScore (what, startAt, adjust) = custom
+{
+    description = what
+    Score = integer { default = startAt  minvalue = 0  maxvalue = 20 }
+    Dice = integer { value = max (0, Score + adjust)  valuedice = sorcRoll (max (0, Score + adjust))  editable = none }
+}
+
+sorcNpcDamage (c, x, attackText) =
+    if c.Combat.'One hit' then (if c.Combat.Out then refused ("Already out of the fight") else changes { (root.Combat.Out) = true })
+    else sorcDamageChanges (c.Modifiers, sorcArmoured (sorcCategoryIn (attackText), c.Combat.Armour), x, sorcPowerIn (attackText))
+
+'A one hit foe is out after any hit and a normal one takes penalties' = test
+{
+    sheet = "creatures"
+    given = { Combat = { 'One hit' = true } }
+    holds = (after (sorcNpcDamage (sorcNpc, 1, "Knife: hit [Edged weapon]"))).Combat.Out == true and (after (sorcNpcDamage (sorcNpc with { Combat = { 'One hit' = false } }, 2, "Bat: hit [Blunt weapon]"))).Modifiers.Lasting == 1
+}
+
+'A creature rolls Cover and defends with Stamina' = test
+{
+    sheet = "creatures"
+    given = { Scores = { Stamina = { Score = 4 } }  Modifiers = { 'Next action' = 1 } }
+    holds = sorcNpc.Combat.Defence == 3 and sorcNpc.Scores.Stamina.Dice == 3 and sorcNpc.Scores.Cover.Dice == 2
+}
+
+sorcNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Scores, Modifiers, Combat, Attacks]
+        kind = Person.Cover
+        defence = Combat.Defence
+        takeDamage = sorcNpcDamage (sorcNpc, amount, attack)
+        automaticDamage = max (0, degree)
+    }
+
+    Person = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Cover = string { description = "What they do for a living."  default = "" }
+        Wants = string { default = "" }
+    }
+
+    Scores = table
+    {
+        description = "Ordinary people have no Lore; Cover equals Will unless the job is physical."
+        tableLayout = layout { columns = 5  size = wide }
+        Stamina = sorcNpcScore ("Physical strength, health and fighting.", 3, Modifiers.Adjustment)
+        Will = sorcNpcScore ("Force of personality.", 3, Modifiers.Adjustment)
+        Lore = sorcNpcScore ("Knowledge of sorcery; 0 for most people.", 0, Modifiers.Adjustment)
+        Cover = sorcNpcScore ("The day job's dice.", 3, Modifiers.Adjustment)
+        Humanity = sorcNpcScore ("How human they still are.", 3, Modifiers.Adjustment)
+    }
+
+    Modifiers = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Bonus dice' = integer { default = 0  minvalue = 0  maxvalue = 20  editable = live }
+        'Next action' = integer { default = 0  minvalue = 0  maxvalue = 50  editable = live  indicator = "#d4b106" }
+        Lasting = integer { default = 0  minvalue = 0  maxvalue = 50  editable = live }
+        Adjustment = modifier { value = 'Bonus dice' - 'Next action' - Lasting  editable = none }
+        'Action taken' = button { editable = live  onClick = if 'Next action' == 0 and 'Bonus dice' == 0 then changes {} else changes { (root.Modifiers.'Next action') = 0
+            (root.Modifiers.'Bonus dice') = 0 } }
+        'After the fight' = button { editable = live  onClick = if 'Next action' == 0 and Lasting == 0 then changes {} else changes { (root.Modifiers.'Next action') = 0
+            (root.Modifiers.Lasting) = (Lasting + 1) / 2 } }
+        State = string { value = sorcHurt (Lasting, Scores.Stamina.Score)  visible = none  indicator = "#d64545" }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Initiative = integer { value = Scores.Stamina.Dice  valuedice = sorcInitiative (Scores.Stamina.Dice)  editable = none }
+        Defence = integer { value = max (0, Scores.Stamina.Score - Modifiers.'Next action' - Modifiers.Lasting)  editable = none }
+        Armour = string { default = "None"  keys = ["None", "Kevlar", "Demon armour"] }
+        'One hit' = bool { description = "A second-rate foe: any hit puts them out of the fight."  default = false }
+        Out = bool { description = "Out of the fight."  default = false  editable = live  indicator = "#555555" }
+    }
+
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Category = string { default = "Fists and feet"  keys = sorcCategories }
+            Power = integer { default = 0  minvalue = 0  maxvalue = 20 }
+            Attack = integer { value = sorcNpc.Scores.Stamina.Dice + (if Category == "Blunt weapon" then 1 else 0)  valuedice = sorcAttack (sorcNpc.Scores.Stamina.Dice + (if Category == "Blunt weapon" then 1 else 0), Name, sorcTag (Category, Power))  action = if sorcIsGun (Category) then "ranged" else "melee"  reach = 2  range = sorcDefaultRange (Category)  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        Notes = string { multiline = true  default = "" }
+    }
+}
+
+
+sorcDemonDice (d, what) =
+    switch what
+        case "Will" then d.Scores.Will.Dice
+        case "Lore" then d.Scores.Lore.Dice
+        case "Power" then d.Scores.Power.Dice
+        else d.Scores.Stamina.Dice
+
+sorcDemonPower (d) = max (0, d.Scores.Power.Score - d.Modifiers.'Power lost')
+
+sorcFatigue (used, stamina) = max (0, used - stamina)
+
+sorcDemonGone (lasting, stamina) = if lasting > 2 * stamina then "Destroyed" else ""
+
+sorcDemonDamage (d, x, attackText) =
+    if sorcDemonGone (d.Modifiers.Lasting, d.Scores.Stamina.Score) != "" then refused ("The demon is already destroyed")
+    else sorcDamageChanges (d.Modifiers, sorcArmoured (sorcCategoryIn (attackText), d.Combat.Armour), x, sorcPowerIn (attackText))
+
+sorcAbilityRoll (ability) = valueAt (ability.data, "sorcAbility.Stats.Roll", "Power")
+
+sorcAbilityAgainst (ability) = valueAt (ability.data, "sorcAbility.Stats.Against", "")
+
+sorcAbilityRow (title, against, dice) = custom
+{
+    Name = title
+    Against = against
+    Use = integer { value = dice  valuedice = sorcRoll (dice)  editable = none }
+}
+
+sorcAbilityFor (d, ability) = sorcAbilityRow (ability.Name, sorcAbilityAgainst (ability), sorcAbilityDice (sorcAbilityRoll (ability), sorcDemonDice (d, sorcAbilityRoll (ability)), d.Modifiers.Fatigue))
+
+sorcAbilityDice (what, dice, fatigue) = if what == "None" then 0 else if what == "Power" then dice else max (0, dice - fatigue)
+
+'Fatigue comes off an ability once' = test
+{
+    holds = sorcAbilityDice ("Power", 3, 2) == 3 and sorcAbilityDice ("Will", 5, 2) == 3 and sorcAbilityDice ("None", 5, 0) == 0
+}
+
+sorcNeedMet (d) = if d.Demon.'Days in Need' == 0 then changes {} else changes { (root.Demon.'Days in Need') = 0 }
+
+sorcSceneOver (d) =
+    if d.Modifiers.'Abilities used' == 0 and d.Modifiers.'Next action' == 0 then changes {}
+    else changes
+    {
+        (root.Modifiers.'Abilities used') = 0
+        (root.Modifiers.'Next action') = 0
+    }
+
+'A demon tires when it uses more abilities than its Stamina' = test
+{
+    sheet = "Demons"
+    given = { Scores = { Stamina = { Score = 3 }  Power = { Score = 5 } }  Modifiers = { 'Abilities used' = 5  'Power lost' = 1 } }
+    holds = sorcDemon.Modifiers.Fatigue == 2 and sorcDemon.Scores.Power.Dice == 2 and sorcFatigue (2, 3) == 0 and (after (sorcSceneOver (sorcDemon))).Modifiers.'Abilities used' == 0
+}
+
+'A demon that lost Power hits with what it has left' = test
+{
+    sheet = "Demons"
+    given = { Scores = { Power = { Score = 5 } }  Modifiers = { 'Power lost' = 2 } }
+    holds = sorcDemonPower (sorcDemon) == 3 and sorcPowerIn (sorcAttackResult ([9], [3], true, "Claws", sorcTag ("Special damage", sorcDemonPower (sorcDemon))).Text) == 3
+}
+
+'A score at 10 cannot be raised' = test
+{
+    holds = count (sorcImproveResult ([9, 5], [3], true, "Will", 10).PushSets) == 0 and count (sorcImproveResult ([9, 5], [3], true, "Will", 4).PushSets) == 1
+}
+
+'An ability with nothing stored rolls Power' = test
+{
+    holds = sorcAbilityRoll ({ Name = "Hold"  data = { sorcAbility = { Stats = { Unset = 0 } } } }) == "Power" and sorcAbilityAgainst ({ Name = "Hold"  data = {} }) == ""
+}
+
+'A demon past twice its Stamina in lasting damage is destroyed' = test
+{
+    sheet = "Demons"
+    given = { Scores = { Stamina = { Score = 2 } }  Modifiers = { Lasting = 5 } }
+    holds = sorcDemon.Modifiers.Destroyed == "Destroyed" and count (sorcDemonDamage (sorcDemon with { Modifiers = { Lasting = 1 } }, 1, "Knife: hit [Edged weapon]")) == 2 and (after (sorcNeedMet (sorcDemon with { Demon = { 'Days in Need' = 3 } }))).Demon.'Days in Need' == 0
+}
+
+sorcDemon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/sorcerer/demon-entity.svg"
+        important = [Scores, Modifiers, Demon, Attacks]
+        kind = Demon.Kind
+        defence = Combat.Defence
+        takeDamage = sorcDemonDamage (sorcDemon, amount, attack)
+        automaticDamage = max (0, degree)
+    }
+
+    Demon = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { description = "Passer looks human, Object is a thing, Inconspicuous is a small creature, Parasite lives on a host, Possessor takes over a body."  default = "Passer"  keys = sorcDemonTypes }
+        Master = string { description = "The sorcerer it is bound to, if any."  default = "" }
+        Binding = integer { description = "Binding strength: plus for the master, minus for the demon."  default = 0  minvalue = -10  maxvalue = 10 }
+        Telltale = string { description = "The sign that gives the demon away."  default = "" }
+        Need = string { description = "What it must have, about once a week. Without it the demon loses a point of Power a day."  default = "" }
+        Desire = string { description = "What it wants: its taste and leanings. Going without costs nothing, but colours what it does."  default = "" }
+        'Days in Need' = integer { default = 0  minvalue = 0  maxvalue = 100  editable = live  indicator = "#8e5cc4" }
+        'Need met' = button { editable = live  onClick = sorcNeedMet (sorcDemon) }
+        Disposition = string { description = "How it feels about its master: content, brat, rebellious or vengeful."  default = "Content"  keys = ["Content", "Brat", "Rebellious", "Vengeful"]  editable = live }
+        Rebel = integer { description = "Will plus a binding in its favour, against its master's Will plus a binding in the master's favour."  value = Scores.Will.Dice + max (0, 0 - Binding)  valuedice = sorcRoll (Scores.Will.Dice + max (0, 0 - Binding))  editable = none }
+    }
+
+    Scores = table
+    {
+        description = "A demon's Power sets how strong its abilities are and how hard it is to contact and summon."
+        tableLayout = layout { columns = 4  size = wide }
+        Stamina = sorcNpcScore ("Its body or substance, and how many abilities it can use in a scene before it tires.", 3, Modifiers.Adjustment)
+        Will = sorcNpcScore ("Its strength of purpose, against binding and commands.", 5, Modifiers.Adjustment)
+        Lore = sorcNpcScore ("What it knows of sorcery and the world.", 3, Modifiers.Adjustment)
+        Power = sorcNpcScore ("Strength of its abilities.", 5, Modifiers.Adjustment - Modifiers.'Power lost' - Modifiers.Fatigue)
+    }
+
+    Modifiers = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Bonus dice' = integer { default = 0  minvalue = 0  maxvalue = 20  editable = live }
+        'Next action' = integer { default = 0  minvalue = 0  maxvalue = 50  editable = live  indicator = "#d4b106" }
+        Lasting = integer { default = 0  minvalue = 0  maxvalue = 50  editable = live }
+        'Power lost' = integer { description = "Power taken by punishment or by going without its Need."  default = 0  minvalue = 0  maxvalue = 20  editable = live  indicator = "#3a7bd5" }
+        'Abilities used' = integer { description = "Abilities used this scene. Each one past its Stamina costs a die."  default = 0  minvalue = 0  maxvalue = 50  editable = live }
+        Fatigue = integer { value = sorcFatigue ('Abilities used', Scores.Stamina.Score)  editable = none }
+        Adjustment = modifier { value = 'Bonus dice' - 'Next action' - Lasting  editable = none }
+        'Scene over' = button { editable = live  onClick = sorcSceneOver (sorcDemon) }
+        'After the fight' = button { editable = live  onClick = if 'Next action' == 0 and Lasting == 0 then changes {} else changes { (root.Modifiers.'Next action') = 0
+            (root.Modifiers.Lasting) = (Lasting + 1) / 2 } }
+        Destroyed = string { value = sorcDemonGone (Lasting, Scores.Stamina.Score)  visible = none  indicator = "#555555" }
+    }
+
+    Combat = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Initiative = integer { value = Scores.Stamina.Dice  valuedice = sorcInitiative (Scores.Stamina.Dice)  editable = none }
+        Defence = integer { value = max (0, Scores.Stamina.Score - Modifiers.'Next action' - Modifiers.Lasting)  editable = none }
+        Armour = string { default = "None"  keys = ["None", "Demon armour"] }
+    }
+
+    Abilities = list
+    {
+        source = secondary.'Demon abilities'
+        singular = "Ability"
+        editable = character
+        tableLayout = layout { size = wide }
+    }
+
+    'Ability rolls' = list
+    {
+        description = "Each ability rolls its score, less the fatigue of abilities used past its Stamina."
+        tableLayout = layout { size = wide }
+        source = map ((a)->sorcAbilityFor (sorcDemon, a), sorcDemon.Abilities)
+        singular = "Ability"
+        editable = none
+        valueType = sorcAbilityRow
+    }
+
+    Attacks = list
+    {
+        description = "Special Damage uses the demon's Power on the damage table; Lethal special damage kills."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Uses = string { default = "Stamina"  keys = ["Stamina", "Will", "Power"] }
+            Category = string { default = "Special damage"  keys = sorcCategories }
+            Distance = integer { description = "Metres; 0 for melee."  default = 0  minvalue = 0  maxvalue = 10000 }
+            Attack = integer { value = sorcDemonDice (sorcDemon, Uses)  valuedice = sorcAttack (sorcDemonDice (sorcDemon, Uses), Name, sorcTag (Category, sorcDemonPower (sorcDemon)))  action = if Distance > 0 or sorcIsGun (Category) then "ranged" else "melee"  reach = 2  range = if Distance > 0 then Distance else sorcDefaultRange (Category)  editable = none }
+        }
+    }
+
+    Notes = table
+    {
+        Looks = string { multiline = true  default = "" }
+    }
+}
+
+sorcWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Damage" prefix = "" filter = Stats.Category }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Category = string { description = "The damage table the weapon uses."  default = "Edged weapon"  keys = sorcCategories }
+        Power = integer { description = "For special damage: the demon's Power."  default = 0  minvalue = 0  maxvalue = 20 }
+        Range = integer { description = "Metres; 0 uses the usual range for the category."  default = 0  minvalue = 0  maxvalue = 10000 }
+    }
+}
+
+sorcAbility = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Roll }
+        filters = [filter { name = "Roll" prefix = "" filter = Stats.Roll }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Roll = string { description = "The demon's score the ability rolls, or None."  default = "Power"  keys = ["Power", "Will", "Stamina", "Lore", "None"] }
+        Against = string { description = "What it is rolled against, such as the target's Will."  default = "" }
+    }
+}
+
+sorcNameSetting = nameSetting
+{
+    name = "Sorcerer"
+    characters = [generator { library = "Sorcerer" variant = "Person" }]
+    creatures = [generator { library = "Sorcerer" variant = "Person" }, generator { library = "Sorcerer" variant = "Demon" }]
+    Demons = generator { library = "Sorcerer" variant = "Demon" }
+    Location = [generator { library = "Sorcerer" variant = "Place" }]
+    Factions = generator { library = "Sorcerer" variant = "Circle" }
+}
+
+Sorcerer = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a sorcerer"
+            topic = "Getting started"
+            text = ["Share 10 points over Stamina, Will and Lore and give each a descriptor. Humanity starts at the higher of Stamina and Will. Pick a Cover, the day job that works as a skill list, rolled with Will or Stamina.", "Pick a Price (one die less in its situations) and a Telltale, then make the starting demon as a Demons entity and bind it with the Bind ritual. Write a Kicker: the trouble that starts the story."]
+        },
+        hint
+        {
+            title = "Rolling"
+            topic = "Play"
+            text = ["Every roll is d10s against d10s. Give the bonus or penalty dice and the opposition's dice when asked: the highest die wins, and each die above the loser's highest is a victory. Leave the opposition empty and the roll just shows your dice.", "Quips, clever plans and moves that push the story earn bonus dice; generic or petty actions lose them. A won roll can carry its victories over as bonus dice into the roll it leads into."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Play"
+            text = ["Everyone says what they do, then everyone rolls; the highest dice act first. Attacks roll Stamina against the defender's Stamina. The victories go through the weapon's damage table into a penalty for the next action and a lasting penalty on every score.", "A badly hurt sorcerer can roll Master the pain: Will against the dice they want next round. After the fight, lasting penalties halve; over twice Stamina means dying."]
+        },
+        hint
+        {
+            title = "Sorcery and Humanity"
+            topic = "Play"
+            text = ["Contact, Summon, Bind, Punish, Banish and Contain are on the Rituals block. Binding always works: the winner's victories are the Binding strength. Contacting, summoning and binding call for Humanity checks against the demon's Power."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["The combat roll itself sets the order. The Initiative row rolls Stamina for the tracker: the highest die goes first, then the next."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = sorcNpc
+    Demons = sorcDemon
+    Weapons = sorcWeapon
+    'Demon abilities' = sorcAbility
+    secondaryTypes = ["Weapons", "Demon abilities"]
+    itemTypes = ["Weapons"]
+    extraEntityTypes = [entityTypeDescription ("Demons", "demon", true, "/systems/sorcerer/demon-entity.svg", ["Demon abilities"])]
+    entityTypeNames = [entityTypeName ("Creature", "Person", "People")]
+    description = "Sorcerer: modern sorcerers summon and bind demons at the cost of their Humanity, rolling d10s against d10s for victories"
+    initiativeCompare (item1, item2) = compare (sorcInitKey (item1), sorcInitKey (item2))
+    quickdice = [1d10, 2d10, 3d10, 4d10, 5d10, 6d10]
+    cssFiles = ["/systems/sorcerer/sorcerer.css"]
+    libraries = ["/systems/names/sorcerer.json"]
+    nameSettings = [sorcNameSetting]
+}
