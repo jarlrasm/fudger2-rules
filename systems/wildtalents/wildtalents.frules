@@ -1,0 +1,1055 @@
+#include "/systems/common.frules"
+
+wtFaceList = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+wtDiffs = [3, 5, 7, 9]
+
+wtStatNames = ["Body", "Coordination", "Sense", "Mind", "Charm", "Command"]
+
+wtRanges = ["Close", "Reach", "Thrown", "Short", "Medium", "Long", "Extreme"]
+
+wtMinionRatings = ["None", "Rabble", "Trained", "Professional", "Expert"]
+
+wtPlan (d, hd, wd, n, cs) =
+    let csCost = if cs > 0 then 1 else 0
+        pen = max (0, 0 - n) + csCost
+        normal = d + max (0, n)
+        hardOff = min (hd, pen)
+        normalOff = min (normal, pen - hardOff)
+        wiggleOff = min (wd, pen - hardOff - normalOff)
+        wiggleLeft = min (10, wd - wiggleOff)
+        hardLeft = min (hd - hardOff, 10 - wiggleLeft)
+        normalLeft = min (normal - normalOff, 10 - hardLeft - wiggleLeft)
+        called = csCost == 1 and normalLeft > 0
+    in {
+        Rolled = if called then normalLeft - 1 else normalLeft
+        Hard = hardLeft
+        Wiggle = wiggleLeft
+        Fixed = if called then [cs] else []
+        Note = if called then " (called shot {cs})" else ""
+    }
+
+wtPoolText (d, hd, wd) =
+    if d + hd + wd == 0 then "0d"
+    else join ("+", filter ((t)->t != "", [if d > 0 then "{d}d" else "", if hd > 0 then "{hd}hd" else "", if wd > 0 then "{wd}wd" else ""]))
+
+wtThrown (throws) = orElse (first (throws).rolls, [])
+
+wtFaces (rolls, plan) = concat (concat (rolls, plan.Fixed), map ((x)->10, filter ((x)->x <= plan.Hard, wtFaceList)))
+
+wtCounts (faces) = map ((f)->{ H = f  W = count (filter ((r)->r == f, faces)) }, wtFaceList)
+
+wtWiggleFace (faces, wd, diff) =
+    let cands = filter ((c)->c.W >= 1 and c.H >= diff, wtCounts (faces))
+    in if wd <= 0 then 0 else if count (cands) == 0 then 10 else first (reverse (sortBy ((c)->c.W * 100 + c.H, cands))).H
+
+wtWithWiggle (faces, wd, face) = concat (faces, map ((x)->face, filter ((x)->x <= wd, wtFaceList)))
+
+wtSets (faces, diff) = reverse (sortBy ((c)->c.W * 100 + c.H, filter ((c)->c.W >= 2 and c.H >= diff, wtCounts (faces))))
+
+wtKey (sets) = if count (sets) == 0 then 0 else first (sets).W * 100 + first (sets).H
+
+wtSetsText (sets) = if count (sets) == 0 then "No set" else join (", ", map ((s)->"{s.W}x{s.H}", sets))
+
+wtDiffText (diff) = if diff > 1 then " vs Difficulty {diff}" else ""
+
+wtHardText (plan) = if plan.Hard > 0 then ", {pluralOf (plan.Hard, "Hard die", "Hard dice")} at 10" else ""
+
+wtWiggleText (plan, face) = if plan.Wiggle > 0 then ", {pluralOf (plan.Wiggle, "Wiggle die", "Wiggle dice")} set to {face}" else ""
+
+wtBotch (sets, plan, base) = count (sets) == 0 and count (wtSets (base, 0)) == 0 and plan.Wiggle == 0 and count (base) > 0 and all ((f)->f <= 5, base)
+
+wtRead (rolls, plan, diff) =
+    let base = wtFaces (rolls, plan)
+        face = wtWiggleFace (base, plan.Wiggle, diff)
+        sets = wtSets (wtWithWiggle (base, plan.Wiggle, face), diff)
+    in { Sets = sets  Face = face  Botch = wtBotch (sets, plan, base)  Extra = plan.Note + wtHardText (plan) + wtWiggleText (plan, face) }
+
+wtResult (rolls, plan, diff) =
+    let r = wtRead (rolls, plan, diff)
+    in {
+        Text = wtSetsText (r.Sets) + wtDiffText (diff) + r.Extra + (if r.Botch then ": botch" else "")
+        Value = wtKey (r.Sets)
+        Outcome = if count (r.Sets) > 0 then "Success" else if r.Botch then "Botch" else "Failure"
+    }
+
+wtLocation (h) =
+    if h >= 10 then "Head"
+    else if h >= 7 then "Torso"
+    else if h >= 5 then "Right Arm"
+    else if h >= 3 then "Left Arm"
+    else if h == 2 then "Right Leg"
+    else "Left Leg"
+
+wtSetLocText (s) = "{s.W}x{s.H} {wtLocation (s.H)}"
+
+wtAttackText (sets) =
+    if count (sets) == 0 then "No set: Miss"
+    else if count (sets) == 1 then wtSetLocText (first (sets))
+    else wtSetLocText (first (sets)) + ", also " + join (", ", map ((s)->wtSetLocText (s), filter ((s)->s.W * 100 + s.H != wtKey (sets), sets)))
+
+wtAttackResult (rolls, plan, diff) =
+    let r = wtRead (rolls, plan, diff)
+    in {
+        Text = wtAttackText (r.Sets) + wtDiffText (diff) + r.Extra
+        Value = wtKey (r.Sets)
+        Outcome = if count (r.Sets) > 0 then "Hit" else "Miss"
+    }
+
+wtInitResult (rolls, plan) =
+    let r = wtRead (rolls, plan, 0)
+    in { Text = if count (r.Sets) == 0 then "No set" else "{first (r.Sets).W}x{first (r.Sets).H}"  Value = wtKey (r.Sets) }
+
+wtCheckDice (plan) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->wtResult (wtThrown (throws), plan, asked)))
+
+wtCheck (d, hd, wd) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", wtDiffs, wtCheckDice (wtPlan (d, hd, wd, n, 0))))
+
+wtAttackDice (plan, minDiff) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->wtAttackResult (wtThrown (throws), plan, max (asked, minDiff))))
+
+wtAttack (d, hd, wd, cs, minDiff) = ask ("Bonus or penalty dice", 0, (n)->ask ("Difficulty", wtDiffs, wtAttackDice (wtPlan (d, hd, wd, n, cs), minDiff)))
+
+wtInitDice (plan) = ([dice { number = plan.Rolled  sides = 10 }], ((baseline, throws)->wtInitResult (wtThrown (throws), plan)))
+
+wtInitiative (d, hd, wd) = wtInitDice (wtPlan (d, hd, wd, 0, 0))
+
+wtInitKey (t) =
+    let parts = split ("x", first (split (" ", toString (t))))
+    in if count (parts) == 2 then toInt (first (parts)) * 100 + toInt (item (1, parts)) else toInt (toString (t))
+
+wtDamagePart (formula, word, w) =
+    let part = find ((x)->contains (toLower (x), word), split (",", formula))
+    in if has (part) then max (0, (if contains (toLower (part), "width") then w else 0) + numberIn (part)) else 0
+
+wtTyped (formula) = contains (toLower (formula), "killing") or contains (toLower (formula), "shock")
+
+wtKillingPart (formula, w) =
+    if wtTyped (formula) then wtDamagePart (formula, "killing", w)
+    else max (0, (if contains (toLower (formula), "width") then w else 0) + numberIn (formula))
+
+wtDamageResult (formula, w, known) =
+    if not (known) then { Text = formula + ": give the Width of the set"  Value = 0 }
+    else {
+        Text = "{wtKillingPart (formula, w)} Killing, {wtDamagePart (formula, "shock", w)} Shock"
+        Value = wtKillingPart (formula, w) + wtDamagePart (formula, "shock", w)
+    }
+
+wtDamageDice (formula) = ([dice { number = 0  sides = 10 }], ((baseline, throws)->wtDamageResult (formula, asked, answered)))
+
+wtDamage (formula) = ask ("Width", [2, 3, 4, 5, 6], wtDamageDice (formula))
+
+wtWidthOf (v) = orElse (v, 0) / 100
+
+wtHeightOf (v) = mod (orElse (v, 0), 100)
+
+combatOutcome (attack, defence) =
+    let w = wtWidthOf (attack.Value)
+        h = wtHeightOf (attack.Value)
+    in if w < 2 then { Outcome = "Miss"  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = attack.Text  Degree = w }
+    else if wtWidthOf (defence.Value) >= 2 and wtHeightOf (defence.Value) >= h then
+        (if w - wtWidthOf (defence.Value) < 2 then { Outcome = "Miss"  Text = attack.Text + "; gobbled by " + defence.Text  Degree = 0 }
+        else { Outcome = "Hit"  Text = attack.Text + "; narrowed to {w - wtWidthOf (defence.Value)}x{h} by " + defence.Text  Degree = w - wtWidthOf (defence.Value) })
+    else if wtWidthOf (defence.Value) < 2 then { Outcome = "Hit"  Text = attack.Text + "; the defence found no set"  Degree = w }
+    else { Outcome = "Hit"  Text = attack.Text + "; the defence set is too low to gobble"  Degree = w }
+
+wtAttackHeight (attack) =
+    let parts = split ("x", first (split (" ", toString (attack))))
+    in if count (parts) == 2 then toInt (item (1, parts)) else 0
+
+wtAttackWidth (attack) =
+    let parts = split ("x", first (split (" ", toString (attack))))
+    in if count (parts) == 2 then toInt (first (parts)) else 0
+
+wtLoc (c, loc) =
+    switch loc
+        case "Head" then c.Silhouette.Head
+        case "Torso" then c.Silhouette.Torso
+        case "Right Arm" then c.Silhouette.'Right Arm'
+        case "Left Arm" then c.Silhouette.'Left Arm'
+        case "Right Leg" then c.Silhouette.'Right Leg'
+        else c.Silhouette.'Left Leg'
+
+wtLocNames = ["Head", "Torso", "Right Arm", "Left Arm", "Right Leg", "Left Leg"]
+
+wtLimbNames = ["Right Arm", "Left Arm", "Right Leg", "Left Leg"]
+
+wtLocHit (curS, curK, inS, inK, mx) =
+    let nk = curK + inK
+        ns = curS + inS
+        extra = max (0, ns - max (0, mx - nk))
+        newK = min (nk + extra, mx)
+    in { K = newK  S = max (0, min (ns - extra, mx - newK))  Over = max (0, nk + extra - mx) }
+
+wtShockOf (t) = max (0, t.Shock.realvalue)
+
+wtKillingOf (t) = max (0, t.Killing.realvalue)
+
+wtFull (t) = wtShockOf (t) + wtKillingOf (t) >= t.Boxes
+
+wtDead (c) = wtKillingOf (c.Silhouette.Head) >= c.Silhouette.Head.Boxes or wtKillingOf (c.Silhouette.Torso) >= c.Silhouette.Torso.Boxes
+
+wtOut (c) = wtFull (c.Silhouette.Head) or wtFull (c.Silhouette.Torso)
+
+wtAllLocs (c) = [c.Silhouette.Head, c.Silhouette.Torso, c.Silhouette.'Right Arm', c.Silhouette.'Left Arm', c.Silhouette.'Right Leg', c.Silhouette.'Left Leg']
+
+wtLimbOut (c) = any ((t)->wtFull (t), [c.Silhouette.'Right Arm', c.Silhouette.'Left Arm', c.Silhouette.'Right Leg', c.Silhouette.'Left Leg'])
+
+wtHurt (c) = any ((t)->wtShockOf (t) + wtKillingOf (t) > 0, wtAllLocs (c))
+
+wtState (c) =
+    if wtDead (c) then "Dead"
+    else if wtOut (c) then "Unconscious"
+    else if wtLimbOut (c) then "Limb out"
+    else if wtHurt (c) then "Wounded"
+    else ""
+
+wtHitChanges (c, loc, s, k) =
+    let t = wtLoc (c, loc)
+        r = wtLocHit (wtShockOf (t), wtKillingOf (t), s, k, t.Boxes)
+        limb = loc != "Head" and loc != "Torso"
+        tor = wtLocHit (wtShockOf (c.Silhouette.Torso), wtKillingOf (c.Silhouette.Torso), 0, r.Over, c.Silhouette.Torso.Boxes)
+    in concat (
+        [{ Field = "root.Silhouette." + loc + ".Shock.realvalue"  Value = r.S }, { Field = "root.Silhouette." + loc + ".Killing.realvalue"  Value = r.K }],
+        if limb and r.Over > 0 then [{ Field = "root.Silhouette.Torso.Shock.realvalue"  Value = tor.S }, { Field = "root.Silhouette.Torso.Killing.realvalue"  Value = tor.K }] else [])
+
+wtTakeDamage (c, amount, attack, damage) =
+    let h = wtAttackHeight (attack)
+        w = wtAttackWidth (attack)
+        loc = if h < 1 then "Torso" else wtLocation (h)
+        shockIn = min (max (0, amount), wtDamagePart (damage, "shock", 0))
+        killingIn = max (0, amount) - shockIn
+        lar = c.Armor.LAR
+        har = c.Armor.HAR
+        cut = lar + har
+    in if wtDead (c) then refused ("Already dead")
+    else if har > 0 and w > 0 and w <= har then refused ("HAR {har} stops an attack of Width {w}")
+    else if max (0, shockIn - cut) + max (0, killingIn - cut) == 0 then refused ("Armor {cut} stops all of it")
+    else wtHitChanges (c, loc, max (0, shockIn - cut), max (0, killingIn - cut))
+
+wtEndFight (c) =
+    let hurt = filter ((loc)->wtShockOf (wtLoc (c, loc)) > 0, wtLocNames)
+    in map ((loc)->{ Field = "root.Silhouette." + loc + ".Shock.realvalue"  Value = wtShockOf (wtLoc (c, loc)) / 2 }, hurt)
+
+wtDayRest (c) =
+    let hurt = filter ((loc)->wtShockOf (wtLoc (c, loc)) > 0, wtLocNames)
+    in map ((loc)->{ Field = "root.Silhouette." + loc + ".Shock.realvalue"  Value = 0 }, hurt)
+
+wtWeekRest (c) =
+    let hurt = filter ((loc)->wtKillingOf (wtLoc (c, loc)) > 0, wtLocNames)
+    in map ((loc)->{ Field = "root.Silhouette." + loc + ".Killing.realvalue"  Value = wtKillingOf (wtLoc (c, loc)) - 1 }, hurt)
+
+wtDiceOf (s) = { D = orElse (s.Dice, 0)  H = orElse (s.Hard, 0)  W = orElse (s.Wiggle, 0) }
+
+wtPlus (a, b) = { D = a.D + b.D  H = a.H + b.H  W = a.W + b.W }
+
+wtNoDice = { D = 0  H = 0  W = 0 }
+
+wtStatOf (c, stat) =
+    switch stat
+        case "Body" then wtDiceOf (c.Body.Rating)
+        case "Coordination" then wtDiceOf (c.Coordination.Rating)
+        case "Sense" then wtDiceOf (c.Sense.Rating)
+        case "Mind" then wtDiceOf (c.Mind.Rating)
+        case "Charm" then wtDiceOf (c.Charm.Rating)
+        case "Command" then wtDiceOf (c.Command.Rating)
+        else wtNoDice
+
+wtOtherSkill (c, skillName) = find ((s)->s.Name == skillName, c.'Other Skills')
+
+wtSkillPool (c, skillName) =
+    switch skillName
+        case "Brawling" then wtPlus (wtDiceOf (c.Body.Rating), wtDiceOf (c.Body.Brawling))
+        case "Melee Weapon" then wtPlus (wtDiceOf (c.Body.Rating), wtDiceOf (c.Body.'Melee Weapon'))
+        case "Athletics" then wtPlus (wtDiceOf (c.Body.Rating), wtDiceOf (c.Body.Athletics))
+        case "Ranged Weapon" then wtPlus (wtDiceOf (c.Coordination.Rating), wtDiceOf (c.Coordination.'Ranged Weapon'))
+        else if has (wtOtherSkill (c, skillName)) then wtPlus (wtStatOf (c, orElse (wtOtherSkill (c, skillName).Stat, "Coordination")), wtDiceOf (wtOtherSkill (c, skillName)))
+        else wtDiceOf (c.Coordination.Rating)
+
+wtRangeFeet (rangeName) =
+    switch rangeName
+        case "Close" then 5
+        case "Reach" then 10
+        case "Thrown" then 30
+        case "Short" then 50
+        case "Medium" then 150
+        case "Long" then 500
+        case "Extreme" then 1500
+        else 5
+
+wtIsMelee (rangeName) = rangeName == "Close" or rangeName == "Reach"
+
+wtAttackRow (rowName, d, hd, wd, cs, formula, rangeName) = custom
+{
+    Name = rowName
+    Attack = integer { value = d + hd + wd  render = wtPoolText (d, hd, wd)  valuedice = wtAttack (d, hd, wd, cs, 0)  action = if wtIsMelee (rangeName) then "melee" else "ranged"  reach = wtRangeFeet (rangeName)  range = wtRangeFeet (rangeName)  editable = none }
+    Damage = integer { value = 0  render = formula  valuedice = wtDamage (formula)  editable = none }
+    Range = rangeName
+}
+
+wtW (w, field, fallback) = valueAt (w.data, "wtWeaponStats.Stats." + field, fallback)
+
+wtWeaponRow (c, w) =
+    let pool = wtSkillPool (c, wtW (w, "Skill", "Melee Weapon"))
+    in wtAttackRow (w.Name, pool.D, pool.H, pool.W, c.Combat.'Called Shot', wtW (w, "Damage", "Width Shock"), wtW (w, "Range", "Close"))
+
+wtUnarmed (c) =
+    let pool = wtSkillPool (c, "Brawling")
+    in wtAttackRow ("Brawling", pool.D, pool.H, pool.W, c.Combat.'Called Shot', "Width Shock", "Close")
+
+wtAttackList (c, weapons) = concat ([wtUnarmed (c)], map ((w)->wtWeaponRow (c, w), weapons))
+
+wtM (m, field, fallback) = valueAt (m.data, "wtMiracleStats.Stats." + field, fallback)
+
+wtPerDie (attacks, defends, useful, extras, flaws) =
+    max (1, 2 * ((if attacks then 1 else 0) + (if defends then 1 else 0) + (if useful then 1 else 0)) + extras - flaws)
+
+wtMiraclePerDie (m) = wtPerDie (wtM (m, "Attacks", false), wtM (m, "Defends", false), wtM (m, "Useful", true), wtM (m, "Extras", 0), wtM (m, "Flaws", 0))
+
+wtMiraclePoints (m) = wtMiraclePerDie (m) * (wtM (m, "Dice", 4) + 2 * wtM (m, "Hard", 0) + 4 * wtM (m, "Wiggle", 0))
+
+wtQualityText (attacks, defends, useful) =
+    let parts = filter ((t)->t != "", [if attacks then "A" else "", if defends then "D" else "", if useful then "U" else ""])
+    in if count (parts) == 0 then "-" else join ("+", parts)
+
+wtMiracleRow (m, cs) = custom
+{
+    Name = m.Name
+    Qualities = wtQualityText (wtM (m, "Attacks", false), wtM (m, "Defends", false), wtM (m, "Useful", true))
+    Roll = integer {
+        value = wtM (m, "Dice", 4) + wtM (m, "Hard", 0) + wtM (m, "Wiggle", 0)
+        render = wtPoolText (wtM (m, "Dice", 4), wtM (m, "Hard", 0), wtM (m, "Wiggle", 0))
+        valuedice = if wtM (m, "Attacks", false) then wtAttack (wtM (m, "Dice", 4), wtM (m, "Hard", 0), wtM (m, "Wiggle", 0), cs, 0) else wtCheck (wtM (m, "Dice", 4), wtM (m, "Hard", 0), wtM (m, "Wiggle", 0))
+        action = if not (wtM (m, "Attacks", false)) then "" else if wtIsMelee (wtM (m, "Range", "Medium")) then "melee" else "ranged"
+        reach = wtRangeFeet (wtM (m, "Range", "Medium"))
+        range = wtRangeFeet (wtM (m, "Range", "Medium"))
+        defend = wtM (m, "Defends", false)
+        editable = none
+    }
+    Damage = integer { value = 0  render = if wtM (m, "Attacks", false) then wtM (m, "Damage", "Width Shock and Killing") else "-"  valuedice = wtDamage (wtM (m, "Damage", "Width Shock and Killing"))  editable = none }
+    Points = wtMiraclePoints (m)
+}
+
+wtMiracleList (miracles, cs) = map ((m)->wtMiracleRow (m, cs), miracles)
+
+wtStatCost (s) =
+    let d = orElse (s.Dice, 0)
+    in min (d, 5) * 5 + max (0, d - 5) * 4 + orElse (s.Hard, 0) * 8 + orElse (s.Wiggle, 0) * 16
+
+wtSkillCost (s) =
+    let d = orElse (s.Dice, 0)
+    in min (d, 5) * 2 + max (0, d - 5) + orElse (s.Hard, 0) * 2 + orElse (s.Wiggle, 0) * 4
+
+wtStatsOf (c) = [c.Body.Rating, c.Coordination.Rating, c.Sense.Rating, c.Mind.Rating, c.Charm.Rating, c.Command.Rating]
+
+wtSkillsOf (c) = [
+        c.Body.Athletics, c.Body.Block, c.Body.Brawling, c.Body.Endurance, c.Body.'Melee Weapon',
+        c.Coordination.Dodge, c.Coordination.Driving, c.Coordination.'Ranged Weapon', c.Coordination.Stealth,
+        c.Sense.Empathy, c.Sense.Perception, c.Sense.Scrutiny,
+        c.Mind.'First Aid', c.Mind.Knowledge, c.Mind.Languages, c.Mind.Medicine, c.Mind.Navigation, c.Mind.Research, c.Mind.'Security Systems', c.Mind.Streetwise, c.Mind.Survival, c.Mind.Tactics,
+        c.Charm.Lie, c.Charm.Performance, c.Charm.Persuasion,
+        c.Command.Interrogation, c.Command.Intimidation, c.Command.Leadership, c.Command.Stability
+    ]
+
+wtA (a, field, fallback) = valueAt (a.data, "wtArchetypeStats.Stats." + field, fallback)
+
+wtPoints (c, miracles, archetypes) =
+    sum (map ((s)->wtStatCost (s), wtStatsOf (c)))
+    + sum (map ((s)->wtSkillCost (s), wtSkillsOf (c)))
+    + sum (map ((s)->wtSkillCost (s), c.'Other Skills'))
+    + 3 * c.Will.'Bought Base Will' + c.Will.'Bought Willpower'
+    + sum (map ((m)->wtMiraclePoints (m), miracles))
+    + sum (map ((a)->wtA (a, "Cost", 0), archetypes))
+
+wtDiceCount (p) = p.D + p.H + p.W
+
+wtStat (wording) = custom
+{
+    description = wording
+    Dice = integer { description = "Normal dice: 1 to 5 for a human, more with a hyperstat."  default = 2  minvalue = 0  maxvalue = 10 }
+    Hard = integer { description = "Hard dice from a hyperstat: always 10."  default = 0  minvalue = 0  maxvalue = 10 }
+    Wiggle = integer { description = "Wiggle dice from a hyperstat: set to any number after the roll."  default = 0  minvalue = 0  maxvalue = 10 }
+    Pool = integer { value = Dice + Hard + Wiggle  render = wtPoolText (Dice, Hard, Wiggle)  valuedice = wtCheck (Dice, Hard, Wiggle)  editable = none }
+}
+
+wtSkill (sd, sh, sw, wording) = custom
+{
+    description = wording
+    Dice = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Hard = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Wiggle = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Pool = integer { value = sd + Dice + sh + Hard + sw + Wiggle  render = wtPoolText (sd + Dice, sh + Hard, sw + Wiggle)  valuedice = wtCheck (sd + Dice, sh + Hard, sw + Wiggle)  editable = none }
+}
+
+wtDefenceSkill (sd, sh, sw, wording, melee) = custom
+{
+    description = wording
+    Dice = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Hard = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Wiggle = integer { default = 0  minvalue = 0  maxvalue = 10 }
+    Pool = integer { value = sd + Dice + sh + Hard + sw + Wiggle  render = wtPoolText (sd + Dice, sh + Hard, sw + Wiggle)  valuedice = wtCheck (sd + Dice, sh + Hard, sw + Wiggle)  defend = not (melee) or kind != "ranged"  editable = none }
+}
+
+wtLocTable (boxCount, title) = table
+{
+    label = title
+    tableLayout = layout { columns = 1 }
+    Shock = slots { number = Boxes  editable = live }
+    Killing = slots { number = Boxes  editable = live }
+    Boxes = integer { value = boxCount + Silhouette.'Extra Boxes'  visible = none }
+}
+
+wtWillState (c) = if c.Will.Willpower <= 0 then "No Willpower" else ""
+
+wtChar = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/wildtalents/talent.svg"
+        important = [Combat, Will, Silhouette, Attacks, 'Miracle Rolls']
+        movement = 30
+        dash = 60
+        takeDamage = wtTakeDamage (wtChar, amount, attack, damage)
+        opposedRolls = true
+        kind = Character.Archetype
+    }
+
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Player = string { default = "" }
+        Archetype = string { description = "The kind of superhuman: Adept, Mutant, Godlike Talent, Super-Normal and the like. Attach the archetype to count its cost."  default = "" }
+        'Point Total' = integer { description = "The Points the gamemaster gives to build the character. 250 is a typical starting hero."  default = 250  minvalue = 0 }
+        'Points Spent' = integer { description = "Stats 5 a die (4 above five), skills 2 a die (1 above five), Hard dice twice and Wiggle dice four times that; 3 a point of Base Will, 1 a point of Willpower; miracles and archetypes at their cost."  value = wtPoints (wtChar, wtChar.Miracles, secondary.Archetypes)  editable = none  checks = [check { holds = 'Points Spent' <= 'Point Total'  message = "More Points spent than the Point Total" }] }
+        XP = integer { description = "Experience points to spend: they buy dice and Base Will like Points."  default = 0  minvalue = 0  editable = live }
+        Identity = string { description = "Public or secret identity."  default = "" }
+        Affiliation = string { description = "Team, agency or gang."  default = "" }
+    }
+
+    Body = table
+    {
+        description = "Strength, endurance and toughness. Roll the stat plus a skill in d10s, never more than ten, and read matching dice as sets, Width x Height."
+        Rating = wtStat ("Body: strength, endurance and physical resilience.")
+        Athletics = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Running, jumping, climbing, swimming and throwing.")
+        Block = wtDefenceSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Blocking blows: its set gobbles the dice of an attack set as high or lower. Not against shots.", true)
+        Brawling = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Hand-to-hand fighting: Width in Shock damage.")
+        Endurance = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Holding out against fatigue, pain, poison and cold.")
+        'Melee Weapon' = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Fighting with clubs, knives, swords and the like.")
+    }
+
+    Coordination = table
+    {
+        description = "Hand-eye coordination, dexterity and agility."
+        Rating = wtStat ("Coordination: hand-eye coordination, manual dexterity and agility.")
+        Dodge = wtDefenceSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Getting out of the way: its set gobbles the dice of an attack set as high or lower.", false)
+        Driving = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Driving or piloting a vehicle.")
+        'Ranged Weapon' = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Shooting guns, bows and thrown weapons.")
+        Stealth = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Moving quietly and hiding.")
+    }
+
+    Sense = table
+    {
+        description = "Alertness and perception. In a fight the lowest Sense declares first."
+        Rating = wtStat ("Sense: alertness and perceptiveness.")
+        Empathy = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Reading moods and spotting lies.")
+        Perception = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Noticing things with any sense.")
+        Scrutiny = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Searching and examining closely.")
+    }
+
+    Mind = table
+    {
+        description = "Memory and reasoning."
+        Rating = wtStat ("Mind: memory, learning and reasoning.")
+        'First Aid' = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Patching up wounds on the spot.")
+        Knowledge = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "A field of learning; add others under Other Skills.")
+        Languages = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "A foreign language; add others under Other Skills.")
+        Medicine = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Treating illness and serious wounds.")
+        Navigation = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Finding the way.")
+        Research = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Digging through records, archives and the net.")
+        'Security Systems' = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Locks, alarms and getting past them.")
+        Streetwise = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Knowing the street and its people.")
+        Survival = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Living off the land.")
+        Tactics = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Reading a fight and planning one.")
+    }
+
+    Charm = table
+    {
+        description = "Charisma and influence."
+        Rating = wtStat ("Charm: charisma, likeability and influence.")
+        Lie = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Deceiving.")
+        Performance = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Acting, singing, playing to a crowd.")
+        Persuasion = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Talking people round.")
+    }
+
+    Command = table
+    {
+        description = "Leadership, force of personality and a cool head."
+        Rating = wtStat ("Command: innate leadership, strength of personality and keeping a cool head in a crisis.")
+        Interrogation = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Getting answers out of the unwilling.")
+        Intimidation = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Frightening people into doing what you want.")
+        Leadership = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Leading others, in a crisis too.")
+        Stability = wtSkill (Rating.Dice, Rating.Hard, Rating.Wiggle, "Keeping your head when horror and stress strike.")
+    }
+
+    'Other Skills' = list
+    {
+        description = "Skills with a type, such as Ranged Weapon (Rifle), Knowledge (Physics) or Driving (Helicopter), and any skill the gamemaster adds. A weapon whose Skill names one of these rolls it."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Stat = string { default = "Coordination"  keys = wtStatNames }
+            Dice = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Hard = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Wiggle = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Pool = integer { value = wtDiceCount (wtStatOf (wtChar, Stat)) + Dice + Hard + Wiggle  render = wtPoolText (wtStatOf (wtChar, Stat).D + Dice, wtStatOf (wtChar, Stat).H + Hard, wtStatOf (wtChar, Stat).W + Wiggle)  valuedice = wtCheck (wtStatOf (wtChar, Stat).D + Dice, wtStatOf (wtChar, Stat).H + Hard, wtStatOf (wtChar, Stat).W + Wiggle)  editable = none }
+        }
+    }
+
+    Will = table
+    {
+        description = "Base Will is inner strength; Willpower is spent to fuel powers and gained by acting on the motivations."
+        tableLayout = layout { columns = 4  size = wide }
+        'Base Will' = integer { description = "Charm plus Command dice, plus Base Will bought for 3 Points each."  value = Charm.Rating.Dice + Charm.Rating.Hard + Charm.Rating.Wiggle + Command.Rating.Dice + Command.Rating.Hard + Command.Rating.Wiggle + 'Bought Base Will'  editable = none }
+        Willpower = integer { description = "Spent on powers, special efforts and to resist; gained by acting on the Passion and Loyalty. Starts equal to Base Will plus any bought."  default = 'Base Will' + 'Bought Willpower'  minvalue = 0  editable = live }
+        'Bought Base Will' = integer { description = "Base Will bought with Points, 3 each."  default = 0  minvalue = 0 }
+        'Bought Willpower' = integer { description = "Willpower bought with Points, 1 each."  default = 0  minvalue = 0 }
+        Passion = string { description = "A personal desire or belief the character pursues."  default = "" }
+        'Passion Rating' = integer { description = "Share of Base Will put into the Passion."  default = 0  minvalue = 0 }
+        Loyalty = string { description = "A person, group or cause the character serves."  default = "" }
+        'Loyalty Rating' = integer { description = "Share of Base Will put into the Loyalty."  default = 0  minvalue = 0  checks = [check { holds = 'Passion Rating' + 'Loyalty Rating' <= 'Base Will'  message = "Passion and Loyalty share Base Will between them" }] }
+        State = string { value = wtWillState (wtChar)  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Combat = table
+    {
+        description = "Declare lowest Sense first, then everyone rolls; the widest set acts first, ties by Height. Height is the hit location and Width the damage."
+        tableLayout = layout { columns = 1 }
+        Declares = integer { description = "Sense dice: the lowest declares first and so sees the others act."  value = wtDiceCount (wtDiceOf (Sense.Rating))  render = "Sense {wtDiceCount (wtDiceOf (Sense.Rating))}d"  editable = none }
+        Initiative = integer { description = "Body plus Brawling read as a set for the tracker: the widest goes first, then the highest. Replace it with your real action's set when it differs."  value = wtDiceCount (wtSkillPool (wtChar, "Brawling"))  render = wtPoolText (wtSkillPool (wtChar, "Brawling").D, wtSkillPool (wtChar, "Brawling").H, wtSkillPool (wtChar, "Brawling").W)  valuedice = wtInitiative (wtSkillPool (wtChar, "Brawling").D, wtSkillPool (wtChar, "Brawling").H, wtSkillPool (wtChar, "Brawling").W)  editable = none }
+        'Called Shot' = integer { description = "Height every attack aims at until you set it back to 0: 10 head, 7 to 9 torso, 5 or 6 right arm, 3 or 4 left arm, 2 right leg, 1 left leg. It costs a die and sets another to that number. 0 for none."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+    }
+
+    Armor = table
+    {
+        description = "Light armor (LAR) takes its rating off both the Shock and the Killing of every hit. Heavy armor (HAR) stops any attack no wider than it and also takes its rating off the damage of wider ones."
+        tableLayout = layout { columns = 2  size = wide }
+        LAR = integer { description = "Light Armor Rating, from vests, tough hide or a Light Armor power."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        HAR = integer { description = "Heavy Armor Rating, from plate, powered armor or a Heavy Armor power."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+    }
+
+    Silhouette = table
+    {
+        description = "The roll's Height is the hit location. Mark Shock and Killing in its boxes. Shock on a full location turns into Killing, and Killing past a full arm or leg goes to the torso. A full head or torso knocks the character out; full of Killing, it kills."
+        tableLayout = layout { columns = 3  size = wide }
+        Head = wtLocTable (4, "Head (10)")
+        'Right Arm' = wtLocTable (5, "Right arm (5, 6)")
+        Torso = wtLocTable (10, "Torso (7 to 9)")
+        'Left Arm' = wtLocTable (5, "Left arm (3, 4)")
+        'Right Leg' = wtLocTable (5, "Right leg (2)")
+        'Left Leg' = wtLocTable (5, "Left leg (1)")
+        'Extra Boxes' = integer { description = "Boxes added to every location by a power such as Extra Tough."  default = 0  minvalue = 0  maxvalue = 10 }
+        State = string { value = wtState (wtChar)  editable = none  indicator = "#d64545" }
+        'End of Fight' = button { description = "When the fight ends, half the Shock on each location fades."  editable = live  onClick = wtEndFight (wtChar) }
+        'Day of Rest' = button { description = "A day of rest clears the Shock damage."  editable = live  onClick = wtDayRest (wtChar) }
+        'Week of Rest' = button { description = "A week of rest or care heals one Killing on each location."  editable = live  onClick = wtWeekRest (wtChar) }
+    }
+
+    Attacks = list
+    {
+        description = "Brawling and each weapon roll their skill. The best set's Height is the hit location and its Width the damage, such as Width Shock for a punch or Width Killing for a gun. Use Called Shot to aim."
+        tableLayout = layout { size = wide }
+        source = wtAttackList (wtChar, wtChar.Weapons)
+        singular = "Attack"
+        editable = none
+        valueType = wtAttackRow
+    }
+
+    'Miracle Rolls' = list
+    {
+        description = "Each miracle rolls its own dice, not a stat. A miracle that Attacks is a battlemap attack, one that Defends is a defence, a Useful one rolls for its effect."
+        tableLayout = layout { size = wide }
+        source = wtMiracleList (wtChar.Miracles, wtChar.Combat.'Called Shot')
+        singular = "Miracle"
+        editable = none
+        valueType = wtMiracleRow
+    }
+
+    Miracles = list
+    {
+        description = "Powers built from the Qualities Attacks, Defends and Useful, 2 Points a die for each, plus extras and less flaws. Hard dice cost twice and Wiggle dice four times as much."
+        tableLayout = layout { size = wide }
+        source = secondary.Miracles
+        singular = "Miracle"
+        editable = character
+    }
+
+    Archetypes = list
+    {
+        description = "The archetype and its meta-qualities: where the powers come from, what the character may have, and what is built in."
+        tableLayout = layout { size = wide }
+        source = secondary.Archetypes
+        singular = "Archetype"
+        editable = character
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Gear = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Gear
+        singular = "Item"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Appearance = string { multiline = true  default = "" }
+        History = string { multiline = true  default = "" }
+    }
+}
+
+wtMinionStat (rating, rabble, trained, professional, expert) =
+    switch rating
+        case "Rabble" then rabble
+        case "Trained" then trained
+        case "Professional" then professional
+        case "Expert" then expert
+        else 0
+
+wtMinionHit (c) =
+    if c.Minions.'Group Size' <= 0 then refused ("The group is already out of the fight")
+    else changes { (root.Minions.'Group Size') = c.Minions.'Group Size' - 1 }
+
+wtNpcTakeDamage (c, amount, attack, damage) = if c.Minions.Rating != "None" then wtMinionHit (c) else wtTakeDamage (c, amount, attack, damage)
+
+wtNpcLocTable (boxCount, title) = table
+{
+    label = title
+    tableLayout = layout { columns = 1 }
+    Shock = slots { number = Boxes  editable = live }
+    Killing = slots { number = Boxes  editable = live }
+    Boxes = integer { description = "Wound boxes on this location."  default = boxCount  minvalue = 1  maxvalue = 30 }
+}
+
+wtNpcPool (c, d) = if c.Minions.Rating != "None" then min (10, c.Minions.'Group Size') else d
+
+wtNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Profile, Minions, Silhouette, 'NPC Attacks', 'Miracle Rolls']
+        movement = 30
+        dash = 60
+        takeDamage = wtNpcTakeDamage (wtNpc, amount, attack, damage)
+        opposedRolls = true
+        kind = Profile.Kind
+    }
+
+    Profile = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Kind = string { description = "Thug, cop, soldier, villain, beast..."  default = "" }
+        Dodge = integer { description = "Its Dodge pool: the set gobbles attack dice as high or lower."  default = 4  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Dodge, 0, 0)  defend = true }
+        Block = integer { description = "Its Block pool, against blows only."  default = 4  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Block, 0, 0)  defend = kind != "ranged" }
+        Initiative = integer { description = "Its usual attack pool, read as a set for the tracker."  value = wtNpcPool (wtNpc, orElse (first (wtNpc.'NPC Attacks').Dice, 4))  valuedice = wtInitiative (wtNpcPool (wtNpc, orElse (first (wtNpc.'NPC Attacks').Dice, 4)), 0, 0)  editable = none }
+        'Called Shot' = integer { description = "Height every attack aims at until set back to 0; 0 for none."  default = 0  minvalue = 0  maxvalue = 10  editable = live }
+        'Base Will' = integer { default = 4  minvalue = 0 }
+        Willpower = integer { default = 4  minvalue = 0  editable = live }
+    }
+
+    Stats = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Body = integer { default = 2  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Body, 0, 0) }
+        Coordination = integer { default = 2  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Coordination, 0, 0) }
+        Sense = integer { default = 2  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Sense, 0, 0) }
+        Mind = integer { default = 2  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Mind, 0, 0) }
+        Charm = integer { default = 2  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Charm, 0, 0) }
+        Command = integer { default = 2  minvalue = 0  maxvalue = 10  valuedice = wtCheck (Command, 0, 0) }
+    }
+
+    Armor = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        LAR = integer { description = "Light Armor Rating: off both Shock and Killing of every hit."  default = 0  minvalue = 0  maxvalue = 10 }
+        HAR = integer { description = "Heavy Armor Rating: stops attacks no wider than it."  default = 0  minvalue = 0  maxvalue = 10 }
+    }
+
+    Minions = table
+    {
+        description = "Minions fight as one group without hit locations: the group rolls one die per minion, up to ten, and its sets must reach its Skill difficulty. Each hit takes one minion out. Rating None is a single foe with a silhouette."
+        tableLayout = layout { columns = 3  size = wide }
+        Rating = string { default = "None"  keys = wtMinionRatings }
+        'Group Size' = integer { description = "Minions still standing."  default = 5  minvalue = 0  maxvalue = 100  editable = live }
+        'Skill Difficulty' = integer { description = "The Height the group's sets need."  value = wtMinionStat (Rating, 10, 8, 6, 3)  editable = none }
+        'Command Difficulty' = integer { description = "The Height an order to them needs."  value = wtMinionStat (Rating, 8, 6, 4, 2)  editable = none }
+        'Demoralize Difficulty' = integer { description = "The Height an Intimidation roll needs to break their nerve."  value = wtMinionStat (Rating, 2, 4, 6, 8)  editable = none }
+        State = string { value = if Rating != "None" and 'Group Size' <= 0 then "Out of the fight" else ""  visible = none  indicator = "#555555" }
+    }
+
+    Silhouette = table
+    {
+        visible = visibleIf (Minions.Rating == "None")
+        description = "Hit locations by Height, with their wound boxes. Killing past a full arm or leg goes to the torso."
+        tableLayout = layout { columns = 3  size = wide }
+        Head = wtNpcLocTable (4, "Head (10)")
+        'Right Arm' = wtNpcLocTable (5, "Right arm (5, 6)")
+        Torso = wtNpcLocTable (10, "Torso (7 to 9)")
+        'Left Arm' = wtNpcLocTable (5, "Left arm (3, 4)")
+        'Right Leg' = wtNpcLocTable (5, "Right leg (2)")
+        'Left Leg' = wtNpcLocTable (5, "Left leg (1)")
+        State = string { value = wtState (wtNpc)  editable = none  indicator = "#d64545" }
+        'End of Fight' = button { editable = live  onClick = wtEndFight (wtNpc) }
+    }
+
+    'NPC Attacks' = list
+    {
+        description = "Dice, Hard and Wiggle make the attack pool; a minion group rolls one die per minion instead, up to ten, against its Skill difficulty. Damage as in the stat block, such as Width Shock or Width Killing."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "Punch" }
+            Dice = integer { default = 4  minvalue = 0  maxvalue = 10 }
+            Hard = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Wiggle = integer { default = 0  minvalue = 0  maxvalue = 10 }
+            Damage = string { default = "Width Shock" }
+            Range = string { default = "Close"  keys = wtRanges }
+            Attack = integer { value = wtNpcPool (wtNpc, Dice) + Hard + Wiggle  render = wtPoolText (wtNpcPool (wtNpc, Dice), Hard, Wiggle)  valuedice = wtAttack (wtNpcPool (wtNpc, Dice), Hard, Wiggle, wtNpc.Profile.'Called Shot', wtNpc.Minions.'Skill Difficulty')  action = if wtIsMelee (Range) then "melee" else "ranged"  reach = wtRangeFeet (Range)  range = wtRangeFeet (Range)  editable = none }
+            Roll = integer { label = "Damage roll"  value = 0  render = Damage  valuedice = wtDamage (Damage)  editable = none }
+        }
+    }
+
+    'Miracle Rolls' = list
+    {
+        tableLayout = layout { size = wide }
+        source = wtMiracleList (wtNpc.Miracles, wtNpc.Profile.'Called Shot')
+        singular = "Miracle"
+        editable = none
+        valueType = wtMiracleRow
+    }
+
+    Miracles = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Miracles
+        singular = "Miracle"
+        editable = character
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Tactics = string { multiline = true  default = "" }
+        Gear = string { multiline = true  default = "" }
+    }
+}
+
+wtMiracleStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Capacity }
+        filters = [filter { name = "Capacity" prefix = "" filter = Stats.Capacity }, filter { name = "Attacks" prefix = "Attacks" filter = Stats.Attacks }, filter { name = "Defends" prefix = "Defends" filter = Stats.Defends }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4 }
+        Dice = integer { description = "Normal dice in the miracle's pool."  default = 4  minvalue = 0  maxvalue = 10 }
+        Hard = integer { description = "Hard dice: always 10, so always the head and always the most."  default = 0  minvalue = 0  maxvalue = 10 }
+        Wiggle = integer { description = "Wiggle dice: set to any number after the roll."  default = 0  minvalue = 0  maxvalue = 10 }
+        Capacity = string { description = "What the dice measure: how far, how much, how fast, by touch or on itself."  default = "Range"  keys = ["Range", "Mass", "Speed", "Touch", "Self"] }
+        Attacks = bool { description = "It harms: Width in Shock and Killing unless the Damage says otherwise."  default = false }
+        Defends = bool { description = "It stops attacks: its set gobbles attack dice."  default = false }
+        Useful = bool { description = "It does something else: fly, see through walls, heal."  default = true }
+        Range = string { description = "How far an attack reaches on the battlemap."  default = "Medium"  keys = wtRanges }
+        Damage = string { description = "Damage of an Attacks miracle, from the set's Width."  default = "Width Shock and Killing" }
+        Extras = integer { description = "Points a die the extras add, such as +1 for Penetration or +2 for Radius."  default = 0  minvalue = 0  maxvalue = 20 }
+        Flaws = integer { description = "Points a die the flaws take off, such as 1 for Go Last or 2 for Slow."  default = 0  minvalue = 0  maxvalue = 20 }
+        'Willpower Cost' = string { description = "What using it costs in Willpower, if anything."  default = "" }
+        'Cost per Die' = integer { description = "2 for each Quality, plus extras, less flaws; at least 1."  value = wtPerDie (Attacks, Defends, Useful, Extras, Flaws)  editable = none }
+        Points = integer { description = "Cost per die for normal dice, twice for Hard and four times for Wiggle dice."  value = wtPerDie (Attacks, Defends, Useful, Extras, Flaws) * (Dice + 2 * Hard + 4 * Wiggle)  editable = none }
+    }
+}
+
+wtArchetypeStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/heritage.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Cost }
+        filters = [filter { name = "Cost" prefix = "Points" filter = Stats.Cost }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Cost = integer { description = "Points the archetype costs."  default = 0  minvalue = 0  maxvalue = 100 }
+        Sources = string { description = "Where the powers come from: genetic, divine, technological..."  default = "" }
+        Permissions = string { description = "What kinds of powers the character may have."  default = "" }
+        Intrinsics = string { description = "Built-in quirks, good or bad."  default = "" }
+    }
+}
+
+wtWeaponStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Skill }
+        filters = [filter { name = "Skill" prefix = "" filter = Stats.Skill }, filter { name = "Range" prefix = "" filter = Stats.Range }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Skill = string { description = "The skill it attacks with: Brawling, Melee Weapon, Ranged Weapon, Athletics for thrown things, or an Other Skills name."  default = "Melee Weapon" }
+        Damage = string { description = "Damage from the set's Width, such as Width Shock, Width Killing, or Width+1 Killing, Width Shock."  default = "Width Shock" }
+        Range = string { default = "Close"  keys = wtRanges }
+        Qualities = string { description = "Penetration, spray, slow, area..."  default = "" }
+    }
+}
+
+wtGearStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Quantity }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Quantity = integer { default = 1  minvalue = 0 }
+        Notes = string { default = "" }
+    }
+}
+
+wtExtraStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Kind }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { default = "Extra"  keys = ["Extra", "Flaw", "Focus extra", "Focus flaw"] }
+        Cost = modifier { description = "Points a die it adds, or takes off for a flaw."  default = 1  minvalue = -10  maxvalue = 10 }
+    }
+}
+
+wtNameSetting = nameSetting
+{
+    name = "Talent world"
+    characters = [generator { library = "Superheroes" variant = "Hero" }, generator { library = "Superheroes" variant = "Civilian" }]
+    creatures = [generator { library = "Superheroes" variant = "Villain" }, generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Superheroes" variant = "Civilian" }]
+    Location = [generator { library = "Superheroes" variant = "Team" }, generator { library = "Superheroes" variant = "Organisation" }, generator { library = "Spy thriller" variant = "Safehouse" }]
+    Miracles = generator { library = "Spy thriller" variant = "Codename" }
+}
+
+'Wild Talents' = system
+{
+    hints = [
+        hint
+        {
+            title = "Rolls"
+            topic = "Play"
+            text = ["Roll a stat plus a skill in d10s, never more than ten, and look for matching numbers. A set is written Width x Height: three 7s are 3x7. Width is how fast, Height how well. No set means failure, and a failure with every die 5 or lower is a botch.", "Each roll asks for bonus or penalty dice first and then a Difficulty, the lowest Height that counts. Penalty dice take Hard dice first, then normal dice, then Wiggle dice. Hard dice are always 10; Wiggle dice are set after the roll, and the sheet puts them on the best set."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Declare lowest Sense first, then roll: the widest set goes first. The Height is the hit location (10 head, 7 to 9 torso, 5 and 6 right arm, 3 and 4 left arm, 2 right leg, 1 left leg) and the Width the damage, such as Width Shock for a punch.", "Dodge and Block sets gobble dice: each die takes one die off an attack set as high or lower, and a set left with one die misses. In battle the gamemaster lets the target defend, and the sheet marks Shock and Killing on the location after armor."]
+        },
+        hint
+        {
+            title = "Powers"
+            topic = "Powers"
+            text = ["Hyperstats and hyperskills are Hard, Wiggle or extra dice on a stat or skill. Miracles are library items with their own dice and Qualities: Attacks, Defends and Useful. Attach them to a character and roll them from Miracle Rolls.", "Willpower fuels powers and is gained by acting on the Passion and Loyalty. Base Will is Charm plus Command."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = wtChar
+    creatures = wtNpc
+    Miracles = wtMiracleStats
+    Archetypes = wtArchetypeStats
+    Weapons = wtWeaponStats
+    Gear = wtGearStats
+    'Extras and Flaws' = wtExtraStats
+    secondaryTypes = ["Miracles", "Archetypes", "Weapons", "Gear"]
+    itemTypes = ["Weapons", "Gear"]
+    otherLibararyTypes = ["Extras and Flaws"]
+    description = "Wild Talents 2nd edition, the superhero game on the One-Roll Engine: d10 pools read for sets of matching dice, Width and Height, Hard and Wiggle dice, miracles built from Attacks, Defends and Useful, Base Will and Willpower, and hit locations with Shock and Killing"
+    initiativeCompare (item1, item2) = compare (wtInitKey (item1), wtInitKey (item2))
+    quickdice = [1d10, 4d10, 5d10, 6d10, 7d10, 8d10, 10d10]
+    cssFiles = ["/systems/wildtalents/wildtalents.css"]
+    libraries = ["/systems/names/heroes.json", "/systems/names/spies.json"]
+    nameSettings = [wtNameSetting]
+}
+
+'A fresh character spends 60 Points on its stats' = test
+{
+    holds = wtChar.Character.'Points Spent' == 60 and wtChar.Silhouette.State == "" and wtChar.Will.'Base Will' == 4 and wtChar.Will.Willpower == 4 and wtChar.Body.Brawling.Pool == 2 and wtChar.Silhouette.Torso.Boxes == 10 and wtChar.Silhouette.Head.Boxes == 4 and wtChar.Silhouette.'Left Leg'.Boxes == 5
+}
+
+'Hyper dice cost more than normal dice' = test
+{
+    given = { Body = { Rating = { Dice = 6  Hard = 1 }  Brawling = { Dice = 3  Wiggle = 1 } }  Will = { 'Bought Base Will' = 2  'Bought Willpower' = 3 } }
+    holds = wtChar.Character.'Points Spent' == 106 and wtChar.Body.Brawling.Pool == 11 and wtSkillPool (wtChar, "Brawling").W == 1 and wtSkillPool (wtChar, "Brawling").H == 1 and wtSkillPool (wtChar, "Brawling").D == 9 and wtChar.Will.'Base Will' == 6 and wtChar.Will.Willpower == 9
+}
+
+'Extra Boxes add to every location' = test
+{
+    given = { Silhouette = { 'Extra Boxes' = 2 } }
+    holds = wtChar.Silhouette.Torso.Boxes == 12 and wtChar.Silhouette.Head.Boxes == 6
+}
+
+'Penalties take Hard dice first then normal then Wiggle' = test
+{
+    holds = wtPlan (5, 2, 1, -1, 0).Hard == 1 and wtPlan (5, 2, 1, -1, 0).Rolled == 5 and wtPlan (5, 2, 1, -3, 0).Hard == 0 and wtPlan (5, 2, 1, -3, 0).Rolled == 4 and wtPlan (1, 0, 2, -2, 0).Rolled == 0 and wtPlan (1, 0, 2, -2, 0).Wiggle == 1 and wtPlan (8, 0, 0, 4, 0).Rolled == 10 and wtPlan (9, 3, 0, 0, 0).Rolled == 7 and wtPlan (9, 3, 0, 0, 0).Hard == 3 and wtPlan (12, 0, 0, -1, 0).Rolled == 10 and wtPlan (5, 0, 0, 0, 7).Rolled == 3 and first (wtPlan (5, 0, 0, 0, 7).Fixed) == 7
+}
+
+'Sets are read by Width then Height' = test
+{
+    holds = wtResult ([7, 7, 7, 2, 2, 5], wtPlan (6, 0, 0, 0, 0), 0).Text == "3x7, 2x2" and wtResult ([7, 7, 7, 2, 2, 5], wtPlan (6, 0, 0, 0, 0), 0).Value == 307 and wtResult ([1, 2, 9], wtPlan (3, 0, 0, 0, 0), 0).Outcome == "Failure" and wtResult ([7, 7, 2, 2], wtPlan (4, 0, 0, 0, 0), 5).Text == "2x7 vs Difficulty 5" and wtResult ([2, 2, 4], wtPlan (3, 0, 0, 0, 0), 3).Outcome == "Failure"
+}
+
+'A failure with every die 5 or lower is a botch' = test
+{
+    holds = wtResult ([1, 2, 3], wtPlan (3, 0, 0, 0, 0), 0).Outcome == "Botch" and wtResult ([1, 2, 3], wtPlan (3, 0, 0, 0, 0), 0).Text == "No set: botch" and wtResult ([1, 2, 6], wtPlan (3, 0, 0, 0, 0), 0).Outcome == "Failure"
+}
+
+'Hard dice are tens and Wiggle dice join the best set' = test
+{
+    holds = wtResult ([3, 4], wtPlan (2, 2, 0, 0, 0), 0).Text == "2x10, 2 Hard dice at 10" and wtResult ([7, 7, 3], wtPlan (3, 0, 1, 0, 0), 0).Text == "3x7, 1 Wiggle die set to 7" and wtResult ([2, 3], wtPlan (2, 0, 2, 0, 0), 5).Text == "2x10 vs Difficulty 5, 2 Wiggle dice set to 10" and wtResult ([4, 8], wtPlan (2, 0, 1, 0, 0), 5).Text == "2x8 vs Difficulty 5, 1 Wiggle die set to 8"
+}
+
+'Attacks name the hit location by Height' = test
+{
+    holds = wtAttackResult ([7, 7, 7, 3, 3], wtPlan (5, 0, 0, 0, 0), 0).Text == "3x7 Torso, also 2x3 Left Arm" and wtAttackResult ([1, 4], wtPlan (2, 0, 0, 0, 0), 0).Outcome == "Miss" and wtLocation (10) == "Head" and wtLocation (9) == "Torso" and wtLocation (6) == "Right Arm" and wtLocation (3) == "Left Arm" and wtLocation (2) == "Right Leg" and wtLocation (1) == "Left Leg" and wtAttackHeight ("3x7 Torso") == 7 and wtAttackWidth ("3x7 Torso") == 3
+}
+
+'Damage comes from the Width of the set' = test
+{
+    holds = wtDamageResult ("Width Shock and Killing", 3, true).Text == "3 Killing, 3 Shock" and wtDamageResult ("Width+1 Killing, Width Shock", 2, true).Text == "3 Killing, 2 Shock" and wtDamageResult ("Width Shock", 3, true).Value == 3 and wtDamageResult ("Width", 2, true).Text == "2 Killing, 0 Shock"
+}
+
+'Gobble dice narrow or stop an attack' = test
+{
+    holds = combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, "").Degree == 3 and combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, { Text = "2x8"  Value = 208  Outcome = "Success" }).Outcome == "Miss" and combatOutcome ({ Text = "4x7 Torso"  Value = 407  Outcome = "Hit" }, { Text = "2x9"  Value = 209  Outcome = "Success" }).Degree == 2 and combatOutcome ({ Text = "3x7 Torso"  Value = 307  Outcome = "Hit" }, { Text = "2x5"  Value = 205  Outcome = "Success" }).Degree == 3 and combatOutcome ({ Text = "No set: Miss"  Value = 0  Outcome = "Miss" }, "").Outcome == "Miss"
+}
+
+'A hit marks its location' = test
+{
+    holds = (after (wtTakeDamage (wtChar, 5, "3x7 Torso", "3 Killing, 2 Shock"))).Silhouette.Torso.Killing.realvalue == 3 and (after (wtTakeDamage (wtChar, 5, "3x7 Torso", "3 Killing, 2 Shock"))).Silhouette.Torso.Shock.realvalue == 2 and (after (wtTakeDamage (wtChar, 2, "2x10 Head", "2"))).Silhouette.Head.Killing.realvalue == 2 and (after (wtTakeDamage (wtChar, 2, "1000", "2 Killing, 0 Shock"))).Silhouette.Torso.Killing.realvalue == 2
+}
+
+'Killing past a full limb goes to the torso' = test
+{
+    given = { Silhouette = { 'Right Arm' = { Killing = { realvalue = 4 } } } }
+    holds = (after (wtTakeDamage (wtChar, 3, "2x5 Right Arm", "3 Killing, 0 Shock"))).Silhouette.'Right Arm'.Killing.realvalue == 5 and (after (wtTakeDamage (wtChar, 3, "2x5 Right Arm", "3 Killing, 0 Shock"))).Silhouette.Torso.Killing.realvalue == 2 and wtChar.Silhouette.State == "Wounded"
+}
+
+'A full head knocks out and full of Killing kills' = test
+{
+    given = { Silhouette = { Head = { Shock = { realvalue = 3 } } } }
+    holds = (after (wtTakeDamage (wtChar, 2, "2x10 Head", "0 Killing, 2 Shock"))).Silhouette.Head.Killing.realvalue == 1 and (after (wtTakeDamage (wtChar, 2, "2x10 Head", "0 Killing, 2 Shock"))).Silhouette.State == "Unconscious" and (after (wtTakeDamage (wtChar, 4, "2x10 Head", "4 Killing, 0 Shock"))).Silhouette.State == "Dead"
+}
+
+'The dead take no more damage' = test
+{
+    given = { Silhouette = { Torso = { Killing = { realvalue = 10 } } } }
+    holds = wtChar.Silhouette.State == "Dead" and first (wtTakeDamage (wtChar, 2, "2x8 Torso", "2 Killing, 0 Shock")).Refused != ""
+}
+
+'Armor takes its rating off and HAR stops narrow attacks' = test
+{
+    given = { Armor = { LAR = 1  HAR = 2 } }
+    holds = first (wtTakeDamage (wtChar, 4, "2x8 Torso", "2 Killing, 2 Shock")).Refused != "" and (after (wtTakeDamage (wtChar, 9, "4x8 Torso", "5 Killing, 4 Shock"))).Silhouette.Torso.Killing.realvalue == 2 and (after (wtTakeDamage (wtChar, 9, "4x8 Torso", "5 Killing, 4 Shock"))).Silhouette.Torso.Shock.realvalue == 1 and first (wtTakeDamage (wtChar, 6, "3x8 Torso", "3 Killing, 3 Shock")).Refused != ""
+}
+
+'A full arm puts the limb out' = test
+{
+    given = { Silhouette = { 'Left Arm' = { Shock = { realvalue = 5 } } } }
+    holds = wtChar.Silhouette.State == "Limb out"
+}
+
+'Rest heals Shock and a week heals Killing' = test
+{
+    given = { Silhouette = { Torso = { Shock = { realvalue = 5 }  Killing = { realvalue = 2 } }  'Left Arm' = { Shock = { realvalue = 1 } } } }
+    holds = (after (wtEndFight (wtChar))).Silhouette.Torso.Shock.realvalue == 2 and (after (wtEndFight (wtChar))).Silhouette.'Left Arm'.Shock.realvalue == 0 and (after (wtDayRest (wtChar))).Silhouette.Torso.Shock.realvalue == 0 and (after (wtWeekRest (wtChar))).Silhouette.Torso.Killing.realvalue == 1 and (after (wtWeekRest (wtChar))).Silhouette.Torso.Shock.realvalue == 5
+}
+
+'Rest does nothing without wounds' = test
+{
+    holds = count (wtEndFight (wtChar)) == 0 and count (wtDayRest (wtChar)) == 0 and count (wtWeekRest (wtChar)) == 0
+}
+
+'Weapons roll their skill and default to Melee Weapon' = test
+{
+    holds = wtWeaponRow (wtChar, { Name = "Club"  data = { wtWeaponStats = { Stats = { Unset = 0 } } } }).Attack == 2 and wtWeaponRow (wtChar, { Name = "Club"  data = { wtWeaponStats = { Stats = { Unset = 0 } } } }).Range == "Close" and first (wtChar.Attacks).Name == "Brawling" and wtRangeFeet ("Long") == 500 and wtIsMelee ("Reach")
+}
+
+'Miracles cost 2 a die per Quality plus extras less flaws' = test
+{
+    holds = wtPerDie (true, false, false, 0, 0) == 2 and wtPerDie (true, true, true, 2, 1) == 7 and wtPerDie (false, false, true, 0, 4) == 1 and wtMiraclePoints ({ Name = "Blast"  data = { wtMiracleStats = { Stats = { Attacks = true  Useful = false  Dice = 4  Hard = 2 } } } }) == 16 and wtMiraclePoints ({ Name = "Fly"  data = { wtMiracleStats = { Stats = { Unset = 0 } } } }) == 8
+}
+
+'An attached miracle counts its Points' = test
+{
+    holds = wtPoints (wtChar, [{ Name = "Fly"  data = { wtMiracleStats = { Stats = { Unset = 0 } } } }], [{ Name = "Mutant"  data = { wtArchetypeStats = { Stats = { Cost = 5 } } } }]) == 73
+}
+
+'Willpower at zero shows' = test
+{
+    given = { Will = { Willpower = 0 } }
+    holds = wtChar.Will.State == "No Willpower"
+}
+
+'Initiative sorts by Width then Height' = test
+{
+    holds = wtInitKey ("3x2") > wtInitKey ("2x10") and wtInitKey ("2x9") > wtInitKey ("2x8") and wtInitKey ("No set") == 0 and wtInitResult ([4, 4, 9, 9, 9], wtPlan (5, 0, 0, 0, 0)).Text == "3x9"
+}
+
+'Armor on a creature takes its number off Shock and Killing' = test
+{
+    sheet = "creatures"
+    given = { Armor = { LAR = 2 } }
+    holds = (after (wtNpcTakeDamage (wtNpc, 4, "2x8 Torso", "3 Killing, 1 Shock"))).Silhouette.Torso.Killing.realvalue == 1 and first (wtNpcTakeDamage (wtNpc, 2, "2x8 Torso", "1 Killing, 1 Shock")).Refused != ""
+}
+
+'A hit takes one minion out' = test
+{
+    sheet = "creatures"
+    given = { Minions = { Rating = "Trained"  'Group Size' = 5 } }
+    holds = (after (wtNpcTakeDamage (wtNpc, 4, "2x3 Left Arm", ""))).Minions.'Group Size' == 4 and wtNpc.Minions.'Skill Difficulty' == 8 and wtNpc.Minions.'Demoralize Difficulty' == 4 and wtNpcPool (wtNpc, 3) == 5
+}
+
+'A group with no one left refuses more damage' = test
+{
+    sheet = "creatures"
+    given = { Minions = { Rating = "Rabble"  'Group Size' = 0 } }
+    holds = wtNpc.Minions.State == "Out of the fight" and first (wtNpcTakeDamage (wtNpc, 4, "2x3 Left Arm", "")).Refused != ""
+}
+
+'A fresh creature is a single foe' = test
+{
+    sheet = "creatures"
+    holds = wtNpc.Silhouette.State == "" and wtNpc.Minions.'Skill Difficulty' == 0 and wtNpcPool (wtNpc, 3) == 3 and wtNpc.Profile.Initiative == 4
+}
