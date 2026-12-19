@@ -1,0 +1,799 @@
+#include "/systems/common.frules"
+#include "/systems/names/settings.frules"
+
+qwResistances = [0, 5, 10, 15, 20, 25, 30]
+
+qwBaseResistance = max (0, toInt (campaignRule ("Base resistance")))
+
+qwMasteries (rating) = if rating <= 20 then 0 else (rating - 1) / 20
+
+qwTn (rating) = rating - 20 * qwMasteries (rating)
+
+qwRating (rating) =
+    if rating <= 20 then toString (rating)
+    else if qwMasteries (rating) == 1 then "{qwTn (rating)}M"
+    else "{qwTn (rating)}M{qwMasteries (rating)}"
+
+'Ratings above 20 are written with masteries' = test
+{
+    holds = qwRating (15) == "15" and qwRating (20) == "20" and qwRating (21) == "1M" and qwRating (25) == "5M" and qwRating (40) == "20M" and qwRating (41) == "1M2" and qwRating (0) == "0" and qwMasteries (45) == 2 and qwTn (45) == 5
+}
+
+qwSuccesses (roll, rating) =
+    if rating <= 0 then 0
+    else qwMasteries (rating) + (if roll == qwTn (rating) then 2 else if roll < qwTn (rating) then 1 else 0)
+
+qwRollWord (roll, rating) =
+    if rating <= 0 then "no chance"
+    else if roll == qwTn (rating) then "big success"
+    else if roll < qwTn (rating) then "success"
+    else "failure"
+
+'A roll equal to the target number is a big success and each mastery adds a success' = test
+{
+    holds = qwSuccesses (15, 15) == 2 and qwSuccesses (7, 15) == 1 and qwSuccesses (16, 15) == 0 and qwSuccesses (5, 25) == 3 and qwSuccesses (4, 25) == 2 and qwSuccesses (19, 25) == 1 and qwSuccesses (20, 41) == 2 and qwSuccesses (1, 0) == 0 and qwRollWord (15, 15) == "big success" and qwRollWord (16, 15) == "failure"
+}
+
+qwVerdict (mine, theirs, you, them) =
+    if mine > theirs then 1
+    else if mine < theirs then -1
+    else if you > them then 1
+    else if you < them then -1
+    else 0
+
+qwMasteryNote (rating) = if qwMasteries (rating) == 0 then "" else " +" + pluralOf (qwMasteries (rating), "mastery", "masteries")
+
+qwSide (label, roll, rating) = "{label} {roll} vs {qwRating (rating)}: {qwRollWord (roll, rating)}{qwMasteryNote (rating)}"
+
+qwRp (degree) = pluralOf (degree + 1, "resolution point", "resolution points")
+
+qwVerdictText (verdict, degree) =
+    if verdict == 0 then "Standoff: the same successes and the same roll, nobody takes the prize"
+    else if verdict > 0 and degree == 0 then "Victory on the higher roll, 0 degrees ({qwRp (0)})"
+    else if verdict > 0 then "Victory by {pluralOf (degree, "degree", "degrees")} ({qwRp (degree)})"
+    else if degree == 0 then "Defeat on the lower roll, 0 degrees ({qwRp (0)} against you)"
+    else "Defeat by {pluralOf (degree, "degree", "degrees")} ({qwRp (degree)} against you)"
+
+qwVerdictWord (verdict) = if verdict > 0 then "Victory" else if verdict < 0 then "Defeat" else "Standoff"
+
+qwVerdictColor (verdict) = if verdict > 0 then "green" else if verdict < 0 then "red" else "orange"
+
+qwSpent (extra) = if extra > 0 then " (" + pluralOf (extra, "story point", "story points") + ")" else ""
+
+qwContest (tn, resistance, wasAsked, you, them, extra) =
+    let mine = qwSuccesses (you, tn) + extra
+        theirs = qwSuccesses (them, resistance)
+        verdict = qwVerdict (mine, theirs, you, them)
+        degree = abs (mine - theirs)
+        baseNote = if wasAsked then "" else " (base resistance)"
+    in
+    if tn <= 0 then { Text = "Target number {tn}: an automatic defeat. Find another way."  Outcome = "Defeat"  Color = "red"  Value = -1 }
+    else if resistance <= 0 then { Text = "Resistance 0: an assured contest, you win. " + qwSide ("You", you, tn) + ", for any benefit or consequence."  Outcome = "Victory"  Color = "green"  Value = 1 }
+    else
+    {
+        Text = qwSide ("You", you, tn) + ". " + qwSide ("Resistance", them, resistance) + baseNote + ". {mine}{qwSpent (extra)} to {theirs} successes: " + qwVerdictText (verdict, degree)
+        Outcome = qwVerdictWord (verdict)
+        Color = qwVerdictColor (verdict)
+        Value = verdict * (degree + 1)
+    }
+
+qwSpendPoint (points) = changes { (root.Contest.'Story points') = max (0, points - 1) }
+
+qwStoryPush (tn, resistance, wasAsked, you, them, extra, points) =
+    ([dice { number = 0  sides = 20 }], ((baseline, throws)->qwResult (tn, resistance, wasAsked, you, them, extra + 1, points - 1)))
+
+qwResult (tn, resistance, wasAsked, you, them, extra, points) =
+    let plain = qwContest (tn, resistance, wasAsked, you, them, extra)
+    in
+    if points > 0 and tn > 0 and resistance > 0 then plain with { Push = qwStoryPush (tn, resistance, wasAsked, you, them, extra, points)  PushLabel = "Spend a story point: +1 success"  PushSets = qwSpendPoint (points) }
+    else plain
+
+qwContestDice (n, points, base) =
+    ([dice { number = 1  sides = 20  label = "You" }, dice { number = 1  sides = 20  label = "Resistance"  color = "red" }],
+        ((baseline, throws)->qwResult (baseline + n, if answered then asked else base, answered, firstOr (first (throws).rolls, 20), firstOr (item (1, throws).rolls, 20), 0, points)))
+
+qwRoll (points) = ask ("Bonus or penalty", 0, (n)->ask ("Resistance", qwResistances, qwContestDice (n, points, qwBaseResistance)))
+
+'More successes win and equal successes go to the higher roll' = test
+{
+    holds = qwContest (15, 10, true, 7, 12, 0).Outcome == "Victory" and qwContest (15, 10, true, 7, 12, 0).Value == 2 and qwContest (15, 10, true, 3, 4, 0).Outcome == "Defeat" and qwContest (15, 10, true, 3, 4, 0).Value == -1 and qwContest (15, 10, true, 9, 4, 0).Value == 1 and qwContest (15, 10, true, 9, 9, 0).Outcome == "Standoff" and qwContest (15, 10, true, 9, 9, 0).Value == 0 and qwContest (15, 10, true, 15, 14, 0).Value == 3 and qwContest (25, 10, true, 5, 12, 0).Value == 4
+}
+
+'A target number of 0 is an automatic defeat and a resistance of 0 an assured victory' = test
+{
+    holds = qwContest (0, 10, true, 1, 12, 0).Outcome == "Defeat" and qwContest (12, 0, true, 19, 1, 0).Outcome == "Victory" and qwContest (12, 0, true, 19, 1, 0).Value == 1
+}
+
+'A story point adds a success and costs one from the sheet' = test
+{
+    holds = qwResult (15, 10, true, 16, 7, 0, 1).Outcome == "Defeat" and qwResult (15, 10, true, 16, 7, 1, 0).Outcome == "Victory" and first (qwResult (15, 10, true, 16, 7, 0, 2).PushSets).Value == 1 and first (qwResult (15, 10, true, 16, 7, 0, 2).PushSets).Field == "root.Contest.Story points" and not (has (qwResult (15, 10, true, 16, 7, 0, 0).Push)) and not (has (qwResult (0, 10, true, 16, 7, 0, 2).Push))
+}
+
+qwAugmentText (verdict, degree) =
+    if verdict >= 0 then "a bonus of +{5 * (degree + 1)} to the main ability"
+    else "a bonus of +5 to the main ability, and a penalty of -{5 * (degree + 1)} on this ability as it is strained"
+
+qwAugmentResult (tn, base, you, them) =
+    let mine = qwSuccesses (you, tn)
+        theirs = qwSuccesses (them, base)
+        verdict = qwVerdict (mine, theirs, you, them)
+        degree = abs (mine - theirs)
+    in
+    if tn <= 0 then { Text = "Augment: target number {tn}, no help to give"  Outcome = "Defeat"  Color = "red"  Value = 0 }
+    else
+    {
+        Text = "Augment. " + qwSide ("You", you, tn) + ". " + qwSide ("Base resistance", them, base) + ". {mine} to {theirs} successes: " + qwAugmentText (verdict, degree)
+        Outcome = if verdict >= 0 then "Victory" else "Defeat"
+        Color = if verdict >= 0 then "green" else "orange"
+        Value = if verdict >= 0 then 5 * (degree + 1) else 5
+    }
+
+qwAugmentDice (n, base) =
+    ([dice { number = 1  sides = 20  label = "You" }, dice { number = 1  sides = 20  label = "Base resistance"  color = "red" }],
+        ((baseline, throws)->qwAugmentResult (baseline + n, base, firstOr (first (throws).rolls, 20), firstOr (item (1, throws).rolls, 20))))
+
+qwAugment = ask ("Bonus or penalty", 0, (n)->qwAugmentDice (n, qwBaseResistance))
+
+'An augment gives 5 per degree of victory plus 5 and a defeat still gives 5' = test
+{
+    holds = qwAugmentResult (15, 10, 7, 12).Value == 10 and qwAugmentResult (15, 10, 15, 12).Value == 15 and qwAugmentResult (15, 10, 9, 9).Value == 5 and qwAugmentResult (15, 10, 17, 4).Value == 5 and qwAugmentResult (15, 10, 17, 4).Text == "Augment. You 17 vs 15: failure. Base resistance 4 vs 10: success. 0 to 1 successes: a bonus of +5 to the main ability, and a penalty of -10 on this ability as it is strained"
+}
+
+qwFlawResult (tn, base, you, them) =
+    let mine = qwSuccesses (you, tn)
+        theirs = qwSuccesses (them, base)
+        verdict = qwVerdict (mine, theirs, you, them)
+        degree = abs (mine - theirs)
+    in
+    if verdict >= 0 then
+    {
+        Text = "Flaw. " + qwSide ("Flaw", you, tn) + ". " + qwSide ("Base resistance", them, base) + ". {mine} to {theirs} successes: the flaw hinders you, -{5 * (degree + 1)} to your tactic, and you gain 1 experience point"
+        Outcome = "Hindered"
+        Color = "red"
+        Value = 0 - 5 * (degree + 1)
+    }
+    else
+    {
+        Text = "Flaw. " + qwSide ("Flaw", you, tn) + ". " + qwSide ("Base resistance", them, base) + ". {mine} to {theirs} successes: you overcome the flaw this time"
+        Outcome = "Overcome"
+        Color = "green"
+        Value = 0
+    }
+
+qwFlawDice (n, base) =
+    ([dice { number = 1  sides = 20  label = "Flaw" }, dice { number = 1  sides = 20  label = "Base resistance"  color = "red" }],
+        ((baseline, throws)->qwFlawResult (baseline + n, base, firstOr (first (throws).rolls, 20), firstOr (item (1, throws).rolls, 20))))
+
+qwFlawRoll = ask ("Bonus or penalty", 0, (n)->qwFlawDice (n, qwBaseResistance))
+
+'A flaw that wins hinders by 5 per degree plus 5 and one that loses is overcome' = test
+{
+    holds = qwFlawResult (15, 10, 7, 12).Value == -10 and qwFlawResult (15, 10, 7, 12).Outcome == "Hindered" and qwFlawResult (15, 10, 18, 3).Outcome == "Overcome" and qwFlawResult (15, 10, 9, 9).Value == -5
+}
+
+qwFixed = ([dice { number = 0  sides = 20  label = "" }], ((baseline, throws)->baseline))
+
+qwAttackKind (use) =
+    if use == "Melee" then "melee"
+    else if use == "Ranged" then "ranged"
+    else ""
+
+qwAttackKeys = ["None", "Melee", "Ranged"]
+
+'Melee and ranged abilities are battlemap actions and None is not' = test
+{
+    holds = qwAttackKind ("Melee") == "melee" and qwAttackKind ("Ranged") == "ranged" and qwAttackKind ("None") == ""
+}
+
+qwSame (a, b) = a != "" and toLower (a) == toLower (b)
+
+qwApplies (target, abilityName, keyword) =
+    toLower (target) == "all" or qwSame (target, abilityName) or qwSame (target, keyword)
+
+qwModOf (m) = orElse (m.Modifier, -5)
+
+qwModsFor (mods, abilityName, keyword) = sum (map ((m)->qwModOf (m), filter ((m)->qwApplies (orElse (m.'Applies to', ""), abilityName, keyword), mods)))
+
+qwKeywordRating (c, keyword) =
+    let row = find ((k)->qwSame (orElse (k.Name, ""), keyword), c.Keywords)
+    in if has (row) then orElse (row.Rating, 15) else 0
+
+qwBreakoutRating (c, row) = qwKeywordRating (c, orElse (row.Keyword, "")) + orElse (row.Bonus, 5)
+
+qwNamed (rowName, rowRating, rowKeyword) = { Name = rowName  Rating = rowRating  Keyword = rowKeyword }
+
+qwAllRatings (c) =
+    concat (
+        concat (map ((k)->qwNamed (orElse (k.Name, ""), orElse (k.Rating, 15), ""), c.Keywords), map ((b)->qwNamed (orElse (b.Name, ""), qwBreakoutRating (c, b), orElse (b.Keyword, "")), c.Breakouts)),
+        concat (map ((a)->qwNamed (orElse (a.Name, ""), orElse (a.Rating, 10), ""), c.Abilities), map ((r)->qwNamed (orElse (r.Name, ""), orElse (r.Rating, 10), ""), c.Relationships)))
+
+qwBestRating (ratings) = if count (ratings) == 0 then 5 else max (map ((r)->r.Rating, ratings))
+
+qwDefendingRating (c, named) =
+    let ratings = qwAllRatings (c)
+        row = find ((r)->qwSame (r.Name, named), ratings)
+    in
+    if has (row) then row.Rating + qwModsFor (c.'Benefits and consequences', row.Name, row.Keyword)
+    else qwBestRating (ratings) + qwModsFor (c.'Benefits and consequences', "", "")
+
+qwSortedRatings (c) = reverse (sort (map ((r)->r.Rating, qwAllRatings (c))))
+
+qwFlawRating (c, rank) =
+    let ratings = qwSortedRatings (c)
+    in
+    if count (ratings) == 0 then 10
+    else if rank == "Highest" then first (ratings)
+    else if rank == "Second highest" then orElse (item (1, ratings), first (ratings))
+    else first (reverse (ratings))
+
+qwConsequences (mods) = sum (map ((m)->qwModOf (m), filter ((m)->qwModOf (m) < 0, mods)))
+
+qwConditionState (mods) = if qwConsequences (mods) < 0 then "Consequence {qwConsequences (mods)}" else ""
+
+qwSequenceState (rp, outAt) =
+    if rp >= outAt then "Out of the sequence"
+    else if rp > 0 then "{rp} RP"
+    else ""
+
+qwTakeRp (rp, amount) = changes { (root.Sequence.'Resolution points') = rp + max (0, amount) }
+
+qwEndSequence (rp) = if rp > 0 then changes { (root.Sequence.'Resolution points') = 0 } else changes {}
+
+combatOutcome (attack, defence) =
+    if attack.Value > 0 then { Outcome = "Hit"  Text = "The attacker wins the round: {pluralOf (attack.Value, "resolution point", "resolution points")} against the target"  Degree = attack.Value }
+    else if attack.Value < 0 then { Outcome = "Miss"  Text = "The attacker loses the round: mark {pluralOf (0 - attack.Value, "resolution point", "resolution points")} against the attacker by hand"  Degree = 0 }
+    else { Outcome = "Miss"  Text = "A standoff: no resolution points"  Degree = 0 }
+
+'A won round lodges resolution points and a lost one marks the attacker' = test
+{
+    holds = combatOutcome ({ Text = ""  Value = 3  Outcome = "Victory" }, "").Outcome == "Hit" and combatOutcome ({ Text = ""  Value = 3  Outcome = "Victory" }, "").Degree == 3 and combatOutcome ({ Text = ""  Value = -2  Outcome = "Defeat" }, "").Outcome == "Miss" and combatOutcome ({ Text = ""  Value = 0  Outcome = "Standoff" }, "").Degree == 0
+}
+
+qwSampleSheet = {
+    Keywords = [{ Name = "Detective"  Rating = 15  Attack = "None" }, { Name = "Gangster"  Rating = 25  Attack = "None" }]
+    Breakouts = [{ Name = "Deduction"  Keyword = "Detective"  Bonus = 5  Attack = "None" }]
+    Abilities = [{ Name = "Hard Drinking"  Rating = 12  Attack = "None" }]
+    Relationships = [{ Name = "Uncle Arvid"  Kind = "Ally"  Rating = 8 }]
+    'Benefits and consequences' = [{ Name = "Hangover"  'Applies to' = "detective"  Modifier = -5 }, { Name = "Fame"  'Applies to' = "All"  Modifier = 10 }, { Name = "Bruise"  'Applies to' = "Detect"  Modifier = -10 }]
+}
+
+'Keywords breakouts and modifiers make the target numbers' = test
+{
+    holds = qwApplies ("All", "Shoot", "") and qwApplies ("detective", "Deduction", "Detective") and not (qwApplies ("Detect", "Deduction", "Detective")) and not (qwApplies ("", "", "")) and qwKeywordRating (qwSampleSheet, "detective") == 15 and qwKeywordRating (qwSampleSheet, "Pilot") == 0 and qwDefendingRating (qwSampleSheet, "deduction") == 25 and qwDefendingRating (qwSampleSheet, "Gangster") == 35 and qwDefendingRating (qwSampleSheet, "") == 35 and qwDefendingRating (qwSampleSheet, "Uncle Arvid") == 18 and qwConditionState (qwSampleSheet.'Benefits and consequences') == "Consequence -15"
+}
+
+'Flaws take the highest second highest and lowest ratings' = test
+{
+    holds = qwFlawRating ({ Keywords = []  Breakouts = []  Abilities = []  Relationships = [] }, "Highest") == 10 and qwFlawRating (qwSampleSheet, "Highest") == 25 and qwFlawRating (qwSampleSheet, "Second highest") == 20 and qwFlawRating (qwSampleSheet, "Lowest") == 8
+}
+
+qwBareSheet = {
+    Keywords = [{ Name = "Pilot" }]
+    Breakouts = [{ Name = "Aces"  Keyword = "Pilot" }]
+    Abilities = [{ Name = "Brave" }]
+    Relationships = [{ Name = "Mira" }]
+    'Benefits and consequences' = [{ Name = "Cut" }]
+}
+
+'Unstored list fields read as their defaults' = test
+{
+    holds = qwKeywordRating (qwBareSheet, "Pilot") == 15 and qwConsequences (qwBareSheet.'Benefits and consequences') == -5 and qwDefendingRating (qwBareSheet, "Aces") == 20 and qwDefendingRating (qwBareSheet, "Brave") == 10 and qwDefendingRating (qwBareSheet, "Mira") == 10 and qwModsFor (qwBareSheet.'Benefits and consequences', "Brave", "") == 0
+}
+
+qwNewSession (c) =
+    if c.Experience.'This session' == 0 and c.Contest.'Story points' >= 1 then changes {}
+    else changes
+    {
+        (root.Experience.'This session') = 0
+        (root.Contest.'Story points') = max (1, c.Contest.'Story points')
+    }
+
+qwGainXp (c) =
+    if c.Experience.'This session' >= 5 then changes {}
+    else changes
+    {
+        (root.Experience.'Experience points') = c.Experience.'Experience points' + 1
+        (root.Experience.'This session') = c.Experience.'This session' + 1
+    }
+
+qwBuyAdvance (c) =
+    if c.Experience.'Experience points' < 10 then changes {}
+    else changes
+    {
+        (root.Experience.'Experience points') = c.Experience.'Experience points' - 10
+        (root.Experience.Advances) = c.Experience.Advances + 1
+    }
+
+'Experience comes one point at a time up to 5 a session and 10 buy an advance' = test
+{
+    given = { Experience = { 'Experience points' = 9  'This session' = 4 } }
+    holds = (after (qwGainXp (characterTable))).Experience.'Experience points' == 10 and (after (qwGainXp (characterTable))).Experience.'This session' == 5 and count (qwBuyAdvance (characterTable)) == 0
+}
+
+'Five experience points in a session is the most' = test
+{
+    given = { Experience = { 'Experience points' = 3  'This session' = 5 } }
+    holds = count (qwGainXp (characterTable)) == 0 and (after (qwNewSession (characterTable))).Experience.'This session' == 0
+}
+
+'A new session refreshes the story point' = test
+{
+    given = { Contest = { 'Story points' = 0 } }
+    holds = (after (qwNewSession (characterTable))).Contest.'Story points' == 1 and count (qwNewSession (characterTable)) == 2
+}
+
+'A fresh sheet has nothing to refresh' = test
+{
+    holds = count (qwNewSession (characterTable)) == 0 and characterTable.Contest.'Story points' == 1 and characterTable.Contest.'Defending rating' == 5 and characterTable.Contest.Initiative == 5
+}
+
+'Resolution points pile up and five put you out of the sequence' = test
+{
+    given = { Sequence = { 'Resolution points' = 3 } }
+    holds = (after (qwTakeRp (3, 2))).Sequence.'Resolution points' == 5 and (after (qwTakeRp (3, 2))).Sequence.State == "Out of the sequence" and characterTable.Sequence.State == "3 RP" and (after (qwEndSequence (3))).Sequence.'Resolution points' == 0 and count (qwEndSequence (0)) == 0
+}
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Contest, Sequence, Keywords, Breakouts, Abilities, 'Benefits and consequences']
+        defence = Contest.'Defending rating'
+        automaticDamage = max (1, degree)
+        takeDamage = qwTakeRp (Sequence.'Resolution points', amount)
+        kind = Character.Occupation
+    }
+
+    Character = table
+    {
+        description = "Your concept: an occupation keyword with a distinguishing characteristic, such as Remorseful Assassin, and three things others notice about you."
+        tableLayout = layout { columns = 3  size = wide }
+        Concept = string { description = "A couple of words: a distinguishing characteristic and an occupation, such as Hotshot Lawyer." default = "" }
+        'Distinguishing characteristic' = string { description = "The personality trait that sets you apart. It starts at 15 as an ability, or at +10 as a breakout of a keyword." default = "" }
+        Occupation = string { description = "Your occupation keyword: what you do. It is usually your most important ability, at 15." default = "" }
+        Description = string { description = "Three things about your character that others notice at once." default = ""  multiline = true }
+        Goals = string { description = "What your character wants. The prizes of the contests you frame come from here." default = ""  multiline = true }
+        Series = string { description = "The genre or series the GM runs, and any setting keywords it asks for." default = "" }
+    }
+
+    Keywords = list
+    {
+        description = "Broad abilities: an occupation, a heritage, a belief or a community. Use the keyword's rating for anything it credibly covers."
+        singular = "Keyword"
+        editable = character
+        valueType = custom
+        {
+            Name = string { description = "The keyword, such as Detective or Athenian Hoplite." default = "" }
+            Rating = integer { description = "The rating from 1 to 20, then 1M to 20M with a mastery: type 25 for 5M and 41 for 1M2." default = 15  minvalue = 1  maxvalue = 100  render = qwRating (Rating) }
+            Roll = integer { description = "Your target number with benefits and consequences. Roll a contest: it asks for a bonus or penalty and the resistance, and rolls the resistance too." value = Rating + qwModsFor (characterTable.'Benefits and consequences', Name, "")  render = qwRating (Rating + qwModsFor (characterTable.'Benefits and consequences', Name, ""))  valuedice = qwRoll (characterTable.Contest.'Story points')  editable = none  action = qwAttackKind (Attack)  reach = 2  range = 1000 }
+            Augment = integer { description = "Use it to support another ability: roll against the base resistance for the bonus it gives." value = Rating + qwModsFor (characterTable.'Benefits and consequences', Name, "")  render = "Augment"  valuedice = qwAugment  editable = none }
+            Attack = string { description = "Whether you use this against a foe on the battlemap: next to you, at range, or not at all." keys = qwAttackKeys  default = "None" }
+        }
+    }
+
+    Breakouts = list
+    {
+        description = "Abilities you are known for that fall under a keyword, written as a bonus over the keyword's rating: Detective 15, Deduction +5 rolls 20."
+        singular = "Breakout"
+        editable = character
+        valueType = custom
+        {
+            Name = string { description = "The breakout ability, such as Deduction." default = "" }
+            Keyword = string { description = "The keyword it falls under, as written in Keywords." default = "" }
+            Bonus = integer { description = "+5 when bought, +10 for a distinguishing characteristic under a keyword; an advance adds +5." default = 5  minvalue = 0  maxvalue = 60  step = 5 }
+            Roll = integer { description = "The keyword's rating plus the bonus, with benefits and consequences on either." value = qwKeywordRating (characterTable, Keyword) + Bonus + qwModsFor (characterTable.'Benefits and consequences', Name, Keyword)  render = qwRating (qwKeywordRating (characterTable, Keyword) + Bonus + qwModsFor (characterTable.'Benefits and consequences', Name, Keyword))  valuedice = qwRoll (characterTable.Contest.'Story points')  editable = none  action = qwAttackKind (Attack)  reach = 2  range = 1000 }
+            Augment = integer { description = "Support another ability, but not its own keyword or the keyword's other breakouts." value = qwKeywordRating (characterTable, Keyword) + Bonus + qwModsFor (characterTable.'Benefits and consequences', Name, Keyword)  render = "Augment"  valuedice = qwAugment  editable = none }
+            Attack = string { keys = qwAttackKeys  default = "None" }
+            checks = [check { holds = Keyword == "" or qwKeywordRating (characterTable, Keyword) > 0  message = "A breakout names a keyword the sheet does not have" }]
+        }
+    }
+
+    Abilities = list
+    {
+        description = "Standalone abilities: anything interesting you can do, own or are. 12 ability slots in all, keywords included; new ones start at 10."
+        singular = "Ability"
+        editable = character
+        valueType = custom
+        {
+            Name = string { description = "The ability, such as Lore of the Ancients or The Jade Eye Medallion." default = "" }
+            Rating = integer { description = "1 to 20, then 1M to 20M: type 25 for 5M." default = 10  minvalue = 1  maxvalue = 100  render = qwRating (Rating) }
+            Roll = integer { description = "Your target number with benefits and consequences. Roll a contest against the resistance." value = Rating + qwModsFor (characterTable.'Benefits and consequences', Name, "")  render = qwRating (Rating + qwModsFor (characterTable.'Benefits and consequences', Name, ""))  valuedice = qwRoll (characterTable.Contest.'Story points')  editable = none  action = qwAttackKind (Attack)  reach = 2  range = 1000 }
+            Augment = integer { description = "Use it to support another ability, against the base resistance." value = Rating + qwModsFor (characterTable.'Benefits and consequences', Name, "")  render = "Augment"  valuedice = qwAugment  editable = none }
+            Attack = string { keys = qwAttackKeys  default = "None" }
+        }
+    }
+
+    Flaws = list
+    {
+        description = "Up to three flaws the GM uses against you. The first is rated as your highest ability, the second as the second highest and the third as your lowest. Each time a flaw hinders you, gain an experience point."
+        singular = "Flaw"
+        editable = character
+        valueType = custom
+        {
+            Name = string { description = "The flaw, such as Afraid of Snakes, Code Against Killing or Frail Aunt." default = "" }
+            Rank = string { description = "Which ability rating the flaw takes." keys = ["Highest", "Second highest", "Lowest"]  default = "Lowest" }
+            Rating = integer { description = "The flaw's rating, from the ratings of your abilities." value = qwFlawRating (characterTable, Rank)  render = qwRating (qwFlawRating (characterTable, Rank))  editable = none }
+            Hinder = integer { description = "When it is uncertain whether the flaw hinders you, roll it against the base resistance: a victory for the flaw is a penalty to your tactic." value = qwFlawRating (characterTable, Rank)  render = "Roll"  valuedice = qwFlawRoll  editable = none }
+        }
+    }
+
+    Relationships = list
+    {
+        description = "Supporting characters as abilities: allies, patrons, contacts, followers and communities. Rolling one asks them to solve the problem for you."
+        singular = "Relationship"
+        editable = character
+        valueType = custom
+        {
+            Name = string { description = "Who, such as Uncle Arvid or The Harbour Guild." default = "" }
+            Kind = string { keys = ["Ally", "Patron", "Contact", "Follower", "Community", "Other"]  default = "Ally" }
+            Rating = integer { description = "1 to 20, then 1M to 20M." default = 10  minvalue = 1  maxvalue = 100  render = qwRating (Rating) }
+            Roll = integer { description = "Call on them: a contest against the resistance." value = Rating + qwModsFor (characterTable.'Benefits and consequences', Name, "")  render = qwRating (Rating + qwModsFor (characterTable.'Benefits and consequences', Name, ""))  valuedice = qwRoll (characterTable.Contest.'Story points')  editable = none }
+            Augment = integer { value = Rating + qwModsFor (characterTable.'Benefits and consequences', Name, "")  render = "Augment"  valuedice = qwAugment  editable = none }
+        }
+    }
+
+    'Benefits and consequences' = list
+    {
+        description = "Lasting bonuses and penalties from earlier contests, in steps of 5. Name the ability or keyword they apply to, or All, and the rolls add them. They fade with time or are recovered in a contest."
+        singular = "Benefit or consequence"
+        editable = live
+        valueType = custom
+        {
+            Name = string { description = "What happened, such as Twisted ankle or Cheered by the crowd." default = "" }
+            'Applies to' = string { description = "The ability, breakout or keyword it changes (a keyword's also reaches its breakouts), or All." default = "" }
+            Modifier = integer { description = "A bonus or a penalty: -5 to -20 for consequences, +5 to +20 for benefits." default = -5  minvalue = -40  maxvalue = 40  step = 5  editable = live }
+        }
+    }
+
+    Contest = table
+    {
+        description = "Story points and what you face foes with."
+        tableLayout = layout { columns = 2 }
+        'Story points' = integer { description = "Your share of the group's story point pool, one per character. Burn one for an extra success after a roll or for a plot edit (1 marginal, 2 minor, 3 major)." default = 1  minvalue = 0  maxvalue = 10  editable = live }
+        'Improvement points' = integer { description = "Points from creation (20) and advances (10 across abilities, 5 across keywords), each +1 to an ability. You may spend them after a roll." default = 0  minvalue = 0  maxvalue = 40  editable = live }
+        'Defending with' = string { description = "The ability you resist foes with on the battlemap. Left empty, your best rating." default = ""  editable = live }
+        'Defending rating' = integer { description = "The target number foes' contests are rolled against." value = qwDefendingRating (characterTable, 'Defending with')  render = qwRating (qwDefendingRating (characterTable, 'Defending with'))  editable = none }
+        Initiative = integer { description = "QuestWorlds rolls no initiative: in a group sequence the highest target number goes first." value = qwDefendingRating (characterTable, 'Defending with')  valuedice = qwFixed  editable = none }
+        Condition = string { value = qwConditionState ('Benefits and consequences')  visible = none  indicator = "#8e5cc4" }
+    }
+
+    Sequence = table
+    {
+        description = "A scored sequence plays a conflict out in rounds. Each round won lodges 1 resolution point plus 1 per degree against the loser; 5 put a side out."
+        tableLayout = layout { columns = 2 }
+        'Resolution points' = integer { description = "Resolution points lodged against you in this sequence. At 5 you are out." default = 0  minvalue = 0  maxvalue = 30  editable = live }
+        State = string { value = qwSequenceState ('Resolution points', 5)  visible = none  indicator = "#d64545" }
+        'End sequence' = button { description = "The sequence is over: clear the resolution points. Decide its benefits and consequences from the difference." editable = live  onClick = qwEndSequence ('Resolution points') }
+    }
+
+    Experience = table
+    {
+        description = "Gain an experience point for a defeat or when a flaw is used against you, at most 5 a session. 10 buy an advance."
+        tableLayout = layout { columns = 3 }
+        'Experience points' = integer { description = "Unspent experience points." default = 0  minvalue = 0  maxvalue = 100  editable = live }
+        'This session' = integer { description = "Points gained this session; 5 is the most." default = 0  minvalue = 0  maxvalue = 5  editable = live }
+        Advances = integer { description = "Advances bought. Each gives two choices: 10 improvement points for abilities, 5 for keywords, a new breakout at +5 or ability at 10, +5 to a breakout, or dropping a flaw." default = 0  minvalue = 0  maxvalue = 100  editable = live }
+        'Gain a point' = button { description = "A defeat, or a flaw used against you: +1 experience point, at most 5 a session." editable = live  onClick = qwGainXp (characterTable) }
+        'Buy an advance' = button { description = "Spend 10 experience points on an advance." editable = live  onClick = qwBuyAdvance (characterTable) }
+        'New session' = button { description = "A new session: the story point comes back and the session's experience count starts again." editable = live  onClick = qwNewSession (characterTable) }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Text = string { default = ""  multiline = true }
+    }
+}
+
+qwNpcRow (abilityName, abilityRating, use) = { Name = abilityName  Rating = abilityRating  Attack = use }
+
+qwBestOf (rows, fallback) = if count (rows) == 0 then fallback else max (map ((r)->orElse (r.Rating, 10), rows))
+
+qwNpc = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Resistance, 'Notable abilities', Sequence]
+        defence = Resistance.Rating
+        automaticDamage = max (1, degree)
+        takeDamage = qwTakeRp (Sequence.'Resolution points', amount)
+    }
+
+    Resistance = table
+    {
+        description = "NPCs have no abilities to build: the GM picks the resistance that fits. 10 for a mook, higher for a boss."
+        tableLayout = layout { columns = 3  size = wide }
+        Rating = integer { description = "The resistance: 10 is the base, 15 challenging, 20 hard, 25 (5M) punishing, 30 (10M) exceptional." default = 10  minvalue = 0  maxvalue = 100  render = qwRating (Rating) }
+        Roll = integer { description = "Roll the resistance in a contest against a character's target number." value = Rating  render = qwRating (Rating)  valuedice = qwRoll (0)  editable = none  action = "melee"  reach = 2 }
+        Initiative = integer { value = Rating  valuedice = qwFixed  editable = none }
+        Description = string { description = "Who or what it is, and what it wants." default = ""  multiline = true }
+    }
+
+    'Notable abilities' = list
+    {
+        description = "A boss's own abilities, when the resistance should change with the tactic."
+        singular = "Ability"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Rating = integer { default = 15  minvalue = 1  maxvalue = 100  render = qwRating (Rating) }
+            Roll = integer { value = Rating  render = qwRating (Rating)  valuedice = qwRoll (0)  editable = none  action = qwAttackKind (Attack)  reach = 2  range = 1000 }
+            Attack = string { keys = qwAttackKeys  default = "Melee" }
+        }
+    }
+
+    Sequence = table
+    {
+        tableLayout = layout { columns = 2 }
+        'Resolution points' = integer { description = "Resolution points against it. A mob loses members as they pile up; at 5 it is out." default = 0  minvalue = 0  maxvalue = 30  editable = live }
+        State = string { value = qwSequenceState ('Resolution points', 5)  visible = none  indicator = "#d64545" }
+        'End sequence' = button { editable = live  onClick = qwEndSequence ('Resolution points') }
+    }
+}
+
+'An NPC with a resistance of 15 defends at 15 and is out at 5 resolution points' = test
+{
+    sheet = "creatures"
+    given = { Resistance = { Rating = 15 }  Sequence = { 'Resolution points' = 4 } }
+    holds = qwNpc.Resistance.Roll == 15 and qwNpc.Sequence.State == "4 RP" and (after (qwTakeRp (4, 1))).Sequence.State == "Out of the sequence" and qwNpc.Resistance.Initiative == 15
+}
+
+qwFollower = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/questworlds/follower-entity.svg"
+        important = [Follower, Abilities, Sequence]
+        defence = qwBestOf (Abilities, 5)
+        automaticDamage = max (1, degree)
+        takeDamage = qwTakeRp (Sequence.'Resolution points', amount)
+    }
+
+    Follower = table
+    {
+        description = "A sidekick stays at your side and you may use its abilities as your own; retainers are helpers who augment you."
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { keys = ["Sidekick", "Retainer"]  default = "Sidekick" }
+        Serves = string { description = "The character it follows." default = "" }
+        Initiative = integer { value = qwBestOf (Abilities, 5)  valuedice = qwFixed  editable = none }
+        Description = string { description = "How it came to follow you, and why it stays." default = ""  multiline = true }
+    }
+
+    Abilities = list
+    {
+        description = "A sidekick starts with three abilities, one at 15 and two at 10, and 10 improvement points. One should be a distinguishing characteristic."
+        singular = "Ability"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Rating = integer { default = 10  minvalue = 1  maxvalue = 100  render = qwRating (Rating) }
+            Roll = integer { value = Rating  render = qwRating (Rating)  valuedice = qwRoll (0)  editable = none  action = qwAttackKind (Attack)  reach = 2  range = 1000 }
+            Augment = integer { value = Rating  render = "Augment"  valuedice = qwAugment  editable = none }
+            Attack = string { keys = qwAttackKeys  default = "None" }
+        }
+    }
+
+    Sequence = table
+    {
+        description = "A follower in a scored sequence is out at 3 resolution points."
+        tableLayout = layout { columns = 2 }
+        'Resolution points' = integer { default = 0  minvalue = 0  maxvalue = 30  editable = live }
+        State = string { value = qwSequenceState ('Resolution points', 3)  visible = none  indicator = "#d64545" }
+        'End sequence' = button { editable = live  onClick = qwEndSequence ('Resolution points') }
+    }
+}
+
+'A follower is out at three resolution points and defends with its best ability' = test
+{
+    sheet = "Followers"
+    given = { Sequence = { 'Resolution points' = 3 } }
+    holds = qwFollower.Sequence.State == "Out of the sequence" and qwBestOf ([], 5) == 5 and qwBestOf ([qwNpcRow ("Loyal", 15, "None"), qwNpcRow ("Brawl", 10, "Melee")], 5) == 15
+}
+
+qwUseResource (resource, depleted, bolstered) =
+    if bolstered > 0 then [{ Field = "root.Resources." + resource + ".Bolstered"  Value = max (0, bolstered - 5) }]
+    else [{ Field = "root.Resources." + resource + ".Depleted"  Value = depleted + 5 }]
+
+qwBolsterResource (resource, depleted, bolstered) =
+    if depleted > 0 then [{ Field = "root.Resources." + resource + ".Depleted"  Value = max (0, depleted - 5) }]
+    else [{ Field = "root.Resources." + resource + ".Bolstered"  Value = bolstered + 5 }]
+
+qwResource (resource, what) = custom
+{
+    description = what
+    Bonus = integer { description = "The resource's bonus: the GM gives 20, 15, 10 and 5 to four of them and nothing to the last." default = 0  minvalue = 0  maxvalue = 40  step = 5 }
+    Depleted = integer { description = "Each use takes 5 off, whatever the outcome, until the GM restores it." default = 0  minvalue = 0  maxvalue = 60  step = 5  editable = live }
+    Bolstered = integer { description = "+5 for each story obstacle overcome to bolster it, lost first when it is used." default = 0  minvalue = 0  maxvalue = 40  step = 5  editable = live }
+    Current = modifier { description = "The bonus it gives now; below 0 it is a penalty." value = Bonus - Depleted + Bolstered  editable = none }
+    Use = button { description = "Draw on it: 5 off, the bolstering first." editable = live  onClick = qwUseResource (resource, Depleted, Bolstered) }
+    Bolster = button { description = "A story obstacle overcome for it: a penalty is taken away first, then +5." editable = live  onClick = qwBolsterResource (resource, Depleted, Bolstered) }
+}
+
+qwRestore (c) = combine (
+    if c.Resources.Wealth.Depleted > 0 then changes { (root.Resources.Wealth.Depleted) = 0 } else changes {},
+    if c.Resources.Diplomacy.Depleted > 0 then changes { (root.Resources.Diplomacy.Depleted) = 0 } else changes {},
+    if c.Resources.Morale.Depleted > 0 then changes { (root.Resources.Morale.Depleted) = 0 } else changes {},
+    if c.Resources.Military.Depleted > 0 then changes { (root.Resources.Military.Depleted) = 0 } else changes {},
+    if c.Resources.Magic.Depleted > 0 then changes { (root.Resources.Magic.Depleted) = 0 } else changes {},
+    if c.Resources.Technology.Depleted > 0 then changes { (root.Resources.Technology.Depleted) = 0 } else changes {})
+
+qwCommunity = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/questworlds/community-entity.svg"
+        important = [Resources]
+    }
+
+    Community = table
+    {
+        description = "The community the characters protect. Characters draw on its resources as a bonus after winning a contest to convince it, usually with their community keyword."
+        tableLayout = layout { columns = 2  size = wide }
+        Keyword = string { description = "The community keyword the characters hold for it." default = "" }
+        Rivals = string { description = "The groups it competes with for resources." default = "" }
+        Description = string { default = ""  multiline = true }
+    }
+
+    Resources = table
+    {
+        description = "Up to five broad resources. Each use depletes one by 5; bolstering adds 5 back; the GM restores them when the community has recovered."
+        tableLayout = layout { size = wide }
+        Wealth = qwResource ("Wealth", "What it can spend: money, credits or cattle.")
+        Diplomacy = qwResource ("Diplomacy", "Favours it can call on from other groups.")
+        Morale = qwResource ("Morale", "Its resolve, and its will to follow its leaders.")
+        Military = qwResource ("Military", "Its power to defend itself and to fight for its aims.")
+        Magic = qwResource ("Magic", "What it can do beyond the ordinary, in a fantasy series.")
+        Technology = qwResource ("Technology", "Devices and knowledge its rivals lack.")
+        Restore = button { description = "The GM says the community has recovered: every depleted resource is whole again." editable = live  onClick = qwRestore (qwCommunity) }
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { rowTitle = hidden  size = wide }
+        Text = string { default = ""  multiline = true }
+    }
+}
+
+'Using a resource depletes it by 5 and bolstering comes off first' = test
+{
+    sheet = "Communities"
+    given = { Resources = { Wealth = { Bonus = 15  Depleted = 5 }  Morale = { Bonus = 10  Bolstered = 5 } } }
+    holds = qwCommunity.Resources.Wealth.Current == 10 and qwCommunity.Resources.Morale.Current == 15 and (after (qwUseResource ("Wealth", 5, 0))).Resources.Wealth.Current == 5 and (after (qwUseResource ("Morale", 0, 5))).Resources.Morale.Current == 10 and (after (qwBolsterResource ("Wealth", 5, 0))).Resources.Wealth.Current == 15 and (after (qwRestore (qwCommunity))).Resources.Wealth.Depleted == 0 and count (qwRestore (qwCommunity)) == 1
+}
+
+'A fresh community has nothing to restore' = test
+{
+    sheet = "Communities"
+    holds = count (qwRestore (qwCommunity)) == 0 and qwCommunity.Resources.Magic.Current == 0
+}
+
+qwKeywordItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/role.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Keyword.Kind }]
+        sortedBy = sort { prefix = "" sort = Keyword.Kind }
+    }
+    Keyword = table
+    {
+        tableLayout = layout { columns = 2 }
+        Kind = string { description = "What the keyword stands for." keys = ["Occupation", "Heritage", "Belief", "Community", "Species", "Other"]  default = "Occupation" }
+        Breakouts = string { description = "Suggested breakout abilities, separated by commas." default = "" }
+        Flaws = string { description = "Flaws that come with the keyword, such as a code of silence." default = "" }
+    }
+}
+
+qwFlawItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/flaw.svg"
+        filters = [filter { name = "Kind" prefix = "" filter = Flaw.Kind }]
+        sortedBy = sort { prefix = "" sort = Flaw.Kind }
+    }
+    Flaw = table
+    {
+        Kind = string { description = "The kind of flaw." keys = ["Psychological", "Physical", "Philosophy", "Relationship"]  default = "Psychological" }
+    }
+}
+
+qwPlotEditItem = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/card.svg"
+        sortedBy = sort { prefix = "Cost" sort = 'Plot edit'.Cost }
+    }
+    'Plot edit' = table
+    {
+        tableLayout = layout { columns = 2 }
+        Cost = integer { description = "Story points burned for it." default = 1  minvalue = 1  maxvalue = 3 }
+        Impact = string { description = "What it changes." default = ""  multiline = true }
+        Example = string { default = ""  multiline = true }
+    }
+}
+
+qwFantasyNames = nameSetting
+{
+    name = "Fantasy worlds"
+    characters = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Fantasy folk" variant = "Elf" }, generator { library = "Fantasy folk" variant = "Dwarf" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Orc" }]
+    Followers = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Fantasy folk" variant = "Halfling" }]
+    Communities = [generator { library = "Fantasy places" variant = "Village" }, generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Kingdom" }]
+    Location = [generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Tavern" }, generator { library = "Fantasy places" variant = "Wilds" }]
+}
+
+qwStarNames = nameSetting
+{
+    name = "Science fiction"
+    characters = [generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Callsign" }]
+    creatures = [generator { library = "Galaxy people" variant = "Human" }, generator { library = "Galaxy people" variant = "Alien" }, generator { library = "Galaxy people" variant = "Droid" }]
+    Followers = [generator { library = "Galaxy people" variant = "Droid" }, generator { library = "Galaxy people" variant = "Human" }]
+    Communities = [generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "City" }, generator { library = "Galaxy people" variant = "Gang" }]
+    Location = [generator { library = "Galaxy places" variant = "Planet" }, generator { library = "Galaxy places" variant = "Station" }, generator { library = "Galaxy places" variant = "Cantina" }]
+}
+
+qwModernNames = nameSetting
+{
+    name = "Modern and pulp"
+    characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Small town" variant = "Grown-up" }, generator { library = "Pulp adventure" variant = "Explorer" }, generator { library = "Pulp adventure" variant = "Adventuress" }]
+    creatures = [generator { library = "Pulp adventure" variant = "Villain" }, generator { library = "Small town" variant = "Grown-up" }]
+    Followers = [generator { library = "Small town" variant = "Grown-up" }, generator { library = "Small town" variant = "Kid" }]
+    Communities = [generator { library = "Small town" variant = "Business" }, generator { library = "Spy thriller" variant = "Agency" }, generator { library = "Pulp adventure" variant = "Expedition" }]
+    Location = [generator { library = "Small town" variant = "Street" }, generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Pulp adventure" variant = "Lost place" }]
+}
+
+QuestWorlds = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Pick a concept: a distinguishing characteristic and an occupation, such as Sardonic Ex-mercenary. Your occupation keyword and your distinguishing characteristic start at 15, everything else at 10, and a breakout under a keyword at +5. You have 12 ability slots and up to three flaws, and 20 improvement points to raise abilities (at most 5M to start). You can fill the slots as you go, the first time you need an ability.", "Ratings run 1 to 20, then 1M to 20M with a mastery: type 25 for 5M."]
+        },
+        hint
+        {
+            title = "Contests"
+            topic = "Play"
+            text = ["Frame the contest: the prize, the obstacle and your tactic. Click an ability's Roll: it asks for a bonus or penalty (augments, stretches, situational modifiers in steps of 5) and the resistance (10 is the base, 15 challenging, 20 hard, 25 punishing, 30 exceptional; left empty it uses the campaign's base resistance). Both d20s are rolled: equal to the target number is a big success (2), under it a success (1), and each mastery adds 1. More successes win; equal successes go to the higher roll.", "Benefits and consequences named for an ability, its keyword or All are added for you. After a roll you can burn a story point for one more success."]
+        },
+        hint
+        {
+            title = "Scored sequences"
+            topic = "Combat"
+            text = ["A long fight, debate or chase is a scored sequence: each round is a contest, and the winner lodges 1 resolution point plus 1 per degree against the loser. 5 put a side out (3 for a follower). On the battlemap, mark abilities as Melee or Ranged attacks: a won round adds the resolution points to the target, a lost one is marked on the attacker by hand. Foes are rolled against your Defending rating."]
+        },
+        hint
+        {
+            title = "No initiative"
+            topic = "Initiative"
+            text = ["QuestWorlds rolls no initiative. The GM says who has the upper hand each round; in a group sequence the highest target numbers go first, which is what the initiative list shows."]
+        }
+    ]
+    campaignRules = [
+        campaignRule { name = "Base resistance"  text = "The resistance a contest faces when the GM sets none. It goes up by 5 or 10 between seasons as the characters grow."  options = [{ name = "10"  text = "The standard base resistance." }, { name = "15"  text = "A second season." }, { name = "20"  text = "A third season." }, { name = "25"  text = "A fourth season (5M)." }, { name = "30"  text = "A fifth season (10M)." }] }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = qwNpc
+    Followers = qwFollower
+    Communities = qwCommunity
+    'Keyword ideas' = qwKeywordItem
+    'Flaw ideas' = qwFlawItem
+    'Plot edits' = qwPlotEditItem
+    otherLibararyTypes = ["Keyword ideas", "Flaw ideas", "Plot edits"]
+    extraEntityTypes = [entityTypeDescription ("Followers", "follower", true, "/systems/questworlds/follower-entity.svg", []), entityTypeDescription ("Communities", "community", false, "/systems/questworlds/community-entity.svg", [])]
+    description = "QuestWorlds: Chaosium's open rules (the successor of HeroQuest), abilities rated as target numbers with masteries, d20 roll-under contests against a resistance, scored sequences with resolution points, story points, keywords with breakouts and flaws"
+    initiativeCompare (item1, item2) = compare (toInt (item1), toInt (item2))
+    quickdice = [1d20, 2d20]
+    lowRollsAreLucky = [20]
+    cssFiles = ["/systems/questworlds/questworlds.css"]
+    libraries = ["/systems/questworlds/questworlds.json", "/systems/names/fantasy.json", "/systems/names/scifi.json", "/systems/names/smalltown.json", "/systems/names/pulp.json", "/systems/names/spies.json"]
+    nameSettings = [qwFantasyNames, qwStarNames, qwModernNames]
+}
