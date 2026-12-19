@@ -28,3 +28,6 @@ Each adventure starts with one point. Spend it for an automatic critical die, a 
 
 ## Houses
 The House is its own entity type: its type, homeworld, banner, domains, allies and enemies, and the Threat the GM begins with.
+
+## Wizards
+*Create character* follows the book: concept and House, archetype (primary skill 6, secondary 5, the rest 4), 5 more skill points (none above 8), four focuses (one for the primary skill), three talents, drives 8/7/6/5/4 with statements for the top three, three assets (one tangible) and finishing touches. Unspent advancement points go under *Experience*; while one can be afforded, *Spend advancement* buys a skill +1 (10 points plus 1 per earlier skill advance, each skill once, up to 8), a focus for a skill of 6 or more (1 point per focus already held) or a talent (3 per talent held).
