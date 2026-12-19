@@ -38,6 +38,8 @@ Each god's advances are then **True** (the heretic's own god), **Allied** or **O
 
 A heretic Aligned to Khorne cannot use psychic powers.
 
+The **Create character** wizard goes through race, archetype, the nine characteristics (2d10 + 25, or + 30 with Unnatural Strength and Toughness for a Chaos Space Marine), the archetype's bonuses, pride, disgrace and motivation, wounds (the archetype's plus 1d5) and Infamy, and the archetype's skills, talents and gear; then the heretic has 1000 XP (500 for a Marine). **Spend experience** opens above the sheet while 100 XP or more is left: it prices raised characteristics by their god, skills by the god the player names for them (one god per run), and new talents by the god and tier in their library entry, then adds the advances and XP to **Advances by god**.
+
 ## Corruption and the gifts of the gods
 Deeds, the Warp and daemons give **Corruption**. At 10 Corruption, and every 20 after for humans (every 30 for Chaos Space Marines), the gods grant a **Gift of the Gods**: a roll on the gifts table, often a mutation. An Aligned heretic can make an Infamy test to receive the god's reward instead. Keep gifts, mutations and marks in the **Gifts** list. At **100 Corruption** the heretic is claimed: if Infamy has reached the gamemaster's target (*Daemon Prince at*), the heretic becomes a Daemon Prince; otherwise a Chaos Spawn. Either way the character leaves play.
 
