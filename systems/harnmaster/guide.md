@@ -40,6 +40,11 @@ Gritty medieval fantasy on the island of Hârn. Characters are fragile, combat i
 
 - Shek-Pvar mages roll their convocation's EML less 5 per spell level. Priests roll their ritual EML less 5 per invocation circle and spend Piety. Psionic talents roll their own EML.
 
+## Wizards
+
+- **Create character** (Character (wizard) in the add menu) goes through species, sunsign, culture, social class, the rolled attributes and Morality, occupation, five option points, religion and Piety, a Shek-Pvar convocation, gear and background. It stores each skill base with the sunsign bonus and opens skills at SB times their multiplier: the automatic skills, the occupation's skills (the higher multiplier wins) and one more per option point. Crafts and lores go into Other skills. The gamemaster picks 3d6 or 4d6 for key attributes in the campaign settings.
+- There is no advancement wizard: skills improve by skill development rolls after use, which the gamemaster calls for and the sheet doesn't track.
+
 ## Creatures
 
 Creatures have a short block: Endurance, Initiative, Awareness, Dodge, natural armour by aspect, and attacks with AML and impact. Track their UP and shock the same way.
