@@ -26,3 +26,7 @@ Spells, wards (Diabolists), circles (Summoners), rituals and prayers cost **P.P.
 
 ## The sheets
 Character: race, O.C.C., alignment, attributes and their bonuses, hit points, S.D.C., armour A.R. and S.D.C., combat bonuses, saves, P.P.E./I.S.P., conditions, skills, W.P.s, and the attacks built from the weapons. Creatures: a stat block with hit points, S.D.C., natural A.R., Horror Factor, attacks per melee, bonuses and one row per attack.
+
+## Wizards
+- **Create character** asks for the race first, rolls the eight attributes with the race's dice (the bonus d6 for a 3d6 attribute of 16 to 18, and another on a 6), then asks for the O.C.C. and alignment, and rolls hit points (PE + 1d6), S.D.C., P.P.E., I.S.P. and gold by the O.C.C. Skills, combat bonuses, spells and gear are filled in on the sheet blocks it shows; it checks the O.C.C.'s core skills are there.
+- **Level up** opens above the sheet when Experience reaches *Next level at* (the experience table of the O.C.C.'s category, approximate). It adds 1d6 hit points, the O.C.C.'s P.P.E. or I.S.P. per level, and asks for the skill, combat and spell gains.
