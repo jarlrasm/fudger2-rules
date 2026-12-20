@@ -5,7 +5,7 @@ Adventurers go into dark places for loot because they have nothing else. Play it
 ## Tests
 A test rolls an ability or skill in d6s. Each 4, 5 or 6 is a success. The GM sets an **Obstacle** (Ob); meet it to pass. On a failure the GM picks: the adventurer gets what they wanted but takes a **condition**, or a **twist** makes things worse. Versus tests compare successes. Help from others (+1D each), gear, wises and traits add dice. Each **factor** in the situation adds 1 to the Ob; being Exhausted and being in dim light or darkness are factors, and the sheet adds them. Fresh gives +1D, Injured and Sick take 1D off; the sheet counts those too, but not for Resources and Circles.
 
-Without the skill, **Beginner's Luck** rolls Will or Health (the skill's BL column), and the dice are halved, rounded up. Afraid adventurers can't use Beginner's Luck or help. Using a skill at 0 as many times as your Nature lets you learn it. Ratings advance with passes equal to the rating and fails one less; the Advance column says when.
+Without the skill, **Beginner's Luck** rolls Will or Health (the skill's BL column), and the dice are halved, rounded up. Afraid adventurers can't use Beginner's Luck or help. Using a skill at 0 as many times as your maximum Nature lets you learn it. Ratings advance with passes equal to the rating and fails one less; the Advance column says when.
 
 **Nature** is the stock's instinctive side, with three descriptors. Persona taps Nature to add it to a roll; outside the descriptors, failing taxes Nature.
 
@@ -30,3 +30,6 @@ Every item takes slots: head 1, neck 1, hands worn 2, hands carried 2, torso 3, 
 
 ## Initiative
 There is none: in a conflict both sides script their actions, and outside conflicts the GM frames scenes and tests in turn.
+
+## Wizards
+Character (wizard) in the add menu makes an adventurer in the book's order: class (which sets stock, Will and Health, skills and the class trait), Will and Health adding up to 8, a human's upbringing, hometown skill and trait, social grace, specialty, wises, three Nature questions for the stock, the Circles questions, Belief, Creed and Instinct, spells or invocations, and gear. **Level up** appears above the sheet once Fate Spent and Persona Spent reach the next level (level 2 at 3 and 3, up to level 10 at 62 and 30); write the chosen class benefit into Level Benefits. **Advance** appears when an ability or skill has its passes and fails, or a skill at 0 has been tried as often as your maximum Nature; it raises them all and clears their tallies.
