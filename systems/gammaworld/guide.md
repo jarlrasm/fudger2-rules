@@ -29,7 +29,10 @@ Every device of the Ancients follows one of three use charts: A simple, B comple
 Creature sheets hold AC, hit dice (d6s), MS and CN, morale, attacks and mutations; Generation rolls a creature's mutation for each generation it has mutated. Robots have their own sheet with power source and programming. Cryptic Alliances are the secret societies that fight over the future; use their sheet for goals, enemies and secret signs.
 
 ## Experience
-Points come from foes beaten (one per hit point) and artifacts figured out. Each new level rolls d10 for a small bonus (Level Bonus).
+Points come from foes beaten (one per hit point) and artifacts figured out. Level 2 comes at 3000 points, and each level after needs twice as many (Next Level). Each new level rolls d10 for a small bonus (Level Bonus): 1-6 raise an attribute by 1 (none above 18), 7-8 give +1 to hit, 9-10 +1 damage.
+
+## Wizards
+Character (wizard) in the add menu makes a character: type, attributes rolled 3d6 in order (Pure Strain Humans add 3 to Charisma), d4 physical and d4 mental mutations each rolled on d100 on the humanoid or animal column, hit points, gear and details. Rolled mutations the gamemaster's library holds are added; the others are listed in the notes to add by hand. When experience points reach Next Level, a Level up button above the sheet rolls the level bonus and applies it.
 
 ## Approximations
-The book's matrices are not reproduced. The sheet uses formulas that follow their shape: weapon class against AC needs 20 minus AC minus half of (WC - 1); hit dice against AC needs 21 minus AC minus HD; radiation kills at 6 or more over resistance and mutates at 3-5 over; poison kills at 4 or more over. The artifact roll is a simplified stand-in for the flowcharts, and the level bonus table is a guess at its shape. Where the book is at hand, use its numbers.
+The book's matrices are not reproduced. The sheet uses formulas that follow their shape: weapon class against AC needs 20 minus AC minus half of (WC - 1); hit dice against AC needs 21 minus AC minus HD; radiation kills at 6 or more over resistance and mutates at 3-5 over; poison kills at 4 or more over. The artifact roll is a simplified stand-in for the flowcharts, and the level bonus table and the doubling experience thresholds are guesses at their shape. Where the book is at hand, use its numbers.
