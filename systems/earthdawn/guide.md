@@ -15,3 +15,6 @@ Magicians weave threads (a thread-weaving test per thread) before casting; casti
 
 ## Creatures
 Creatures list attributes as steps, Initiative, Defenses, Armor, Unconsciousness and Death Ratings, Wound Threshold, Knockdown and attacks as attack and damage steps, plus powers.
+
+## Making and advancing characters
+The **Create character** wizard follows the Player's Guide: race (base attributes, Movement, Karma), Discipline (its five first circle talents), 25 attribute points (+1 to +3 cost 1 each, +4 costs 5, up to +8 for 15; lowering by up to 2 gives points back), one talent option, 8 extra talent ranks (no talent above rank 3), skills (Speak Language 2, Read and Write Language 1, an artisan and two knowledge skills at rank 1 and 8 more ranks, none above 3), first circle spells for magicians (as many as the Perception step), and gear with 100 silver. **Spend Legend Points** opens above the sheet while Current Legend can buy something: a talent rank (100, 200, 300, 500, 800... for Novice talents, one place further per tier), a skill rank (as a Novice talent), a new skill (100), an attribute +1 once a circle (800, 1300, 2100...), or the next circle once circle + 4 Discipline talents are at the new circle's rank; a new circle adds the race's Karma to Max Karma and a talent to name.
