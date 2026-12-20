@@ -45,3 +45,9 @@ Epic fantasy in the old percentile style. The heroes are bold folk of many kins 
 ## Advancement
 
 At the end of a session ask the table whether they explored new places, fought the Darkmaster's servants, followed their Passions, and so on; each yes is a point on the **Heroic Path**, and every ten is a level: more development points for ranks, more Magic Points, and higher saves.
+
+## Wizards
+
+- **Make a hero** (Character (wizard) in the add menu): kin (stat changes, Health, saves, background points, wealth), culture (free skill ranks), vocation (skill bonuses, development points, Magic Points), 50 stat points in steps of 5 from 0 to +25, an optional extra Magic Point for 3 DPs, development points, background options, Passions, gear and name.
+- **Level up** shows above the sheet once the Heroic Path reaches ten times the level (level 2 at 10, level 3 at 20). It raises the level, adds the vocation's Magic Points and checks the development points spent: 1 DP a rank in the skill's category, 2 for 1 from another category, at most 2 ranks a skill each level. The kin, culture and vocation numbers in the wizards are our approximations; follow the book where it differs.
+
