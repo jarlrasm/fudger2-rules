@@ -310,7 +310,7 @@ ctrHalfway (characteristic) = characteristic.Current + (ctrLost (characteristic)
 
 ctrRecover (char) =
     if ctrCharZeroes (char) == 3 then refused ("Dead characters don't recover")
-    else if not (ctrHurt (char)) or char.Status.Recovered then changes {}
+    else if not (ctrHurt (char)) or char.Status.Recovered or ctrCharZeroes (char) == 0 then changes {}
     else if ctrCharZeroes (char) == 2 then changes
     {
         (root.Characteristics.STR.Current) = max (1, char.Characteristics.STR.Current)
@@ -478,7 +478,7 @@ ctrExpertiseRow (what) = custom
 
 ctrW (w, field, fallback) = valueAt (w.data, "ctrWeaponStats.Stats." + field, fallback)
 
-ctrWeaponDM (char, weapon) = ctrExpertise (char, weapon) + ctrStatDM (weapon, char.Characteristics.STR.Value, char.Characteristics.DEX.Value)
+ctrWeaponDM (char, weapon) = ctrExpertise (char, weapon) + ctrStatDM (weapon, char.Characteristics.STR.Current, char.Characteristics.DEX.Current)
 
 ctrAttackRow (rowName, weapon, dm, dieCount, actionKind, reachM, rangeM) = custom
 {
@@ -775,17 +775,21 @@ ctrShipLocations = ["Power Plant", "Power Plant", "Jump Drive", "Fuel", "Maneuve
 
 ctrLocationFor (roll) = item (min (12, max (2, roll)) - 2, ctrShipLocations)
 
-ctrShipHitResult (hits, roll) =
+ctrHitIndexes (hits) = filter ((i)->i < hits, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+
+ctrRolledLocations (hits, rolls) = map ((i)->ctrLocationFor (item (2 * i, rolls) + item (2 * i + 1, rolls)), ctrHitIndexes (hits))
+
+ctrShipHitResult (hits, rolls) =
 {
-    Text = "{pluralOf (hits, "hit", "hits")}: {ctrLocationFor (roll)}"
+    Text = if hits < 1 then "No hits" else "{pluralOf (hits, "hit", "hits")}: {join (", ", ctrRolledLocations (hits, rolls))}"
     Value = hits
 }
 
-ctrShipHits (hits) = ([2d6], ((baseline, throws)->ctrShipHitResult (hits, sum (first (throws).rolls))))
+ctrShipHits (hits) = ([dice { number = 2 * max (0, min (20, hits))  sides = 6 }], ((baseline, throws)->ctrShipHitResult (min (20, hits), first (throws).rolls)))
 
 'Ship hits land where the damage table says' = test
 {
-    holds = ctrLocationFor (2) == "Power Plant" and ctrLocationFor (7) == "Hull" and ctrLocationFor (12) == "Critical" and ctrShipHitResult (1, 6).Text == "1 hit: Maneuver Drive" and ctrShipHitResult (2, 10).Text == "2 hits: Fuel"
+    holds = ctrLocationFor (2) == "Power Plant" and ctrLocationFor (7) == "Hull" and ctrLocationFor (12) == "Critical" and ctrShipHitResult (1, [3, 3]).Text == "1 hit: Maneuver Drive" and ctrShipHitResult (2, [5, 5, 3, 4]).Text == "2 hits: Fuel, Hull" and ctrShipHitResult (0, []).Text == "No hits"
 }
 
 ctrShipAttackResult (natural, mods) =
@@ -808,19 +812,31 @@ ctrLocationIn (damageText) =
     else if contains (damageText, "Critical") then "Critical"
     else "Hull"
 
+ctrLocationsIn (damageText) =
+    let parts = split (": ", damageText)
+    in map ((part)->ctrLocationIn (part), split (", ", item (count (parts) - 1, parts)))
+
+ctrTakenLocations (amount, damageText) = map ((i)->item (i, ctrLocationsIn (damageText)), ctrHitIndexes (min (amount, count (ctrLocationsIn (damageText)))))
+
+ctrHitsOn (place, amount, damageText) =
+    count (filter ((l)->l == place, ctrTakenLocations (amount, damageText)))
+    + (if place == "Hull" then max (0, amount - count (ctrLocationsIn (damageText))) else 0)
+
 ctrShipDamage (ship, amount, damageText) =
     if ship.'Damage Record'.Destroyed then refused ("The ship is already destroyed")
     else if amount < 1 then refused ("No hits to take")
-    else switch ctrLocationIn (damageText)
-        case "Power Plant" then changes { (root.'Damage Record'.'Power Plant Hits') = ship.'Damage Record'.'Power Plant Hits' + amount }
-        case "Maneuver Drive" then changes { (root.'Damage Record'.'Maneuver Hits') = ship.'Damage Record'.'Maneuver Hits' + amount }
-        case "Jump Drive" then changes { (root.'Damage Record'.'Jump Hits') = ship.'Damage Record'.'Jump Hits' + amount }
-        case "Fuel" then changes { (root.'Damage Record'.'Fuel Hits') = ship.'Damage Record'.'Fuel Hits' + amount }
-        case "Hold" then changes { (root.'Damage Record'.'Hold Hits') = ship.'Damage Record'.'Hold Hits' + amount }
-        case "Turret" then changes { (root.'Damage Record'.'Turret Hits') = ship.'Damage Record'.'Turret Hits' + amount }
-        case "Computer" then changes { (root.'Damage Record'.'Computer Hits') = ship.'Damage Record'.'Computer Hits' + amount }
-        case "Critical" then changes { (root.'Damage Record'.'Critical Hits') = ship.'Damage Record'.'Critical Hits' + amount }
-        else changes { (root.'Damage Record'.'Hull Hits') = ship.'Damage Record'.'Hull Hits' + amount }
+    else changes
+    {
+        (root.'Damage Record'.'Power Plant Hits') = ship.'Damage Record'.'Power Plant Hits' + ctrHitsOn ("Power Plant", amount, damageText)
+        (root.'Damage Record'.'Maneuver Hits') = ship.'Damage Record'.'Maneuver Hits' + ctrHitsOn ("Maneuver Drive", amount, damageText)
+        (root.'Damage Record'.'Jump Hits') = ship.'Damage Record'.'Jump Hits' + ctrHitsOn ("Jump Drive", amount, damageText)
+        (root.'Damage Record'.'Fuel Hits') = ship.'Damage Record'.'Fuel Hits' + ctrHitsOn ("Fuel", amount, damageText)
+        (root.'Damage Record'.'Hold Hits') = ship.'Damage Record'.'Hold Hits' + ctrHitsOn ("Hold", amount, damageText)
+        (root.'Damage Record'.'Turret Hits') = ship.'Damage Record'.'Turret Hits' + ctrHitsOn ("Turret", amount, damageText)
+        (root.'Damage Record'.'Computer Hits') = ship.'Damage Record'.'Computer Hits' + ctrHitsOn ("Computer", amount, damageText)
+        (root.'Damage Record'.'Critical Hits') = ship.'Damage Record'.'Critical Hits' + ctrHitsOn ("Critical", amount, damageText)
+        (root.'Damage Record'.'Hull Hits') = ship.'Damage Record'.'Hull Hits' + ctrHitsOn ("Hull", amount, damageText)
+    }
 
 ctrShipState (ship) =
     if ship.'Damage Record'.Destroyed then "Destroyed"
@@ -833,7 +849,7 @@ ctrShipState (ship) =
 {
     sheet = "Spaceships"
     given = { Ship = { 'Power Plant' = 2  'Maneuver Drive' = 2 } }
-    holds = (after (ctrShipDamage (ctrShip, 1, "1 hit: Maneuver Drive"))).'Damage Record'.'Maneuver Hits' == 1 and (after (ctrShipDamage (ctrShip, 1, "1 hit: Maneuver Drive"))).'Damage Record'.'Maneuver Now' == 1 and (after (ctrShipDamage (ctrShip, 2, "1000"))).'Damage Record'.'Hull Hits' == 2 and (after (ctrShipDamage (ctrShip, 2, "2 hits: Power Plant"))).'Damage Record'.State == "No power" and ctrShip.'Damage Record'.State == ""
+    holds = (after (ctrShipDamage (ctrShip, 1, "1 hit: Maneuver Drive"))).'Damage Record'.'Maneuver Hits' == 1 and (after (ctrShipDamage (ctrShip, 1, "1 hit: Maneuver Drive"))).'Damage Record'.'Maneuver Now' == 1 and (after (ctrShipDamage (ctrShip, 2, "1000"))).'Damage Record'.'Hull Hits' == 2 and (after (ctrShipDamage (ctrShip, 2, "2 hits: Power Plant, Power Plant"))).'Damage Record'.State == "No power" and ctrShip.'Damage Record'.State == ""
 }
 
 'A destroyed ship takes no more hits' = test
@@ -1028,4 +1044,22 @@ ctrNameSetting = nameSetting
     cssFiles = ["/systems/classictraveller/classictraveller.css"]
     libraries = ["/systems/names/scifi.json", "/systems/names/bluecollar.json", "/systems/tables/scifi.json"]
     nameSettings = [ctrNameSetting]
+}
+
+'Each ship hit marks the part its own roll named' = test
+{
+    sheet = "Spaceships"
+    holds = (after (ctrShipDamage (ctrShip, 2, "2 hits: Fuel, Hull"))).'Damage Record'.'Fuel Hits' == 1 and (after (ctrShipDamage (ctrShip, 2, "2 hits: Fuel, Hull"))).'Damage Record'.'Hull Hits' == 1 and (after (ctrShipDamage (ctrShip, 3, "3 hits: Fuel, Fuel, Turret"))).'Damage Record'.'Fuel Hits' == 2 and (after (ctrShipDamage (ctrShip, 1, "2 hits: Turret, Hold"))).'Damage Record'.'Hold Hits' == 0 and (after (ctrShipDamage (ctrShip, 3, "1 hit: Turret"))).'Damage Record'.'Hull Hits' == 2
+}
+
+'Only a knocked out character recovers consciousness' = test
+{
+    given = { Characteristics = { STR = { Value = 8  Current = 3 } } }
+    holds = count (ctrRecover (ctrChar)) == 0
+}
+
+'Wounds to DEX change the gun DMs' = test
+{
+    given = { Characteristics = { DEX = { Value = 10  Current = 1 } } }
+    holds = ctrWeaponDM (ctrChar, "Auto Pistol") == -1
 }
