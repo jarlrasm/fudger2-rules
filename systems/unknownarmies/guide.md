@@ -46,3 +46,7 @@ Make a Cabal sheet for the group's objective: its scale (local, weighty, cosmic)
 ## Sheet fields that matter
 
 Passions (Rage, Noble, Fear), the shock meters with their hardened and failed notches, identities, wounds against the threshold, and the adept's charges or the avatar's percentage. The New session button clears the passions' Used marks.
+
+## Creation wizard
+
+Character (wizard) in the add menu follows the book's order: the cabal and its objective, the Unnatural trigger (the gamemaster sets its notches), the obsession, ordinary, adept, avatar or supernatural ability, hardened notches (up to 10 in each of two pairs of meters, Unnatural apart, no burnout), two relationships set to their linked abilities, the three passions, two to four identities from 120 points (15% to 90% each), the school, archetype or ability (adepts start with 8 minor charges), one failed notch per five hardened, and last details. There is no advancement wizard: identities rise by a small roll after the first failed roll of a session, relationships by play, and abilities by hardening, all marked on the sheet as they happen.
