@@ -26,6 +26,11 @@ Mages, priests and witchers have **Vigor**: the Stamina they can put into spells
 ## Healing
 A day of rest heals HP equal to REC (half if the day was busy), and a recovery action wins back REC Stamina. Healing Hands adds 3 HP a day. Toxicity from potions builds up to 100%; beyond that you are poisoned.
 
+## Making and advancing characters
+The creation wizard follows the book: race, homeland (home language at 8), profession (defining skill, Vigor), stats from the campaign's point pool (Average 60, Skilled 70, Heroic 75 or Legendary 80, set in the campaign settings; each stat 1 to 10, LUCK included; a witcher then gets +1 REF and DEX and -4 EMP), 44 points on the defining skill and profession skills, INT + REF pick-up points on any skills (difficult skills cost 2 a level; nothing above 6), novice magic for mages, priests and witchers, five pieces of profession gear, 2d6 x 100 crowns (x200 for nobles, x20 for peasants) and the lifepath. Racial skill bonuses are not added to skill levels; add them when rolling.
+
+Award **Improvement Points** in Purse after a session. While they buy at least one level, a Spend Improvement Points button above the sheet raises skills: each level costs the current level in IP (1 from 0), twice that for difficult skills; profession tree skills cost the same. Skills stop at 10.
+
 ## Monsters
 Monster sheets list their attack bases, armour SP, vulnerabilities (silver, oils, signs, bombs) and abilities. Research with Monster Lore lets characters learn a monster's weaknesses; a witcher's preparation is half the fight.
 
