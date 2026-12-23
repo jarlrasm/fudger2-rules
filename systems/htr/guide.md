@@ -13,7 +13,7 @@ The players are imbued: ordinary people whom the unseen Messengers woke to the m
 
 ## Creeds and Virtues
 
-- The creed is how the hunter answers the call. Avenger, Defender and Judge follow Zeal; Innocent, Martyr and Redeemer follow Mercy; the Visionary follows Vision, and the lost creeds Hermit and Wayward do too.
+- The creed is how the hunter answers the call. Avenger and Defender follow Zeal, Innocent, Martyr and Redeemer follow Mercy, Visionary and Judge follow Vision. Of the lost creeds, the Hermit follows Vision and the Wayward Zeal.
 - Mercy, Vision and Zeal run from 0 to 10. No Virtue may be higher than the creed's own. Above 7, each Virtue point brings a derangement the Storyteller chooses.
 - Hermits roll at +1 difficulty when a monster or another hunter is within about 30 m. The Wayward's Second Sight never closes, and they can't learn Edges that tell monsters apart.
 
@@ -38,6 +38,7 @@ The players are imbued: ordinary people whom the unseen Messengers woke to the m
 ## Recovery
 
 - A hunter regains a Willpower point each morning (New day) and the whole pool at the end of a story.
+- Bashing damage past Incapacitated turns earlier bashing levels lethal; the sheet doesn't tell them apart, so tick Dead by hand when that kills.
 - Bashing heals in hours, lethal in days, aggravated in weeks. Heal a level clicks off one level as it heals.
 
 ## The sheet
