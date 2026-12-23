@@ -23,7 +23,7 @@ Superheroes on the d20. Every roll is **d20 + bonus** against a number; there ar
    - 15 or more: **unconscious** (lethal: **dying**).
    Damage to an unconscious character is lethal, and a lethal blow of 10 or more to the dying kills. **Minions** go down from any failed Toughness save, and a critical takes them out without one.
 4. In a session, the gamemaster lets the target roll Toughness; the pop-up compares it with the attack's damage and applies the result.
-- Unarmed attacks do the Strength modifier; melee weapons add it to their damage; ranged weapons have a fixed damage and a range increment (-2 per increment beyond the first; the battlemap allows ten). Power attacks use the power's rank.
+- Unarmed attacks do the Strength modifier; melee weapons add it to their damage; ranged weapons have a fixed damage and a range increment (-2 per increment beyond the first, which the attack roll asks for; the battlemap allows ten). Power attacks use the power's rank.
 - **Stunned:** no actions, lose the dodge bonus and -2 Defense, until the attacker's next turn (the Stun ends button). **Staggered:** a standard or a move action, not both. **Disabled:** strenuous actions make the hero dying. **Dying:** a Fortitude save each hour (DC 10, +1 per earlier save); Medicine DC 15 stabilizes.
 
 ## Recovery

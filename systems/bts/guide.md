@@ -15,15 +15,15 @@ Modern-day horror on Palladium's Megaversal rules. Ghosts, demons, vampires and 
 - **Perception**: 1d20 plus the bonus against 4 (easy), 8, 14 or 17 (hard).
 - **Saving throws**: 1d20 plus the bonus, meet or beat the target: lethal poison 14, non-lethal 16, harmful drugs 15, insanity 12, psionics 15 (12 for minor and major psychics, 10 for master psychics), magic spells 12, rituals 16, curses 15, disease 14, pain 16, possession 14. P.E. adds to the body's saves, M.E. to insanity and psionics.
 - **Horror Factor**: the first time each encounter a character sees a monster, roll 1d20 plus the Horror Factor bonus against its Horror Factor. Failing freezes the character: it loses initiative and one action.
-- **Psionic uses**: each power has a Use roll. Powers with a percentage roll 1d100 under it; all offer a button to spend the I.S.P. Powers with damage (Mind Bolt, Fire Bolt) are also attacks.
+- **Psionic uses**: each power has a Use roll. Powers with a percentage roll 1d100 under it; all offer a button to spend the I.S.P. Powers with damage (Mind Bolt, Fire Bolt) are also attacks, which spend their I.S.P. when used in a battle.
 
 ## Combat
 
 - Melee rounds are 15 seconds. Roll **initiative** on 1d20 plus the bonus, highest first. Each character has a number of **actions** per round from the hand to hand skill (two without one); New melee round resets them.
-- **Strike**: 1d20 plus the bonuses. A natural 1 misses, 4 or less misses, a natural 20 (or the hand to hand skill's critical range) is a critical for double damage. The strike asks for a bonus or penalty and the target's A.R.
+- **Strike**: 1d20 plus the bonuses. A natural 1 misses, 4 or less misses, a natural 20 (or the hand to hand skill's critical range) is a critical for double damage, and only a natural 20 parry or dodge stops a natural 20 strike. Thrown weapons and bows add the P.P. bonus but not the hand to hand bonuses or critical range. The strike asks for a bonus or penalty and the target's A.R.
 - **Defences**: Parry (hand to hand only, free for trained fighters) or Dodge (costs an action), 1d20 plus the bonus; ties go to the defender. Bullets can't be parried.
 - **Guns** add only the W.P. strike bonus. An aimed shot takes two actions and adds the W.P. aimed bonus; automatic weapons can fire a burst.
-- **Damage** goes to S.D.C. first, then hit points. Worn armour: a strike above its A.R. gets through, one at or under it hits the armour and takes its S.D.C. At 0 hit points a character is in a coma (roll Coma and death to pull through) and dies at a negative number equal to P.E.
+- **Damage** goes to S.D.C. first, then hit points. Worn armour: a strike above its A.R. gets through, one at or under it hits the armour and takes its S.D.C. At 0 hit points a character is in a coma (roll Coma and death to pull through) and dies at a negative number equal to P.E. Human and animal foes do the same; supernatural beings are destroyed at 0.
 - **Supernatural beings**: incorporeal entities are hurt only by psionics, magic and what they are vulnerable to. Silver, wood, iron, blessed weapons or fire do double damage to beings vulnerable to them (the damage roll names the material). Many regenerate each melee round (Regenerate button). At 0 hit points they are destroyed and dissolve.
 
 ## Rest
