@@ -1,0 +1,784 @@
+#include "/systems/common.frules"
+
+lauGradeNames = ["Easy", "Average", "Difficult"]
+
+lauGraded (skill, grade, modifier) =
+    (if grade < 0 then skill * 2 else if grade > 0 then (skill + 1) / 2 else skill) + modifier
+
+lauCritical (target) = max (1, (target + 19) / 20)
+
+lauSpecial (target) = max (1, (target + 4) / 5)
+
+lauFumbleFrom (target) = if target > 80 then 100 else 96 + (max (1, target) - 1) / 20
+
+lauLevel (target, roll) =
+    if roll >= lauFumbleFrom (target) then "Fumble"
+    else if target <= 0 then "Failure"
+    else if roll <= lauCritical (target) then "Critical success"
+    else if roll <= lauSpecial (target) then "Special success"
+    else if roll <= target and roll < 96 then "Success"
+    else "Failure"
+
+lauSucceeded (level) = contains (toLower (level), "success")
+
+lauGradeText (grade) = if grade < 0 then " (Easy)" else if grade > 0 then " (Difficult)" else ""
+
+lauResult (target, roll, grade) =
+{
+    Text = "{roll} vs {target}{lauGradeText (grade)}: {lauLevel (target, roll)}"
+    Value = roll
+    Outcome = lauLevel (target, roll)
+}
+
+lauAttackResult (target, roll, grade) =
+{
+    Text = "{roll} vs {target}{lauGradeText (grade)}: {lauLevel (target, roll)}, " + (if lauSucceeded (lauLevel (target, roll)) then "hit" else "miss")
+    Value = roll
+    Outcome = lauLevel (target, roll)
+}
+
+lauGradedRoll (grade) = ([1d100], ((baseline, throws)->lauResult (lauGraded (baseline, grade, asked), first (first (throws).rolls), grade)))
+
+lauGradedAttack (grade) = ([1d100], ((baseline, throws)->lauAttackResult (lauGraded (baseline, grade, asked), first (first (throws).rolls), grade)))
+
+lauCheck = ask ("Difficulty", lauGradeNames, -1, (grade)->ask ("Modifier", 0, lauGradedRoll (grade)))
+
+lauAttackCheck = ask ("Difficulty", lauGradeNames, -1, (grade)->ask ("Modifier", 0, lauGradedAttack (grade)))
+
+lauPlainRoll = ([1d100], ((baseline, throws)->lauResult (baseline, first (first (throws).rolls), 0)))
+
+lauDexRank = ([dice { number = 0  sides = 6 }], ((baseline, throws)->baseline))
+
+'A roll at a twentieth is critical and a fifth special' = test
+{
+    holds = lauLevel (60, 3) == "Critical success" and lauLevel (60, 4) == "Special success" and lauLevel (60, 12) == "Special success" and lauLevel (60, 13) == "Success" and lauLevel (60, 60) == "Success" and lauLevel (60, 61) == "Failure"
+}
+
+'Fumbles shrink as the skill grows and a skill of 0 never succeeds' = test
+{
+    holds = lauLevel (10, 96) == "Fumble" and lauLevel (50, 96) == "Failure" and lauLevel (50, 98) == "Fumble" and lauLevel (90, 99) == "Failure" and lauLevel (90, 100) == "Fumble" and lauLevel (0, 1) == "Failure" and lauLevel (120, 97) == "Failure"
+}
+
+'Easy doubles a skill and Difficult halves it rounding up' = test
+{
+    holds = lauGraded (35, -1, 0) == 70 and lauGraded (35, 1, 0) == 18 and lauGraded (35, 0, 10) == 45
+}
+
+lauDmStep (strsiz) = if strsiz <= 12 then 0 else if strsiz <= 16 then 1 else if strsiz <= 24 then 2 else if strsiz <= 32 then 3 else if strsiz <= 40 then 4 else 5 + (strsiz - 41) / 16
+
+lauDmCount (strsiz) = if lauDmStep (strsiz) == 2 then 0 else if lauDmStep (strsiz) < 5 then 1 else lauDmStep (strsiz) - 3
+
+lauDmSides (strsiz) = if lauDmStep (strsiz) == 1 or lauDmStep (strsiz) == 3 then 4 else 6
+
+lauDmSign (strsiz) = if lauDmStep (strsiz) < 2 then -1 else 1
+
+lauDmText (strsiz) = if lauDmCount (strsiz) == 0 then "None" else (if lauDmSign (strsiz) < 0 then "-" else "+") + toString (lauDmCount (strsiz)) + "D" + toString (lauDmSides (strsiz))
+
+'The damage modifier follows STR plus SIZ' = test
+{
+    holds = lauDmText (12) == "-1D6" and lauDmText (16) == "-1D4" and lauDmText (20) == "None" and lauDmText (28) == "+1D4" and lauDmText (36) == "+1D6" and lauDmText (50) == "+2D6"
+}
+
+lauDiceCount (text) = bonusWithValue ([[toLower (text)]], "^ *([0-9]+)d")
+
+lauDieSize (text) = bonusWithValue ([[toLower (text)]], "d([0-9]+)")
+
+lauFlatBonus (text) = bonusWithValue ([[toLower (text)]], "^ *[0-9]+d[0-9]+ *\+ *([0-9]+)( |\+|$)")
+
+lauDmShare (text) = if contains (text, "½dm") or contains (text, "1/2dm") then 1 else if contains (text, "dm") then 2 else 0
+
+lauDmPart (dmSg, rolled, share) =
+    if share == 0 then 0
+    else if share == 2 or dmSg < 0 then dmSg * rolled
+    else (rolled + 1) / 2
+
+lauWeaponPart (n, dieSides, faces, level) = if level == 3 then n * dieSides else sum (faces)
+
+lauHitLevels = ["Normal success", "Special success", "Critical"]
+
+lauDamageTotal (baseline, n, dieSides, throws, dmSg, share, level) = max (0, baseline + lauWeaponPart (n, dieSides, first (throws).rolls, level) + lauDmPart (dmSg, sum (item (1, throws).rolls), share))
+
+lauDamageDice (n, dieSides, dmN, dmS, dmSg, share) = ([dice { number = n  sides = dieSides }, dice { number = if share > 0 then dmN else 0  sides = max (2, dmS)  label = if share > 0 and dmN > 0 then "Damage modifier" else "" }],
+    ((baseline, throws)->{ Text = toString (lauDamageTotal (baseline, n, dieSides, throws, dmSg, share, asked)) + " damage" + (if asked == 3 then " (critical: maximum weapon damage, armour ignored)" else "")  Value = lauDamageTotal (baseline, n, dieSides, throws, dmSg, share, asked) }))
+
+lauHitDamage (rolled) = ask ("Success level", lauHitLevels, 1, rolled)
+
+lauDamageRoll (n, dieSides, strsiz, share) = lauDamageDice (n, dieSides, lauDmCount (strsiz), lauDmSides (strsiz), lauDmSign (strsiz), share)
+
+lauTextSign (text) = if contains (text, "-") or contains (text, "–") then -1 else 1
+
+lauDmDiceCount (text) = bonusWithValue ([[toLower (text)]], "^[^0-9]*([0-9]+)d")
+
+lauCreatureDamage (damageText, dm) = lauDamageDice (lauDiceCount (damageText), lauDieSize (damageText), lauDmDiceCount (dm), lauDieSize (dm), lauTextSign (dm), lauDmShare (damageText))
+
+'Half the damage modifier rounds up and a critical does full weapon damage' = test
+{
+    holds = lauDmPart (1, 3, 1) == 2 and lauDmPart (-1, 4, 1) == -4 and lauDmPart (1, 3, 2) == 3 and lauDmPart (1, 3, 0) == 0 and lauWeaponPart (1, 8, [3], 3) == 8 and lauWeaponPart (1, 8, [3], 1) == 3 and lauDmDiceCount ("+1D4") == 1 and lauTextSign ("-1D4") == -1
+}
+
+lauBlastStep (damageText) = bonusWithValue ([[damageText]], "/ *([0-9]+) *met")
+
+lauBlastRadius (damageText) = if lauBlastStep (damageText) > 0 then max (1, lauDiceCount (damageText)) * lauBlastStep (damageText) else 0
+
+'An explosive reaches one step per damage die' = test
+{
+    holds = lauBlastRadius ("4D6/4 meters") == 16 and lauBlastRadius ("2D6/1 meter") == 2 and lauBlastRadius ("1D8+1") == 0
+}
+
+lauFirstNumber (text) = bonusWithValue ([[text]], "^[^0-9]*([0-9]+)")
+
+lauWeaponStat (weapon, field) = valueAt (weapon.data, "lauWeapon.Stats." + field, if field == "Damage" then "1D6" else "")
+
+lauSkillRows (char, skillName) = filter ((s)->toLower (s.Name) == toLower (skillName) or contains (toLower (s.Name), "(" + toLower (skillName) + ")"), char.'Specialist Skills')
+
+lauMainSkill (char, skillName) = switch toLower (skillName)
+    case "brawl" then char.Skills.Brawl.Total
+    case "grapple" then char.Skills.Grapple.Total
+    case "throw" then char.Skills.Throw.Total
+    case "martial arts" then char.Skills.'Martial Arts'.Total
+    case "demolition" then char.Skills.Demolition.Total
+    case "heavy machine" then char.Skills.'Heavy Machine'.Total
+    case "projection" then char.Skills.Projection.Total
+    else -1
+
+lauNamedChance (char, skillName) =
+    if skillName == "" then -1
+    else if count (lauSkillRows (char, skillName)) > 0 then first (lauSkillRows (char, skillName)).Total
+    else lauMainSkill (char, skillName)
+
+lauWeaponChance (char, weapon) =
+    if lauNamedChance (char, lauWeaponStat (weapon, "Skill")) >= 0 then lauNamedChance (char, lauWeaponStat (weapon, "Skill"))
+    else if lauNamedChance (char, lauWeaponStat (weapon, "Base")) >= 0 then lauNamedChance (char, lauWeaponStat (weapon, "Base"))
+    else lauFirstNumber (lauWeaponStat (weapon, "Base"))
+
+lauIsThrown (weapon) = contains (toLower (lauWeaponStat (weapon, "Range")), "throw")
+
+lauIsRanged (weapon) = lauFirstNumber (lauWeaponStat (weapon, "Range")) > 0 or lauIsThrown (weapon)
+
+lauWeaponRange (char, weapon) = if lauFirstNumber (lauWeaponStat (weapon, "Range")) > 0 then lauFirstNumber (lauWeaponStat (weapon, "Range")) else if lauIsThrown (weapon) then char.Characteristics.STR else 0
+
+lauAttack (attackName, chance, damageText, strsiz, weaponKind, rangeMetres) = custom
+{
+    Name = attackName
+    Chance = integer { value = chance  valuedice = lauAttackCheck  action = weaponKind  reach = 2  range = rangeMetres  area = if lauBlastRadius (damageText) > 0 then "circle" else ""  areaSize = lauBlastRadius (damageText)  areaFrom = "point"  editable = none }
+    Damage = integer { value = lauFlatBonus (damageText)  valuedice = lauHitDamage (lauDamageRoll (lauDiceCount (damageText), lauDieSize (damageText), strsiz, lauDmShare (damageText)))  render = damageText  editable = none }
+    Parry = integer { value = chance  valuedice = lauCheck  visible = none  editable = none  defend = weaponKind == "melee" and kind != "ranged" }
+}
+
+lauAttackFor (char, weapon) =
+    lauAttack (weapon.Name, lauWeaponChance (char, weapon), lauWeaponStat (weapon, "Damage"), char.Characteristics.STR + char.Characteristics.SIZ, if lauIsRanged (weapon) then "ranged" else "melee", lauWeaponRange (char, weapon))
+
+'A weapon uses the specialist skill named for it' = test
+{
+    given = { Skills = { Brawl = { Points = 35 }  Throw = { Points = 10 } } }
+    holds = lauWeaponChance (characterTable, { Name = "Kick"  data = { lauWeapon = { Stats = { Skill = "Brawl"  Base = "25" } } } }) == 60 and lauWeaponChance (characterTable, { Name = "Grenade"  data = { lauWeapon = { Stats = { Skill = "Grenade"  Base = "Throw" } } } }) == 35 and lauWeaponChance (characterTable, { Name = "Spear"  data = { lauWeapon = { Stats = { Skill = "Spear"  Base = "15" } } } }) == 15
+}
+
+'A firearm skill row counts for its weapon' = test
+{
+    holds = count (lauSkillRows ({ 'Specialist Skills' = [{ Name = "Firearm (Pistol)"  Total = 45 }, { Name = "Knowledge (Occult)"  Total = 20 }] }, "Pistol")) == 1 and count (lauSkillRows ({ 'Specialist Skills' = [{ Name = "Firearm (Pistol)"  Total = 45 }] }, "Rifle")) == 0
+}
+
+'A weapon item that stores nothing does its default damage' = test
+{
+    holds = lauWeaponStat ({ Name = "Club"  data = { lauWeapon = { Stats = { Unset = 0 } } } }, "Damage") == "1D6" and lauWeaponStat ({ Name = "Club"  data = { Unset = 0 } }, "Skill") == "" and lauSpellStat ({ Name = "Ward"  data = { Unset = 0 } }, "Cost", 1) == 1
+}
+
+'A thrown weapon reaches STR metres' = test
+{
+    given = { Characteristics = { STR = 14 } }
+    holds = lauIsRanged ({ Name = "Grenade"  data = { lauWeapon = { Stats = { Range = "Thrown" } } } }) and lauWeaponRange (characterTable, { Name = "Grenade"  data = { lauWeapon = { Stats = { Range = "Thrown" } } } }) == 14 and lauWeaponRange (characterTable, { Name = "Rifle"  data = { lauWeapon = { Stats = { Range = "110" } } } }) == 110 and not (lauIsRanged ({ Name = "Knife"  data = { lauWeapon = { Stats = { Range = "Short" } } } }))
+}
+
+lauWound (amount, armour, outcome) = max (0, amount - (if contains (toLower (outcome), "critical") then 0 else lauFirstNumber (armour)))
+
+'Armour stops damage except on a critical' = test
+{
+    holds = lauWound (7, "2 kevlar vest", "Success") == 5 and lauWound (7, "2", "Critical success") == 7 and lauWound (1, "3", "Success") == 0 and lauWound (6, "None", "Hit") == 6
+}
+
+lauDownState (hp, major) =
+    if hp <= 0 then "Dying"
+    else if hp <= 2 then "Unconscious"
+    else if major then "Major wound"
+    else ""
+
+lauSpend (mpNow, pay) =
+    if mpNow < pay then refused ("Not enough magic points: the rest comes out of hit points")
+    else changes { (root.Attributes.'Magic Points') = mpNow - pay }
+
+lauMp (n) = pluralOf (n, "magic point", "magic points")
+
+lauPaid (pay) = ([dice { number = 0  sides = 6 }], ((baseline, throws)->{ Text = "Spent " + lauMp (pay) }))
+
+lauCastPay (level, mpCost) = if lauSucceeded (level) then mpCost else min (1, mpCost)
+
+lauCastResult (target, roll, mpCost, mpNow) =
+{
+    Text = "{roll} vs {target}: {lauLevel (target, roll)}" + (if lauCastPay (lauLevel (target, roll), mpCost) > 0 then ", costs " + lauMp (lauCastPay (lauLevel (target, roll), mpCost)) else "")
+    Value = roll
+    Outcome = lauLevel (target, roll)
+    Push = if lauCastPay (lauLevel (target, roll), mpCost) > 0 then lauPaid (lauCastPay (lauLevel (target, roll), mpCost)) else 0
+    PushLabel = "Spend " + lauMp (lauCastPay (lauLevel (target, roll), mpCost))
+    PushSets = lauSpend (mpNow, lauCastPay (lauLevel (target, roll), mpCost))
+}
+
+lauCastDice (mpCost, mpNow) = ([1d100], ((baseline, throws)->lauCastResult (baseline + asked, first (first (throws).rolls), mpCost, mpNow)))
+
+lauCastCheck (mpCost, mpNow) = ask ("Modifier", 0, lauCastDice (mpCost, mpNow))
+
+'A cast spell costs its magic points and a failed one costs one' = test
+{
+    holds = lauCastPay ("Success", 4) == 4 and lauCastPay ("Failure", 4) == 1 and lauCastPay ("Fumble", 0) == 0 and count (lauSpend (2, 4)) == 1 and lauCastResult (40, 12, 3, 10).Text == "12 vs 40: Success, costs 3 magic points"
+}
+
+lauSpellStat (spell, field, fallback) = valueAt (spell.data, "lauSpell.Stats." + field, fallback)
+
+lauCastChance (char, method) = switch method
+    case "Ritual" then char.Skills.Sorcery.Total
+    case "Mental" then (char.Skills.Sorcery.Total + 1) / 2
+    else char.Skills.'Computer Use Magic'.Total
+
+lauSpellCast (spellName, castChance, mpCost, mpNow, sanCost, how) = custom
+{
+    Name = spellName
+    Method = how
+    Chance = integer { value = castChance  valuedice = lauCastCheck (mpCost, mpNow)  editable = none }
+    Cost = integer { value = mpCost  render = "{mpCost} MP"  editable = none }
+    Sanity = string { value = sanCost  editable = none }
+}
+
+lauSpellFor (char, spell) =
+    lauSpellCast (spell.Name, lauCastChance (char, lauSpellStat (spell, "Method", "Computational")), lauSpellStat (spell, "Cost", 1), char.Attributes.'Magic Points', lauSpellStat (spell, "Sanity", ""), lauSpellStat (spell, "Method", "Computational"))
+
+'Computational spells use Computer Use Magic and mental ones half of Sorcery' = test
+{
+    given = { Skills = { 'Computer Use Magic' = { Points = 30 }  Sorcery = { Points = 15 } } }
+    holds = lauCastChance (characterTable, "Computational") == 30 and lauCastChance (characterTable, "Ritual") == 15 and lauCastChance (characterTable, "Mental") == 8
+}
+
+lauDayOfRest (char) =
+    if char.Attributes.'Hit Points' <= 0 then refused ("A dying agent does not rest")
+    else if char.Attributes.'Magic Points' >= char.Attributes.'Max Magic Points' then changes {}
+    else changes { (root.Attributes.'Magic Points') = char.Attributes.'Max Magic Points' }
+
+'A day of rest refills magic points' = test
+{
+    given = { Characteristics = { POW = 14 }  Attributes = { 'Magic Points' = 3 } }
+    holds = (after (lauDayOfRest (characterTable))).Attributes.'Magic Points' == 14
+}
+
+'A dying agent cannot rest and a rested one has nothing to regain' = test
+{
+    given = { Attributes = { 'Hit Points' = 0  'Magic Points' = 3 } }
+    holds = count (lauDayOfRest (characterTable)) == 1 and count (lauDayOfRest (characterTable with { Attributes = { 'Hit Points' = 5  'Magic Points' = 10 } })) == 0
+}
+
+lauSkill (base, about) = custom
+{
+    Base = integer { value = base  editable = none }
+    Points = integer { description = "Points added to the base chance." default = 0 }
+    Total = integer { description = about  value = Base + Points  valuedice = lauCheck  editable = none }
+    Check = bool { description = "Ticked after a successful use; roll over the skill later to improve it." default = false  editable = live }
+}
+
+lauNoExperience (base, about) = custom
+{
+    Base = integer { value = base  editable = none }
+    Points = integer { description = "Points from study, training or exposure; never from experience." default = 0 }
+    Total = integer { description = about  value = Base + Points  valuedice = lauCheck  editable = none }
+}
+
+lauDefending (base, about) = custom
+{
+    Base = integer { value = base  editable = none }
+    Points = integer { description = "Points added to the base chance." default = 0 }
+    Total = integer { description = about  value = Base + Points  valuedice = lauCheck  editable = none  defend = true }
+    Check = bool { description = "Ticked after a successful use; roll over the skill later to improve it." default = false  editable = live }
+}
+
+lauRollDescription = "Roll d100 at or under it: a fifth is a special success, a twentieth a critical."
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Attributes, Sanity, Attacks]
+        takeDamage = changes
+        {
+            (root.Attributes.'Hit Points') = Attributes.'Hit Points' - lauWound (amount, Attributes.Armour, outcome)
+            (root.Attributes.'Major Wound') = Attributes.'Major Wound' or lauWound (amount, Attributes.Armour, outcome) >= Attributes.'Major Wound Level'
+        }
+    }
+
+    'Personnel Record' = table
+    {
+        description = "The agent's file in Human Resources."
+        tableLayout = layout { columns = 4  size = wide }
+        Profession = string { description = "What the agent did, or does, outside the Laundry: their skill package." default = "" }
+        Assignment = string { description = "The department the agent works for, such as Operational Oversight, IT, Occult Forensics or Medical and Psychological." default = "" }
+        'Personality Type' = string { description = "The personality skill package taken at creation." default = "" }
+        Grade = string { description = "Civil service grade or rank." default = "" }
+        Age = integer { default = 30 }
+        Gender = string { default = "" }
+        Nationality = string { default = "British" }
+        'Line Manager' = string { default = "" }
+    }
+
+    Characteristics = table
+    {
+        description = "STR, CON, POW, DEX and CHA are 3D6; SIZ and INT 2D6+6; EDU 3D6+3."
+        tableLayout = layout { columns = 4  size = wide }
+        STR = integer { description = "Strength: lifting, pushing, melee damage." default = 10  minvalue = 1 }
+        CON = integer { description = "Constitution: health and endurance." default = 10  minvalue = 1 }
+        SIZ = integer { description = "Size: mass and height." default = 13  minvalue = 1 }
+        INT = integer { description = "Intelligence: reasoning and the experience bonus." default = 13  minvalue = 1 }
+        POW = integer { description = "Power: willpower, luck, sanity and magic points." default = 10  minvalue = 1 }
+        DEX = integer { description = "Dexterity: agility and who acts first." default = 10  minvalue = 1 }
+        CHA = integer { description = "Charisma: presence and persuasion." default = 10  minvalue = 1 }
+        EDU = integer { description = "Education: formal learning and knowledge." default = 13  minvalue = 1 }
+    }
+
+    'Characteristic Rolls' = table
+    {
+        description = "A characteristic times five, rolled like a skill."
+        tableLayout = layout { columns = 4  size = wide }
+        Idea = integer { description = "INT x5: to notice or work something out." value = Characteristics.INT * 5  valuedice = lauCheck  editable = none }
+        Luck = integer { description = "POW x5: when it is down to chance." value = Characteristics.POW * 5  valuedice = lauCheck  editable = none }
+        Know = integer { description = "EDU x5: to know a fact." value = Characteristics.EDU * 5  valuedice = lauCheck  editable = none }
+        Effort = integer { description = "STR x5: brute force." value = Characteristics.STR * 5  valuedice = lauCheck  editable = none }
+        Stamina = integer { description = "CON x5: to keep going, resist poison or disease." value = Characteristics.CON * 5  valuedice = lauCheck  editable = none }
+        Agility = integer { description = "DEX x5: balance and quick movement." value = Characteristics.DEX * 5  valuedice = lauCheck  editable = none }
+        Charm = integer { description = "CHA x5: first impressions." value = Characteristics.CHA * 5  valuedice = lauCheck  editable = none }
+    }
+
+    Attributes = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        'Max Hit Points' = integer { description = "The average of CON and SIZ, rounded up." value = (Characteristics.CON + Characteristics.SIZ + 1) / 2  editable = none }
+        'Hit Points' = integer { description = "At 2 or less you are unconscious; at 0 you are dying." default = 'Max Hit Points'  editable = live }
+        'Major Wound Level' = integer { description = "A single wound of this much or more is a major wound." value = ('Max Hit Points' + 1) / 2  editable = none }
+        'Major Wound' = bool { default = false  editable = live  indicator = "#d64545" }
+        'Max Magic Points' = integer { description = "Equal to POW." value = Characteristics.POW  editable = none }
+        'Magic Points' = integer { description = "Thaumic energy spent on spells; regained over a day of rest." default = 'Max Magic Points'  minvalue = 0  editable = live }
+        'Damage Modifier' = string { description = "From STR + SIZ, added to melee damage." value = lauDmText (Characteristics.STR + Characteristics.SIZ)  editable = none }
+        'Experience Bonus' = integer { description = "Half INT, rounded down: added to improvement rolls." value = Characteristics.INT / 2  editable = none }
+        MOV = integer { description = "Metres moved in a round." default = 10 }
+        Armour = string { description = "Armour points and kind, such as 6 kevlar vest." default = "0" }
+        Initiative = integer { label = "DEX Rank"  description = "Agents act in DEX order, highest first." value = Characteristics.DEX  valuedice = lauDexRank  editable = none }
+        State = string { value = lauDownState (Attributes.'Hit Points', Attributes.'Major Wound')  visible = none  indicator = "#555555" }
+        'Day of rest' = button
+        {
+            description = "A day of rest refills magic points. Hit points heal 1D3 a week; add them by hand."
+            editable = live
+            onClick = lauDayOfRest (characterTable)
+        }
+    }
+
+    Sanity = table
+    {
+        description = "Sanity points. Seeing what lies behind reality costs some of them."
+        tableLayout = layout { columns = 3  size = wide }
+        Starting = integer { description = "POW x5." value = Characteristics.POW * 5  editable = none }
+        Maximum = integer { description = "99 minus Cthulhu Mythos." value = 99 - Skills.'Cthulhu Mythos'.Total  editable = none }
+        Current = integer { description = "Roll d100 at or under it for a Sanity roll; the loss is written success/failure, like 0/1D6." default = Starting  minvalue = 0  editable = live  valuedice = lauPlainRoll }
+        'Temporary Insanity' = bool { description = "Losing 5 or more Sanity at once and failing an Idea roll." default = false  editable = live  indicator = "#8e5cc4" }
+        'Indefinite Insanity' = bool { description = "Losing a fifth of current Sanity within an hour of game time." default = false  editable = live  indicator = "#8e5cc4" }
+        'Permanent Insanity' = bool { description = "At 0 Sanity the agent is lost to madness." default = false  editable = live  indicator = "#555555" }
+    }
+
+    Skills = table
+    {
+        description = "Base chances in brackets; Cthulhu Mythos and Sorcery rise only by study, training or exposure."
+        tableLayout = layout { columns = 2  size = wide }
+        Appraise = lauSkill (15, lauRollDescription)
+        Bargain = lauSkill (5, lauRollDescription)
+        Brawl = lauSkill (25, lauRollDescription)
+        Bureaucracy = lauSkill (10, "Working the system: forms, budgets, requisitions and committees.")
+        Climb = lauSkill (40, lauRollDescription)
+        Command = lauSkill (5, lauRollDescription)
+        'Computer Use' = lauSkill (5, lauRollDescription)
+        'Computer Use Magic' = lauSkill (0, "Computer Use (Magic): computational demonology, casting spells with software.")
+        'Cthulhu Mythos' = lauNoExperience (0, "Knowledge of what lies outside. It lowers maximum Sanity.")
+        Demolition = lauSkill (1, lauRollDescription)
+        Disguise = lauSkill (1, lauRollDescription)
+        Dodge = lauDefending (Characteristics.DEX * 2, "DEX x2 to start. Roll it to avoid an attack.")
+        Drive = lauSkill (20, lauRollDescription)
+        Etiquette = lauSkill (5, lauRollDescription)
+        'Fast Talk' = lauSkill (5, lauRollDescription)
+        'Fine Manipulation' = lauSkill (5, lauRollDescription)
+        'First Aid' = lauSkill (30, lauRollDescription)
+        Grapple = lauSkill (25, lauRollDescription)
+        'Heavy Machine' = lauSkill (1, lauRollDescription)
+        Hide = lauSkill (10, lauRollDescription)
+        Insight = lauSkill (5, lauRollDescription)
+        Jump = lauSkill (25, lauRollDescription)
+        'Own Language' = lauSkill (Characteristics.EDU * 5, "EDU x5 to start.")
+        Listen = lauSkill (25, lauRollDescription)
+        'Martial Arts' = lauSkill (1, lauRollDescription)
+        Navigate = lauSkill (10, lauRollDescription)
+        Perform = lauSkill (5, lauRollDescription)
+        Persuade = lauSkill (15, lauRollDescription)
+        Pilot = lauSkill (1, lauRollDescription)
+        Projection = lauSkill (Characteristics.DEX * 2, "DEX x2 to start.")
+        Psychotherapy = lauSkill (1, lauRollDescription)
+        Repair = lauSkill (15, lauRollDescription)
+        Research = lauSkill (25, lauRollDescription)
+        Ride = lauSkill (5, lauRollDescription)
+        Sense = lauSkill (10, lauRollDescription)
+        'Sleight of Hand' = lauSkill (5, lauRollDescription)
+        Sorcery = lauNoExperience (0, "Ritual and mental magic without a computer.")
+        Spot = lauSkill (25, lauRollDescription)
+        Status = lauSkill (15, lauRollDescription)
+        Stealth = lauSkill (10, lauRollDescription)
+        Strategy = lauSkill (1, lauRollDescription)
+        Swim = lauSkill (25, lauRollDescription)
+        Teach = lauSkill (10, lauRollDescription)
+        'Technical Skill' = lauSkill (5, lauRollDescription)
+        Throw = lauSkill (25, lauRollDescription)
+        Track = lauSkill (10, lauRollDescription)
+    }
+
+    'Specialist Skills' = list
+    {
+        description = "Skills with a speciality, such as Knowledge (Occult), Science (Mathematics), Medicine (Pathology), Language (Russian), Firearm (Pistol) or Melee Weapon (Knife). A firearm or melee skill counts for weapons whose skill is in its brackets."
+        singular = "Specialist skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Base = integer { default = 5 }
+            Points = integer { default = 0 }
+            Total = integer { value = Base + Points  valuedice = lauCheck  editable = none }
+            Check = bool { description = "Ticked after a successful use." default = false  editable = live }
+        }
+    }
+
+    'Training Courses' = list
+    {
+        description = "Courses the agent has passed. Magic needs Introduction to Applied Occult Computing first."
+        singular = "Course"
+        editable = character
+        valueType = string
+        autocomplete = ["Introduction to Applied Occult Computing"]
+    }
+
+    Weapons = list
+    {
+        tableLayout = layout { size = wide }
+        source = secondary.Weapons
+        singular = "Weapon"
+        editable = character
+    }
+
+    Spells = list
+    {
+        source = secondary.Spells
+        singular = "Spell"
+        editable = character
+    }
+
+    Equipment = list
+    {
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    Attacks = list
+    {
+        description = "Each weapon at its skill. Melee damage adds the damage modifier, thrown weapons half of it."
+        tableLayout = layout { size = wide }
+        source = concat ([lauAttack ("Fist", characterTable.Skills.Brawl.Total, "1D3+dm", characterTable.Characteristics.STR + characterTable.Characteristics.SIZ, "melee", 0)], map ((weapon)->lauAttackFor (characterTable, weapon), characterTable.Weapons))
+        singular = "Attack"
+        editable = none
+        valueType = lauAttack
+    }
+
+    'Spell Casting' = list
+    {
+        description = "Computational spells roll Computer Use (Magic), ritual ones Sorcery, mental ones half of Sorcery. Success costs the spell's magic points, failure one."
+        tableLayout = layout { size = wide }
+        source = map ((spell)->lauSpellFor (characterTable, spell), characterTable.Spells)
+        singular = "Spell"
+        editable = none
+        valueType = lauSpellCast
+    }
+
+    Notes = table
+    {
+        tableLayout = layout { columns = 2  size = wide }
+        Background = string { multiline = true }
+        'Other Possessions' = string { multiline = true }
+    }
+}
+
+lauCreature = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Attacks]
+        kind = Stats.Type
+        takeDamage = changes { (root.Stats.'Hit Points') = Stats.'Hit Points' - lauWound (amount, Stats.Armor, outcome) }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Type = string { description = "Human, Autonome (a native thing such as a ghoul) or Exonome (an entity from elsewhere)." keys = ["Human", "Autonome", "Exonome"]  default = "Human" }
+        Level = integer { description = "How powerful an entity is, from Level One upward." default = 0 }
+        'Sanity Loss' = string { description = "Sanity lost on seeing it: on a success, and on a failure." default = "" }
+        STR = integer { default = 10 }
+        CON = integer { default = 10 }
+        SIZ = integer { default = 13 }
+        INT = integer { default = 10 }
+        POW = integer { default = 10 }
+        DEX = integer { default = 10 }
+        CHA = integer { default = 0 }
+        Initiative = integer { label = "DEX Rank"  value = DEX  valuedice = lauDexRank  editable = none }
+        'Hit Points' = integer { default = 12  editable = live }
+        Move = string { default = "10" }
+        'Damage Modifier' = string { default = "None" }
+        Armor = string { default = "0" }
+        'Power Points' = integer { label = "Magic Points"  default = 10  editable = live }
+        State = string { value = lauDownState ('Hit Points', false)  visible = none  indicator = "#555555" }
+    }
+    Attacks = list
+    {
+        description = "Attack chance and damage; dm means the damage modifier."
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Chance = integer { default = 50  valuedice = lauAttackCheck  action = if contains (toLower (Name), "thrown") or contains (toLower (Name), "bow") or contains (toLower (Name), "gun") or contains (toLower (Name), "rifle") or contains (toLower (Name), "pistol") or contains (toLower (Name), "spit") or contains (toLower (Name), "blast") then "ranged" else "melee"  reach = 2 }
+            Damage = string { default = "1D6" }
+            Roll = integer { value = lauFlatBonus (Damage)  valuedice = lauHitDamage (lauCreatureDamage (Damage, lauCreature.Stats.'Damage Modifier'))  editable = none }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Skills = string { multiline = true }
+        Powers = string { multiline = true }
+        Description = string { multiline = true }
+    }
+}
+
+'A creature loses hit points after armour' = test
+{
+    sheet = "creatures"
+    given = { Stats = { Armor = "2"  'Hit Points' = 5 } }
+    holds = lauWound (4, lauCreature.Stats.Armor, "Success") == 2 and lauCreature.Stats.State == "" and lauDownState (2, false) == "Unconscious"
+}
+
+lauSpent (rows) = sum (map ((r)->r.Cost, rows))
+
+lauApproved (rows) = sum (map ((r)->if r.Approved then r.Cost else 0, rows))
+
+'Only approved requisitions count against the budget' = test
+{
+    holds = lauApproved ([{ Item = "Ward"  Cost = 300  Approved = true }, { Item = "Hand of Glory"  Cost = 900  Approved = false }]) == 300 and lauSpent ([{ Item = "Taxi"  Cost = 40 }, { Item = "Hotel"  Cost = 120 }]) == 160
+}
+
+lauOperation = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/laundry/operation-entity.svg"
+        important = [Operation, Budget]
+    }
+    Operation = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Status = string { keys = ["Planning", "Active", "Complete", "Shelved"]  default = "Planning" }
+        Classification = string { description = "How secret the operation is." default = "Restricted" }
+        'Lead Agent' = string { default = "" }
+        Department = string { description = "Who runs it, and who pays." default = "" }
+        Threat = string { description = "What is known of the threat, such as an entity's level." default = "" }
+        Location = string { default = "" }
+        Brief = string { multiline = true }
+    }
+    Budget = table
+    {
+        description = "The allowance for the operation. Overspending needs permission, or Financial Control asks questions."
+        tableLayout = layout { columns = 4  size = wide }
+        Allowance = integer { description = "Pounds allotted to the operation." default = 0 }
+        Requisitioned = integer { description = "Approved requisitions." value = lauApproved (Requisitions)  editable = none }
+        Expenses = integer { description = "Money spent in the field." value = lauSpent ('Field Expenses')  editable = none }
+        Remaining = integer { value = Allowance - lauApproved (Requisitions) - lauSpent ('Field Expenses')  editable = none }
+        Overspent = string { value = if Allowance - lauApproved (Requisitions) - lauSpent ('Field Expenses') < 0 then "Over budget" else ""  visible = none  editable = none  indicator = "#d64545" }
+    }
+    Requisitions = list
+    {
+        description = "Kit asked for from Stores: roll Bureaucracy to get the unusual items."
+        tableLayout = layout { size = wide }
+        singular = "Requisition"
+        editable = live
+        valueType = custom
+        {
+            Item = string { default = "" }
+            Cost = integer { default = 0 }
+            Approved = bool { default = false }
+        }
+    }
+    'Field Expenses' = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Expense"
+        editable = live
+        valueType = custom
+        {
+            Item = string { default = "" }
+            Cost = integer { default = 0 }
+        }
+    }
+    'After Action Report' = table
+    {
+        tableLayout = layout { size = wide }
+        Report = string { multiline = true }
+    }
+}
+
+'A fresh operation has its whole allowance left' = test
+{
+    sheet = "Operations"
+    given = { Budget = { Allowance = 2000 } }
+    holds = lauOperation.Budget.Remaining == 2000 and lauOperation.Budget.Overspent == ""
+}
+
+lauWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/gun.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Category }
+        filters = [filter { name = "Category" prefix = "" filter = Stats.Category }, filter { name = "Skill" prefix = "" filter = Stats.Skill }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Category = string { default = "" }
+        Skill = string { description = "The skill it uses; a specialist skill with this in brackets counts." default = "" }
+        Base = string { description = "Base chance of the weapon skill." default = "" }
+        Damage = string { description = "Damage dice; +dm adds the damage modifier, +½dm half of it." default = "1D6" }
+        Attacks = string { description = "Attacks per round." default = "" }
+        Special = string { description = "Bleeding, crushing, impaling, entangling..." default = "" }
+        Range = string { description = "Short, Medium or Long reach for melee; metres for missiles." default = "" }
+        Hands = string { default = "" }
+        'Weapon HP' = string { default = "" }
+        Parry = string { default = "" }
+        'STR and DEX' = string { description = "Minimum STR and DEX." default = "" }
+        Malfunction = string { description = "A roll in this range jams or breaks the weapon." default = "" }
+        Ammo = string { description = "Shots before reloading." default = "" }
+        Value = string { default = "" }
+        'SIZ or ENC' = string { default = "" }
+        'Rate of Fire' = string { default = "" }
+    }
+}
+
+lauSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/program.svg"
+        sortedBy = sort { prefix = "Level" sort = Stats.Level }
+        filters = [filter { name = "Method" prefix = "" filter = Stats.Method }, filter { name = "Level" prefix = "Level" filter = Stats.Level }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Level = integer { description = "How hard and dangerous the spell is." default = 1 }
+        Method = string { description = "Computational spells run on a computer or phone; ritual and mental ones don't." keys = ["Computational", "Ritual", "Mental"]  default = "Computational" }
+        Cost = integer { description = "Magic points spent on a success." default = 1 }
+        Sanity = string { description = "Sanity cost, if any." default = "" }
+        Time = string { description = "Casting time." default = "" }
+        Range = string { default = "" }
+        Duration = string { default = "" }
+    }
+}
+
+lauGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Requisition }
+        filters = [filter { name = "Requisition" prefix = "" filter = Stats.Requisition }]
+    }
+    Stats = table
+    {
+        Requisition = string { description = "How hard it is to get from Stores." keys = ["Standard issue", "Routine", "Unusual", "Restricted"]  default = "Routine" }
+        Cost = integer { description = "Pounds." default = 0 }
+    }
+}
+
+lauNameSetting = nameSetting
+{
+    name = "The Laundry"
+    characters = [generator { library = "Spy thriller" variant = "Agent" }, generator { library = "Spy thriller" variant = "Codename" }]
+    creatures = [generator { library = "Spy thriller" variant = "Codename" }, generator { library = "Spy thriller" variant = "Agent" }]
+    Location = [generator { library = "Spy thriller" variant = "Safehouse" }, generator { library = "Spy thriller" variant = "Agency" }]
+    Operations = generator { library = "Spy thriller" variant = "Operation" }
+}
+
+'The Laundry' = system
+{
+    hints = [
+        hint
+        {
+            title = "Agents of the Laundry"
+            topic = "Getting started"
+            text = ["Players are civil servants of the Laundry, the British agency that keeps magic and the things it calls up under control. Roll characteristics (3D6; SIZ and INT 2D6+6; EDU 3D6+3), then take skill packages for a personality type, a profession, an assignment and a field training course."]
+        },
+        hint
+        {
+            title = "Percentile rolls"
+            topic = "Play"
+            text = ["Roll d100 at or under the skill. A fifth of it is a special success, a twentieth a critical; 96 and above always fails, and the top of the range fumbles. The roll asks for Easy, Average or Difficult and any modifier."]
+        },
+        hint
+        {
+            title = "Magic"
+            topic = "Play"
+            text = ["Attach spells to an agent: each shows under Spell Casting. Computational spells roll Computer Use (Magic), ritual ones Sorcery, mental ones half of Sorcery. After the roll, the button under it spends the magic points."]
+        },
+        hint
+        {
+            title = "Operations"
+            topic = "Play"
+            text = ["An Operation holds the mission brief, the allowance, the requisitions and the after action report. Requisitions count once approved; the sheet says when the operation is over budget."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["Agents act in DEX order. Attack with the weapon skill; the defender may Dodge or parry. Damage minus armour comes off hit points; a wound of half the hit points or more is a major wound."]
+        },
+        hint
+        {
+            title = "DEX order"
+            topic = "Initiative"
+            text = ["Roll DEX Rank to put each character in the initiative list at their DEX; the highest acts first."]
+        }
+    ]
+    distanceUnit = "m"
+    characters = characterTable
+    creatures = lauCreature
+    Operations = lauOperation
+    Weapons = lauWeapon
+    Spells = lauSpell
+    Equipment = lauGear
+    secondaryTypes = ["Weapons", "Spells", "Equipment"]
+    itemTypes = ["Weapons", "Equipment"]
+    extraEntityTypes = [entityTypeDescription ("Operations", "operation", false, "/systems/laundry/operation-entity.svg", [])]
+    description = "The Laundry: Basic Roleplaying percentile rules for agents of Britain's secret occult civil service, with sanity, computational magic and mission budgets"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d100, 1d20, 1d6, 1d4]
+    lowRollsAreLucky = [100]
+    cssFiles = ["/systems/laundry/laundry.css"]
+    libraries = ["/systems/laundry/laundry.json", "/systems/names/spies.json", "/systems/tables/modern.json"]
+    nameSettings = [lauNameSetting]
+}
