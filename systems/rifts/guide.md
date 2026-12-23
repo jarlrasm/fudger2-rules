@@ -22,3 +22,7 @@ Rifts Earth, three centuries after the apocalypse: ley lines crackle with magic,
 
 ## Magic and psionics
 Spells cost **P.P.E.**, psionics cost **I.S.P.** Both come back with rest; ley lines and nexus points add P.P.E. The *Night of rest* button gives back a night's worth, and a little S.D.C. and hit points.
+
+## Wizards
+- **Create character** rolls the eight attributes on 3d6 (with the bonus d6 for 16 to 18, and another on a 6), then asks for the O.C.C. (or Other for an R.C.C.), alignment, and rolls hit points (PE + 1d6), S.D.C., P.P.E., I.S.P. and credits by the O.C.C. Skills, combat bonuses and gear are filled in on the sheet blocks it shows; it checks the O.C.C.'s core skills are there.
+- **Level up** opens above the sheet when Experience reaches *Next level at* (the O.C.C.'s experience table, grouped by kind of class and approximate). It adds 1d6 hit points, the O.C.C.'s P.P.E. or I.S.P. per level, and asks for the skill and combat gains.

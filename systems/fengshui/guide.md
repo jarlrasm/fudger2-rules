@@ -61,3 +61,9 @@ A baseline fight is one featured foe and three mooks per hero. Mooks: Attack 8, 
 - Combat: Wound Points, Impairment, Defense Now, Shot, Initiative, Marks of Death, Up and Death Checks.
 - Fortune: type, Max and Current.
 - Schticks and Weapons are library items; Attacks builds a roll for each weapon.
+
+## Advancement and wizards
+
+Character (wizard) in the add menu builds a hero: one of the twelve archetypes of the free archetype pack (or any other from the book, copied by hand) sets the Action Values, Fortune type, wealth, skills, schticks and weapons; then the juncture, a concept and the melodramatic hook. Schticks and weapons the campaign library holds are added; all of them are written under Gear.
+
+Heroes earn an advancement after most sessions. Raise Advancements on the sheet; while it is above Advancements Taken, an Advancement button above the sheet spends one on an option from the archetype's Awesoming Up list: a schtick, a new skill (at 9, or 12 for the Everyday Hero), a skill below 12 raised to 12, a skill of 12 or more raised by 1, the backup attack raised to the main attack less 1, or anything else written in the notes.
