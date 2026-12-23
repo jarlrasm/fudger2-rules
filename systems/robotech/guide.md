@@ -24,7 +24,8 @@ Robotech: The Shadow Chronicles RPG (2008) and The Macross Saga Sourcebook use P
 - Each mecha has its own Mecha sheet. Copy the pilot's mecha attacks and bonuses from the character's Mecha combat block to its Pilot in combat block, and the mecha's own dodge bonus for each mode.
 - Veritechs change between Fighter, Guardian and Battloid; changing takes one attack. The dodge on the sheet follows the Mode.
 - M.D.C. by location: hits take the main body unless the attacker makes a called shot at a part (usually a penalty to strike, and only at short range). Set Called shot at before applying the damage; it goes back to the main body after the hit. A part already destroyed sends the hit to the main body. A destroyed main body shuts the mecha down; a breached pilot compartment exposes the pilot.
-- S.D.C. weapons do a mecha 1 M.D. per 100 S.D.C.
+- S.D.C. weapons do a mecha 1 M.D. per 100 S.D.C. Damage the GM types in without a damage roll counts as M.D. on a mecha.
+- While a pilot's In a mecha condition is ticked, the pilot's own sheet refuses hits: apply them to the mecha.
 - Mecha weapons add the pilot's mecha strike to their own bonus. Missiles keep their payload in the weapon row.
 - Full repair puts every part back to whole after time in a hangar.
 
