@@ -1,0 +1,974 @@
+#include "/systems/common.frules"
+
+mm2Mod (score) = if score >= 10 then (score - 10) / 2 else 0 - (11 - score) / 2
+
+mm2Reroll (die) = if die <= 10 then die + 10 else die
+
+mm2Kept (natural, again) = max (natural, mm2Reroll (again))
+
+mm2Margin (total, dc) =
+    if total == dc then "success"
+    else if total > dc then "success by " + toString (total - dc)
+    else "failure by " + toString (dc - total)
+
+mm2CheckText (total, natural, dc) =
+    toString (total) + (if dc > 0 then " vs DC " + toString (dc) + ": " + mm2Margin (total, dc) else "") + (if natural == 20 then ", natural 20" else if natural == 1 then ", natural 1" else "")
+
+mm2CheckOutcome (total, dc) = if dc < 1 then "" else if total >= dc then "Success" else "Failure"
+
+mm2SpendHero (hero) = if hero > 0 then changes { (root.Hero.'Hero Points') = hero - 1 } else changes {}
+
+mm2RerollText (again) = "Hero point reroll " + toString (again) + (if again <= 10 then " counts as " + toString (again + 10) else "") + ": "
+
+mm2Rerolled (bonus, natural, again, dc) =
+{
+    Text = mm2RerollText (again) + mm2CheckText (bonus + mm2Kept (natural, again), mm2Kept (natural, again), dc)
+    Value = bonus + mm2Kept (natural, again)
+    Outcome = mm2CheckOutcome (bonus + mm2Kept (natural, again), dc)
+}
+
+mm2Checked (bonus, natural, dc, hero) =
+{
+    Text = mm2CheckText (bonus + natural, natural, dc)
+    Value = bonus + natural
+    Outcome = mm2CheckOutcome (bonus + natural, dc)
+    Push = if hero > 0 then ([1d20], ((baseline, throws)->mm2Rerolled (bonus, natural, first (first (throws).rolls), dc))) else 0
+    PushLabel = "Spend a hero point to reroll"
+    PushSets = mm2SpendHero (hero)
+}
+
+mm2Roll (dc, hero) = ([1d20], ((baseline, throws)->mm2Checked (baseline, first (first (throws).rolls), if dc > 0 then dc else asked, hero)))
+
+mm2Dice (hero) = ask ("DC", [5, 10, 15, 20, 25, 30, 35, 40], mm2Roll (0, hero))
+
+mm2DamageText (dmg, lethal) = (if lethal then "lethal damage +" else "damage +") + toString (max (0, dmg))
+
+mm2Hits (die, total, defense) = die == 20 or (die != 1 and total >= defense)
+
+mm2IsCrit (die, total, defense, critFrom) = die != 1 and die >= critFrom and total >= defense
+
+mm2Verdict (die, total, defense, dmg, critFrom, lethal) =
+    if defense < 1 then (if die == 1 then ", natural 1: miss" else (if die == 20 then ", natural 20" else "") + (if die >= critFrom then ", critical threat" else "") + ", " + mm2DamageText (dmg, lethal))
+    else " vs Defense " + toString (defense) + ": " + (
+        if die == 1 then "miss, natural 1"
+        else if mm2IsCrit (die, total, defense, critFrom) then "critical hit, " + mm2DamageText (dmg + 5, lethal)
+        else if mm2Hits (die, total, defense) then "hit, " + mm2DamageText (dmg, lethal) + (if die == 20 then ", natural 20" else "")
+        else "miss")
+
+mm2AttackOutcome (die, total, defense, critFrom) =
+    if die == 1 then "Miss"
+    else if defense < 1 then ""
+    else if mm2IsCrit (die, total, defense, critFrom) then "Critical hit"
+    else if mm2Hits (die, total, defense) then "Hit"
+    else "Miss"
+
+mm2RangeNote (penalty) = if penalty > 0 then " (-" + toString (penalty) + " for range)" else ""
+
+mm2AttackRerolled (bonus, natural, again, defense, dmg, critFrom, lethal, penalty) =
+{
+    Text = mm2RerollText (again) + toString (bonus + mm2Kept (natural, again)) + mm2Verdict (mm2Kept (natural, again), bonus + mm2Kept (natural, again), defense, dmg, critFrom, lethal) + mm2RangeNote (penalty)
+    Value = bonus + mm2Kept (natural, again)
+    Outcome = mm2AttackOutcome (mm2Kept (natural, again), bonus + mm2Kept (natural, again), defense, critFrom)
+}
+
+mm2AttackResult (bonus, die, defense, dmg, critFrom, lethal, hero, penalty) =
+{
+    Text = toString (bonus + die) + mm2Verdict (die, bonus + die, defense, dmg, critFrom, lethal) + mm2RangeNote (penalty)
+    Value = bonus + die
+    Outcome = mm2AttackOutcome (die, bonus + die, defense, critFrom)
+    Push = if hero > 0 then ([1d20], ((baseline, throws)->mm2AttackRerolled (bonus, die, first (first (throws).rolls), defense, dmg, critFrom, lethal, penalty))) else 0
+    PushLabel = "Spend a hero point to reroll"
+    PushSets = mm2SpendHero (hero)
+}
+
+mm2AttackRoll (dmg, critFrom, lethal, hero, penalty) = ([1d20], ((baseline, throws)->mm2AttackResult (baseline - penalty, first (first (throws).rolls), asked, dmg, critFrom, lethal, hero, penalty)))
+
+mm2DefenseAsked (dmg, critFrom, lethal, hero, penalty) = ask ("Target's Defense", [10, 12, 14, 16, 18, 20, 22, 24, 26], mm2AttackRoll (dmg, critFrom, lethal, hero, penalty))
+
+mm2AttackDice (dmg, critFrom, lethal, hero, ranged) =
+    if ranged then ask ("Range increments past the first", 0, (n)->mm2DefenseAsked (dmg, critFrom, lethal, hero, 2 * max (0, n)))
+    else mm2DefenseAsked (dmg, critFrom, lethal, hero, 0)
+
+mm2Tier (total, dc) = if total >= dc then 0 else min (4, 1 + (dc - total) / 5)
+
+mm2HarmText (tier, lethal) = switch tier
+    case 0 then "no damage"
+    case 1 then (if lethal then "injured" else "bruised")
+    case 2 then (if lethal then "injured and stunned" else "bruised and stunned")
+    case 3 then (if lethal then "disabled and stunned" else "staggered and stunned")
+    else (if lethal then "dying" else "unconscious")
+
+mm2PenaltyText (penalty, lethal) = if penalty > 0 then " (-" + toString (penalty) + " for " + (if lethal then "injuries" else "bruises") + ")" else ""
+
+mm2SaveText (total, dmg, lethal, penalty) = toString (total) + " vs DC " + toString (15 + dmg) + ": " + mm2HarmText (mm2Tier (total, 15 + dmg), lethal) + mm2PenaltyText (penalty, lethal)
+
+mm2ToughnessRerolled (bonus, natural, again, dmg, lethal, penalty) =
+{
+    Text = mm2RerollText (again) + mm2SaveText (bonus + mm2Kept (natural, again), dmg, lethal, penalty)
+    Value = bonus + mm2Kept (natural, again)
+    Outcome = if bonus + mm2Kept (natural, again) >= 15 + dmg then "Success" else "Failure"
+}
+
+mm2ToughnessResult (bonus, die, dmg, lethal, penalty, hero) =
+{
+    Text = mm2SaveText (bonus + die, dmg, lethal, penalty)
+    Value = bonus + die
+    Outcome = if bonus + die >= 15 + dmg then "Success" else "Failure"
+    Push = if hero > 0 then ([1d20], ((baseline, throws)->mm2ToughnessRerolled (bonus, die, first (first (throws).rolls), dmg, lethal, penalty))) else 0
+    PushLabel = "Spend a hero point to reroll"
+    PushSets = mm2SpendHero (hero)
+}
+
+mm2ToughnessRoll (penalty, lethal, hero) = ([1d20], ((baseline, throws)->mm2ToughnessResult (baseline - penalty, first (first (throws).rolls), asked, lethal, penalty, hero)))
+
+mm2ToughnessDice (penalty, lethal, hero) = ask ("Damage bonus", [2, 4, 6, 8, 10, 12], mm2ToughnessRoll (penalty, lethal, hero))
+
+mm2DamageIn (text) = bonusWithValue ([[text]], "damage \+([0-9]+)")
+
+mm2Judged (attack) =
+    if not (attack.Judged) or attack.Against == "" then attack.Outcome
+    else if contains (attack.Text, "natural 1") then "Miss"
+    else if attack.Value >= attack.Against and contains (attack.Text, "critical threat") then "Critical hit"
+    else if attack.Value >= attack.Against or contains (attack.Text, "natural 20") then "Hit"
+    else "Miss"
+
+mm2JudgedText (attack) =
+    if not (attack.Judged) or attack.Against == "" then attack.Text
+    else attack.Text + " vs Defense " + toString (attack.Against) + ": " + toLower (mm2Judged (attack))
+
+mm2AttackDamage (attack) = mm2DamageIn (attack.Text) + (if mm2Judged (attack) == "Critical hit" and attack.Outcome != "Critical hit" then 5 else 0)
+
+mm2Resisted (attack, defence) =
+    if mm2Tier (defence.Value, 15 + mm2AttackDamage (attack)) == 0 and mm2Judged (attack) == "Critical hit" then { Outcome = "Critical hit"  Text = mm2JudgedText (attack) + "; Toughness " + defence.Text + "; saved, but a critical takes out a minion"  Degree = 0 }
+    else if mm2Tier (defence.Value, 15 + mm2AttackDamage (attack)) == 0 then { Outcome = "Defended"  Text = mm2JudgedText (attack) + "; Toughness " + defence.Text  Degree = 0 }
+    else { Outcome = mm2Judged (attack)  Text = mm2JudgedText (attack) + "; Toughness " + defence.Text  Degree = mm2Tier (defence.Value, 15 + mm2AttackDamage (attack)) }
+
+combatOutcome (attack, defence) =
+    if mm2Judged (attack) == "Miss" then { Outcome = "Miss"  Text = mm2JudgedText (attack)  Degree = 0 }
+    else if mm2Judged (attack) == "" then { Outcome = ""  Text = attack.Text  Degree = 0 }
+    else if defence == "" then { Outcome = mm2Judged (attack)  Text = mm2JudgedText (attack) + "; the target rolls Toughness against DC " + toString (15 + mm2AttackDamage (attack))  Degree = 1 }
+    else mm2Resisted (attack, defence)
+
+mm2Amount (outcome, degree) = if degree < 1 and contains (toLower (outcome), "crit") then 0 else max (1, degree)
+
+mm2TierFor (tier, outcome, minion) = if minion and (tier >= 1 or contains (toLower (outcome), "crit")) then 4 else min (4, tier)
+
+mm2HarmChanges (d, tier, lethal) = changes
+{
+    (root.Condition.Bruised) = d.Bruised + (if not (lethal) and (tier == 1 or tier == 2) then 1 else 0)
+    (root.Condition.Injured) = d.Injured + (if lethal and (tier == 1 or tier == 2) then 1 else 0)
+    (root.Condition.Stunned) = d.Stunned or tier == 2 or tier == 3
+    (root.Condition.Staggered) = d.Staggered or (tier == 3 and not (lethal) and not (d.Disabled))
+    (root.Condition.Disabled) = d.Disabled or (lethal and tier == 3)
+    (root.Condition.Unconscious) = d.Unconscious or tier >= 4 or (tier == 3 and not (lethal) and (d.Staggered or d.Disabled)) or (tier == 3 and lethal and d.Disabled)
+    (root.Condition.Dying) = d.Dying or (lethal and tier >= 4) or (lethal and tier == 3 and d.Disabled)
+    (root.Condition.Dead) = d.Dead or (lethal and tier >= 3 and d.Dying)
+}
+
+mm2Harm (d, tier, attackText, outcome, minion) =
+    if d.Dead then refused ("Already dead")
+    else if mm2TierFor (tier, outcome, minion) < 1 then changes {}
+    else mm2HarmChanges (d, mm2TierFor (tier, outcome, minion), contains (toLower (attackText), "lethal") or d.Unconscious)
+
+mm2Hurt (d) = d.Bruised > 0 or d.Injured > 0 or d.Stunned or d.Staggered or d.Disabled or d.Unconscious or d.Fatigued or d.Exhausted
+
+mm2StunEnds (d) = if d.Stunned then changes { (root.Condition.Stunned) = false } else changes {}
+
+mm2RestMinute (d) =
+    if d.Dead then refused ("The dead do not recover")
+    else if d.Dying then refused ("Stabilize the dying hero first")
+    else if not (d.Stunned or d.Unconscious or (d.Bruised > 0 and d.Injured == 0)) then changes {}
+    else changes
+    {
+        (root.Condition.Stunned) = false
+        (root.Condition.Unconscious) = false
+        (root.Condition.Bruised) = if d.Injured == 0 then max (0, d.Bruised - 1) else d.Bruised
+    }
+
+mm2RestHour (d) =
+    if d.Dead then refused ("The dead do not recover")
+    else if d.Dying then refused ("Stabilize the dying hero first")
+    else if not (d.Stunned or d.Unconscious or d.Bruised > 0 or d.Injured > 0 or (d.Staggered and not (d.Disabled)) or d.Fatigued or d.Exhausted) then changes {}
+    else changes
+    {
+        (root.Condition.Stunned) = false
+        (root.Condition.Unconscious) = false
+        (root.Condition.Injured) = max (0, d.Injured - 1)
+        (root.Condition.Bruised) = if d.Injured <= 1 then 0 else d.Bruised
+        (root.Condition.Staggered) = d.Staggered and d.Disabled
+        (root.Condition.Fatigued) = d.Exhausted
+        (root.Condition.Exhausted) = false
+    }
+
+mm2RestDay (d) =
+    if d.Dead then refused ("The dead do not recover")
+    else if d.Dying then refused ("Stabilize the dying hero first")
+    else if not (mm2Hurt (d)) then changes {}
+    else changes
+    {
+        (root.Condition.Stunned) = false
+        (root.Condition.Unconscious) = false
+        (root.Condition.Injured) = 0
+        (root.Condition.Bruised) = 0
+        (root.Condition.Staggered) = false
+        (root.Condition.Disabled) = false
+        (root.Condition.Fatigued) = false
+        (root.Condition.Exhausted) = false
+    }
+
+mm2Stabilize (d) =
+    if d.Dead then refused ("The dead can't be stabilized")
+    else if not (d.Dying) then changes {}
+    else changes
+    {
+        (root.Condition.Dying) = false
+        (root.Condition.Unconscious) = true
+        (root.Condition.Disabled) = true
+    }
+
+mm2NewSession (hero, luck) = if hero == 1 + luck then changes {} else changes { (root.Hero.'Hero Points') = 1 + luck }
+
+mm2FeatRanks (feats, featName) = sum (map ((f)->valueAt (f.data, "mm2Feat.Stats.Ranks", 1), filter ((f)->f.Name == featName, feats)))
+
+mm2GearStat (item, field, fallback) = valueAt (item.data, "mm2Gear.Stats." + field, fallback)
+
+mm2ArmourBonus (gear) = max (0, max (map ((g)->mm2GearStat (g, "Toughness", 0), gear)))
+
+mm2Ability (about, hero) = custom
+{
+    Score = integer { description = about  default = 10  minvalue = 0  maxvalue = 60 }
+    Modifier = modifier { description = "Half the score above 10, rounded down. Roll d20 plus this for an ability check."  value = mm2Mod (Score)  valuedice = mm2Dice (hero)  editable = none }
+}
+
+mm2Save (abilityMod, hero, about) = custom
+{
+    Base = integer { description = "Save bonus bought, 1 power point per +1."  default = 0  minvalue = 0  maxvalue = 30 }
+    Misc = integer { description = "Bonuses from feats, powers and devices."  default = 0 }
+    Total = modifier { description = about  value = abilityMod + Base + Misc  valuedice = mm2Dice (hero)  editable = none }
+}
+
+mm2SkillAbility (skillName) = switch skillName
+    case "Climb", "Swim" then "Str"
+    case "Acrobatics", "Drive", "Escape Artist", "Pilot", "Ride", "Sleight of Hand", "Stealth" then "Dex"
+    case "Computers", "Craft", "Disable Device", "Investigate", "Knowledge", "Search" then "Int"
+    case "Concentration", "Medicine", "Notice", "Profession", "Sense Motive", "Survival" then "Wis"
+    else "Cha"
+
+mm2AbilityMod (char, abilityName) = switch abilityName
+    case "Str" then char.Abilities.Strength.Modifier
+    case "Dex" then char.Abilities.Dexterity.Modifier
+    case "Con" then char.Abilities.Constitution.Modifier
+    case "Int" then char.Abilities.Intelligence.Modifier
+    case "Wis" then char.Abilities.Wisdom.Modifier
+    case "Cha" then char.Abilities.Charisma.Modifier
+    else 0
+
+mm2AttackRow (rowName, bonus, dmg, critFrom, lethal, attackKind, rangeFt, hero) = custom
+{
+    Name = rowName
+    Attack = modifier { value = bonus  valuedice = mm2AttackDice (dmg, critFrom, lethal, hero, attackKind == "ranged")  action = attackKind  reach = 5  range = rangeFt  editable = none }
+    Damage = modifier { value = dmg  render = "damage +" + toString (dmg)  editable = none }
+    Critical = mm2CritText (critFrom)
+    Kind = if lethal then "Lethal" else "Nonlethal"
+}
+
+mm2CritText (critFrom) = if critFrom >= 20 then "crit 20" else "crit " + toString (critFrom) + "-20"
+
+mm2WeaponDamage (char, weapon) = mm2GearStat (weapon, "Damage", 2) + (if mm2GearStat (weapon, "Increment", 0) > 0 then 0 else max (0, char.Abilities.Strength.Modifier))
+
+mm2WeaponRow (char, weapon) = mm2AttackRow (weapon.Name, char.Combat.Attack, mm2WeaponDamage (char, weapon), mm2GearStat (weapon, "Critical", 20), mm2GearStat (weapon, "Lethal", true), if mm2GearStat (weapon, "Increment", 0) > 0 then "ranged" else "melee", mm2GearStat (weapon, "Increment", 0) * 10, char.Hero.'Hero Points')
+
+mm2Unarmed (char) = mm2AttackRow ("Unarmed", char.Combat.Attack, max (0, char.Abilities.Strength.Modifier), 20, false, "melee", 0, char.Hero.'Hero Points')
+
+mm2Weapons (gear) = filter ((g)->mm2GearStat (g, "Type", "Weapon") == "Weapon", gear)
+
+mm2SkillRanks (s) = s.Acrobatics.Ranks + s.Bluff.Ranks + s.Climb.Ranks + s.Computers.Ranks + s.Concentration.Ranks + s.Diplomacy.Ranks + s.'Disable Device'.Ranks + s.Disguise.Ranks
+    + s.Drive.Ranks + s.'Escape Artist'.Ranks + s.'Gather Information'.Ranks + s.'Handle Animal'.Ranks + s.Intimidate.Ranks + s.Investigate.Ranks + s.Medicine.Ranks + s.Notice.Ranks
+    + s.Pilot.Ranks + s.Ride.Ranks + s.Search.Ranks + s.'Sense Motive'.Ranks + s.'Sleight of Hand'.Ranks + s.Stealth.Ranks + s.Survival.Ranks + s.Swim.Ranks
+
+mm2AllSkillRanks (char) = mm2SkillRanks (char.Skills) + sum (map ((s)->s.Ranks, char.'Other Skills'))
+
+mm2AbilityPoints (a) = a.Strength.Score + a.Dexterity.Score + a.Constitution.Score + a.Intelligence.Score + a.Wisdom.Score + a.Charisma.Score - 60
+
+mm2PointsSpent (char) =
+    mm2AbilityPoints (char.Abilities)
+    + 2 * (char.Combat.Attack + char.Combat.'Defense Bonus')
+    + char.'Saving Throws'.Fortitude.Base + char.'Saving Throws'.Reflex.Base + char.'Saving Throws'.Will.Base
+    + (mm2AllSkillRanks (char) + 3) / 4
+    + sum (map ((f)->valueAt (f.data, "mm2Feat.Stats.Ranks", 1), secondary.Feats))
+    + sum (map ((p)->p.Cost, char.Powers))
+    - sum (map ((d)->d.Points, char.Drawbacks))
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        important = [Combat, 'Saving Throws', Condition, Attacks, 'Power Attacks']
+        defence = Combat.Defense
+        automaticDamage = mm2Amount (outcome, degree)
+        takeDamage = mm2Harm (characterTable.Condition, amount, attack, outcome, false)
+        movement = Combat.Speed
+        dash = Combat.Speed * 2
+    }
+
+    Hero = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Hero Name' = string { default = "" }
+        Identity = string { description = "The hero's everyday name, and whether it is secret or public."  default = "" }
+        'Group Affiliation' = string { default = "" }
+        'Base of Operations' = string { default = "" }
+        'Power Level' = integer { description = "Power level: the cap on attack, Defense, save DCs, Toughness and skill ranks."  default = 10  minvalue = 1  maxvalue = 20 }
+        'Earned Points' = integer { description = "Power points the gamemaster awarded in play."  default = 0  minvalue = 0 }
+        'Power Points' = integer { description = "Points to build the hero: 15 per power level, plus points earned in play."  value = 'Power Level' * 15 + 'Earned Points'  editable = none }
+        'Points Spent' = integer
+        {
+            description = "Abilities above 10, attack and Defense at 2 a point, saves, skills at 1 per 4 ranks, feats and powers, less drawbacks."
+            value = mm2PointsSpent (characterTable)
+            editable = none
+            checks = [ check { holds = 'Points Spent' <= 'Power Points'  message = "More power points spent than the hero has" } ]
+        }
+        'Hero Points' = integer { description = "Spend one to reroll a d20 and keep the better (a reroll of 10 or less counts 10 more), to recover, to dodge or for a heroic feat. Each session starts with 1, plus 1 per rank of Luck."  default = 1  minvalue = 0  editable = live  indicator = "#d4b106"  indicatorLabel = "Hero Points" }
+        Luck = integer { description = "Ranks of the Luck feat among the hero's feats: 1 more hero point each session per rank."  value = mm2FeatRanks (secondary.Feats, "Luck")  editable = none }
+        'New session' = button { description = "A session starts with 1 hero point, plus 1 per rank of Luck."  editable = live  onClick = mm2NewSession ('Hero Points', Luck) }
+    }
+
+    Abilities = table
+    {
+        description = "The six abilities, 10 being average. Each point above 10 costs 1 power point."
+        tableLayout = layout { columns = 3  size = wide }
+        Strength = mm2Ability ("Strength: lifting, close damage and jumping.", Hero.'Hero Points')
+        Dexterity = mm2Ability ("Dexterity: agility, balance, ranged attacks and Reflex saves.", Hero.'Hero Points')
+        Constitution = mm2Ability ("Constitution: health and stamina. Adds to Toughness and Fortitude saves.", Hero.'Hero Points')
+        Intelligence = mm2Ability ("Intelligence: reasoning and learning.", Hero.'Hero Points')
+        Wisdom = mm2Ability ("Wisdom: awareness, intuition and Will saves.", Hero.'Hero Points')
+        Charisma = mm2Ability ("Charisma: force of personality and social skills.", Hero.'Hero Points')
+    }
+
+    Combat = table
+    {
+        description = "Attack and Defense bonuses, bought at 2 power points per +1."
+        tableLayout = layout { columns = 4  size = wide }
+        Initiative = modifier { description = "Initiative: Dexterity modifier plus 4 per rank of Improved Initiative."  value = Abilities.Dexterity.Modifier + 4 * mm2FeatRanks (secondary.Feats, "Improved Initiative") + 'Initiative Misc'  valuedice = mm2Roll (0, 0)  editable = none }
+        'Initiative Misc' = integer { default = 0 }
+        Attack = modifier { description = "Attack bonus, added to d20 for every attack. At most the power level, unless traded against save DCs."  default = 0  minvalue = 0  maxvalue = 30 }
+        Grapple = modifier { description = "Grapple: attack bonus plus Strength modifier."  value = Attack + Abilities.Strength.Modifier  valuedice = mm2Dice (Hero.'Hero Points')  editable = none }
+        'Defense Bonus' = integer { description = "Defense bonus bought. Half of it is a dodge bonus, lost when flat-footed or stunned."  default = 0  minvalue = 0  maxvalue = 30 }
+        'Dodge Focus' = integer { description = "Ranks of the Dodge Focus feat among the hero's feats, +1 dodge bonus each."  value = mm2FeatRanks (secondary.Feats, "Dodge Focus")  editable = none }
+        Defense = integer
+        {
+            description = "Defense: 10 plus Defense bonus and Dodge Focus. Attacks hit on this or more. Stunned heroes lose the dodge half and take -2."
+            value = if Condition.Stunned then 10 + 'Defense Bonus' / 2 - 2 else 10 + 'Defense Bonus' + 'Dodge Focus'
+            editable = none
+            checks = [ check { holds = 'Defense Bonus' + 'Saving Throws'.Toughness.Total <= 2 * Hero.'Power Level'  message = "Defense bonus plus Toughness is above twice the power level" } ]
+        }
+        'Flat footed' = integer { description = "Defense without the dodge bonus, before the hero first acts in a fight."  value = 10 + 'Defense Bonus' / 2  editable = none }
+        Speed = integer { description = "Ground speed in feet per move action."  default = 30  minvalue = 0  render = toString (Speed) + " ft" }
+    }
+
+    'Saving Throws' = table
+    {
+        description = "Saves resist attacks and effects: d20 plus the save against the effect's DC."
+        tableLayout = layout { columns = 5  size = wide }
+        Toughness = custom
+        {
+            Protection = integer { description = "Ranks of the Protection power."  default = 0  minvalue = 0 }
+            Misc = integer { description = "Other Toughness bonuses."  default = 0 }
+            Total = modifier
+            {
+                description = "Toughness: Constitution modifier, Protection, Defensive Roll and the best armour. Rolled against DC 15 plus the damage bonus, less 1 per bruise."
+                value = Abilities.Constitution.Modifier + Protection + Misc + mm2FeatRanks (secondary.Feats, "Defensive Roll") + mm2ArmourBonus (secondary.Equipment)
+                valuedice = mm2ToughnessDice (Condition.Bruised, false, Hero.'Hero Points')
+                editable = none
+                defend = true
+            }
+        }
+        'Lethal Toughness' = modifier { description = "Toughness against lethal damage, less 1 per injury."  value = Toughness.Total  valuedice = mm2ToughnessDice (Condition.Injured, true, Hero.'Hero Points')  editable = none  defend = true }
+        Fortitude = mm2Save (Abilities.Constitution.Modifier, Hero.'Hero Points', "Fortitude: Constitution plus base save, against poison, disease and fatigue.")
+        Reflex = mm2Save (Abilities.Dexterity.Modifier, Hero.'Hero Points', "Reflex: Dexterity plus base save, against area attacks and traps.")
+        Will = mm2Save (Abilities.Wisdom.Modifier, Hero.'Hero Points', "Will: Wisdom plus base save, against mind control and fear.")
+    }
+
+    Condition = table
+    {
+        description = "Damage from failed Toughness saves, fatigue and recovery."
+        tableLayout = layout { columns = 3  size = wide }
+        Bruised = integer { description = "Each bruise is -1 to later Toughness saves against nonlethal damage."  default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Injured = integer { description = "Each injury is -1 to later Toughness saves against lethal damage. Injuries heal before bruises."  default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Stunned = bool { description = "Stunned: no actions, no dodge bonus and -2 Defense for a round."  default = false  editable = live  indicator = "#d4b106" }
+        Staggered = bool { description = "Staggered: a standard or a move action each round, not both. Staggered again means unconscious."  default = false  editable = live  indicator = "#e8913a" }
+        Disabled = bool { description = "Disabled: a strenuous action makes the hero dying next round."  default = false  editable = live  indicator = "#e8913a" }
+        Unconscious = bool { description = "Unconscious: helpless, and further damage is lethal."  default = false  editable = live  indicator = "#555555" }
+        Dying = bool { description = "Dying: a Fortitude save each hour, DC 10 plus 1 per earlier save, or die."  default = false  editable = live  indicator = "#d64545" }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+        Fatigued = bool { description = "Fatigued, from extra effort or exertion. Fatigued again means exhausted."  default = false  editable = live  indicator = "#3fa34d" }
+        Exhausted = bool { description = "Exhausted: fatigued again means unconscious."  default = false  editable = live  indicator = "#3fa34d" }
+        Recovery = modifier { description = "Recovery check: Constitution against DC 10, once per minute for bruises and unconsciousness, per hour for injuries and staggered, per day when disabled."  value = Abilities.Constitution.Modifier  valuedice = mm2Roll (10, Hero.'Hero Points')  editable = none }
+        'Stun ends' = button { description = "The stun wears off at the attacker's next turn."  editable = live  onClick = mm2StunEnds (characterTable.Condition) }
+        'Rest a minute' = button { description = "A minute of rest with a good recovery check: no longer stunned or unconscious, and one bruise heals once there are no injuries."  editable = live  onClick = mm2RestMinute (characterTable.Condition) }
+        'Rest an hour' = button { description = "An hour of rest: one injury heals, bruises heal once injuries are gone, staggered ends unless disabled, fatigue eases."  editable = live  onClick = mm2RestHour (characterTable.Condition) }
+        'Rest a day' = button { description = "A day of rest clears all damage and fatigue."  editable = live  onClick = mm2RestDay (characterTable.Condition) }
+        Stabilize = button { description = "A Medicine check (DC 15) or a good Fortitude save stops the dying: unconscious and disabled instead."  editable = live  onClick = mm2Stabilize (characterTable.Condition) }
+    }
+
+    Skills = keyvalues
+    {
+        description = "Skills: d20 plus ranks plus the key ability's modifier. Ranks cost 1 power point per 4, at most the power level plus 5."
+        tableLayout = layout { columns = 3  size = wide }
+        keys = ["Acrobatics", "Bluff", "Climb", "Computers", "Concentration", "Diplomacy", "Disable Device", "Disguise", "Drive", "Escape Artist", "Gather Information", "Handle Animal", "Intimidate", "Investigate", "Medicine", "Notice", "Pilot", "Ride", "Search", "Sense Motive", "Sleight of Hand", "Stealth", "Survival", "Swim"]
+        descriptions = {
+            Acrobatics = "Dex, trained only for tumbling: tumbling, flips and balance."
+            Bluff = "Cha: lying, feinting and misleading."
+            Climb = "Str: climbing walls and ropes."
+            Computers = "Int, trained only: using and breaking into computers."
+            Concentration = "Wis: keeping focus under distraction."
+            Diplomacy = "Cha: talking people round."
+            'Disable Device' = "Int, trained only: locks, traps and machines."
+            Disguise = "Cha: looking like someone else."
+            Drive = "Dex, trained only: driving under pressure."
+            'Escape Artist' = "Dex: slipping bonds and grabs."
+            'Gather Information' = "Cha: finding out from people what goes on."
+            'Handle Animal' = "Cha, trained only: training and calming animals."
+            Intimidate = "Cha: frightening and demoralising."
+            Investigate = "Int, trained only: searching scenes and analysing clues."
+            Medicine = "Wis, trained only: first aid, care and stabilizing the dying."
+            Notice = "Wis: spotting and hearing things."
+            Pilot = "Dex, trained only: flying aircraft and spacecraft."
+            Ride = "Dex: riding mounts."
+            Search = "Int: finding hidden things by looking."
+            'Sense Motive' = "Wis: telling lies and moods."
+            'Sleight of Hand' = "Dex, trained only: pickpocketing and palming."
+            Stealth = "Dex: hiding and moving quietly."
+            Survival = "Wis: tracking and living off the land."
+            Swim = "Str: swimming."
+        }
+        valueType = custom
+        {
+            Ranks = integer { default = 0  minvalue = 0  maxvalue = 40 }
+            Bonus = modifier { value = mm2AbilityMod (characterTable, mm2SkillAbility (Key)) + Ranks  valuedice = mm2Dice (characterTable.Hero.'Hero Points')  editable = none }
+        }
+    }
+
+    'Other Skills' = list
+    {
+        description = "Craft, Knowledge, Language, Perform and Profession, each taken for one subject, such as Knowledge tactics."
+        tableLayout = layout { size = wide }
+        singular = "Skill"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Ability = string { default = "Int"  keys = ["Str", "Dex", "Con", "Int", "Wis", "Cha"] }
+            Ranks = integer { default = 0  minvalue = 0  maxvalue = 40 }
+            Bonus = modifier { value = mm2AbilityMod (characterTable, Ability) + Ranks  valuedice = mm2Dice (characterTable.Hero.'Hero Points')  editable = none }
+        }
+    }
+
+    Attacks = list
+    {
+        description = "Unarmed and weapon attacks: d20 plus attack bonus against the target's Defense. Melee weapons add the Strength modifier to their damage."
+        tableLayout = layout { size = wide }
+        source = concat ([mm2Unarmed (characterTable)], map ((weapon)->mm2WeaponRow (characterTable, weapon), mm2Weapons (secondary.Equipment)))
+        singular = "Attack"
+        editable = none
+        valueType = mm2AttackRow
+    }
+
+    'Power Attacks' = list
+    {
+        description = "Attack powers such as Blast and Strike: damage bonus equal to the power's rank. Ranged ones reach 10 range increments of rank x 10 feet; the roll asks for the increments past the first, -2 each."
+        tableLayout = layout { size = wide }
+        singular = "Power attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Ranged = bool { default = false }
+            Lethal = bool { default = false }
+            Bonus = integer { description = "Extra attack bonus, such as Attack Focus."  default = 0  render = "bonus " + withSign (Bonus) }
+            Rank = integer { description = "The power's rank, its damage bonus."  default = 1  minvalue = 0  render = "damage +" + toString (Rank) }
+            Critical = integer { description = "The lowest natural roll that threatens a critical: 20, or less with Improved Critical."  default = 20  minvalue = 2  maxvalue = 20  render = mm2CritText (Critical) }
+            Attack = modifier { value = characterTable.Combat.Attack + Bonus  valuedice = mm2AttackDice (Rank, Critical, Lethal, characterTable.Hero.'Hero Points', Ranged)  action = if Ranged then "ranged" else "melee"  reach = 5  range = if Ranged then Rank * 100 else 0  editable = none }
+        }
+    }
+
+    Feats = list
+    {
+        description = "Feats, 1 power point per rank. Improved Initiative, Dodge Focus, Defensive Roll and Luck count on the sheet by name."
+        tableLayout = layout { size = wide }
+        source = secondary.Feats
+        singular = "Feat"
+        editable = character
+    }
+
+    Powers = list
+    {
+        description = "Powers: an effect at a rank, with extras, flaws and power feats, and what it costs."
+        tableLayout = layout { size = wide }
+        singular = "Power"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Effect = string { default = "" }
+            Rank = integer { default = 1  minvalue = 0 }
+            Cost = integer { description = "Power points the power costs."  default = 1  minvalue = 0 }
+            Notes = string { default = "" }
+        }
+    }
+
+    Drawbacks = list
+    {
+        description = "Drawbacks give back power points: 1 to 5 each by how often and how badly they hurt."
+        tableLayout = layout { size = wide }
+        singular = "Drawback"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Points = integer { default = 1  minvalue = 0  maxvalue = 10 }
+            Notes = string { default = "" }
+        }
+    }
+
+    Background = table
+    {
+        tableLayout = layout { size = wide }
+        Complications = string { description = "Troubles in the hero's life that earn hero points when they cause trouble, one per line."  default = ""  multiline = true }
+    }
+
+    Equipment = list
+    {
+        description = "Equipment bought with the Equipment feat. Weapons become attacks; the best armour adds to Toughness."
+        tableLayout = layout { size = wide }
+        source = secondary.Equipment
+        singular = "Item"
+        editable = character
+    }
+
+    'Point Totals' = table
+    {
+        description = "Where the power points went."
+        tableLayout = layout { columns = 4  size = wide }
+        'Ability points' = integer { value = mm2AbilityPoints (Abilities)  editable = none }
+        'Combat points' = integer { value = 2 * (Combat.Attack + Combat.'Defense Bonus')  editable = none }
+        'Save points' = integer { value = 'Saving Throws'.Fortitude.Base + 'Saving Throws'.Reflex.Base + 'Saving Throws'.Will.Base  editable = none }
+        'Skill points' = integer { value = (mm2AllSkillRanks (characterTable) + 3) / 4  editable = none }
+        'Feat points' = integer { value = sum (map ((f)->valueAt (f.data, "mm2Feat.Stats.Ranks", 1), secondary.Feats))  editable = none }
+        'Power points' = integer { label = "Power costs"  value = sum (map ((p)->p.Cost, Powers))  editable = none }
+        'Drawback points' = integer { value = 0 - sum (map ((d)->d.Points, Drawbacks))  editable = none }
+    }
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        important = [Stats, Condition, Attacks]
+        defence = Stats.Defense
+        automaticDamage = mm2Amount (outcome, degree)
+        takeDamage = mm2Harm (creatureTable.Condition, amount, attack, outcome, Stats.Minion)
+        movement = Stats.Speed
+        dash = Stats.Speed * 2
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        'Power Level' = integer { description = "Power level of the foe."  default = 8  minvalue = 0 }
+        Minion = bool { description = "Minions are out with any failed Toughness save, and a critical takes them out without one."  default = false }
+        Initiative = modifier { description = "Dexterity modifier plus Improved Initiative."  default = 2  valuedice = mm2Roll (0, 0) }
+        Attack = modifier { description = "Attack bonus."  default = 8 }
+        Defense = integer { description = "Defense: attacks hit on this or more."  default = 18  minvalue = 0 }
+        Toughness = modifier { description = "Toughness save bonus, less 1 per bruise."  default = 8  valuedice = mm2ToughnessDice (Condition.Bruised, false, 0)  defend = true }
+        'Lethal Toughness' = modifier { description = "Toughness against lethal damage, less 1 per injury."  value = Toughness  valuedice = mm2ToughnessDice (Condition.Injured, true, 0)  editable = none  defend = true }
+        Fortitude = modifier { default = 6  valuedice = mm2Dice (0) }
+        Reflex = modifier { default = 6  valuedice = mm2Dice (0) }
+        Will = modifier { default = 6  valuedice = mm2Dice (0) }
+        Speed = integer { default = 30  minvalue = 0  render = toString (Speed) + " ft" }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Bruised = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Injured = integer { default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Stunned = bool { default = false  editable = live  indicator = "#d4b106" }
+        Staggered = bool { default = false  editable = live  indicator = "#e8913a" }
+        Disabled = bool { default = false  editable = live  indicator = "#e8913a" }
+        Unconscious = bool { default = false  editable = live  indicator = "#555555" }
+        Dying = bool { default = false  editable = live  indicator = "#d64545" }
+        Dead = bool { default = false  editable = live  indicator = "#555555" }
+        Fatigued = bool { default = false  editable = live  indicator = "#3fa34d" }
+        Exhausted = bool { default = false  editable = live  indicator = "#3fa34d" }
+        'Stun ends' = button { editable = live  onClick = mm2StunEnds (creatureTable.Condition) }
+    }
+    Attacks = list
+    {
+        tableLayout = layout { size = wide }
+        singular = "Attack"
+        editable = character
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Ranged = bool { default = false }
+            Lethal = bool { default = false }
+            Damage = integer { description = "Damage bonus: the Toughness DC is 15 plus this."  default = 8  minvalue = 0  render = "damage +" + toString (Damage) }
+            Critical = integer { default = 20  minvalue = 2  maxvalue = 20  render = mm2CritText (Critical) }
+            Attack = modifier { default = 8  valuedice = mm2AttackDice (Damage, Critical, Lethal, 0, Ranged)  action = if Ranged then "ranged" else "melee"  reach = 5  range = if Ranged then Damage * 100 else 0 }
+        }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Abilities = string { default = "" }
+        Skills = string { default = "" }
+        Feats = string { default = "" }
+        Powers = string { default = ""  multiline = true }
+        Description = string { default = ""  multiline = true }
+    }
+}
+
+mm2VehicleHarm (v, tier) =
+    if v.Destroyed then refused ("Already destroyed")
+    else if tier < 1 then changes {}
+    else changes
+    {
+        (root.Condition.Damaged) = v.Damaged + (if tier <= 2 then 1 else 0)
+        (root.Condition.Disabled) = v.Disabled or tier == 3
+        (root.Condition.Destroyed) = tier >= 4 or (tier == 3 and v.Disabled)
+    }
+
+mm2Repair (v) =
+    if v.Destroyed then refused ("A destroyed vehicle can't be repaired")
+    else if v.Damaged == 0 and not (v.Disabled) then changes {}
+    else changes
+    {
+        (root.Condition.Damaged) = 0
+        (root.Condition.Disabled) = false
+    }
+
+mm2Vehicle = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mm2e/vehicle-entity.svg"
+        important = [Stats, Condition]
+        defence = Stats.Defense
+        automaticDamage = max (1, degree)
+        takeDamage = mm2VehicleHarm (mm2Vehicle.Condition, amount)
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Size = string { default = "Large"  keys = ["Medium", "Large", "Huge", "Gargantuan", "Colossal", "Awesome"] }
+        Strength = integer { description = "The vehicle's Strength, for carrying and ramming."  default = 25  minvalue = 0 }
+        Speed = string { description = "Speed rank or miles per hour."  default = "" }
+        Defense = integer { description = "Defense, mostly from size: attacks hit on this or more."  default = 8  minvalue = 0 }
+        Toughness = modifier { description = "Toughness save bonus, less 1 per damage taken."  default = 8  valuedice = mm2ToughnessDice (Condition.Damaged, false, 0)  defend = true }
+        'Equipment Points' = integer { description = "Equipment points the vehicle costs."  default = 0  minvalue = 0 }
+        Features = string { default = ""  multiline = true }
+    }
+    Condition = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Damaged = integer { description = "Each failed Toughness save is -1 to later ones."  default = 0  minvalue = 0  editable = live  indicator = "#d64545" }
+        Disabled = bool { description = "Disabled: it stops working until repaired."  default = false  editable = live  indicator = "#e8913a" }
+        Destroyed = bool { default = false  editable = live  indicator = "#555555" }
+        Repair = button { description = "Repairs undo damage and disabling, not destruction."  editable = live  onClick = mm2Repair (mm2Vehicle.Condition) }
+    }
+}
+
+mm2Headquarters = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/mm2e/headquarters-entity.svg"
+        important = [Stats]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Size = string { default = "Large"  keys = ["Small", "Medium", "Large", "Huge", "Gargantuan", "Colossal", "Awesome"] }
+        Toughness = integer { description = "Toughness of the walls."  default = 10  minvalue = 0 }
+        'Equipment Points' = integer { description = "Equipment points the headquarters costs."  default = 0  minvalue = 0 }
+        Location = string { default = "" }
+        Features = string { description = "Features such as a computer, a gym, a hangar or a power system, one per line."  default = ""  multiline = true }
+    }
+}
+
+mm2Feat = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/talent.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        Type = string { default = "General"  keys = ["Combat", "Fortune", "General", "Skill"] }
+        Ranked = bool { default = false }
+        Ranks = integer { description = "Ranks taken, 1 power point each."  default = 1  minvalue = 1 }
+    }
+}
+
+mm2PowerStats = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/power.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }, filter { name = "Save" prefix = "" filter = Stats.Save }]
+    }
+    Stats = table
+    {
+        Type = string { default = "General"  keys = ["Alteration", "Attack", "Control", "Defense", "General", "Mental", "Movement", "Sensory"] }
+        Action = string { default = "Standard"  keys = ["Standard", "Move", "Free", "Reaction", "Full", "None"] }
+        Range = string { default = "Personal"  keys = ["Personal", "Touch", "Ranged", "Perception"] }
+        Duration = string { default = "Instant"  keys = ["Instant", "Concentration", "Sustained", "Continuous", "Permanent"] }
+        Save = string { default = "None"  keys = ["None", "Toughness", "Fortitude", "Reflex", "Will"] }
+        'Cost per rank' = integer { default = 1  minvalue = 0 }
+    }
+}
+
+mm2Gear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Type }
+        filters = [filter { name = "Type" prefix = "" filter = Stats.Type }]
+    }
+    Stats = table
+    {
+        Type = string { default = "Weapon"  keys = ["Weapon", "Armour", "Gear"] }
+        Damage = integer { description = "Damage bonus. Melee weapons add the wielder's Strength modifier."  default = 2  minvalue = 0 }
+        Critical = integer { description = "Lowest natural roll that threatens a critical."  default = 20  minvalue = 2  maxvalue = 20 }
+        Increment = integer { description = "Range increment in feet; 0 for a melee weapon."  default = 0  minvalue = 0 }
+        Lethal = bool { default = true }
+        Toughness = integer { description = "Toughness bonus of armour. Only the best armour counts."  default = 0  minvalue = 0 }
+        Points = integer { description = "Equipment points: the Equipment feat gives 5 per rank."  default = 1  minvalue = 0 }
+    }
+}
+
+mm2NameSetting = nameSetting
+{
+    name = "Silver age heroes"
+    characters = [generator { library = "Superheroes" variant = "Hero" }, generator { library = "Superheroes" variant = "Civilian" }]
+    creatures = [generator { library = "Superheroes" variant = "Villain" }, generator { library = "Superheroes" variant = "Civilian" }]
+    Location = [generator { library = "Superheroes" variant = "Team" }, generator { library = "Superheroes" variant = "Organisation" }]
+    Headquarters = generator { library = "Superheroes" variant = "Team" }
+}
+
+MutantsAndMasterminds2e = system
+{
+    hints = [
+        hint
+        {
+            title = "Checks"
+            topic = "Play"
+            text = ["Roll d20 plus the bonus against a DC: 10 easy, 15 average, 20 tough, 25 challenging, 30 formidable. A hero point rerolls the d20 and keeps the better; a reroll of 10 or less counts 10 more."]
+        },
+        hint
+        {
+            title = "Attacks and damage"
+            topic = "Combat"
+            text = ["An attack rolls d20 plus attack bonus against the target's Defense. A natural 20 always hits; a hit on a threat roll is a critical, +5 to the damage bonus.", "The target rolls Toughness against DC 15 plus the damage bonus. Missing it by 1 to 4 bruises (or injures, for lethal damage), by 5 also stuns, by 10 staggers and stuns (disables), by 15 knocks out (dying)."]
+        },
+        hint
+        {
+            title = "Initiative"
+            topic = "Initiative"
+            text = ["Roll d20 plus Dexterity modifier (plus 4 per rank of Improved Initiative) and act from highest to lowest."]
+        },
+        hint
+        {
+            title = "Power points"
+            topic = "Getting started"
+            text = ["Heroes get 15 power points per power level, 150 at power level 10. Abilities cost 1 per point above 10, attack and Defense 2 per +1, saves 1 per +1, skills 1 per 4 ranks, feats 1 per rank, and powers by effect. The sheet adds it up under Point Totals."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Vehicles = mm2Vehicle
+    Headquarters = mm2Headquarters
+    Feats = mm2Feat
+    Powers = mm2PowerStats
+    Equipment = mm2Gear
+    secondaryTypes = ["Feats", "Equipment"]
+    itemTypes = ["Equipment"]
+    otherLibararyTypes = ["Powers"]
+    extraEntityTypes = [entityTypeDescription ("Vehicles", "vehicle", true, "/systems/mm2e/vehicle-entity.svg", []), entityTypeDescription ("Headquarters", "headquarters", false, "/systems/mm2e/headquarters-entity.svg", [])]
+    description = "Mutants and Masterminds 2nd edition: superheroes built point by point on d20 against Defense and DCs, Toughness saves, and hero points"
+    initiativeCompare (item1, item2) = compare (numberIn (item1), numberIn (item2))
+    quickdice = [1d20]
+    cssFiles = ["/systems/mm2e/mm2e.css"]
+    libraries = ["/systems/names/heroes.json"]
+    nameSettings = [mm2NameSetting]
+}
+
+'Ability modifiers round down' = test
+{
+    holds = mm2Mod (10) == 0 and mm2Mod (11) == 0 and mm2Mod (14) == 2 and mm2Mod (9) == -1 and mm2Mod (8) == -1 and mm2Mod (7) == -2 and mm2Mod (1) == -5 and mm2Mod (30) == 10
+}
+
+'A hero point reroll of 10 or less counts 10 more' = test
+{
+    holds = mm2Reroll (3) == 13 and mm2Reroll (10) == 20 and mm2Reroll (11) == 11 and mm2Kept (15, 2) == 15 and mm2Kept (4, 2) == 12
+}
+
+'Toughness misses fall in bands of five' = test
+{
+    holds = mm2Tier (20, 20) == 0 and mm2Tier (19, 20) == 1 and mm2Tier (16, 20) == 1 and mm2Tier (15, 20) == 2 and mm2Tier (10, 20) == 3 and mm2Tier (6, 20) == 3 and mm2Tier (5, 20) == 4 and mm2Tier (0, 30) == 4
+}
+
+'Damage bonuses are read from the attack text' = test
+{
+    holds = mm2DamageIn ("18 vs Defense 16: hit, damage +8") == 8 and mm2DamageIn ("25 vs Defense 16: critical hit, lethal damage +13") == 13
+}
+
+'A fresh hero has 150 points and has spent none' = test
+{
+    holds = characterTable.Hero.'Power Points' == 150 and characterTable.Hero.'Points Spent' == 0 and characterTable.Combat.Defense == 10 and characterTable.Combat.'Flat footed' == 10
+}
+
+'Points add up abilities attack defense saves and skills' = test
+{
+    given = { Abilities = { Strength = { Score = 18 }  Dexterity = { Score = 14 }  Charisma = { Score = 8 } }  Combat = { Attack = 6  'Defense Bonus' = 8 }  'Saving Throws' = { Fortitude = { Base = 4 }  Will = { Base = 3 } }  Skills = { Notice = { Ranks = 8 }  Stealth = { Ranks = 1 } } }
+    holds = characterTable.'Point Totals'.'Ability points' == 10 and characterTable.'Point Totals'.'Combat points' == 28 and characterTable.'Point Totals'.'Save points' == 7 and characterTable.'Point Totals'.'Skill points' == 3 and characterTable.Hero.'Points Spent' == 48
+}
+
+'Skills add the key ability modifier' = test
+{
+    given = { Abilities = { Dexterity = { Score = 16 }  Wisdom = { Score = 13 } }  Skills = { Stealth = { Ranks = 4 }  Notice = { Ranks = 2 } } }
+    holds = characterTable.Skills.Stealth.Bonus == 7 and characterTable.Skills.Notice.Bonus == 3 and characterTable.Skills.Bluff.Bonus == 0
+}
+
+'Defense loses the dodge half when stunned' = test
+{
+    given = { Combat = { 'Defense Bonus' = 9 }  Condition = { Stunned = true } }
+    holds = characterTable.Combat.Defense == 12 and characterTable.Combat.'Flat footed' == 14
+}
+
+'Saves and Toughness add abilities' = test
+{
+    given = { Abilities = { Constitution = { Score = 16 }  Dexterity = { Score = 12 } }  'Saving Throws' = { Toughness = { Protection = 4 }  Reflex = { Base = 5 } } }
+    holds = characterTable.'Saving Throws'.Toughness.Total == 7 and characterTable.'Saving Throws'.'Lethal Toughness' == 7 and characterTable.'Saving Throws'.Reflex.Total == 6 and characterTable.Combat.Initiative == 1
+}
+
+'Nonlethal damage bruises stuns staggers and knocks out' = test
+{
+    holds = (after (mm2Harm (characterTable.Condition, 1, "hit, damage +8", "Hit", false))).Condition.Bruised == 1
+        and (after (mm2Harm (characterTable.Condition, 2, "hit, damage +8", "Hit", false))).Condition.Stunned
+        and (after (mm2Harm (characterTable.Condition, 3, "hit, damage +8", "Hit", false))).Condition.Staggered
+        and not ((after (mm2Harm (characterTable.Condition, 3, "hit, damage +8", "Hit", false))).Condition.Unconscious)
+        and (after (mm2Harm (characterTable.Condition, 4, "hit, damage +8", "Hit", false))).Condition.Unconscious
+        and not ((after (mm2Harm (characterTable.Condition, 4, "hit, damage +8", "Hit", false))).Condition.Dying)
+}
+
+'Staggered again is unconscious' = test
+{
+    given = { Condition = { Staggered = true  Bruised = 2 } }
+    holds = (after (mm2Harm (characterTable.Condition, 3, "hit, damage +8", "Hit", false))).Condition.Unconscious and (after (mm2Harm (characterTable.Condition, 1, "hit, damage +8", "Hit", false))).Condition.Bruised == 3
+}
+
+'Lethal damage injures disables and leaves dying' = test
+{
+    holds = (after (mm2Harm (characterTable.Condition, 1, "hit, lethal damage +8", "Hit", false))).Condition.Injured == 1
+        and (after (mm2Harm (characterTable.Condition, 1, "hit, lethal damage +8", "Hit", false))).Condition.Bruised == 0
+        and (after (mm2Harm (characterTable.Condition, 3, "hit, lethal damage +8", "Hit", false))).Condition.Disabled
+        and (after (mm2Harm (characterTable.Condition, 4, "hit, lethal damage +8", "Hit", false))).Condition.Dying
+}
+
+'Damage to the unconscious is lethal and to the dying kills' = test
+{
+    given = { Condition = { Unconscious = true  Dying = true } }
+    holds = (after (mm2Harm (characterTable.Condition, 4, "hit, damage +8", "Hit", false))).Condition.Dead and (after (mm2Harm (characterTable.Condition, 1, "hit, damage +8", "Hit", false))).Condition.Injured == 1
+}
+
+'The dead take no more damage' = test
+{
+    given = { Condition = { Dead = true } }
+    holds = count (mm2Harm (characterTable.Condition, 2, "hit, damage +8", "Hit", false)) == 1 and count (mm2RestDay (characterTable.Condition)) == 1
+}
+
+'Minions go down from any failed save' = test
+{
+    sheet = "creatures"
+    holds = (after (mm2Harm (creatureTable.Condition, 1, "hit, damage +8", "Hit", true))).Condition.Unconscious and (after (mm2Harm (creatureTable.Condition, 1, "critical hit, lethal damage +13", "Critical hit", true))).Condition.Dying and (after (mm2Harm (creatureTable.Condition, 1, "hit, damage +8", "Hit", false))).Condition.Bruised == 1
+}
+
+'A minute of rest heals a bruise only once injuries are gone' = test
+{
+    given = { Condition = { Bruised = 2  Injured = 1  Stunned = true } }
+    holds = (after (mm2RestMinute (characterTable.Condition))).Condition.Bruised == 2 and not ((after (mm2RestMinute (characterTable.Condition))).Condition.Stunned) and (after (mm2RestHour (characterTable.Condition))).Condition.Injured == 0 and (after (mm2RestHour (characterTable.Condition))).Condition.Bruised == 0
+}
+
+'An hour does not end staggered while disabled' = test
+{
+    given = { Condition = { Staggered = true  Disabled = true  Exhausted = true } }
+    holds = (after (mm2RestHour (characterTable.Condition))).Condition.Staggered and (after (mm2RestHour (characterTable.Condition))).Condition.Fatigued and not ((after (mm2RestDay (characterTable.Condition))).Condition.Disabled)
+}
+
+'Rest waits for the dying to be stabilized' = test
+{
+    given = { Condition = { Dying = true  Injured = 2 } }
+    holds = count (mm2RestHour (characterTable.Condition)) == 1 and (after (mm2Stabilize (characterTable.Condition))).Condition.Disabled and not ((after (mm2Stabilize (characterTable.Condition))).Condition.Dying)
+}
+
+'A fresh hero has nothing to recover' = test
+{
+    holds = count (mm2RestMinute (characterTable.Condition)) == 0 and count (mm2RestHour (characterTable.Condition)) == 0 and count (mm2RestDay (characterTable.Condition)) == 0 and count (mm2Stabilize (characterTable.Condition)) == 0 and count (mm2StunEnds (characterTable.Condition)) == 0
+}
+
+'A new session gives 1 hero point plus Luck' = test
+{
+    given = { Hero = { 'Hero Points' = 0 } }
+    holds = (after (mm2NewSession (0, 0))).Hero.'Hero Points' == 1 and (after (mm2NewSession (0, 2))).Hero.'Hero Points' == 3 and count (mm2NewSession (1, 0)) == 0
+}
+
+'Spending a hero point takes one off' = test
+{
+    given = { Hero = { 'Hero Points' = 2 } }
+    holds = (after (mm2SpendHero (2))).Hero.'Hero Points' == 1
+}
+
+'Feat ranks count by exact name with ranks defaulting to 1' = test
+{
+    holds = mm2FeatRanks ([{ Name = "Improved Initiative"  data = { Unset = 0 } }, { Name = "Luck"  data = { mm2Feat = { Stats = { Ranks = 2 } } } }, { Name = "Improved Initiative Plus"  data = { Unset = 0 } }], "Improved Initiative") == 1
+        and mm2FeatRanks ([{ Name = "Luck"  data = { mm2Feat = { Stats = { Ranks = 2 } } } }], "Luck") == 2
+}
+
+'Weapons default to melee damage 2 plus Strength' = test
+{
+    given = { Abilities = { Strength = { Score = 16 } }  Combat = { Attack = 5 } }
+    holds = mm2WeaponDamage (characterTable, { Name = "Club"  data = { Unset = 0 } }) == 5
+        and mm2WeaponDamage (characterTable, { Name = "Pistol"  data = { mm2Gear = { Stats = { Damage = 3  Increment = 30 } } } }) == 3
+        and mm2WeaponRow (characterTable, { Name = "Pistol"  data = { mm2Gear = { Stats = { Damage = 3  Increment = 30 } } } }).Attack == 5
+        and count (mm2Weapons ([{ Name = "Club"  data = { Unset = 0 } }, { Name = "Vest"  data = { mm2Gear = { Stats = { Type = "Armour"  Toughness = 3 } } } }])) == 1
+        and mm2ArmourBonus ([{ Name = "Vest"  data = { mm2Gear = { Stats = { Type = "Armour"  Toughness = 3 } } } }, { Name = "Club"  data = { Unset = 0 } }]) == 3
+        and mm2Unarmed (characterTable).Damage == 3
+}
+
+'Vehicles take damage and are destroyed' = test
+{
+    sheet = "Vehicles"
+    given = { Condition = { Disabled = true } }
+    holds = (after (mm2VehicleHarm (mm2Vehicle.Condition, 3))).Condition.Destroyed and (after (mm2VehicleHarm (mm2Vehicle.Condition, 1))).Condition.Damaged == 1 and not ((after (mm2Repair (mm2Vehicle.Condition))).Condition.Disabled)
+}
+
+'Lethal damage failed by 10 disables without staggering' = test
+{
+    holds = not ((after (mm2Harm (characterTable.Condition, 3, "hit, lethal damage +8", "Hit", false))).Condition.Staggered) and (after (mm2Harm (characterTable.Condition, 3, "hit, lethal damage +8", "Hit", false))).Condition.Stunned
+}
+
+'A critical takes out a minion that made its Toughness save' = test
+{
+    sheet = "creatures"
+    holds = mm2Amount ("Critical hit", 0) == 0 and mm2Amount ("Hit", 0) == 1 and mm2Amount ("Hit", 3) == 3 and mm2Amount ("Critical hit", 2) == 2
+        and (after (mm2Harm (creatureTable.Condition, 0, "critical hit, damage +13", "Critical hit", true))).Condition.Unconscious
+        and count (mm2Harm (creatureTable.Condition, 0, "critical hit, damage +13", "Critical hit", false)) == 0
+}

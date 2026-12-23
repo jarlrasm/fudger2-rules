@@ -1,0 +1,815 @@
+#include "/systems/common.frules"
+
+skSides = [2, 4, 6, 8, 10, 12, 20]
+
+skSidesOf (i) = item (max (0, min (6, i)), skSides)
+
+skDieName (i) = if i < 0 then "none" else "d" + toString (skSidesOf (i))
+
+skScoreIdx (score) = if score >= 12 then 5 else if score >= 10 then 4 else if score >= 8 then 3 else if score >= 6 then 2 else if score >= 4 then 1 else 0
+
+'A characteristic rolls the largest die that fits' = test { holds = skScoreIdx (5) == 1 and skScoreIdx (10) == 4 and skScoreIdx (9) == 3 and skScoreIdx (12) == 5 and skScoreIdx (1) == 0 and skScoreIdx (7) == 2 }
+
+skDieKeys = ["0", "d2", "d4", "d6", "d8", "d10", "d12", "d20", "Str", "Qck", "Rsn", "Cha", "Mgc", "Hrt"]
+
+skDie = string { keys = skDieKeys  default = "d4" }
+
+skStatKeys = ["Str", "Qck", "Rsn", "Cha", "Mgc", "Hrt"]
+
+skFixedIdx (key) = switch key
+    case "d2" then 0
+    case "d4" then 1
+    case "d6" then 2
+    case "d8" then 3
+    case "d10" then 4
+    case "d12" then 5
+    case "d20" then 6
+    else -1
+
+skIdx (ch) = {
+    Str = skScoreIdx (ch.Strength.Score - ch.Strength.Lost)
+    Qck = skScoreIdx (ch.Quickness.Score - ch.Quickness.Lost)
+    Rsn = skScoreIdx (ch.Reason.Score - ch.Reason.Lost)
+    Cha = skScoreIdx (ch.Charisma.Score - ch.Charisma.Lost)
+    Mgc = skScoreIdx (ch.Magic.Score - ch.Magic.Lost)
+    Hrt = skScoreIdx (ch.Heart.Score - ch.Heart.Lost)
+}
+
+skKeyIdx (key, s) = switch key
+    case "Str" then s.Str
+    case "Qck" then s.Qck
+    case "Rsn" then s.Rsn
+    case "Cha" then s.Cha
+    case "Mgc" then s.Mgc
+    case "Hrt" then s.Hrt
+    else skFixedIdx (key)
+
+skShift (i, change) = if i < 0 then [] else if i + change > 6 then [6, min (6, i + change - 6)] else [max (0, i + change)]
+
+'A die raised past d20 wraps round to a second die' = test { holds = skShift (5, 3) == [6, 2] and skShift (2, -5) == [0] and skShift (-1, 2) == [] and skShift (3, 1) == [4] }
+
+skPoolName (pool) = if count (pool) == 0 then "no die" else fold ("", (acc, i)->if acc == "" then skDieName (i) else acc + "+" + skDieName (i), pool)
+
+skGroups (i, groupLabel, groupColor) = [
+    dice { number = if i >= 0 then 1 else 0  sides = skSidesOf (i)  label = groupLabel  color = groupColor },
+    dice { number = if i >= 0 and i < 6 then 1 else 0  sides = skSidesOf (i + 1)  label = "If it explodes"  color = "orange" },
+    dice { number = if i >= 0 and i < 5 then 1 else 0  sides = skSidesOf (i + 2)  label = "If it explodes again"  color = "orange" }]
+
+skPenaltyGroup (i) = [dice { number = if i >= 0 then 1 else 0  sides = skSidesOf (i)  label = "Penalty die"  color = "red" }]
+
+skAllDice (pool, bonusIdx, pen1, pen2) = concat (
+    concat (concat (skGroups (orElse (item (0, pool), -1), "", "white"), skGroups (orElse (item (1, pool), -1), "", "white")), skGroups (orElse (item (2, pool), -1), "", "white")),
+    concat (skGroups (bonusIdx, "Bonus die", "green"), concat (skPenaltyGroup (pen1), skPenaltyGroup (pen2))))
+
+skRollAt (throws, k) = firstOr (item (k, throws).rolls, 0)
+
+skMaxed (throws, k) = skRollAt (throws, k) > 0 and skRollAt (throws, k) == item (k, throws).sides
+
+skChain (throws, k) =
+    if skMaxed (throws, k) then (if skMaxed (throws, k + 1) then max (skRollAt (throws, k), max (skRollAt (throws, k + 1), skRollAt (throws, k + 2))) else max (skRollAt (throws, k), skRollAt (throws, k + 1)))
+    else skRollAt (throws, k)
+
+skExplodedAt (throws, k) = skMaxed (throws, k) and skRollAt (throws, k + 1) > 0
+
+skExploded (throws) = skExplodedAt (throws, 0) or skExplodedAt (throws, 3) or skExplodedAt (throws, 6) or skExplodedAt (throws, 9)
+
+skBestOf (throws) = max ([skChain (throws, 0), skChain (throws, 3), skChain (throws, 6)])
+
+skPenalties (throws) = filter ((x)->x > 0, [skRollAt (throws, 12), skRollAt (throws, 13)])
+
+skLowered (throws) = if count (skPenalties (throws)) > 0 then min (concat ([skBestOf (throws)], skPenalties (throws))) else skBestOf (throws)
+
+skFinal (throws) = max (skLowered (throws), skChain (throws, 9))
+
+skNotes (throws) =
+    (if skExploded (throws) then ", exploded" else "")
+    + (if skRollAt (throws, 9) > 0 then ", bonus die " + toString (skChain (throws, 9)) else "")
+    + (if count (skPenalties (throws)) > 0 then ", penalty die " + toString (min (skPenalties (throws))) else "")
+
+skSurge (throws, magic) = if magic and skRollAt (throws, 0) == 1 then ", a 1 on the die: wild surge if another spellbound is in the area" else ""
+
+skMainSides (pool) = if count (pool) == 0 then 0 else skSidesOf (first (pool))
+
+skVerdict (final, target, known, attack, mainSides) =
+    if not (known) then ""
+    else if attack and final > target and target == 1 and final * 2 > mainSides then "Critical"
+    else if final > target then (if attack then "Hit" else "Success")
+    else if final == target then (if attack then "Tie" else "Success")
+    else if attack then "Miss" else "Failure"
+
+skVerdictText (verdict, final, target) =
+    if verdict == "" then ""
+    else if verdict == "Tie" then " vs " + toString (target) + ": tie, the larger die wins, then reroll"
+    else if verdict == "Critical" then " vs " + toString (target) + ": Critical hit, 1 extra damage"
+    else if verdict == "Success" and final == target then " vs " + toString (target) + ": Success, it meets the Doom (against an opponent the larger die wins)"
+    else " vs " + toString (target) + ": " + verdict
+
+skJudged (final, poolText, notes, target, known, attack, mainSides, label, extra) = {
+    Text = label + ": " + toString (final) + " on " + poolText + notes + extra + skVerdictText (skVerdict (final, target, known, attack, mainSides), final, target)
+    Value = final
+    Outcome = skVerdict (final, target, known, attack, mainSides)
+}
+
+skMoodSpent (mood) = changes { (root.Vitals.Mood) = mood - 1 }
+
+skMoodPush (final, pool, notes, target, known, attack, label, extra, heart) = (skGroups (heart, "Mood die", "green"),
+    ((baseline, throws)->skJudged (max (final, skChain (throws, 0)), skPoolName (pool), notes + ", Mood die " + toString (skChain (throws, 0)), target, known, attack, skMainSides (pool), label, extra)))
+
+skResult (throws, pool, target, known, label, mood, heart, magic, extra, attack) = {
+    Text = (skJudged (skFinal (throws), skPoolName (pool), skNotes (throws) + skSurge (throws, magic), target, known, attack, skMainSides (pool), label, extra)).Text
+    Value = skFinal (throws)
+    Outcome = (skJudged (skFinal (throws), skPoolName (pool), "", target, known, attack, skMainSides (pool), label, extra)).Outcome
+    Push = if mood > 0 then skMoodPush (skFinal (throws), pool, skNotes (throws), target, known, attack, label, extra, heart) else 0
+    PushLabel = "Spend 1 Mood: add your Heart die"
+    PushSets = skMoodSpent (mood)
+}
+
+skRoll (pool, bonusIdx, pen1, pen2, heart, mood, label, magic, extra, mode) = (skAllDice (pool, bonusIdx, pen1, pen2),
+    ((baseline, throws)->skResult (throws, pool, asked, answered and mode != "plain", label, mood, heart, magic, extra, mode == "attack")))
+
+skPlain (pool) = (skAllDice (pool, -1, -1, -1), ((baseline, throws)->skFinal (throws)))
+
+skInspLevels = ["Mood penalty die", "None", "Inspiration: Heart die", "Stunt 1: Heart die +1", "Stunt 2: Heart die +2", "Stunt 3: Heart die +3", "Stunt 4: Heart die +4", "Stunt 5: Heart die +5", "Stunt 6: Heart die +6"]
+
+skBonusIdx (n, heart) = if n >= 1 then min (6, heart + n - 1) else -1
+
+skPenIdx (n, heart) = if n == -1 then heart else -1
+
+'Stunting raises the Heart die once per point of the inspiration' = test { holds = skBonusIdx (1, 2) == 2 and skBonusIdx (3, 2) == 4 and skBonusIdx (7, 4) == 6 and skBonusIdx (0, 2) == -1 and skPenIdx (-1, 2) == 2 and skPenIdx (0, 2) == -1 }
+
+skCheckWith (pool, n, heart, mood, label, magic, extraPenalty) = skRoll (pool, skBonusIdx (n, heart), skPenIdx (n, heart), extraPenalty, heart, mood, label, magic, "", "check")
+
+skCheck (pool, heart, mood, label, magic, extraPenalty = -1) = ask ("Inspiration or Mood die", skInspLevels, -1, (n)->ask ("Doom or opponent's roll", skCheckWith (pool, n, heart, mood, label, magic, extraPenalty)))
+
+skExtra (damage, wq, trained) = ", damage " + toString (max (0, damage)) + ", weapon quality " + toString (wq) + (if trained then ", trained fighter" else "")
+
+skAttackWith (pool, n, heart, mood, label, extra) = skRoll (pool, skBonusIdx (n, heart), skPenIdx (n, heart), -1, heart, mood, label, false, extra, "attack")
+
+skAttack (pool, heart, mood, label, extra) = ask ("Inspiration or Mood die", skInspLevels, -1, (n)->ask ("Opponent's defence roll", skAttackWith (pool, n, heart, mood, label, extra)))
+
+skDefenceWith (pool, n, heart, mood, label) = skRoll (pool, skBonusIdx (n, heart), skPenIdx (n, heart), -1, heart, mood, label, false, "", "plain")
+
+skDefence (pool, heart, mood, label) = ask ("Inspiration or Mood die", skInspLevels, -1, (n)->skDefenceWith (pool, n, heart, mood, label))
+
+skAttackPool (key, ch, bonus) = skShift (skKeyIdx (key, skIdx (ch)), bonus)
+
+skAttackOf (key, ch, bonus, mood, label, damage, wq, trained) = skAttack (skAttackPool (key, ch, bonus), skIdx (ch).Hrt, mood, label, skExtra (damage, wq, trained))
+
+skDefenceOf (key, ch, bonus, mood, label) = skDefence (skAttackPool (key, ch, bonus), skIdx (ch).Hrt, mood, label)
+
+skActionKind (key, ranged) = if skKeyIdx (key, { Str = 0  Qck = 0  Rsn = 0  Cha = 0  Mgc = 0  Hrt = 0 }) < 0 then "" else if ranged then "ranged" else "melee"
+
+skLabel (name, fallback) = if name == "" then fallback else name
+
+skDieIn (text) = bonusWithValue ([[text]], " on d([0-9]+)")
+
+skDamageIn (text) = bonusWithValue ([[text]], "damage ([0-9]+)")
+
+'Roll texts carry the die and the damage' = test { holds = skDieIn ("Lunge: 7 on d8, damage 2, weapon quality 3") == 8 and skDamageIn ("Lunge: 7 on d8, damage 2, weapon quality 3") == 2 and skDieIn ("Defend: 0 on no die") == 0 }
+
+skAttackWins (attack, defence) = attack.Value > defence.Value or (attack.Value == defence.Value and skDieIn (attack.Text) > skDieIn (defence.Text))
+
+skCritical (attack, defence) = defence.Value == 1 and attack.Value * 2 > skDieIn (attack.Text)
+
+combatOutcome (attack, defence) =
+    if attack.Value <= 0 then { Outcome = "Miss"  Text = attack.Text + ": no attack"  Degree = 0 }
+    else if defence == "" then { Outcome = "Hit"  Text = "Undefended: " + attack.Text  Degree = skDamageIn (attack.Text) }
+    else if attack.Value == defence.Value and skDieIn (attack.Text) == skDieIn (defence.Text) then { Outcome = "Tie"  Text = "Both rolled " + toString (attack.Value) + " on the same die: reroll both"  Degree = 0 }
+    else if skAttackWins (attack, defence) and skCritical (attack, defence) then { Outcome = "Critical"  Text = "Critical hit: the defence rolled a 1, " + toString (skDamageIn (attack.Text) + 1) + " damage"  Degree = skDamageIn (attack.Text) + 1 }
+    else if skAttackWins (attack, defence) then { Outcome = "Hit"  Text = toString (attack.Value) + (if attack.Value == defence.Value then " ties, and the larger die wins: " else " beats " + toString (defence.Value) + ": ") + toString (skDamageIn (attack.Text)) + " damage"  Degree = skDamageIn (attack.Text) }
+    else { Outcome = "Defended"  Text = toString (defence.Value) + " stops " + toString (attack.Value)  Degree = 0 }
+
+skMook (attackText, targetTrained) = if contains (attackText, ", trained fighter") and not (targetTrained) then 1 else 0
+
+skTotal (amount, attackText, targetTrained) = if amount > 0 then amount + skMook (attackText, targetTrained) else amount
+
+skPierce (attackText, points, aq) = if points > 0 and bonusWithValue ([[attackText]], "weapon quality ([0-9]+)") > aq then 1 else 0
+
+skSoaked (total, points, pierce) = min (max (0, points), max (0, total - pierce))
+
+skLoss (amount, attackText, points, aq, targetTrained) = skTotal (amount, attackText, targetTrained) - skSoaked (skTotal (amount, attackText, targetTrained), points, skPierce (attackText, points, aq))
+
+skFloor (protected) = if protected then 0 else -1
+
+skTake (c, amount, attackText, protected) =
+    if c.Vitals.Body <= -1 then refused ("Already dead")
+    else if protected and c.Vitals.Body <= 0 then refused ("Already out of the fight, and an inspiration keeps them from dying")
+    else if skTotal (amount, attackText, c.Combat.Trained) <= 0 then refused ("No Body damage: apply the maneuver's effect instead")
+    else changes
+    {
+        (root.Vitals.Body) = max (skFloor (protected), c.Vitals.Body - skLoss (amount, attackText, c.Combat.'Armour points', c.Combat.'Armour quality', c.Combat.Trained))
+        (root.Combat.'Armour points') = c.Combat.'Armour points' - skSoaked (skTotal (amount, attackText, c.Combat.Trained), c.Combat.'Armour points', skPierce (attackText, c.Combat.'Armour points', c.Combat.'Armour quality'))
+    }
+
+'Armour points soak damage before Body' = test
+{
+    given = { Combat = { 'Armour quality' = 4  'Armour points' = 2 } }
+    holds = (after (skTake (characterTable, 3, "Lunge: 7 on d8, damage 3, weapon quality 3", false))).Vitals.Body == 4 and (after (skTake (characterTable, 3, "Lunge: 7 on d8, damage 3, weapon quality 3", false))).Combat.'Armour points' == 0
+}
+
+'A weapon finer than the armour gets one point through' = test
+{
+    given = { Combat = { 'Armour quality' = 2  'Armour points' = 2 } }
+    holds = (after (skTake (characterTable, 2, "Cut: 5 on d6, damage 2, weapon quality 5", false))).Vitals.Body == 4 and (after (skTake (characterTable, 2, "Cut: 5 on d6, damage 2, weapon quality 5", false))).Combat.'Armour points' == 1
+}
+
+'A trained fighter does one more to the untrained' = test
+{
+    given = { Combat = { 'Armour quality' = 0  'Armour points' = 0 } }
+    holds = (after (skTake (characterTable, 1, "Slash: 5 on d6, damage 1, weapon quality 3, trained fighter", false))).Vitals.Body == 3
+}
+
+'A trained fighter grabbing the untrained does no Body damage' = test
+{
+    given = { Combat = { 'Armour quality' = 0  'Armour points' = 0 } }
+    holds = count (skTake (characterTable, 0, "Grab: 5 on d6, damage 0, weapon quality 3, trained fighter", false)) == 1
+}
+
+'Body stops at minus one and the dead take no more' = test
+{
+    given = { Vitals = { Body = 0 }  Combat = { 'Armour points' = 0 } }
+    holds = (after (skTake (characterTable, 4, "x", false))).Vitals.Body == -1 and count (skTake ((after (skTake (characterTable, 4, "x", false))), 1, "x", false)) == 1
+}
+
+'A strong inspiration keeps a character from dying' = test
+{
+    given = { Vitals = { Body = 1 }  Combat = { 'Armour points' = 0 } }
+    holds = (after (skTake (characterTable, 4, "x", true))).Vitals.Body == 0
+}
+
+skProtected (inspirations) = any ((i)->(orElse (i.Kind, "Love") == "Love" and orElse (i.Rating, 1) >= 3) or orElse (i.Rating, 1) >= 4, inspirations)
+
+'Love 3 or any inspiration of 4 protects from death' = test { holds = skProtected ([{ Kind = "Love"  Rating = 3 }]) and skProtected ([{ Kind = "Ambition"  Rating = 4 }]) and not (skProtected ([{ Kind = "Faith"  Rating = 3 }])) and not (skProtected ([])) }
+
+skState (body, maxBody) = if body <= -1 then "Dead" else if body <= 0 then "Out of the fight" else if body < maxBody then "Wounded" else ""
+
+skWeaponQ (weapons) = if not (has (first (weapons))) then 0 else valueAt (first (weapons).data, "skWeapon.Stats.Quality", 2)
+
+skBodyArmour (armour) = filter ((a)->not (valueAt (a.data, "skArmour.Stats.Shield", false)), armour)
+
+skArmourQ (armour) = if has (first (skBodyArmour (armour))) then valueAt (first (skBodyArmour (armour)).data, "skArmour.Stats.Quality", 2) else if has (first (armour)) then valueAt (first (armour).data, "skArmour.Stats.Quality", 2) else 0
+
+'Unarmed and unarmoured count as quality 0' = test { holds = skWeaponQ ([]) == 0 and skArmourQ ([]) == 0 and skWeaponQ ([{ data = { skWeapon = { Stats = { Quality = 4 } } } }]) == 4 }
+
+'Body armour counts before a shield listed first' = test { holds = skArmourQ ([{ data = { skArmour = { Stats = { Quality = 1  Shield = true } } } }, { data = { skArmour = { Stats = { Quality = 5  Shield = false } } } }]) == 5 and skArmourQ ([{ data = { skArmour = { Stats = { Quality = 1  Shield = true } } } }]) == 1 }
+
+skAfterFight (c) = changes
+{
+    (root.Combat.'Armour points') = c.Combat.'Armour quality' / 2
+    (root.Combat.'Attack bonus') = 0
+    (root.Combat.'Defence bonus') = 0
+    (root.Combat.'Damage bonus') = 0
+    (root.Combat.'Must rebalance') = false
+    (root.Combat.Unsteady) = false
+    (root.Combat.Grabbed) = false
+}
+
+skAfterFightCharacter (c) = combine (skAfterFight (c), changes { (root.Combat.'Inspirations used'.realvalue) = 0 })
+
+'After the fight the armour is mended and the inspirations come back' = test
+{
+    given = { Combat = { 'Armour quality' = 5  'Armour points' = 0  'Attack bonus' = 2  'Inspirations used' = { realvalue = 2 } } }
+    holds = (after (skAfterFightCharacter (characterTable))).Combat.'Armour points' == 2 and (after (skAfterFightCharacter (characterTable))).Combat.'Attack bonus' == 0 and (after (skAfterFightCharacter (characterTable))).Combat.'Inspirations used'.realvalue == 0
+}
+
+skDayOfRest (c) = if c.Vitals.Body <= -1 or c.Vitals.Body >= c.Vitals.'Max Body' then changes {} else changes { (root.Vitals.Body) = c.Vitals.Body + 1 }
+
+'A day of rest heals 1 Body but never raises the dead' = test
+{
+    given = { Vitals = { Body = 2 } }
+    holds = (after (skDayOfRest (characterTable))).Vitals.Body == 3 and count (skDayOfRest ((after (skTake (characterTable, 9, "x", false))))) == 0
+}
+
+skLiftMood (c) = if c.Vitals.Body <= -1 or c.Vitals.Mood >= c.Vitals.'Max Mood' then changes {} else changes { (root.Vitals.Mood) = c.Vitals.Mood + 1 }
+
+'Lifting the mood stops at the maximum' = test
+{
+    given = { Characteristics = { Heart = { Score = 6 } }  Vitals = { Mood = 2 } }
+    holds = (after (skLiftMood (characterTable))).Vitals.Mood == 3 and count (skLiftMood ((after (skLiftMood (characterTable))))) == 0
+}
+
+skAbsorb (c) = if c.Vitals.Mood <= 0 or c.Vitals.Body >= c.Vitals.'Max Body' then changes {} else changes
+{
+    (root.Vitals.Body) = c.Vitals.Body + 1
+    (root.Vitals.Mood) = c.Vitals.Mood - 1
+}
+
+'Mood absorbs damage one for one' = test
+{
+    given = { Vitals = { Body = 3  Mood = 2 } }
+    holds = (after (skAbsorb (characterTable))).Vitals.Body == 4 and (after (skAbsorb (characterTable))).Vitals.Mood == 1
+}
+
+'Mood can take back the blow that killed' = test
+{
+    given = { Vitals = { Body = -1  Mood = 2 } }
+    holds = (after (skAbsorb (characterTable))).Vitals.Body == 0 and (after (skAbsorb (characterTable))).Vitals.Mood == 1
+}
+
+'Without Mood nothing is absorbed' = test
+{
+    given = { Vitals = { Body = 3  Mood = 0 } }
+    holds = count (skAbsorb (characterTable)) == 0
+}
+
+skStat (what, label) = custom
+{
+    Score = integer { default = 6  minvalue = 1  maxvalue = 12  description = what }
+    Lost = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live }
+    Die = integer { value = 0  editable = none  render = skDieName (skScoreIdx (Score - Lost))  valuedice = skCheck ([skScoreIdx (Score - Lost)], skScoreIdx (Heart.Score - Heart.Lost), Vitals.Mood, label, label == "Magic") }
+}
+
+skCharacteristics = table
+{
+    tableLayout = layout { columns = 3 }
+    description = "Scores from 1 to 12. A check rolls the largest die that is not bigger than the score: 4 or 5 is a d4, 6 or 7 a d6, 8 or 9 a d8, 10 or 11 a d10, 12 a d12. Lost points (from characteristic damage) count against it until healed."
+    Strength = skStat ("Muscle and endurance; the attack die of plain strikes and grabs.", "Strength")
+    Quickness = skStat ("Speed and agility; the defence die of a plain Defend, and thrown or shot attacks.", "Quickness")
+    Reason = skStat ("Learning, wit and perception; resists whispers and secrets.", "Reason")
+    Charisma = skStat ("Presence and charm; the die of social attacks.", "Charisma")
+    Magic = skStat ("Bond with the spellbound world; spells and magic defence.", "Magic")
+    Heart = skStat ("Spirit and passion; the die that inspirations and Mood add, and what sets the maximum Mood.", "Heart")
+}
+
+skVitals = table
+{
+    tableLayout = layout { columns = 3 }
+    'Max Body' = integer { default = 5  minvalue = 1  maxvalue = 20  description = "Most humans have 4 to 6 Body; at 0 a character can no longer fight, and at -1 dies." }
+    Body = integer { default = 'Max Body'  minvalue = -1  maxvalue = 20  editable = live  description = "Physical damage comes off Body after armour." }
+    'Max Mood' = integer { default = Characteristics.Heart.Score / 2  minvalue = 0  maxvalue = 12  description = "Heart sets how high Mood can go." }
+    Mood = integer { default = 0  minvalue = -6  maxvalue = 12  editable = live  description = "Each point is a Heart bonus die to spend on a roll, or a point of damage to absorb. Below 0 each point is a Heart penalty die on a roll next round." }
+    State = string { value = skState (Body, 'Max Body')  visible = none  indicator = "#d64545" }
+    'Low spirits' = string { value = if Mood < 0 then "Mood " + toString (Mood) else ""  visible = none  indicator = "#8e5cc4" }
+}
+
+skManeuverDescription = "The maneuvers of the styles you know. Attack and defence are the dice shown left and right of the maneuver on its style sheet; a characteristic means its die. Balancing maneuvers can be chosen at any time; otherwise only one in the same row or column as your last maneuver, with no gap between."
+
+characterTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/character.svg"
+        kind = Character.Race
+        important = [Vitals, Combat, Characteristics]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = skTake (characterTable, amount, attack, skProtected (Inspirations))
+    }
+    Character = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        Race = string { keys = ["Nineblood", "Islander", "Wight", "Prince of Wolves", "Rain troll", "Seradynn"]  default = "Nineblood"  description = "Ninebloods, islanders, wights and the Princes of Wolves are human; rain trolls and seradynn are trolls." }
+        Species = string { value = if Race == "Rain troll" or Race == "Seradynn" then "Troll" else "Human" }
+        Class = string { keys = ["Warrior", "Rogue", "Assassin", "Savage", "Noble", "Priest", "Courtesan", "Courtier", "Wizard", "Witch", "Engineer", "Fixer", "Trader", "Chosen One"]  default = "Warrior"  description = "The class sets the abilities gained at each level." }
+        Level = integer { default = 1  minvalue = 1  maxvalue = 20 }
+        'Other classes' = string { default = "" }
+        Homeland = string { default = "" }
+        'Wealth level' = integer { default = 2  minvalue = 0  maxvalue = 20  description = "Wealth from 0 to 20; gear of a higher wealth level is out of reach." }
+        Doom = integer { default = 0  minvalue = 0  maxvalue = 20  editable = live  description = "The Doom of the region you are in, the usual target number of checks against the world. Set by the GM." }
+    }
+    Characteristics = skCharacteristics {}
+    Vitals = skVitals {}
+    Combat = table
+    {
+        tableLayout = layout { columns = 3 }
+        description = skManeuverDescription
+        Maneuver = string { default = ""  editable = live  description = "The maneuver you reveal this round." }
+        'Attack die' = skDie { default = "Str"  editable = live  description = "The current maneuver's attack die." }
+        'Defence die' = skDie { default = "d2"  editable = live  description = "The current maneuver's defence die." }
+        Damage = integer { default = 1  minvalue = 0  maxvalue = 6  editable = live  description = "Body damage of the current maneuver on a hit; 0 for maneuvers whose effect replaces damage." }
+        'Attack bonus' = integer { default = 0  minvalue = -6  maxvalue = 6  editable = live  description = "Die sizes added to the next attack, as after a Feint or Aim; -1 per area a ranged attack flies beyond the first." }
+        'Defence bonus' = integer { default = 0  minvalue = -6  maxvalue = 6  editable = live  description = "Die sizes added to the defence this round, as after Melting Ice Stance or taking cover." }
+        'Damage bonus' = integer { default = 0  minvalue = 0  maxvalue = 6  editable = live  description = "Extra damage on the next hit, as after a Spin." }
+        Ranged = bool { default = false  editable = live  description = "The current maneuver is thrown or shot, so the battlemap treats it as a ranged attack." }
+        Attack = integer { value = 0  editable = none  render = skPoolName (skAttackPool ('Attack die', Characteristics, 'Attack bonus'))  valuedice = skAttackOf ('Attack die', Characteristics, 'Attack bonus', Vitals.Mood, skLabel (Maneuver, "Attack"), Damage + 'Damage bonus', 'Weapon quality', Trained)  action = skActionKind ('Attack die', Ranged)  reach = 15 }
+        Defence = integer { value = 0  editable = none  render = skPoolName (skAttackPool ('Defence die', Characteristics, 'Defence bonus'))  valuedice = skDefenceOf ('Defence die', Characteristics, 'Defence bonus', Vitals.Mood, skLabel (Maneuver, "Defence"))  defend = true }
+        Initiative = integer { value = 0  editable = none  render = skDieName (skIdx (Characteristics).Qck)  valuedice = skPlain ([skIdx (Characteristics).Qck])  description = "The rolled order of the traditional initiative: the Quickness die, highest first. In a duel everyone reveals at once instead." }
+        'Weapon quality' = integer { default = skWeaponQ (secondary.Weapons)  minvalue = 0  maxvalue = 12  editable = live }
+        'Armour quality' = integer { default = skArmourQ (secondary.Armour)  minvalue = 0  maxvalue = 12  editable = live }
+        'Armour points' = integer { default = 'Armour quality' / 2  minvalue = 0  maxvalue = 6  editable = live  description = "Armour absorbs one point of physical damage for every two points of quality, once per fight; it is mended afterwards." }
+        Trained = bool { value = any ((s)->s.Kind == "Combat" and s.Rank != "Neophyte", Styles)  description = "Apprentice or master of a combat style: you do 1 extra damage to the untrained." }
+        'Must rebalance' = bool { default = false  editable = live  indicator = "#e8913a" }
+        Unsteady = bool { default = false  editable = live  indicator = "#d4b106" }
+        Grabbed = bool { default = false  editable = live  indicator = "#e8913a" }
+        'Inspirations used' = slots { number = 6  editable = live }
+    }
+    'Basic maneuvers' = table
+    {
+        tableLayout = layout { columns = 5 }
+        description = "Maneuvers anyone can use, in or out of a style: attack die left, defence die right."
+        Strike = custom
+        {
+            Attack = integer { value = 0  editable = none  render = skPoolName (skAttackPool ("Str", Characteristics, Combat.'Attack bonus'))  valuedice = skAttackOf ("Str", Characteristics, Combat.'Attack bonus', Vitals.Mood, "Strike", 1 + Combat.'Damage bonus', Combat.'Weapon quality', Combat.Trained)  action = "melee"  reach = 15 }
+            Defence = integer { value = 0  editable = none  render = "d2"  valuedice = skDefenceOf ("d2", Characteristics, Combat.'Defence bonus', Vitals.Mood, "Strike")  defend = true }
+        }
+        Defend = custom
+        {
+            Defence = integer { value = 0  editable = none  render = skPoolName (skAttackPool ("Qck", Characteristics, Combat.'Defence bonus'))  valuedice = skDefenceOf ("Qck", Characteristics, Combat.'Defence bonus', Vitals.Mood, "Defend")  defend = true }
+        }
+        Grab = custom
+        {
+            Attack = integer { value = 0  editable = none  render = skPoolName (skAttackPool ("Str", Characteristics, Combat.'Attack bonus'))  valuedice = skAttackOf ("Str", Characteristics, Combat.'Attack bonus', Vitals.Mood, "Grab", 0, Combat.'Weapon quality', Combat.Trained)  action = "melee"  reach = 15 }
+            Defence = integer { value = 0  editable = none  render = "d2"  valuedice = skDefenceOf ("d2", Characteristics, Combat.'Defence bonus', Vitals.Mood, "Grab")  defend = true }
+        }
+        'Throw or Shoot' = custom
+        {
+            Attack = integer { value = 0  editable = none  render = skPoolName (skAttackPool ("Qck", Characteristics, Combat.'Attack bonus'))  valuedice = skAttackOf ("Qck", Characteristics, Combat.'Attack bonus', Vitals.Mood, "Throw or Shoot", 1 + Combat.'Damage bonus', Combat.'Weapon quality', Combat.Trained)  action = "ranged" }
+        }
+        Trick = custom
+        {
+            Defence = integer { value = 0  editable = none  render = "d4"  valuedice = skDefenceOf ("d4", Characteristics, Combat.'Defence bonus', Vitals.Mood, "Trick")  defend = true }
+        }
+    }
+    Styles = list
+    {
+        singular = "Style"
+        editable = character
+        description = "The fighting and magic styles you know. A neophyte knows the balancing maneuvers and three others, an apprentice all but the mastery maneuvers, a master all of them."
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Kind = string { keys = ["Combat", "Magic"]  default = "Combat" }
+            Rank = string { keys = ["Neophyte", "Apprentice", "Master"]  default = "Apprentice" }
+            Requirements = string { default = "" }
+        }
+    }
+    Inspirations = list
+    {
+        singular = "Inspiration"
+        editable = character
+        description = "What drives the character, rated 1 to 6. Once per fight each adds the Heart die to a roll after you see it; stunting (narrating how it drives you) raises that die once per point of the rating. Love of 3 or more, or any inspiration of 4 or more, keeps the character from dying by violence."
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Kind = string { keys = ["Love", "Ambition", "Faith", "Vengeance", "Madness", "Other"]  default = "Love" }
+            Rating = integer { default = 1  minvalue = 1  maxvalue = 6 }
+            Secret = bool { default = false }
+        }
+    }
+    Maneuvers = list
+    {
+        singular = "Maneuver"
+        editable = character
+        description = skManeuverDescription
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Style = string { default = "" }
+            Attack = skDie { default = "d6" }
+            Defence = skDie { default = "d4" }
+            Damage = integer { default = 1  minvalue = 0  maxvalue = 6 }
+            Ranged = bool { default = false }
+            Effect = string { default = "" }
+            'Attack roll' = integer { value = 0  editable = none  render = skPoolName (skAttackPool (Attack, characterTable.Characteristics, characterTable.Combat.'Attack bonus'))  valuedice = skAttackOf (Attack, characterTable.Characteristics, characterTable.Combat.'Attack bonus', characterTable.Vitals.Mood, skLabel (Name, "Attack"), Damage + characterTable.Combat.'Damage bonus', characterTable.Combat.'Weapon quality', characterTable.Combat.Trained)  action = skActionKind (Attack, Ranged)  reach = 15 }
+            'Defence roll' = integer { value = 0  editable = none  render = skPoolName (skAttackPool (Defence, characterTable.Characteristics, characterTable.Combat.'Defence bonus'))  valuedice = skDefenceOf (Defence, characterTable.Characteristics, characterTable.Combat.'Defence bonus', characterTable.Vitals.Mood, skLabel (Name, "Defence"))  defend = true }
+        }
+    }
+    Fears = list
+    {
+        singular = "Fear"
+        editable = character
+        description = "Fears picked up in play: facing one gives penalty dice."
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Rating = integer { default = 1  minvalue = 1  maxvalue = 6 }
+        }
+    }
+    Histories = list
+    {
+        singular = "History"
+        editable = character
+        description = "Histories and skills from your past, rated like a characteristic. A check rolls the characteristic die and the history die and keeps the highest. They never help combat or magic rolls."
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Rating = integer { default = 4  minvalue = 1  maxvalue = 20 }
+            With = string { keys = skStatKeys  default = "Rsn" }
+            Check = integer { value = 0  editable = none  render = skPoolName ([skKeyIdx (With, skIdx (characterTable.Characteristics)), skScoreIdx (Rating)])  valuedice = skCheck ([skKeyIdx (With, skIdx (characterTable.Characteristics)), skScoreIdx (Rating)], skIdx (characterTable.Characteristics).Hrt, characterTable.Vitals.Mood, skLabel (Name, "History"), false) }
+        }
+    }
+    Reputations = list
+    {
+        singular = "Reputation"
+        editable = character
+        description = "Standing with a group, rated like a characteristic. With that group, a good reputation adds its die to Charisma rolls; a bad one (a negative rating) adds a penalty die."
+        valueType = custom
+        {
+            Group = string { default = "" }
+            Standing = string { default = "" }
+            Rating = integer { default = 4  minvalue = -12  maxvalue = 20 }
+            Check = integer { value = 0  editable = none  render = skPoolName (if Rating > 0 then [skIdx (characterTable.Characteristics).Cha, skScoreIdx (Rating)] else [skIdx (characterTable.Characteristics).Cha])  valuedice = skCheck (if Rating > 0 then [skIdx (characterTable.Characteristics).Cha, skScoreIdx (Rating)] else [skIdx (characterTable.Characteristics).Cha], skIdx (characterTable.Characteristics).Hrt, characterTable.Vitals.Mood, "Charisma with " + skLabel (Group, "them"), false, if Rating < 0 then skScoreIdx (abs (Rating)) else -1) }
+        }
+    }
+    Magic = table
+    {
+        tableLayout = layout { columns = 3 }
+        description = "Spells need no mana: a casting rolls the Magic die. A 1 on it calls a wild surge when another spellbound is in the spell's area; high spells can be cast once a day."
+        Spellbound = bool { default = false  description = "Touched by magic: a caster, or fighting in a style such as Parapet Defense." }
+        'Cast a spell' = integer { value = 0  editable = none  render = skDieName (skIdx (Characteristics).Mgc)  valuedice = skCheck ([skIdx (Characteristics).Mgc], skIdx (Characteristics).Hrt, Vitals.Mood, "Spell", true) }
+        'Magic defence die' = skDie { default = "d4"  editable = live }
+        'Magic defence' = integer { value = 0  editable = none  render = skPoolName (skAttackPool ('Magic defence die', Characteristics, 0))  valuedice = skDefenceOf ('Magic defence die', Characteristics, 0, Vitals.Mood, "Magic defence") }
+        'High spell cast today' = bool { default = false  editable = live }
+        'Trapped spells' = string { default = ""  description = "Spells held in scrolls, potions or candles." }
+    }
+    Spells = list { source = secondary.Spells  singular = "Spell"  editable = character }
+    Social = table
+    {
+        tableLayout = layout { columns = 2 }
+        description = "Verbal sparring attacks Mood with Charisma, resisted in kind. Revealing a secret raises the attack die by three sizes, once."
+        'Verbal attack' = integer { value = 0  editable = none  render = skDieName (skIdx (Characteristics).Cha)  valuedice = skAttack ([skIdx (Characteristics).Cha], skIdx (Characteristics).Hrt, Vitals.Mood, "Verbal attack", ", 1 Mood damage") }
+        'Verbal defence' = integer { value = 0  editable = none  render = skDieName (skIdx (Characteristics).Cha)  valuedice = skDefence ([skIdx (Characteristics).Cha], skIdx (Characteristics).Hrt, Vitals.Mood, "Verbal defence") }
+        Secrets = string { default = ""  multiline = true  description = "Secrets you know about others, to reveal at the right moment." }
+    }
+    Rest = table
+    {
+        tableLayout = layout { columns = 4  rowTitle = hidden  size = wide }
+        'After the fight' = button { editable = live  onClick = skAfterFightCharacter (characterTable)  description = "Mend armour, clear the fight's bonuses and states, and get your inspirations back." }
+        'Day of rest' = button { editable = live  onClick = skDayOfRest (characterTable)  description = "Recover 1 Body after a day's rest (the GM may ask for a Strength check against the Doom first)." }
+        'Lift your mood' = button { editable = live  onClick = skLiftMood (characterTable)  description = "Gain 1 Mood from a drink, a walk, or an evening with family or friends." }
+        'Absorb with Mood' = button { editable = live  onClick = skAbsorb (characterTable)  description = "Spend 1 Mood to take back 1 point of damage just suffered, even the blow that killed (use it at once, not later)." }
+    }
+    Weapons = list { source = secondary.Weapons  singular = "Weapon"  editable = character }
+    Armour = list { source = secondary.Armour  singular = "Armour"  editable = character }
+    Gear = list { source = secondary.Gear  singular = "Item"  editable = character }
+    Background = table
+    {
+        tableLayout = layout { size = wide }
+        Appearance = string { default = ""  multiline = true }
+        Story = string { default = ""  multiline = true }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+'A fresh character starts with 5 Body and no Mood and a d6 in each characteristic' = test { holds = characterTable.Vitals.Body == 5 and characterTable.Vitals.Mood == 0 and skIdx (characterTable.Characteristics).Str == 2 and characterTable.Vitals.'Max Mood' == 3 and not (characterTable.Combat.Trained) }
+
+'Lost points lower the die' = test
+{
+    given = { Characteristics = { Strength = { Score = 8  Lost = 1 } } }
+    holds = skIdx (characterTable.Characteristics).Str == 2
+}
+
+'Armour points start at half the armour quality' = test
+{
+    given = { Combat = { 'Armour quality' = 5 } }
+    holds = characterTable.Combat.'Armour points' == 2
+}
+
+creatureTable = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/monster.svg"
+        kind = Creature.Kind
+        important = [Vitals, Combat]
+        opposedRolls = true
+        automaticDamage = degree
+        takeDamage = skTake (creatureTable, amount, attack, false)
+    }
+    Creature = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        Kind = string { default = "" }
+        'Fighting style' = string { default = ""  description = "The style the creature fights in, such as Claw/Claw/Bite, Giant or Free Sword." }
+        Variation = string { default = "" }
+    }
+    Characteristics = skCharacteristics {}
+    Vitals = skVitals {}
+    Combat = table
+    {
+        tableLayout = layout { columns = 3 }
+        description = skManeuverDescription
+        Maneuver = string { default = ""  editable = live }
+        'Attack die' = skDie { default = "Str"  editable = live }
+        'Defence die' = skDie { default = "d2"  editable = live }
+        Damage = integer { default = 1  minvalue = 0  maxvalue = 6  editable = live }
+        'Attack bonus' = integer { default = 0  minvalue = -6  maxvalue = 6  editable = live }
+        'Defence bonus' = integer { default = 0  minvalue = -6  maxvalue = 6  editable = live }
+        'Damage bonus' = integer { default = 0  minvalue = 0  maxvalue = 6  editable = live }
+        Ranged = bool { default = false  editable = live }
+        Attack = integer { value = 0  editable = none  render = skPoolName (skAttackPool ('Attack die', Characteristics, 'Attack bonus'))  valuedice = skAttackOf ('Attack die', Characteristics, 'Attack bonus', Vitals.Mood, skLabel (Maneuver, "Attack"), Damage + 'Damage bonus', 'Weapon quality', Trained)  action = skActionKind ('Attack die', Ranged)  reach = 15 }
+        Defence = integer { value = 0  editable = none  render = skPoolName (skAttackPool ('Defence die', Characteristics, 'Defence bonus'))  valuedice = skDefenceOf ('Defence die', Characteristics, 'Defence bonus', Vitals.Mood, skLabel (Maneuver, "Defence"))  defend = true }
+        Initiative = integer { value = 0  editable = none  render = skDieName (skIdx (Characteristics).Qck)  valuedice = skPlain ([skIdx (Characteristics).Qck]) }
+        'Weapon quality' = integer { default = 1  minvalue = 0  maxvalue = 12  editable = live  description = "Quality of claws, bite or weapon." }
+        'Armour quality' = integer { default = 0  minvalue = 0  maxvalue = 12  editable = live  description = "Quality of hide, scales or armour." }
+        'Armour points' = integer { default = 'Armour quality' / 2  minvalue = 0  maxvalue = 6  editable = live }
+        Trained = bool { default = false  description = "Trained in its style: 1 extra damage to the untrained." }
+        'Must rebalance' = bool { default = false  editable = live  indicator = "#e8913a" }
+        Unsteady = bool { default = false  editable = live  indicator = "#d4b106" }
+        Grabbed = bool { default = false  editable = live  indicator = "#e8913a" }
+    }
+    Maneuvers = list
+    {
+        singular = "Maneuver"
+        editable = character
+        description = skManeuverDescription
+        valueType = custom
+        {
+            Name = string { default = "" }
+            Attack = skDie { default = "d6" }
+            Defence = skDie { default = "d4" }
+            Damage = integer { default = 1  minvalue = 0  maxvalue = 6 }
+            Ranged = bool { default = false }
+            Effect = string { default = "" }
+            'Attack roll' = integer { value = 0  editable = none  render = skPoolName (skAttackPool (Attack, creatureTable.Characteristics, creatureTable.Combat.'Attack bonus'))  valuedice = skAttackOf (Attack, creatureTable.Characteristics, creatureTable.Combat.'Attack bonus', creatureTable.Vitals.Mood, skLabel (Name, "Attack"), Damage + creatureTable.Combat.'Damage bonus', creatureTable.Combat.'Weapon quality', creatureTable.Combat.Trained)  action = skActionKind (Attack, Ranged)  reach = 15 }
+            'Defence roll' = integer { value = 0  editable = none  render = skPoolName (skAttackPool (Defence, creatureTable.Characteristics, creatureTable.Combat.'Defence bonus'))  valuedice = skDefenceOf (Defence, creatureTable.Characteristics, creatureTable.Combat.'Defence bonus', creatureTable.Vitals.Mood, skLabel (Name, "Defence"))  defend = true }
+        }
+    }
+    Rest = table
+    {
+        'After the fight' = button { editable = live  onClick = skAfterFight (creatureTable)  description = "Mend armour and clear the fight's bonuses and states." }
+    }
+    Notes = table
+    {
+        tableLayout = layout { size = wide }
+        Description = string { default = ""  multiline = true }
+    }
+}
+
+'A creature takes damage on its own sheet' = test
+{
+    sheet = "creatures"
+    given = { Vitals = { Body = 4 }  Combat = { 'Armour quality' = 2 } }
+    holds = (after (skTake (creatureTable, 2, "Bite: 5 on d6, damage 2, weapon quality 5", false))).Vitals.Body == 3
+}
+
+skOrganization = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/spellbound/organization-entity.svg"  important = [Organization] }
+    Organization = table
+    {
+        tableLayout = layout { columns = 3  size = wide }
+        description = "A guild, house, lodge, cult or company: how far it reaches and what it commands."
+        Scope = integer { default = 1  minvalue = 0  maxvalue = 20  description = "How far the organization reaches." }
+        Force = integer { default = 0  minvalue = 0  maxvalue = 20  description = "Armed strength." }
+        Shadow = integer { default = 0  minvalue = 0  maxvalue = 20  description = "Spies, thieves and secret work." }
+        Arcana = integer { default = 0  minvalue = 0  maxvalue = 20  description = "Magic at its command." }
+        Income = integer { default = 0  minvalue = -20  maxvalue = 20  editable = live }
+        Wealth = integer { default = 2  minvalue = 0  maxvalue = 20  editable = live }
+        Leader = string { default = "" }
+        Seat = string { default = "" }
+    }
+    Holdings = table
+    {
+        tableLayout = layout { size = wide }
+        'Buildings and resources' = string { default = ""  multiline = true }
+        Troops = string { default = ""  multiline = true }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+skTroopState (health, spirit) = if health <= 0 then "Wiped out" else if spirit <= 0 then "Broken and running" else ""
+
+skTroop = ruleset
+{
+    rulesetConfiguration = { defaultImage = "/systems/spellbound/troop-entity.svg"  important = [Troop] }
+    Troop = table
+    {
+        tableLayout = layout { columns = 4  size = wide }
+        description = "A unit in a war: losing Health wipes it out, losing Spirit makes it break and run."
+        Type = string { default = ""  description = "Pikemen, archers, mammoth cavalry, a dragon..." }
+        Brigade = string { default = "" }
+        'Max Health' = integer { default = 5  minvalue = 1  maxvalue = 30 }
+        Health = integer { default = 'Max Health'  minvalue = 0  maxvalue = 30  editable = live }
+        'Max Spirit' = integer { default = 5  minvalue = 1  maxvalue = 30 }
+        Spirit = integer { default = 'Max Spirit'  minvalue = 0  maxvalue = 30  editable = live }
+        Formation = string { default = ""  editable = live }
+        'Command points' = integer { default = 0  minvalue = 0  maxvalue = 20  editable = live }
+        State = string { value = skTroopState (Health, Spirit)  visible = none  indicator = "#d64545" }
+    }
+    Orders = table
+    {
+        tableLayout = layout { size = wide }
+        Maneuvers = string { default = ""  multiline = true }
+        Notes = string { default = ""  multiline = true }
+    }
+}
+
+'A troop with no Spirit breaks' = test { holds = skTroopState (3, 0) == "Broken and running" and skTroopState (0, 4) == "Wiped out" and skTroopState (2, 2) == "" }
+
+skWeapon = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/sword.svg"
+        sortedBy = sort { prefix = "Quality" sort = Stats.Quality }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Melee", "Ranged", "Thrown"]  default = "Melee" }
+        Quality = integer { default = 2  minvalue = 0  maxvalue = 12  description = "A farmer's scythe is about 1, a kingsman's sword 3, a prince's heirloom blade 8. A finer weapon gets through armour." }
+        'Min Strength' = integer { default = 1  minvalue = 0  maxvalue = 12 }
+        'Wealth level' = integer { default = 1  minvalue = 0  maxvalue = 20 }
+        Notes = string { default = "" }
+    }
+}
+
+skArmour = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/armour.svg"
+        sortedBy = sort { prefix = "Quality" sort = Stats.Quality }
+        filters = [filter { name = "Shield" prefix = "" filter = if Stats.Shield then "Shield" else "Armour" }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Quality = integer { default = 2  minvalue = 0  maxvalue = 12  description = "Absorbs 1 damage per fight for every 2 points." }
+        'Min Strength' = integer { default = 1  minvalue = 0  maxvalue = 12 }
+        'Wealth level' = integer { default = 1  minvalue = 0  maxvalue = 20 }
+        Shield = bool { default = false }
+        Notes = string { default = "" }
+    }
+}
+
+skGear = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/systems/icons/pack.svg"
+        sortedBy = sort { prefix = "Wealth" sort = Stats.'Wealth level' }
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 2 }
+        Quality = integer { default = 1  minvalue = 0  maxvalue = 12 }
+        'Wealth level' = integer { default = 1  minvalue = 0  maxvalue = 20 }
+    }
+}
+
+skSpell = ruleset
+{
+    rulesetConfiguration =
+    {
+        defaultImage = "/images/spell.svg"
+        sortedBy = sort { prefix = "" sort = Stats.Style }
+        filters = [filter { name = "Kind" prefix = "" filter = Stats.Kind }, filter { name = "Rank" prefix = "" filter = Stats.Rank }]
+    }
+    Stats = table
+    {
+        tableLayout = layout { columns = 3 }
+        Kind = string { keys = ["Close", "High", "Trapped"]  default = "Close"  description = "Close spells reach the immediate area; high spells are wide, dangerous and once a day." }
+        Style = string { default = "" }
+        Rank = string { keys = ["Neophyte", "Apprentice", "Master"]  default = "Neophyte" }
+        Attack = skDie { default = "Mgc" }
+        Effect = string { default = "" }
+    }
+}
+
+skNames = nameSetting
+{
+    name = "Spellbound Kingdoms"
+    characters = [generator { library = "Fantasy folk" variant = "Human" }, generator { library = "Gothic horror" variant = "Noble" }]
+    creatures = [generator { library = "Fantasy folk" variant = "Monster" }, generator { library = "Fantasy folk" variant = "Human" }]
+    Location = [generator { library = "Fantasy places" variant = "Kingdom" }, generator { library = "Fantasy places" variant = "Town" }, generator { library = "Fantasy places" variant = "Castle" }]
+    Factions = generator { library = "Gaslight" variant = "Club" }
+    Organizations = generator { library = "Gaslight" variant = "Club" }
+    Weapons = generator { library = "Fantasy things" variant = "Weapon" }
+    Armour = generator { library = "Fantasy things" variant = "Armour" }
+}
+
+'Spellbound Kingdoms' = system
+{
+    hints = [
+        hint
+        {
+            title = "Making a character"
+            topic = "Getting started"
+            text = ["Pick a race (ninebloods, islanders, wights and Princes of Wolves are human; rain trolls and seradynn are trolls), spread 4, 5, 6, 6, 7 and 8 over Strength, Quickness, Reason, Charisma, Magic and Heart, and choose a class. Add one history or skill and two or three inspirations such as Loves her brother (3).", "Write down your styles and copy each style sheet's maneuvers into the Maneuvers list: name, attack die, defence die, damage and effect."]
+        },
+        hint
+        {
+            title = "Checks and dice"
+            topic = "Play"
+            text = ["Roll the largest die that fits the score (a 7 is a d6, an 8 a d8) plus any history or reputation die, and keep the highest. A die that rolls its maximum explodes into the next size up. Checks against the world are against the region's Doom; opposed checks against the other side's roll, the larger die winning ties.", "Inspirations and Mood add your Heart die after the roll; stunting raises it by the inspiration's rating. Negative Mood is a Heart penalty die."]
+        },
+        hint
+        {
+            title = "Combat"
+            topic = "Combat"
+            text = ["There is no turn order: everyone picks a maneuver from their style sheet, reveals it at once, and all attacks resolve together. Roll your attack die against the target and your defence die against each attack on you; a hit does 1 Body (or the maneuver's damage or effect). A defender's 1 against an attack over half its die is a critical, 1 extra damage.", "From one maneuver you may go to any in the same row or column, or rebalance to an underlined one. Armour absorbs a point per 2 quality each fight; trained fighters do 1 extra to the untrained."]
+        }
+    ]
+    distanceUnit = "ft"
+    squareSize = 5
+    characters = characterTable
+    creatures = creatureTable
+    Organizations = skOrganization
+    Troops = skTroop
+    Weapons = skWeapon
+    Armour = skArmour
+    Gear = skGear
+    Spells = skSpell
+    secondaryTypes = ["Weapons", "Armour", "Gear", "Spells"]
+    itemTypes = ["Weapons", "Armour", "Gear"]
+    extraEntityTypes = [entityTypeDescription ("Organizations", "organization", false, "/systems/spellbound/organization-entity.svg", []), entityTypeDescription ("Troops", "troop", true, "/systems/spellbound/troop-entity.svg", [])]
+    description = "Spellbound Kingdoms (Frank Brunner, 2009): swashbuckling fantasy of zeppelins, courtesans and sorcery; exploding step dice where you keep the highest, style sheets of maneuvers revealed at once, Body and Mood, inspirations and the Doom of each region"
+    initiativeCompare (item1, item2) = compare (item1, item2)
+    quickdice = [1d2, 1d4, 1d6, 1d8, 1d10, 1d12, 1d20]
+    cssFiles = ["/systems/spellbound/spellbound.css"]
+    libraries = ["/systems/names/fantasy.json", "/systems/names/gothic.json", "/systems/names/victorian.json"]
+    nameSettings = [skNames]
+}
